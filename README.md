@@ -32,10 +32,10 @@ It prints as many decimals as you need to get the next line again. A test types 
 ```
 Rate of return of 5 amounts, one period apart
 
-  changes of sign   from money out to money in, or back, over 4 periods                       = 3
+  changes of sign   from money out to money in, or back, over 4 periods                   = 3
                     so there can be up to 3 rates above -100%
-  rate              the amounts are worth 0 together                                          = -87.02012475%
-  check             -5 + 10.5/0.12979875^1 + 1/0.12979875^2 - 8/0.12979875^3 + 1/0.12979875^4 = 0.00
+  rate              the amounts are worth 0 together                                      = -87.02012475%
+  check             -5 + 10.5/0.1297988^1 + 1/0.1297988^2 - 8/0.1297988^3 + 1/0.1297988^4 = 0.00
   ...
 
   Answer: 3 rates: -87.02012475%, 8.85983385% and 70.95595277%
