@@ -1,0 +1,143 @@
+/// Every public function behind one line of text, so that the proof scripts in JavaScript can call it.
+/// `proof/README.md` lists the requests.
+namespace proof
+
+/// The word at a place, or nothing.
+priv fn w(words: [str], at: u64) -> str { if at < words.len() { words[at].clone() } else { "" } }
+
+/// The word at a place as a number.
+priv fn n(words: [str], at: u64) -> decimal.Decimal fails { finance.Trouble } { finance.number(w(words, at))? }
+
+/// The word at a place as a whole number.
+priv fn u(words: [str], at: u64) -> u32 fails { finance.Trouble } {
+    let x: decimal.Decimal = n(words, at)?
+    if !x.is_integer() || x.is_negative() || x.gt(decimal.Decimal.from_i64(4_000_000_000)) { fail finance.Trouble.Input("this is not a whole number") }
+    (x.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u32()
+}
+
+priv fn list(text: str) -> Vec<decimal.Decimal> fails { finance.Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    if text == "" { return out }
+    for part in text.split(" ") { out.push(finance.number(part)?) }
+    out
+}
+
+priv fn day(text: str) -> std.time.Date fails { finance.Trouble } {
+    std.time.parse_date(text) catch { std.Malformed { .. } => fail finance.Trouble.Input("this is not a date") }
+}
+
+/// `-100@2024-01-01 60@2024-07-01`
+priv fn dated(text: str) -> Vec<finance.Dated> fails { finance.Trouble } {
+    let out: Vec<finance.Dated> = []
+    for part in text.split(" ") {
+        let two: Vec<str> = part.split("@")
+        out.push(finance.Dated { on: day(w(two, 1))?, amount: finance.number(w(two, 0))? })
+    }
+    out
+}
+
+/// `2h` is 2 places, half up. The letters: e half even, h half away from 0, z half to 0, t cut, a away from 0, c up, f down.
+priv fn rounded(text: str) -> finance.Rounded fails { finance.Trouble } {
+    if text == "" { return finance.paise() }
+    if text == "unrounded" { return finance.unrounded() }
+    let long: u64 = text.len()
+    if text.byte(long - 1) > 127 { fail finance.Trouble.Input("this is no way to round") }
+    let places: decimal.Decimal = finance.number(text[0..long - 1].clone())?
+    let how: decimal.Rounding = match text.byte(long - 1) { 'e' => .HalfEven, 'z' => .HalfTowardZero, 't' => .TowardZero, 'a' => .AwayFromZero, 'c' => .Ceiling, 'f' => .Floor, _ => .HalfAwayFromZero }
+    finance.Rounded { places: (places.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u8(), how }
+}
+
+priv fn rule(text: str, matures: str) -> finance.DayRule fails { finance.Trouble } {
+    if text == "act365" { return .Actual365 }
+    if text == "act360" { return .Actual360 }
+    if text == "actact" { return .ActualActual }
+    if text == "bond" { return .BondBasis30 }
+    if text == "us" { return .Us30 }
+    if text == "euro" { return .Euro30 }
+    .Isda30(day(matures)?)
+}
+
+priv fn first_year(text: str) -> finance.FirstYear fails { finance.Trouble } {
+    if text == "" { return finance.full_year() }
+    let two: Vec<str> = text.split("/")
+    finance.FirstYear { days: u(two, 0)?, year_days: u(two, 1)? }
+}
+
+priv fn worked(x: finance.Worked, style: finance.Style) -> str { "{\"json\":${x.json()},\"text\":${std.json.encode(x.text(style))}}" }
+
+priv fn schedule(s: finance.Schedule, style: finance.Style) -> str {
+    let out: str = "{\"rows\":["
+    for r in s.rows {
+        if r.year > 1 { out.push(",") }
+        out.push("[${r.year},\"${r.opening.to_str()}\",\"${r.charge.to_str()}\",\"${r.closing.to_str()}\"]")
+    }
+    out.push("],\"table\":${std.json.encode(s.text(style, 2))},\"text\":${std.json.encode(s.steps_text(style))}}")
+    out
+}
+
+priv fn plan_json(p: finance.Plan, style: finance.Style) -> str {
+    "{\"json\":${p.json()},\"csv\":${std.json.encode(p.csv())},\"text\":${std.json.encode(p.text(style, 2, 0))},\"short\":${std.json.encode(p.text(style, 0, 6))}}"
+}
+
+priv fn work_out(all: [str]) -> str fails { finance.Trouble } {
+    // The first word is the style: P, I or W.
+    let style: finance.Style = match w(all, 0) { "I" => .Indian, "W" => .Western, _ => .Plain }
+    let kind: str = w(all, 1)
+    let a: Vec<str> = []
+    for i in 2..std.num.max(all.len(), 2) { a.push(all[i].clone()) }
+    if kind == "emi" { return worked(finance.emi(n(a, 0)?, n(a, 1)?, u(a, 2)?, rounded(w(a, 3))?)?, style) }
+    if kind == "plan" { return plan_json(finance.plan(n(a, 0)?, n(a, 1)?, u(a, 2)?, n(a, 3)?, rounded(w(a, 4))?)?, style) }
+    if kind == "until_paid" { return plan_json(finance.plan_until_paid(n(a, 0)?, n(a, 1)?, n(a, 2)?, rounded(w(a, 3))?)?, style) }
+    if kind == "explain" { return worked(finance.plan(n(a, 0)?, n(a, 1)?, u(a, 2)?, n(a, 3)?, rounded(w(a, 4))?)?.explain(u(a, 5)?)?, style) }
+    if kind == "prepay" {
+        let r: finance.Prepaid = finance.prepay(n(a, 0)?, n(a, 1)?, u(a, 2)?, n(a, 3)?, n(a, 4)?, u(a, 5)?, rounded(w(a, 6))?)?
+        return "{\"balance\":\"${r.balance.to_str()}\",\"months_saved\":${r.months_saved},\"new_payment\":\"${r.new_payment.to_str()}\",\"saved_by_shorter\":\"${r.saved_by_shorter.to_str()}\",\"saved_by_smaller\":\"${r.saved_by_smaller.to_str()}\",\"shorter\":${plan_json(r.shorter, style)},\"smaller\":${plan_json(r.smaller, style)},\"text\":${std.json.encode(r.text(style))}}"
+    }
+    if kind == "apr" { return worked(finance.apr(n(a, 0)?, list(w(a, 1))?)?, style) }
+    if kind == "simple" { return worked(finance.simple_interest(n(a, 0)?, n(a, 1)?, day(w(a, 2))?, day(w(a, 3))?, rule(w(a, 4), w(a, 6))?, rounded(w(a, 5))?)?, style) }
+    if kind == "compound" { return worked(finance.compound_interest(n(a, 0)?, n(a, 1)?, u(a, 2)?, u(a, 3)?, rounded(w(a, 4))?)?, style) }
+    if kind == "effective" { return worked(finance.effective(n(a, 0)?, u(a, 1)?)?, style) }
+    if kind == "nominal" { return worked(finance.nominal(n(a, 0)?, u(a, 1)?)?, style) }
+    if kind == "year_fraction" { return worked(finance.year_fraction(day(w(a, 0))?, day(w(a, 1))?, rule(w(a, 2), w(a, 3))?)?, style) }
+    if kind == "npv" { return worked(finance.npv(n(a, 0)?, list(w(a, 1))?, rounded(w(a, 2))?)?, style) }
+    if kind == "npv_excel" { return worked(finance.npv_excel(n(a, 0)?, list(w(a, 1))?, rounded(w(a, 2))?)?, style) }
+    if kind == "xnpv" { return worked(finance.xnpv(n(a, 0)?, dated(w(a, 1))?, rounded(w(a, 2))?)?, style) }
+    if kind == "irr" { let r: finance.Rates = finance.irr(list(w(a, 0))?)?; return "{\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))}}" }
+    if kind == "xirr" { let r: finance.Rates = finance.xirr(dated(w(a, 0))?)?; return "{\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))}}" }
+    if kind == "cagr" { return worked(finance.cagr(n(a, 0)?, n(a, 1)?, u(a, 2)?)?, style) }
+    if kind == "cagr_dates" { return worked(finance.cagr_dates(n(a, 0)?, n(a, 1)?, day(w(a, 2))?, day(w(a, 3))?)?, style) }
+    if kind == "payback" || kind == "payback_discounted" {
+        let p: finance.PaidBack = if kind == "payback" { finance.payback(list(w(a, 0))?)? } else { finance.payback_discounted(n(a, 0)?, list(w(a, 1))?)? }
+        let answer: str = match p.answer { .Never => "\"never\"", .After { years, year_end } => "[\"${years.to_str()}\",$year_end]" }
+        return "{\"answer\":$answer,\"lost_again\":${p.lost_again},\"text\":${std.json.encode(p.text(style))}}"
+    }
+    if kind == "straight_line" { return schedule(finance.straight_line(n(a, 0)?, n(a, 1)?, u(a, 2)?, first_year(w(a, 3))?, rounded(w(a, 4))?)?, style) }
+    if kind == "written_down" { return schedule(finance.written_down(n(a, 0)?, n(a, 1)?, n(a, 2)?, u(a, 3)?, first_year(w(a, 4))?, rounded(w(a, 5))?)?, style) }
+    if kind == "rate_from_life" { return worked(finance.rate_from_life(n(a, 0)?, n(a, 1)?, u(a, 2)?)?, style) }
+    if kind == "adds_up" { let c: finance.Check = finance.adds_up(list(w(a, 0))?, n(a, 1)?, n(a, 2)?)?; return "{\"json\":${c.json()},\"text\":${std.json.encode(c.text(style))}}" }
+    if kind == "named" {
+        // name=value=unit;name=value=unit | name=value=unit
+        let parts: Vec<finance.Part> = []
+        for p in w(a, 0).split(";") { let three: Vec<str> = p.split("="); parts.push(finance.part(w(three, 0), n(three, 1)?, n(three, 2)?)) }
+        let t: Vec<str> = w(a, 1).split("=")
+        let c: finance.Check = finance.adds_up_named(parts, finance.part(w(t, 0), n(t, 1)?, n(t, 2)?))?
+        return "{\"json\":${c.json()},\"text\":${std.json.encode(c.text(style))}}"
+    }
+    if kind == "cite" { let e: finance.Worked = finance.emi(decimal.Decimal.from_i64(1000), decimal.Decimal.from_i64(9), 12, finance.paise())?; e.cite(w(a, 0), w(a, 1)); return worked(e, style) }
+    if kind == "number" { return "{\"value\":\"${n(a, 0)?.to_str()}\"}" }
+    if kind == "grouped" { return "{\"value\":\"${finance.grouped(n(a, 0)?, style)}\"}" }
+    if kind == "power" { return "{\"value\":\"${finance.power(n(a, 0)?, u(a, 1)?)?.to_str()}\"}" }
+    if kind == "root" { return "{\"value\":\"${finance.root(n(a, 0)?, u(a, 1)?)?.to_str()}\"}" }
+    fail finance.Trouble.Input("this kind of request does not exist")
+}
+
+pub fn answer(request: str) -> str {
+    try { work_out(request.split("|"))? } catch { t => "{\"error\":${std.json.encode(t.words())}}" }
+}
+
+@export("finance_run")
+pub fn run(request: [u8], mut reply: [u8]) -> u32 {
+    let text: str = answer(std.text.from_utf8_lossy(request))
+    if text.len() <= reply.len() { for i in 0..text.len() { reply[i] = text.byte(i) } }
+    text.len().to_u32()
+}

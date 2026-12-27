@@ -1,4 +1,4 @@
-namespace workings
+namespace finance
 
 test "present value, with today or one period first" {
     assert is_about(npv_excel(d("10")?, list("-10000 3000 4200 6800")?, unrounded())?.value, "1188.4434123352")?
@@ -221,7 +221,7 @@ test "a very large rate shows only its safe digits" {
 test "a rate that is too large to write is not hidden" {
     let r: Rates = xirr(dated("2024-01-01 -1 2024-01-03 5000")?)?
     let .Unsure { percents, why } = r.answer else { assert false; return }
-    assert percents.len() == 0 && why.contains("so large")
+    assert percents.len() == 0 && why.contains("too large")
 }
 
 test "two yearly rates on dates that are whole years apart" {

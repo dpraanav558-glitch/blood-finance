@@ -43,7 +43,7 @@ def payments_float():
 
 
 def rates():
-    """Halving with exact decimals, as workings does it, but without a proof that the rate is the only one."""
+    """Halving with exact decimals, as finance does it, but without a proof that the rate is the only one."""
     total = D(0)
     for i in range(2_000):
         low, high, amounts = D(0), D(2), flows(i)

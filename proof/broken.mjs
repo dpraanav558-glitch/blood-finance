@@ -1,0 +1,139 @@
+// Proof that broken and extreme requests do no harm.
+//
+// Claim: whatever is asked, the library does not crash, answers with valid JSON within 2 seconds (lists with up to
+// 10,000 amounts were tried), never prints NaN or Infinity, says in words why it refuses something, and every line of
+// a payment plan as CSV has six fields.
+//
+// How it is tested: requests of every kind are put together from ordinary numbers, from extreme ones (28 digits, the
+// smallest step, 0, below -100%) and from things that are no numbers at all. Some requests lose a part or get a strange
+// one. There is no right number to compare with here, only the rules above; the other scripts check the numbers.
+//
+//   node broken.mjs            the same requests for everybody
+//   node broken.mjs 7          other requests, with 7 or any other number
+//   node broken.mjs --spoil    changes every 50th reply of the library a little: all of these must be found
+import { call } from "./lab.mjs";
+
+const spoil = process.argv.includes("--spoil");
+let state = Number(process.argv.slice(2).find((word) => /^\d+$/.test(word)) ?? 2026) % 2147483646 + 1;
+/** A whole number from 0 up to n - 1. */
+const below = (n) => { state = state * 48271 % 2147483647; return state % n; };
+const pick = (list) => list[below(list.length)];
+const many = (n, make) => Array.from({ length: n }, make);
+const digits = (n) => many(n, () => below(10)).join("");
+
+const extreme = ["0", "-1", "1", "-0", "-0.00", "0.5", "-100", "-99.9999999999999999999999", "-101", "0.005", "1200",
+  "0.0000000000000000000000000001", "-0.0000000000000000000000000001", "9999999999999999999999999999",
+  "79228162514264337593543950335", "-79228162514264337593543950335", "79228162514264337593543950336",
+  "7.9228162514264337593543950335", "3.3333333333333333333333333333", "5000000000000000000000000000"];
+const junk = ["", " ", "abc", "NaN", "Infinity", "-", ".", "1.", ".5", "+5", "00012", "1e5", "1,000",
+  "1,0000", "--1", "٣"];
+const letters = ['"', "\\", "\n", "\r", "\t", "\0", "\x01", "\x7f", "é", "₹", "😀", "\u2028", "\u202e", "न", "a",
+  " ", ",", "/", "=", ";", "</script>", "%", "${x}", "1234567", "x".repeat(300)];
+const dates = ["0001-01-01", "9999-12-31", "2024-02-29", "2023-02-29", "2024-13-01", "2024-00-10", "0000-01-01",
+  "10000-01-01", "-0001-01-01", "", "abc", "2024-1-1"];
+const counts = ["0", "-1", "0.5", "", "abc", "201", "1201", "1000000", "4000000000", "4294967295", "4294967296",
+  "18446744073709551616"];
+const ordinary = () => pick([() => String(1 + below(1000)), () => `${below(100000)}.${digits(2)}`,
+  () => `${1 + below(9)}${"0".repeat(below(12))}`, () => `0.${digits(1 + below(12))}`, () => `${1 + below(99)}.5`])();
+/** For each part of a request: how to make one. */
+const make = {
+  number: () => pick([ordinary, ordinary, ordinary, () => `-${ordinary()}`, () => pick(extreme), () => pick(junk),
+    () => `${digits(1 + below(30))}.${digits(below(30))}`])(),
+  percent: () => pick(["9", "8.5", "0", "0.01", "100", "0.0000001", "99999", "-5", "-99.99", ...many(9, make.number)]),
+  count: () => pick([String(below(400)), String(pick([1, 2, 12, 60, 240, 360, 1200])), pick(counts)]),
+  rounding: () => pick(["2h", pick([0, 1, 2, 3, 6, 10, 20, 27, 28]) + pick([..."ehztacf"]), "unrounded",
+    pick(["", "29h", "255a", "256a", "2", "h", "2x", "2H"])]),
+  date: () => (below(8) ? `${1990 + below(60)}-0${1 + below(9)}-${10 + below(19)}` : pick(dates)),
+  rule: () => pick(["act365", "act360", "actact", "bond", "us", "euro", "isda", "isda", pick(["", "x", "30/360"])]),
+  numbers: () => {
+    const same = make.number(), one = pick([make.number, () => same, () => pick(["", "-"]) + ordinary()]);
+    return many(pick([0, 1, 2, below(7), below(7), below(40), below(60) ? 3 : 400]), one).join(" ");
+  },
+  dated: () => many(below(12), () => `${pick([make.number(), `-${ordinary()}`, ordinary()])}@${make.date()}`).join(" "),
+  first: () => pick(["", "365/365", `${below(400)}/${pick([0, 360, 365, 366])}`, make.number()]),
+  text: () => many(below(8), () => pick(letters)).join(""),
+  part: () => `${make.text()}=${make.number()}=${make.number()}`,
+  parts: () => many(below(6), make.part).join(";"),
+  // A loan with a payment that fits, so that long plans come out too.
+  loan: () => {
+    const percent = pick(["9", "8.5", "0", "12", "36", "0.01", "120"]), months = pick([1, 2, 5, 12, 24, 60, 120, 360]);
+    const loan = `${ordinary()}|${percent}|${months}`;
+    return `${loan}|${call(`P|emi|${loan}|${pick(["0a", "2h", "2a", "6h"])}`).json?.value ?? "1"}`;
+  },
+};
+const kinds = ["emi number percent count rounding", "plan number percent count number rounding", "plan loan rounding",
+  "until_paid number percent number rounding", "explain number percent count number rounding count",
+  "explain loan rounding count", "prepay number percent count number number count rounding",
+  "prepay loan number count rounding", "apr number numbers", "simple number percent date date rule rounding date",
+  "compound number percent count count rounding", "effective percent count", "nominal percent count",
+  "year_fraction date date rule date", "npv percent numbers rounding", "npv_excel percent numbers rounding",
+  "xnpv percent dated rounding", "irr numbers", "xirr dated", "cagr number number count",
+  "cagr_dates number number date date", "payback numbers", "payback_discounted percent numbers",
+  "straight_line number number count first rounding", "written_down number number percent count first rounding",
+  "rate_from_life number number count", "adds_up numbers number number", "named parts part", "cite text text",
+  "number number", "number text", "grouped number", "power number count", "root number count", "text text text", ""];
+/** One request of a kind. Now and then a part gets lost, or a strange one comes in. */
+function request(kind) {
+  const [name, ...parts] = kind.split(" ");
+  const list = [pick(["P", "P", "I", "W", "X"]), name, ...parts.map((part) => make[part]())];
+  if (below(25) === 0) list.splice(below(list.length + 1), below(2), ...many(below(2), make.text));
+  return list.join("|");
+}
+
+/** What is wrong with a reply, or "" when nothing is. */
+function faultOf(asked, text, milliseconds) {
+  const lines = [];
+  const collect = (key, value) => { if (key === "csv") lines.push(...value.trimEnd().split("\n")); return value; };
+  let reply;
+  try { reply = JSON.parse(text, collect); } catch { return "no valid JSON"; }
+  if (reply.trap !== undefined) return "a crash";
+  if (milliseconds > 2000) return "longer than 2 seconds";
+  // These must be words of the library, and not a part of the request that it repeats in quotation marks.
+  const reason = reply.error?.replace(/".*"/s, " ");
+  if (reason !== undefined) return /[a-z]{3,}.* [a-z]{3,}/i.test(reason) ? "" : "an error without words";
+  if (Object.keys(reply).length === 0) return "an empty reply";
+  if (/NaN|Infinity/.test(text) && !/NaN|Infinity/.test(asked)) return "NaN or Infinity";
+  return lines.every((line) => line.split(",").length === 6) ? "" : "a CSV line without six fields";
+}
+
+let cases = 0, wrong = 0, spoiled = 0, missed = 0, refused = 0, plans = 0, longest = 0;
+function test(asked) {
+  const start = performance.now();
+  let text = "";
+  try { text = JSON.stringify(call(asked)); } catch { /* The reply was no JSON, and an empty text is none either. */ }
+  let took = performance.now() - start;
+  const isError = text.startsWith('{"error"'), isPlan = text.includes('"csv":"');
+  const change = spoil && cases % 50 === 49;
+  cases += 1;
+  if (isError) refused += 1;
+  if (isPlan) plans += 1;
+  longest = Math.max(longest, took);
+  if (change) {
+    const how = pick(["cut", "crash", "slow", isError ? "no words" : isPlan ? "comma" : "NaN"]);
+    if (how === "cut") text = text.slice(0, -1);
+    if (how === "crash") text = '{"trap":"unreachable"}';
+    if (how === "slow") took += 2000;
+    if (how === "no words") text = '{"error":""}';
+    if (how === "comma") text = text.replace(/("csv":"[^"]*),/, "$1");
+    if (how === "NaN") text = text.replace(/\d[\d.]*/, "NaN");
+    spoiled += 1;
+  }
+  const fault = faultOf(asked, text, took);
+  if (change && !fault) missed += 1;
+  if (!fault) return;
+  wrong += 1;
+  if (wrong <= 5) console.log(`wrong: ${JSON.stringify(asked.slice(0, 300))}\n  ${fault}: ${text.slice(0, 300)}`);
+}
+for (let i = 0; i < 61200; i += 1) test(request(kinds[i % kinds.length]));
+// Very long requests: 10,000 amounts with one or many changes of sign, and 100,000 letters.
+const long = (every) => many(10000, (_, i) => `${i % every ? "" : "-"}${100 + below(50)}`);
+for (const kind of ["irr", "npv|9", "payback", "payback_discounted|9"]) {
+  for (const every of [10000, 400, 2]) test(`P|${kind}|${long(every).join(" ")}`);
+}
+test(`P|xirr|${long(10000).map((amount, i) => `${amount}@${2000 + i % 7000}-01-01`).join(" ")}`);
+for (const kind of ["number", "cite", "irr", "", "|"]) test(`P|${kind}|${'9"|'.repeat(33334)}`);
+console.log(`${kinds.length} kinds of requests: ${refused} refused with a reason, ${plans} plans as CSV`);
+console.log(`the longest answer took ${longest.toFixed(0)} ms`);
+if (spoil) console.log(`${spoiled} replies changed on purpose, ${spoiled - missed} of them found`);
+console.log(`${cases} cases, ${wrong} wrong`);
+process.exit(wrong ? 1 : 0);

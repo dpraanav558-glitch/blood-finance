@@ -1,9 +1,16 @@
-# workings
+# blood-math
 
-Loans, interest, returns and totals for [Blood](https://github.com/anomalyco/blood). **Every result shows how it was worked out, so you can check it with a calculator.**
+**Math that shows its work**, for the language [Blood](https://github.com/anomalyco/blood). Every result carries the steps that lead to it, so you can check it with a calculator.
+
+| Part | What it does | State |
+|---|---|---|
+| [`finance`](finance) | Loans, interest, returns, depreciation and totals | Ready |
+| `calculus`, `matrices`, `quantum` | Derivatives and integrals with the rule behind each step, matrices step by step, and small quantum circuits | Planned |
+
+Each part is a package of its own. You add only what you need.
 
 ```blood
-let w: workings.Worked = workings.emi(workings.number("10,00,000")?, workings.number("9")?, 12, workings.paise())?
+let w: finance.Worked = finance.emi(finance.number("10,00,000")?, finance.number("9")?, 12, finance.paise())?
 std.sys.Stdio.write_out(w.text(.Indian))?
 ```
 
@@ -63,12 +70,12 @@ total                 240.80  12,000.00  12,240.80
 ## Add it
 
 ```sh
-blood pkg add github:dpraanav558-glitch/workings@v0.1.0 --path workings --name workings
+blood pkg add github:dpraanav558-glitch/blood-math@v0.1.0 --path finance --name finance
 ```
 
-It needs no access to files, network or clock. Its only dependency is Blood's own `decimal`. It was made and tested with Blood 0.0.24. Blood is young and changes often, so a daily run also tries the newest version.
+It needs no access to files, network or clock. Its only dependency is Blood's own `decimal`. It was made with Blood 0.0.24 and also tested with 0.0.25. Blood is young and changes often, so a daily run also tries the newest version.
 
-## What is in it
+## What is in `finance`
 
 | | |
 |---|---|
@@ -109,10 +116,23 @@ It needs no access to files, network or clock. Its only dependency is Blood's ow
 ## How it was checked
 
 - **Published examples:** the Reserve Bank's two loan tables (all 24 rows of one, and three rows of the other), Microsoft's help pages, LibreOffice's test file, ISDA's date pairs and ACCA's payback examples.
-- **A second calculation:** 9,000 random cases are worked out again in [another language](check/compare.mjs), with 60 decimals: payments, plans, rates, growth, present values, straight-line depreciation and sums. For 2,500 lists of amounts the number of rates is counted with Sturm's theorem on whole numbers. No case differs. In 6 cases the library says that it is not certain. This runs with every change.
+- **A second calculation:** 9,000 random cases are worked out again in [another language](check/compare.mjs), with 60 decimals: payments, plans, rates, growth, present values, straight-line depreciation and sums. For 2,500 lists of amounts the number of rates is counted with Sturm's theorem on whole numbers. No case differs. In 7 cases the library says that it is not certain. This runs with every change.
 - **Attacks:** before the first release, testers sent more than 700,000 requests to find wrong numbers, false steps and crashes. What they found is repaired, and most of it has a test now.
+- **All proofs in one place:** [`proof`](proof/README.md) says for every claim how it is proven, and how you can repeat it.
 
 **What was not checked:** Excel itself was not run, only its published examples. The text of the 2006 ISDA definitions was not available, so the day rules follow other libraries and their tests. No bank has compared its own plans with this.
+
+## Speed
+
+The same jobs in four languages, on one GitHub machine (27 December 2026, best of five runs). All of them gave the same results. `finance` also writes down every step, the others only give a number.
+
+| Job | Blood, `finance` | Rust, `rust_decimal` | Python, `decimal` | Python, `numpy-financial` | JavaScript, `decimal.js` |
+|---|---|---|---|---|---|
+| 20,000 payments | 41 ms | 33 ms | 45 ms | 350 ms | 421 ms |
+| 200 plans of 360 months | 11 ms | 9 ms | 55 ms | | 192 ms |
+| 2,000 rates of return | 231 ms | 242 ms | 535 ms | 133 ms | 2,814 ms |
+
+`numpy-financial` counts with ordinary numbers of 16 digits, all others with 28. The programs are in [`speed`](speed), and [anybody can run them again](https://github.com/dpraanav558-glitch/blood-math/actions/workflows/speed.yml).
 
 ## Good to know
 
@@ -125,11 +145,11 @@ It needs no access to files, network or clock. Its only dependency is Blood's ow
 
 ## In the browser
 
-`demo` builds a part of the library into about 260 KB of WebAssembly, and [`demo/workings.js`](demo/workings.js) loads it.
+`demo` builds a part of the library into about 260 KB of WebAssembly, and [`demo/finance.js`](demo/finance.js) loads it.
 
 ```sh
-blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o workings.wasm
-node demo/try.mjs workings.wasm
+blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o finance.wasm
+node demo/try.mjs finance.wasm
 ```
 
 ## Who makes this

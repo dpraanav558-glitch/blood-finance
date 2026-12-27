@@ -1,6 +1,6 @@
-// Runs the browser build in Node: node demo/try.mjs built/workings.wasm
+// Runs the browser build in Node: node demo/try.mjs built/finance.wasm
 import { readFileSync } from "node:fs";
-import { load } from "./workings.js";
+import { load } from "./finance.js";
 
 const run = await load(readFileSync(process.argv[2]));
 const expect = (request, test) => {

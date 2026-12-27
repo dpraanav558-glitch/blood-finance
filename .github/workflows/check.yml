@@ -32,10 +32,19 @@ jobs:
         run: |
           blood run --release example.main > example.txt
           node check/readme.mjs example.txt
+      - name: All proofs, and once more with faults on purpose
+        run: |
+          blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
+          printf '%s\n' published steps rates loans days sums broken | xargs -P 4 -I {} sh -c 'node proof/{}.mjs > {}.txt || touch red'
+          for s in published steps rates loans days sums broken; do echo "== $s"; tail -4 $s.txt; done
+          test ! -e red
+          printf '%s\n' published steps rates loans days sums broken | xargs -P 4 -I {} sh -c 'node proof/{}.mjs --spoil > {}-spoil.txt && touch blind'
+          tail -n 2 ./*-spoil.txt
+          test ! -e blind
       - name: The browser build
         run: |
-          blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o workings.wasm
-          node demo/try.mjs workings.wasm
+          blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o finance.wasm
+          node demo/try.mjs finance.wasm
 
   # Installs the package in a new project, as the README says.
   install:
@@ -48,7 +57,7 @@ jobs:
           version: 0.0.24
       - run: |
           blood new trial && cd trial
-          blood pkg add "github:${{ github.repository }}@${{ github.sha }}" --path workings --name workings
+          blood pkg add "github:${{ github.repository }}@${{ github.sha }}" --path finance --name finance
           blood check
 
   # Blood changes almost every day. This shows when its newest version breaks something here.

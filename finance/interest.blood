@@ -1,5 +1,5 @@
 /// Simple and compound interest, and yearly rates that can be compared.
-namespace workings
+namespace finance
 
 /// Simple interest between two dates.
 ///
@@ -86,7 +86,7 @@ pub fn nominal(percent: decimal.Decimal, times_a_year: u32) -> Worked fails { Tr
     let growth: decimal.Decimal = as_growth(percent)?
     let base: decimal.Decimal = root(growth, times_a_year)?
     // The rate per period is multiplied again, so it needs a digit more for every digit of `times_a_year`.
-    let places: u8 = ("$times_a_year".len() + 14).to_u8()
+    let places: u8 = ("$times_a_year".len() + 16).to_u8()
     put(mut w, "growth in a year", "1 + ${plain(percent)} / 100", growth, plain(growth))
     put(mut w, "growth per period", "${plain(growth)}^(1/$times_a_year)", base, show(base, places))
     let result: decimal.Decimal = cut(mul(sub(base, decimal.Decimal.ONE)?, int(100 * times_a_year.to_i64()))?, 14).normalize()

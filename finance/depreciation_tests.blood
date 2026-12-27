@@ -1,4 +1,4 @@
-namespace workings
+namespace finance
 
 priv fn charges(s: Schedule) -> str {
     let out: str = ""
@@ -50,7 +50,7 @@ test "a schedule that is rounded too coarsely says so" {
     assert quick.lines()[5].contains("this year leads to the residual value") && !quick.lines()[7].contains("this year")
     // The rate of rate_from_life, typed as it is printed, gives the printed charge.
     assert written_down(d("4032675")?, d("252042")?, d("50.000009299041074")?, 4, full_year(), paise())?.steps[0].formula == "4032675 x 50.000009299041074 / 100"
-    assert rate_from_life(d("700000000000")?, int(1), 10)?.steps[1].formula == "0.0000000000014285714285714^(1/10)"
+    assert rate_from_life(d("700000000000")?, int(1), 10)?.steps[1].formula == "0.000000000001428571428571429^(1/10)"
 }
 
 test "the rate that belongs to a life" {

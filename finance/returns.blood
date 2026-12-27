@@ -1,7 +1,7 @@
 /// Returns: present value, rates of return, yearly growth and payback.
 ///
 /// Money that goes out is below 0 and money that comes in is above 0.
-namespace workings
+namespace finance
 
 /// The present value when the first amount is today. All later amounts are one period apart.
 pub fn npv(percent: decimal.Decimal, flows: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } {
@@ -150,13 +150,13 @@ pub fn Rates.found(r: Rates) -> Vec<decimal.Decimal> {
 }
 
 priv fn list_of(percents: [decimal.Decimal]) -> str {
-    // Neighbours that look the same get all their digits.
+    // Neighbours that look the same get more digits.
     let alike: bool = false
     for i in 1..percents.len() { if percent_text(percents[i]) == percent_text(percents[i - 1]) { alike = true } }
     let out: str = ""
     for i in 0..percents.len() {
         if i > 0 { out.push(if i + 1 == percents.len() { " and " } else { ", " }) }
-        out.push(if alike { "${plain(percents[i])}%" } else { percent_text(percents[i]) })
+        out.push(if alike { "${show(percents[i], 12)}%" } else { percent_text(percents[i]) })
     }
     out
 }
@@ -237,7 +237,7 @@ priv fn rates(title: str, all: [Flow], periods: u32, unit: str) -> Rates fails {
         let growth: decimal.Decimal = growth_at(spot.place)?
         let .Some(percent) = quoted(growth, per) else {
             sure = false
-            why = "a rate is so large that 28 digits cannot hold it"
+            why = "a rate is above a million million percent, too large to be worked out"
             continue
         }
         // A rate such as 10% often fits exactly. Then its last digits need no doubt.
@@ -288,7 +288,10 @@ priv fn rates(title: str, all: [Flow], periods: u32, unit: str) -> Rates fails {
 
 /// The rate in percent for `per` periods, or nothing when it is too large to be written.
 priv fn quoted(growth: decimal.Decimal, per: u32) -> Option<decimal.Decimal> {
-    (try { as_percent(raised(growth, per)?)? }).ok()
+    let percent: Option<decimal.Decimal> = (try { as_percent(raised(growth, per)?)? }).ok()
+    // Above a million million percent even the whole digits are not certain any more.
+    if percent is .Some(p) && p.gt(int(1_000_000_000_000)) { return .None }
+    percent
 }
 
 priv fn most_words(changes: u32) -> str {
@@ -312,8 +315,8 @@ priv fn check_words(flows: [Flow], growth_once: decimal.Decimal, per_year: u32) 
         let yearly: decimal.Decimal = (try raised(growth_once, per)).ok().unwrap_or(decimal.Decimal.ZERO)
         if yearly.gt(tiny_growth()) && yearly.lt(int(100_000)) { whole = yearly } else { per = 1 }
     }
-    let places: u8 = 6
-    while places < 26 && flows.len() <= MOST_WRITTEN && !gives_nothing(flows, growth_once, whole, cut(whole, places), per) { places += 2 }
+    let places: u8 = places_for(whole, 6)
+    while places < 28 && flows.len() <= MOST_WRITTEN && !gives_nothing(flows, growth_once, whole, cut(whole, places), per) { places += 1 }
     let growth: str = show(whole, places)
     let out: str = ""
     for i in 0..flows.len() {

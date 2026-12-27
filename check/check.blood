@@ -22,33 +22,33 @@ priv fn joined(xs: [decimal.Decimal]) -> str {
     out
 }
 
-priv fn kind_of(r: workings.Rates) -> str {
+priv fn kind_of(r: finance.Rates) -> str {
     match r.answer { .One(_) => "one", .Several(_) => "several", .NoRate(_) => "none", .Unsure { .. } => "unsure" }
 }
 
-priv fn loans(mut out: str, mut dice: Dice) fails { workings.Trouble } {
+priv fn loans(mut out: str, mut dice: Dice) fails { finance.Trouble } {
     for _ in 0..1500 {
         let loan: decimal.Decimal = cents(100_000 + dice.roll(2_000_000_000))
         let percent: decimal.Decimal = cents(dice.roll(3000))
         let months: u32 = (1 + dice.roll(360)).to_u32()
-        let pays: decimal.Decimal = workings.emi(loan, percent, months, workings.paise())?.value
+        let pays: decimal.Decimal = finance.emi(loan, percent, months, finance.paise())?.value
         out.push("emi|${loan.to_str()}|${percent.to_str()}|$months|${pays.to_str()}\n")
-        let p: workings.Plan = workings.plan(loan, percent, months, pays, workings.paise()) catch { workings.Trouble.NeverPaid { .. } => continue, _ => ? }
+        let p: finance.Plan = finance.plan(loan, percent, months, pays, finance.paise()) catch { finance.Trouble.NeverPaid { .. } => continue, _ => ? }
         let n: u64 = p.rows.len()
         out.push("plan|${loan.to_str()}|${percent.to_str()}|$months|${pays.to_str()}|$n|${p.rows[n - 1].payment.to_str()}|${p.interest.to_str()}\n")
     }
 }
 
-priv fn rates(mut out: str, mut dice: Dice) fails { workings.Trouble } {
+priv fn rates(mut out: str, mut dice: Dice) fails { finance.Trouble } {
     for _ in 0..500 {
         let percent: decimal.Decimal = cents(dice.roll(6000))
         let times: u32 = ([1u32, 2, 4, 12, 52, 365])[dice.roll(6)]
-        out.push("effective|${percent.to_str()}|$times|${workings.effective(percent, times)?.value.to_str()}\n")
-        out.push("nominal|${percent.to_str()}|$times|${workings.nominal(percent, times)?.value.to_str()}\n")
+        out.push("effective|${percent.to_str()}|$times|${finance.effective(percent, times)?.value.to_str()}\n")
+        out.push("nominal|${percent.to_str()}|$times|${finance.nominal(percent, times)?.value.to_str()}\n")
         let begin: decimal.Decimal = cents(100 + dice.roll(1_000_000))
         let end: decimal.Decimal = cents(100 + dice.roll(1_000_000))
         let years: u32 = (1 + dice.roll(40)).to_u32()
-        out.push("cagr|${begin.to_str()}|${end.to_str()}|$years|${workings.cagr(begin, end, years)?.value.to_str()}\n")
+        out.push("cagr|${begin.to_str()}|${end.to_str()}|$years|${finance.cagr(begin, end, years)?.value.to_str()}\n")
     }
 }
 
@@ -58,41 +58,41 @@ priv fn flows(mut dice: Dice, most: u64, size: u64) -> Vec<decimal.Decimal> {
     out
 }
 
-priv fn returns(mut out: str, mut dice: Dice) fails { workings.Trouble } {
+priv fn returns(mut out: str, mut dice: Dice) fails { finance.Trouble } {
     for k in 0..2500 {
         // Small numbers bring double rates and exact ones, large numbers bring everything else.
         let size: u64 = ([3u64, 10, 100, 100_000])[dice.roll(4)]
         let list: Vec<decimal.Decimal> = flows(mut dice, 9, size)
-        let r: workings.Rates = workings.irr(list)?
+        let r: finance.Rates = finance.irr(list)?
         out.push("irr|${joined(list)}|${kind_of(r)}|${joined(r.found())}\n")
         if k % 5 == 0 {
             let percent: decimal.Decimal = cents(dice.roll(4000))
-            out.push("npv|${percent.to_str()}|${joined(list)}|${workings.npv(percent, list, workings.unrounded())?.value.to_str()}\n")
+            out.push("npv|${percent.to_str()}|${joined(list)}|${finance.npv(percent, list, finance.unrounded())?.value.to_str()}\n")
         }
     }
     let base: i64 = 19_723
     for _ in 0..200 {
         // Money out first and then money in: one change of sign, so one rate.
-        let list: Vec<workings.Dated> = []
+        let list: Vec<finance.Dated> = []
         let text: str = ""
         let when: i64 = 0
         let n: u64 = 2 + dice.roll(8)
         for i in 0..n {
             let amount: i64 = if i == 0 { -1000 - dice.roll(9000).to_i64() } else { 1 + dice.roll(4000).to_i64() }
-            list.push(workings.Dated { on: std.time.civil_from_days(base + when), amount: decimal.Decimal.from_i64(amount) })
+            list.push(finance.Dated { on: std.time.civil_from_days(base + when), amount: decimal.Decimal.from_i64(amount) })
             if i > 0 { text.push(" ") }
             text.push("$amount@$when")
             when += 1 + dice.roll(400).to_i64()
         }
-        let r: workings.Rates = workings.xirr(list)?
+        let r: finance.Rates = finance.xirr(list)?
         out.push("xirr|$text|${kind_of(r)}|${joined(r.found())}\n")
     }
 }
 
 /// Statements with money going in and out on any day, and a value at the end. They change their sign many times.
-priv fn statements(mut out: str, mut dice: Dice) fails { workings.Trouble } {
+priv fn statements(mut out: str, mut dice: Dice) fails { finance.Trouble } {
     for _ in 0..300 {
-        let list: Vec<workings.Dated> = []
+        let list: Vec<finance.Dated> = []
         let text: str = ""
         let when: i64 = 0
         let n: u64 = 3 + dice.roll(12)
@@ -100,21 +100,21 @@ priv fn statements(mut out: str, mut dice: Dice) fails { workings.Trouble } {
             let amount: i64 = if i == 0 { -1 - dice.roll(5000).to_i64() } else { dice.roll(10_001).to_i64() - 5000 }
             if i > 0 { text.push(" ") }
             text.push("$amount@$when")
-            list.push(workings.Dated { on: std.time.civil_from_days(19_723 + when), amount: decimal.Decimal.from_i64(amount) })
+            list.push(finance.Dated { on: std.time.civil_from_days(19_723 + when), amount: decimal.Decimal.from_i64(amount) })
             when += 1 + dice.roll(250).to_i64()
         }
-        let r: workings.Rates = workings.xirr(list)?
+        let r: finance.Rates = finance.xirr(list)?
         out.push("statement|$text|${kind_of(r)}|${joined(r.found())}\n")
     }
 }
 
-priv fn others(mut out: str, mut dice: Dice) fails { workings.Trouble } {
+priv fn others(mut out: str, mut dice: Dice) fails { finance.Trouble } {
     for _ in 0..500 {
         let residual: decimal.Decimal = cents(dice.roll(100_000))
         let cost: decimal.Decimal = cents(100_001 + dice.roll(90_000_000))
         let life: u32 = (1 + dice.roll(30)).to_u32()
         let days: u32 = (1 + dice.roll(365)).to_u32()
-        let s: workings.Schedule = workings.straight_line(cost, residual, life, workings.FirstYear { days, year_days: 365 }, workings.paise())?
+        let s: finance.Schedule = finance.straight_line(cost, residual, life, finance.FirstYear { days, year_days: 365 }, finance.paise())?
         let charges: Vec<decimal.Decimal> = []
         for r in s.rows { charges.push(r.charge) }
         out.push("straight|${cost.to_str()}|${residual.to_str()}|$life|$days|${joined(charges)}\n")
@@ -123,13 +123,13 @@ priv fn others(mut out: str, mut dice: Dice) fails { workings.Trouble } {
         let sum: decimal.Decimal = decimal.Decimal.sum(parts) catch { std.Overflow {} => decimal.Decimal.ZERO }
         let total: decimal.Decimal = sum.saturating_add(decimal.Decimal.from_i64(dice.roll(13).to_i64() - 6))
         let unit: decimal.Decimal = decimal.Decimal.from_u64(dice.roll(3))
-        let verdict: str = match workings.adds_up(parts, total, unit)?.verdict { .AddsUp => "adds", .OnlyRounding => "rounding", .DoesNotAdd => "wrong" }
+        let verdict: str = match finance.adds_up(parts, total, unit)?.verdict { .AddsUp => "adds", .OnlyRounding => "rounding", .DoesNotAdd => "wrong" }
         out.push("sum|${joined(parts)}|${total.to_str()}|${unit.to_str()}|$verdict\n")
     }
 }
 
 /// All cases as text, one in each line.
-pub fn cases(seed: u64) -> str fails { workings.Trouble } {
+pub fn cases(seed: u64) -> str fails { finance.Trouble } {
     let out: str = ""
     let dice: Dice = Dice { state: seed }
     loans(mut out, mut dice)?

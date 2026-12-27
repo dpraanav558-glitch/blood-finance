@@ -1,5 +1,5 @@
 /// Arithmetic with one kind of failure, powers and roots, and numbers as text.
-namespace workings
+namespace finance
 
 priv fn int(n: i64) -> decimal.Decimal { decimal.Decimal.from_i64(n) }
 
@@ -136,13 +136,16 @@ priv fn as_growth(percent: decimal.Decimal) -> decimal.Decimal fails { Trouble }
 /// `x` with this many places at most, and without zeros at the end.
 priv fn show(x: decimal.Decimal, places: u8) -> str { cut(x, places).normalize().to_str() }
 
-/// `x` with fourteen digits that count: 0.00011182029123456 and not 0.000112. So a formula with it gives the same again.
-priv fn telling(x: decimal.Decimal) -> str {
-    let places: u8 = 14
+/// How many places show this many digits that count. A small number begins with zeros, and those do not count.
+priv fn places_for(x: decimal.Decimal, digits: u8) -> u8 {
+    let places: u8 = digits
     let size: decimal.Decimal = x.abs()
-    while places < 28 && !size.is_zero() && size.lt(decimal.Decimal.from_i64_scale(1, places - 13) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO }) { places += 1 }
-    show(x, places)
+    while places < 28 && !size.is_zero() && size.lt(decimal.Decimal.from_i64_scale(1, places - digits + 1) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO }) { places += 1 }
+    places
 }
+
+/// `x` with sixteen digits that count: 0.0001118202912345678 and not 0.000112. So a formula with it gives the same again.
+priv fn telling(x: decimal.Decimal) -> str { show(x, places_for(x, 16)) }
 
 /// `x` with this many places, or with more when it would look like 0 otherwise.
 priv fn never_0(x: decimal.Decimal, places: u8) -> str { if cut(x, places).is_zero() { telling(x) } else { show(x, places) } }
