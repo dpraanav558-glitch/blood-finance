@@ -1,0 +1,306 @@
+/// What every result looks like: a value, and the steps that lead to it.
+///
+/// Three rules hold everywhere in this package:
+/// - Every rate is in percent, going in and coming out: `9` means 9%. Only inside the steps a rate per month or per
+///   period is a plain number such as `0.0075`, because the formula needs it that way.
+/// - Money is rounded only where the caller says so, with a `Rounded`.
+/// - A failure has a name and a reason. There is no 0, no infinity and no "not a number" in its place.
+namespace workings
+
+/// Why there is no result.
+pub enum Trouble {
+    /// A number needs more than the 28 digits that a `Decimal` holds.
+    TooLarge
+    DividedByZero
+    /// An input that has no meaning here.
+    Input { why: str }
+    /// The payment is not more than the interest, so the loan would never get smaller.
+    NeverPaid { interest: decimal.Decimal, payment: decimal.Decimal }
+}
+
+/// The trouble in a sentence.
+pub fn Trouble.words(t: Trouble) -> str {
+    match t {
+        .TooLarge => "a number needs more than 28 digits",
+        .DividedByZero => "a division by zero",
+        .Input(why) => why.clone(),
+        .NeverPaid { interest, payment } => "a payment of ${plain(payment)} is not more than the interest of ${plain(interest)}, so the loan would never get smaller",
+    }
+}
+
+/// One line of the workings.
+pub struct Step {
+    /// What this line gives. These names do not change between versions, so a program can look for them. A result can
+    /// have several lines with one name, such as `rate`, and some names are data, such as `year 3`.
+    pub name: str
+    /// The formula with the numbers put in.
+    pub formula: str
+    /// The value as it is printed.
+    pub shown: str
+    /// The value with all its digits.
+    pub value: decimal.Decimal
+    /// Anything a reader should know, or nothing.
+    pub note: str
+}
+
+/// Where an input comes from, such as a page of a contract.
+pub struct Source {
+    pub what: str
+    pub origin: str
+}
+
+/// A result with its workings.
+pub struct Worked {
+    pub title: str
+    pub value: decimal.Decimal
+    pub steps: Vec<Step>
+    /// Empty until the caller says where the inputs come from, with `cite`.
+    pub sources: Vec<Source>
+}
+
+/// Notes where an input comes from: `w.cite("rate", "sanction letter, page 2")`. The text and the JSON show it.
+pub fn Worked.cite(mut w: Worked, what: str, origin: str) {
+    w.sources.push(Source { what: what.clone(), origin: origin.clone() })
+}
+
+/// How money is rounded.
+@derive(Copy)
+pub struct Rounded {
+    pub places: u8
+    pub how: decimal.Rounding
+}
+
+/// To two places. Half a paisa goes up, as banks do it.
+pub fn paise() -> Rounded { Rounded { places: 2, how: .HalfAwayFromZero } }
+
+/// To two places, half up. The same as `paise`.
+pub fn cents() -> Rounded { paise() }
+
+/// To whole numbers, half up: 50 paise and more go up to the next rupee.
+pub fn whole() -> Rounded { Rounded { places: 0, how: .HalfAwayFromZero } }
+
+/// To whole numbers, always up.
+pub fn whole_up() -> Rounded { Rounded { places: 0, how: .AwayFromZero } }
+
+/// No rounding that anybody could see: fifteen places. Parts still add up to the last digit.
+pub fn unrounded() -> Rounded { Rounded { places: 15, how: .HalfEven } }
+
+/// The rounding in words.
+pub fn Rounded.words(r: Rounded) -> str {
+    let how: str = match r.how {
+        .HalfEven => "half to even",
+        .HalfAwayFromZero => "half up",
+        .HalfTowardZero => "half down",
+        .TowardZero => "cut off",
+        .AwayFromZero => "always up",
+        .Ceiling => "up to the higher number",
+        .Floor => "down to the lower number",
+    }
+    if r.places == 0 { return "to whole numbers, $how" }
+    "to ${count_of(r.places.to_u64(), "place")}, $how"
+}
+
+/// How large numbers are grouped in the text.
+@derive(Copy)
+pub enum Style {
+    /// 1000000
+    Plain
+    /// 10,00,000
+    Indian
+    /// 1,000,000
+    Western
+}
+
+/// The workings as text, one line for each step.
+pub fn Worked.text(w: Worked, style: Style) -> str {
+    let out: str = steps_text(w.title, w.steps, style)
+    if w.sources.len() > 0 { out.push("\n") }
+    for s in w.sources { out.push("  ${s.what}: ${s.origin}\n") }
+    out
+}
+
+/// The workings as JSON. Numbers are strings there, because many programs would cut long numbers short.
+pub fn Worked.json(w: Worked) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, w.title)
+    out.push_str(",\"value\":")
+    quote(mut out, w.value.to_str())
+    out.push_str(",\"steps\":")
+    push_steps(mut out, w.steps)
+    out.push_str(",\"sources\":[")
+    for i in 0..w.sources.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"what\":")
+        quote(mut out, w.sources[i].what)
+        out.push_str(",\"origin\":")
+        quote(mut out, w.sources[i].origin)
+        out.push_str("}")
+    }
+    out.push_str("]}")
+    finished(out)
+}
+
+/// The step with this name, or nothing.
+pub fn Worked.find(w: Worked, name: str) -> Option<Step> {
+    for s in w.steps {
+        if s.name == name { return .Some(s.clone()) }
+    }
+    .None
+}
+
+// Building the workings ---------------------------------------------------------------------------------------------
+
+priv fn start(title: str) -> Worked {
+    Worked { title: title.clone(), value: decimal.Decimal.ZERO, steps: [], sources: [] }
+}
+
+/// Adds a line and makes its value the result so far.
+priv fn put(mut w: Worked, name: str, formula: str, value: decimal.Decimal, shown: str) {
+    w.value = value
+    w.steps.push(Step { name: name.clone(), formula: formula.clone(), shown: shown.clone(), value, note: "" })
+}
+
+priv fn step_of(name: str, formula: str, value: decimal.Decimal, shown: str, note: str) -> Step {
+    Step { name: name.clone(), formula: formula.clone(), shown: shown.clone(), value, note: note.clone() }
+}
+
+/// Puts a remark under the last line.
+priv fn remark(mut w: Worked, note: str) {
+    let n: u64 = w.steps.len()
+    if n == 0 { return }
+    let old: str = w.steps[n - 1].note.clone()
+    w.steps[n - 1].note = if old.len() == 0 { note.clone() } else { "$old; $note" }
+}
+
+/// Adds the line with the rounded result.
+priv fn put_rounded(mut w: Worked, rounded: decimal.Decimal, round: Rounded) {
+    let words: str = round.words()
+    // Up and away from 0 are the same only above 0. The number before the rounding decides, because -0.4 becomes 0.
+    if w.value.is_negative() { words = words.replace("half up", "half away from 0").replace("always up", "always away from 0").replace("half down", "half towards 0") }
+    put(mut w, "rounded", words, rounded, money(rounded, round))
+}
+
+/// Money as it is printed: with all its places when they are few, and without zeros at the end when they are many.
+priv fn money(x: decimal.Decimal, round: Rounded) -> str { if round.places > 4 { plain(x) } else { x.to_str() } }
+
+/// How many places a result needs before it is rounded, so that a reader sees why it was rounded this way. Two more than
+/// after it are enough most of the time. But 45564.15499995 must not stand there as 45564.155 with 45564.15 below it.
+priv fn telling_places(exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> u8 {
+    let places: u8 = if round.places > 13 { 15 } else { round.places + 2 }
+    while places < 28 {
+        let again: decimal.Decimal = (try round_to(cut(exact, places), round)).ok().unwrap_or(exact)
+        if same(again, rounded) { break }
+        places += 1
+    }
+    places
+}
+
+/// The formula of this step is a name from the caller. Its numbers can be years, so they are never grouped.
+priv const NAMED: str = "stated total"
+
+/// How many letters a text has. In UTF-8 a letter can take several bytes.
+priv fn width_of(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}
+
+/// `all 12 together`, or `the only one`.
+priv fn all_of(n: u64) -> str { if n == 1 { "the only one" } else { "all $n together" } }
+
+/// `once a year`, `12 times a year`.
+priv fn times_of(n: u32) -> str { if n == 1 { "once a year" } else { "$n times a year" } }
+
+/// `1 day`, `2 days`.
+priv fn count_of(n: u64, word: str) -> str { if n == 1 { "1 $word" } else { "$n ${word}s" } }
+
+// Printing ----------------------------------------------------------------------------------------------------------
+
+/// A formula longer than this gets its value on the next line.
+priv const LONGEST: u64 = 80
+/// More lines than this are cut in the middle.
+priv const MOST_LINES: u64 = 40
+
+priv fn push_blank(mut out: str, count: u64) {
+    for _ in 0..count { out.push(" ") }
+}
+
+priv fn push_left(mut out: str, text: str, width: u64) {
+    out.push(text)
+    let wide: u64 = width_of(text)
+    if wide < width { push_blank(mut out, width - wide) }
+}
+
+priv fn push_right(mut out: str, text: str, width: u64) {
+    let wide: u64 = width_of(text)
+    if wide < width { push_blank(mut out, width - wide) }
+    out.push(text)
+}
+
+priv fn formula_text(s: Step, style: Style) -> str { if s.name == NAMED { s.formula.clone() } else { group_text(s.formula, style) } }
+
+priv fn steps_text(title: str, steps: [Step], style: Style) -> str {
+    let names: u64 = 0
+    let formulas: u64 = 0
+    for s in steps {
+        names = std.num.max(names, width_of(s.name))
+        let long: u64 = width_of(formula_text(s, style))
+        if long <= LONGEST { formulas = std.num.max(formulas, long) }
+    }
+    let out: str = group_text(title, style)
+    out.push("\n\n")
+    let n: u64 = steps.len()
+    for i in 0..n {
+        if n > MOST_LINES && i >= MOST_LINES / 2 && i < n - MOST_LINES / 4 {
+            if i == MOST_LINES / 2 { out.push("  ... ${n - MOST_LINES / 2 - MOST_LINES / 4} more steps ...\n") }
+            continue
+        }
+        let formula: str = formula_text(steps[i], style)
+        out.push("  ")
+        push_left(mut out, steps[i].name, names)
+        out.push("   ")
+        if width_of(formula) > formulas {
+            out.push(formula)
+            out.push("\n")
+            push_blank(mut out, names + formulas + 5)
+        } else {
+            push_left(mut out, formula, formulas)
+        }
+        out.push(" = ")
+        out.push(group_text(steps[i].shown, style))
+        out.push("\n")
+        if steps[i].note.len() > 0 {
+            push_blank(mut out, names + 5)
+            out.push(group_text(steps[i].note, style))
+            out.push("\n")
+        }
+    }
+    out
+}
+
+priv fn quote(mut out: std.bytes.Bytes, text: str) {
+    std.json.push_str_with(mut out, text, .{})
+}
+
+priv fn push_steps(mut out: std.bytes.Bytes, steps: [Step]) {
+    out.push_str("[")
+    for i in 0..steps.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, steps[i].name)
+        out.push_str(",\"formula\":")
+        quote(mut out, steps[i].formula)
+        out.push_str(",\"shown\":")
+        quote(mut out, steps[i].shown)
+        out.push_str(",\"value\":")
+        quote(mut out, steps[i].value.to_str())
+        out.push_str(",\"note\":")
+        quote(mut out, steps[i].note)
+        out.push_str("}")
+    }
+    out.push_str("]")
+}
+
+/// Everything that is written here is text already, so nothing is ever replaced.
+priv fn finished(out: std.bytes.Bytes) -> str { std.text.from_utf8_lossy(out) }

@@ -1,0 +1,266 @@
+/// Arithmetic with one kind of failure, powers and roots, and numbers as text.
+namespace workings
+
+priv fn int(n: i64) -> decimal.Decimal { decimal.Decimal.from_i64(n) }
+
+priv fn add(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    try { a.checked_add(b)? } catch { std.Overflow {} => fail Trouble.TooLarge }
+}
+
+priv fn sub(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    try { a.checked_sub(b)? } catch { std.Overflow {} => fail Trouble.TooLarge }
+}
+
+priv fn mul(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    try { a.checked_mul(b)? } catch { std.Overflow {} => fail Trouble.TooLarge }
+}
+
+priv fn div(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    try { a.checked_div(b)? } catch {
+        std.Overflow {} => fail Trouble.TooLarge,
+        std.DivByZero {} => fail Trouble.DividedByZero,
+    }
+}
+
+/// A division that is rounded once, straight to the places that the caller wants.
+priv fn div_to(a: decimal.Decimal, b: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    try { a.div_rounded(b, round.places, round.how)? } catch {
+        std.Overflow {} => fail Trouble.TooLarge,
+        std.DivByZero {} => fail Trouble.DividedByZero,
+        decimal.InvalidScale { .. } => fail Trouble.Input("a number can have 28 places at most"),
+    }
+}
+
+/// `x` with exactly the places that the caller wants.
+priv fn round_to(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    try { x.rescale(round.places, round.how)? } catch {
+        std.Overflow {} => fail Trouble.TooLarge,
+        decimal.InvalidScale { .. } => fail Trouble.Input("a number can have 28 places at most"),
+    }
+}
+
+/// Rounds a result that has been through divisions and powers. Its last digits are noise: 12080 can arrive as
+/// 12080.0000000000000000000001, and "always up" must not make 12081 of that. So the noise goes first.
+priv fn settle(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let whole: u64 = x.abs().trunc().normalize().to_str().len()
+    let places: u64 = round.places.to_u64()
+    // 21 digits are safe from noise after any loan or rate that people use. Very large results need more of them.
+    if whole + places + 2 <= 21 { return round_to(cut(x, (21 - whole).to_u8()), round)? }
+    if whole + places + 1 <= 24 { return round_to(cut(x, (24 - whole).to_u8()), round)? }
+    round_to(x, round)?
+}
+
+/// A result without the noise of its last digits, for the line above the rounding: 105.165 and not 105.16499999999999.
+priv fn tidy(x: decimal.Decimal) -> decimal.Decimal {
+    let whole: u64 = x.abs().trunc().normalize().to_str().len()
+    if whole <= 21 { cut(x, (21 - whole).to_u8()).normalize() } else { x }
+}
+
+/// `x` with this many places at most.
+priv fn cut(x: decimal.Decimal, places: u8) -> decimal.Decimal {
+    try { x.round_dp_with(places, .HalfAwayFromZero)? } catch { std.Overflow {} => x }
+}
+
+priv fn same(a: decimal.Decimal, b: decimal.Decimal) -> bool { a.cmp(b) is .Equal }
+
+priv fn sum_of(xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    try { decimal.Decimal.sum(xs)? } catch { std.Overflow {} => fail Trouble.TooLarge }
+}
+
+/// `base` to a whole power. Each product keeps up to 28 digits, and never more than 28 places. So a result close to 0 has
+/// only a few digits left; take the power of `1 / base` for those. A result that has no digit left at all is an error.
+pub fn power(base: decimal.Decimal, times: u32) -> decimal.Decimal fails { Trouble } {
+    let result: decimal.Decimal = raised(base, times)?
+    if result.is_zero() && !base.is_zero() { fail Trouble.TooLarge }
+    result
+}
+
+/// The same for sums inside this package, where a power that shrinks to 0 is just what is wanted.
+priv fn raised(base: decimal.Decimal, times: u32) -> decimal.Decimal fails { Trouble } {
+    let result: decimal.Decimal = decimal.Decimal.ONE
+    let square: decimal.Decimal = base
+    let left: u32 = times
+    while left > 0 {
+        if left & 1 == 1 { result = mul(result, square)? }
+        left = left >> 1
+        if left > 0 { square = mul(square, square)? }
+    }
+    result
+}
+
+/// The root of `x`: the number that gives `x` when it is multiplied `degree` times with itself.
+/// It is found by halving, which always ends and never jumps.
+pub fn root(x: decimal.Decimal, degree: u32) -> decimal.Decimal fails { Trouble } {
+    if degree == 0 { fail Trouble.Input("a root needs a degree of at least 1") }
+    if x.is_negative() { fail Trouble.Input("a number below 0 has no root here") }
+    if x.is_zero() || degree == 1 { return x }
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    // Small numbers have few digits left in a Decimal, so their root is taken upside down.
+    if x.lt(one) { return div(one, root(div(one, x)?, degree)?)? }
+    // (1 + t)^n is at least 1 + n t, so the root is at most 1 + (x - 1) / n.
+    let low: decimal.Decimal = one
+    let high: decimal.Decimal = add(add(one, div(sub(x, one)?, int(degree.to_i64()))?)?, tiny())?
+    loop {
+        let middle: decimal.Decimal = div(add(low, high)?, decimal.Decimal.TWO)?
+        if !middle.gt(low) || !middle.lt(high) { break }
+        if is_above(middle, degree, x) { high = middle } else { low = middle }
+    }
+    low
+}
+
+/// The smallest step of a Decimal below 8.
+priv fn tiny() -> decimal.Decimal { decimal.Decimal.from_i64_scale(1, 28) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO } }
+
+priv fn is_above(base: decimal.Decimal, times: u32, x: decimal.Decimal) -> bool {
+    // What does not fit into 28 digits is larger than anything that does.
+    match (try raised(base, times)).ok() {
+        .Some(result) => result.gt(x),
+        .None => true,
+    }
+}
+
+/// A growth factor as a rate: 1.09 is 9 percent. Fifteen places are kept; the digits after them are noise.
+priv fn as_percent(growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    cut(mul(sub(growth, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?, 15).normalize()
+}
+
+/// A rate as a growth factor: 9 percent is 1.09.
+priv fn as_growth(percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let growth: decimal.Decimal = add(decimal.Decimal.ONE, div(percent, decimal.Decimal.ONE_HUNDRED)?)?
+    if !growth.is_positive() { fail Trouble.Input("a rate must be above -100%") }
+    growth
+}
+
+// Numbers as text ---------------------------------------------------------------------------------------------------
+
+/// `x` with this many places at most, and without zeros at the end.
+priv fn show(x: decimal.Decimal, places: u8) -> str { cut(x, places).normalize().to_str() }
+
+/// `x` with fourteen digits that count: 0.00011182029123456 and not 0.000112. So a formula with it gives the same again.
+priv fn telling(x: decimal.Decimal) -> str {
+    let places: u8 = 14
+    let size: decimal.Decimal = x.abs()
+    while places < 28 && !size.is_zero() && size.lt(decimal.Decimal.from_i64_scale(1, places - 13) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO }) { places += 1 }
+    show(x, places)
+}
+
+/// `x` with this many places, or with more when it would look like 0 otherwise.
+priv fn never_0(x: decimal.Decimal, places: u8) -> str { if cut(x, places).is_zero() { telling(x) } else { show(x, places) } }
+
+/// `x` with all its digits.
+priv fn plain(x: decimal.Decimal) -> str { x.normalize().to_str() }
+
+/// `x` with exactly this many places.
+priv fn fixed(x: decimal.Decimal, places: u8) -> str {
+    match (try round_to(x, Rounded { places, how: .HalfAwayFromZero })).ok() {
+        .Some(rounded) => rounded.to_str(),
+        .None => x.to_str(),
+    }
+}
+
+/// `x` as text with grouped digits: 1234567.89 is 12,34,567.89 in India and 1,234,567.89 elsewhere.
+pub fn grouped(x: decimal.Decimal, style: Style) -> str { group_text(x.to_str(), style) }
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Groups every whole number in a text. Digits after a point stay as they are, and so do dates such as 2026-04-01 and
+/// exponents such as ^1200 and ^(1/1200).
+priv fn group_text(text: str, style: Style) -> str {
+    if style is .Plain { return text.clone() }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len() + 8)
+    let n: u64 = text.len()
+    let i: u64 = 0
+    let in_power: bool = false
+    while i < n {
+        let c: u8 = text.byte(i)
+        if !is_digit(c) {
+            if c == '^' { in_power = true } else if c == ' ' || c == ')' { in_power = false }
+            out.push_byte(c)
+            i += 1
+            continue
+        }
+        let end: u64 = i
+        while end < n && is_digit(text.byte(end)) { end += 1 }
+        let after_point: bool = i > 0 && text.byte(i - 1) == '.'
+        let in_a_date: bool = end + 1 < n && text.byte(end) == '-' && is_digit(text.byte(end + 1))
+        let long: u64 = end - i
+        for k in 0..long {
+            // How many digits still follow this one, itself included.
+            let left: u64 = long - k
+            if k > 0 && !after_point && !in_a_date && !in_power && starts_group(left, style) { out.push_byte(',') }
+            out.push_byte(text.byte(i + k))
+        }
+        i = end
+    }
+    finished(out)
+}
+
+priv fn starts_group(left: u64, style: Style) -> bool {
+    match style {
+        .Plain => false,
+        .Western => left % 3 == 0,
+        .Indian => left == 3 || (left > 3 && (left - 3) % 2 == 0),
+    }
+}
+
+/// Reads a number as people write it: `87451.48`, `10,00,000`, `1,000,000` or `-12.5`.
+/// Wrong groups such as `1,0000` are refused, because a digit may be missing there. More digits than 28 are refused too,
+/// and never cut in silence.
+pub fn number(text: str) -> decimal.Decimal fails { Trouble } {
+    let clean: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len())
+    let n: u64 = text.len()
+    let i: u64 = 0
+    if n > 0 && text.byte(0) == '-' {
+        clean.push_byte('-')
+        i = 1
+    }
+    let groups: Vec<u64> = []
+    let long: u64 = 0
+    while i < n && text.byte(i) != '.' {
+        let c: u8 = text.byte(i)
+        if c == ',' {
+            groups.push(long)
+            long = 0
+        } else if is_digit(c) {
+            clean.push_byte(c)
+            long += 1
+        } else {
+            fail not_a_number(text)
+        }
+        i += 1
+    }
+    groups.push(long)
+    // Nobody groups a number that begins with 0. 0,500 is a decimal comma or a mistake, and not 500.
+    let first: u64 = if text.starts_with("-") { 1 } else { 0 }
+    if !groups_fit(groups) || (groups.len() > 1 && text.byte(first) == '0') { fail not_a_number(text) }
+    if i < n {
+        if i + 1 == n { fail not_a_number(text) }
+        clean.push_byte('.')
+        for k in i + 1..n {
+            if !is_digit(text.byte(k)) { fail not_a_number(text) }
+            clean.push_byte(text.byte(k))
+        }
+    }
+    let read: decimal.Decimal = decimal.Decimal.parse(finished(clean)) catch {
+        std.Malformed { .. } => fail not_a_number(text),
+        std.Overflow {} => fail Trouble.TooLarge,
+    }
+    if i < n && read.scale().to_u64() < n - i - 1 { fail Trouble.TooLarge }
+    read
+}
+
+priv fn not_a_number(text: str) -> Trouble { Trouble.Input("\"$text\" is not a number that I can read") }
+
+/// One group is a number without commas. With commas the last group has 3 digits, and the others all have 2 or all have 3.
+priv fn groups_fit(groups: [u64]) -> bool {
+    let n: u64 = groups.len()
+    if n == 1 { return groups[0] > 0 }
+    if groups[n - 1] != 3 { return false }
+    let indian: bool = groups[0] >= 1 && groups[0] <= 2
+    let western: bool = groups[0] >= 1 && groups[0] <= 3
+    for k in 1..n - 1 {
+        if groups[k] != 2 { indian = false }
+        if groups[k] != 3 { western = false }
+    }
+    indian || western
+}

@@ -1,0 +1,39 @@
+// Small helpers for the tests.
+
+namespace workings
+
+priv fn d(text: str) -> decimal.Decimal fails { Trouble } { number(text)? }
+
+priv fn list(text: str) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for word in text.split(" ") { out.push(number(word)?) }
+    out
+}
+
+/// Is `x` this number, when it is rounded to the places that are written there?
+priv fn is_about(x: decimal.Decimal, text: str) -> bool fails { Trouble } {
+    let wanted: decimal.Decimal = number(text)?
+    let places: u8 = wanted.scale()
+    if same(cut(x, places), wanted) { return true }
+    // The table may cut a number off where this library rounds it.
+    x.saturating_sub(wanted).abs().lt(decimal.Decimal.from_i64_scale(1, places) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO })
+}
+
+/// The reason in words when there is no result, or "" when there is one.
+priv fn reason(r: Result<decimal.Decimal, Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}
+
+priv fn day(text: str) -> std.time.Date fails { std.Malformed } { std.time.parse_date(text)? }
+
+/// Amounts on dates: `2024-01-01 -1000 2024-07-01 600`.
+priv fn dated(text: str) -> Vec<Dated> fails { Trouble, std.Malformed } {
+    let words: Vec<str> = text.split(" ")
+    let out: Vec<Dated> = []
+    let i: u64 = 0
+    while i + 1 < words.len() {
+        out.push(Dated { on: std.time.parse_date(words[i])?, amount: number(words[i + 1])? })
+        i += 2
+    }
+    out
+}
