@@ -73,7 +73,7 @@ The same jobs in four languages, on one GitHub machine (27 December 2026, best o
 
 - Numbers have 28 digits. Sums and products of money are exact as long as they fit. Divisions, powers, roots and rates keep up to 28 digits on the way, and what lies behind their 21st digit counts as noise before the money is rounded.
 - Two rates that lie closer together than about 0.00000001% cannot be told apart. Then the answer is "not certain".
-- Loans have monthly payments. Other periods and broken first months come with 0.2.
+- `emi` and `plan` have monthly payments. For other periods, real dates and broken first months use `payment` and `plan_dates`, see [loans and bonds](loans-and-bonds.md).
 - Your bank may round in another way. Try `whole()` and `whole_up()` if your plan differs by a rupee.
 - [finmath](https://github.com/ZhijieGears/finmath) for Rust had the idea of results with steps too, and it covers more ground.
 - This is a calculator and not advice. Check what matters before you rely on it.

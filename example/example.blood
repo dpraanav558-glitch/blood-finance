@@ -70,6 +70,75 @@ priv fn others(mut out: str) fails { finance.Trouble, std.Malformed } {
     out.push(finance.adds_up(list("1250 3400 980")?, n("4650")?, n("0")?)?.text(.Indian))
 }
 
+/// What came with version 0.2: other periods, real dates, late fees, bonds, leases and other currencies.
+priv fn loans_and_bonds(mut out: str) fails { finance.Trouble, std.Malformed } {
+    let loan: decimal.Decimal = finance.number("10,00,000")?
+    let nine: decimal.Decimal = finance.number("9")?
+    let none: decimal.Decimal = finance.number("0")?
+
+    // 1. A payment every quarter, at the beginning, with a balloon.
+    out.push(finance.payment(loan, nine, .Quarter, 8, .Beginning, finance.number("2,00,000")?, finance.paise())?.text(.Indian))
+    out.push("\n")
+
+    // 2. A plan with real dates, a broken first period and an early payment.
+    let terms: finance.Terms = finance.Terms {
+        paid_out: std.time.parse_date("2026-01-12")?,
+        first_due: std.time.parse_date("2026-02-28")?,
+        every: .Month,
+        day: .LastDay,
+        interest: .Days,
+        rule: .Actual365,
+        extra_days: .PaidApart,
+        ends: .AfterPayments(6),
+    }
+    let pays: decimal.Decimal = finance.payment(loan, nine, .Month, 6, .End, none, finance.paise())?.value
+    let early: finance.Dated = finance.Dated { on: std.time.parse_date("2026-04-15")?, amount: finance.number("1,00,000")? }
+    let plan: finance.DuePlan = finance.plan_dates_early(loan, nine, pays, terms, early, finance.paise())?
+    out.push(plan.text(.Indian, 2, 0))
+    out.push("\n")
+    out.push(plan.worked.text(.Indian))
+    out.push("\n")
+    out.push(finance.close_on(finance.number("6,68,000")?, nine, std.time.parse_date("2026-03-31")?, std.time.parse_date("2026-04-15")?, .Actual365, finance.paise())?.text(.Indian))
+    out.push("\n")
+
+    // 3. A late payment.
+    let agreed: finance.LateTerms = finance.LateTerms { percent: finance.number("8")?, least: .None, most: .None, tax_percent: none }
+    let late: finance.LateCharge = finance.late_charge(finance.number("10,000")?, finance.number("20")?, std.time.parse_date("2026-06-01")?, std.time.parse_date("2026-07-01")?, agreed, .Actual365, finance.paise())?
+    out.push(late.text(.Indian))
+    out.push("\n")
+
+    // 4. A government bond, and a bill.
+    let bond: finance.Bond = finance.indian_government_bond(std.time.parse_date("2035-05-05")?, finance.number("6.33")?, .SameDay, finance.unrounded())
+    let settle: std.time.Date = std.time.parse_date("2025-06-30")?
+    out.push(finance.bond_yield(bond, settle, finance.number("100.19")?)?.text(.Indian))
+    out.push("\n")
+    out.push(finance.bond_risk(bond, settle, finance.number("6.3024")?)?.text(.Indian))
+    out.push("\n")
+    out.push(finance.bond_price(bond, settle, finance.number("6.3024")?, finance.paise())?.text(.Indian))
+    out.push("\n")
+    out.push(finance.bill_yield(finance.number("98.6747")?, 91)?.text(.Indian))
+    out.push("\n")
+
+    // 5. A lease: IFRS 16, example 13.
+    let rent: Vec<decimal.Decimal> = Vec.filled(10, finance.number("50,000")?)
+    let first: finance.FirstDay = finance.FirstDay { costs: finance.number("20,000")?, incentives: finance.number("5,000")?, ..finance.only_payments() }
+    let lease: finance.Lease = finance.lease(rent, finance.number("5")?, .Year, .Beginning, .Divided, first, 10, finance.paise())?
+    out.push(lease.text(.Western))
+    out.push("\n")
+    out.push(lease.table(.Western, 0)?)
+    out.push("\n")
+    let indexed: Vec<decimal.Decimal> = Vec.filled(8, finance.number("54,000")?)
+    out.push(finance.lease_change(lease, 2, indexed, .Index, 8)?.text(.Western))
+    out.push("\n")
+
+    // 6. Amounts.
+    let x: decimal.Decimal = finance.number("1234567.8915")?
+    for code in ["INR", "JPY", "KWD"] {
+        out.push(finance.rounded_amount(x, code, .Indian)?)
+        out.push("\n")
+    }
+}
+
 /// The whole tour as one text.
 pub fn tour() -> str fails { finance.Trouble, std.Malformed, std.Overflow } {
     let out: str = ""
@@ -77,6 +146,7 @@ pub fn tour() -> str fails { finance.Trouble, std.Malformed, std.Overflow } {
     reserve_bank(mut out)?
     returns(mut out)?
     others(mut out)?
+    loans_and_bonds(mut out)?
     out
 }
 

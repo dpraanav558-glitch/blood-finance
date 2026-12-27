@@ -17,7 +17,7 @@ A finance library for the language [Blood](https://github.com/anomalyco/blood). 
 ```sh
 blood new trial
 cd trial
-blood pkg add github:dpraanav558-glitch/blood-finance@v0.1.0 --path finance --name finance
+blood pkg add github:dpraanav558-glitch/blood-finance@v0.2.0 --path finance --name finance
 ```
 
 **3. Put this into `main.blood`**, in place of what is there:
@@ -60,9 +60,14 @@ That's all. It needs no internet, no files and no account while it runs.
 | What is money in the future worth today? | `npv`, `xnpv` |
 | When do I have my money back? | `payback` |
 | How much value does a machine lose each year? | `straight_line`, `written_down` |
+| What do I pay every week, quarter or half-year? | `payment` |
+| When is each payment due, and what if I pay early in between? | `due_dates`, `plan_dates`, `prepay_between` |
+| What does a late payment cost? | `late_charge` |
+| What is a bond or a treasury bill worth, and what does it yield? | `bond_price`, `bond_yield`, `bill_yield` |
+| How does a lease stand in the books? | `lease` |
 | Do these numbers really add up? | `adds_up` |
 
-All functions, and the names you know from Excel, are in [the guide](docs/guide.md).
+All functions, and the names you know from Excel, are in [the guide](docs/guide.md). Loans with real dates, bonds and leases have [a page of their own](docs/loans-and-bonds.md).
 
 ### It tells you when there is more than one answer
 
@@ -110,8 +115,8 @@ The goal is a complete pack for finance work. Each part comes with its steps and
 
 | Version | What comes in |
 |---|---|
-| **0.1** | Loans, interest, days, returns, depreciation, totals. **This is what you get today** |
-| 0.2 Loans and bonds | Other periods and due dates, closing a loan between two dates, late fees, bonds, treasury bills, leases, currencies |
+| 0.1 | Loans, interest, days, returns, depreciation, totals |
+| **0.2 Loans and bonds** | Other periods and due dates, closing a loan between two dates, late fees, bonds, treasury bills, leases, currencies. **This is what you get today** |
 | 0.3 Reading a company | Margins, returns on equity and capital, debt, liquidity, working capital, DuPont, growth, per-share numbers, multiples |
 | 0.4 What is it worth | Cost of capital, discounted cash flow, dividend model, peer comparison, sensitivity tables, break-even |
 | 0.5 Investing | Monthly savings plans, inflation, goals, volatility, Sharpe, beta, drawdown, portfolios |

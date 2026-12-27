@@ -1,4 +1,4 @@
-// Is every printed block of the README and of the guide really what the library prints? `...` stands for lines that were left out.
+// Is every printed block of the README and of the pages in docs really what the library prints? `...` stands for lines that were left out.
 //
 //   blood run example.main > example.txt
 //   node check/readme.mjs example.txt
@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 const printed = readFileSync(process.argv[2], "utf8").split("\n").map((line) => line.trimEnd());
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-const readme = `${read("../README.md")}\n${read("../docs/guide.md")}`;
+const readme = `${read("../README.md")}\n${read("../docs/guide.md")}\n${read("../docs/loans-and-bonds.md")}`;
 // Blocks with a language, such as ```sh, are commands or code and not output.
 const blocks = [];
 let open = null;
