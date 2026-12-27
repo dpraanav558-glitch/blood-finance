@@ -1,0 +1,60 @@
+/// Three jobs, each with a sum at the end that all languages must agree on.
+namespace speed
+
+priv fn whole(n: u64) -> decimal.Decimal { decimal.Decimal.from_u64(n) }
+
+/// The EMI of 20,000 loans over 240 months at 8.5%, with all steps.
+priv fn payments() -> decimal.Decimal fails { workings.Trouble, std.Overflow } {
+    let rate: decimal.Decimal = workings.number("8.5")?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..20_000 { sum = sum.checked_add(workings.emi(whole(100_000 + i * 37), rate, 240, workings.paise())?.value)? }
+    sum
+}
+
+/// 200 payment plans over 360 months.
+priv fn plans() -> decimal.Decimal fails { workings.Trouble, std.Overflow } {
+    let rate: decimal.Decimal = workings.number("8.5")?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..200 {
+        let loan: decimal.Decimal = whole(1_000_000 + i * 1000)
+        let payment: decimal.Decimal = workings.emi(loan, rate, 360, workings.paise())?.value
+        sum = sum.checked_add(workings.plan(loan, rate, 360, payment, workings.paise())?.interest)?
+    }
+    sum
+}
+
+/// The rate of return of 2,000 investments with ten yearly amounts.
+priv fn rates() -> decimal.Decimal fails { workings.Trouble, std.Overflow } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..2_000 {
+        let flows: Vec<decimal.Decimal> = [decimal.Decimal.from_i64(-100_000)]
+        for k in 0..10 { flows.push(whole(11_000 + (i * 7 + k * 131) % 5_000)) }
+        sum = sum.checked_add(workings.irr(flows)?.only()?)?
+    }
+    sum.round_dp(6)?
+}
+
+/// Runs a job five times and prints the best time, as every language here does.
+priv fn measure(mut out: str, name: str, job: fn() -> Result<decimal.Decimal, str>) {
+    let best: u64 = std.u64.MAX
+    let answer: str = ""
+    for _ in 0..5 {
+        let from: u64 = std.perf.now_ns()
+        answer = match job() { .Ok(x) => x.to_str(), .Err(why) => why }
+        best = std.num.min(best, std.perf.now_ns() - from)
+    }
+    out.push("$name|Blood, workings|${best / 1000}|$answer\n")
+}
+
+priv fn words(r: Result<decimal.Decimal, workings.Trouble>) -> Result<decimal.Decimal, str> {
+    match r { .Ok(x) => .Ok(x), .Err(t) => .Err(t.words()) }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let out: str = ""
+    measure(mut out, "20,000 payments", { => words(try { payments() catch { std.Overflow {} => fail workings.Trouble.TooLarge, _ => ? } }) })
+    measure(mut out, "200 plans of 360 months", { => words(try { plans() catch { std.Overflow {} => fail workings.Trouble.TooLarge, _ => ? } }) })
+    measure(mut out, "2,000 rates of return", { => words(try { rates() catch { std.Overflow {} => fail workings.Trouble.TooLarge, _ => ? } }) })
+    try { std.sys.Stdio.write_out(out)? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}

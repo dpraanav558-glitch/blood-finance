@@ -1,0 +1,34 @@
+name: speed
+
+# Started by hand. The result stands on the page of the run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.24
+      - name: Blood
+        run: |
+          blood pkg fetch
+          blood run --release speed.main | tee -a all.txt
+      - name: Rust
+        run: cargo run --release --quiet --manifest-path speed/rust/Cargo.toml | tee -a all.txt
+      - name: JavaScript
+        run: |
+          npm install --silent --no-save --prefix speed decimal.js@10
+          node speed/speed.mjs | tee -a all.txt
+      - name: Python
+        run: |
+          python3 -m venv venv && venv/bin/pip install --quiet numpy-financial
+          venv/bin/python speed/speed.py | tee -a all.txt
+      - name: The table
+        run: |
+          { echo "Best of five runs on $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs), $(date -u +%F)"; node speed/table.mjs all.txt; } | tee table.md
+          cat table.md >> "$GITHUB_STEP_SUMMARY"
