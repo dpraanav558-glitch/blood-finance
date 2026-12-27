@@ -1,0 +1,450 @@
+/// Loans: the monthly payment, the payment plan, early payments and the yearly cost.
+namespace workings
+
+/// The monthly payment (EMI) of a loan with interest at monthly rests.
+///
+/// `EMI = loan x i x (1 + i)^n / ((1 + i)^n - 1)`, where `i` is the rate per month and `n` the number of months.
+pub fn emi(loan: decimal.Decimal, percent: decimal.Decimal, months: u32, round: Rounded) -> Worked fails { Trouble } {
+    check_loan(loan, percent)?
+    if months == 0 { fail Trouble.Input("a loan needs at least one month") }
+    let w: Worked = start("EMI for a loan of ${plain(loan)} at ${plain(percent)}% a year, ${count_of(months.to_u64(), "month")}")
+    if percent.is_zero() {
+        let exact: decimal.Decimal = div(loan, int(months.to_i64()))?
+        let rounded: decimal.Decimal = div_to(loan, int(months.to_i64()), round)?
+        put(mut w, "EMI", "${plain(loan)} / $months", exact, show(exact, telling_places(exact, rounded, round)))
+        remark(mut w, "without interest every month pays the same part")
+        put_rounded(mut w, rounded, round)
+        return w
+    }
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let rate: decimal.Decimal = div(percent, int(1200))?
+    let growth: decimal.Decimal = raised(add(one, rate)?, months)?
+    if same(growth, one) { fail Trouble.Input("a rate of ${plain(percent)}% is too small for 28 digits") }
+    let exact: decimal.Decimal = tidy(payment_for(loan, rate, growth)?)
+    let rounded: decimal.Decimal = settle(exact, round)?
+    // Print so many digits that a reader who uses them gets the same line and the same money. Ten places are enough for
+    // most loans.
+    let shown: u8 = telling_places(exact, rounded, round)
+    let places: u8 = 10
+    while places < 28 && !gives_again(loan, rate, cut(growth, places), shown, exact) { places += 2 }
+    let i: str = rate_text(percent, 1200, rate)
+    let g: str = show(growth, places)
+    put(mut w, "rate per month", "${plain(percent)} / 1200", rate, never_0(rate, 10))
+    put(mut w, "growth", "(1 + $i)^$months", growth, g)
+    put(mut w, "EMI", "${plain(loan)} x $i x $g / ($g - 1)", exact, show(exact, shown))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+priv fn check_loan(loan: decimal.Decimal, percent: decimal.Decimal) fails { Trouble } {
+    if !loan.is_positive() { fail Trouble.Input("a loan must be above 0") }
+    if percent.is_negative() { fail Trouble.Input("the rate of a loan must not be below 0") }
+}
+
+priv fn payment_for(loan: decimal.Decimal, rate: decimal.Decimal, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    div(mul(mul(loan, rate)?, growth)?, sub(growth, decimal.Decimal.ONE)?)?
+}
+
+/// Does somebody who types the printed growth into a calculator get the payment that is printed below it?
+priv fn gives_again(loan: decimal.Decimal, rate: decimal.Decimal, growth: decimal.Decimal, shown: u8, exact: decimal.Decimal) -> bool {
+    // Too few digits can make the growth 1, and then the formula divides by zero.
+    let .Ok(again) = try payment_for(loan, rate, growth) else { return false }
+    same(cut(again, shown), cut(exact, shown))
+}
+
+/// One payment of a plan.
+pub struct Row {
+    pub number: u32
+    /// What is owed before this payment.
+    pub opening: decimal.Decimal
+    pub interest: decimal.Decimal
+    pub principal: decimal.Decimal
+    pub payment: decimal.Decimal
+    /// What is owed after this payment.
+    pub balance: decimal.Decimal
+}
+
+/// Money that is paid on top of a payment.
+@derive(Copy)
+pub struct Early {
+    /// The number of the payment that it comes with.
+    pub after: u32
+    pub amount: decimal.Decimal
+}
+
+/// A payment plan. The principal parts, together with an early payment, add up to the loan exactly, and at the
+/// end exactly 0 is owed.
+pub struct Plan {
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub rounding: Rounded
+    pub rows: Vec<Row>
+    /// All interest together.
+    pub interest: decimal.Decimal
+    /// All payments together, with the early one.
+    pub paid: decimal.Decimal
+    /// Only `prepay` makes plans with an early payment.
+    pub early: Option<Early>
+}
+
+/// A plan for a fixed number of months. The last payment takes the difference that rounding leaves,
+/// so it is smaller or larger than the others. With whole rupees and many years it can be a lot larger.
+/// When `payment` is less than the EMI, everything that is still owed falls due with the last payment.
+/// It must be more than the interest of the first month, though, or the result is `NeverPaid`.
+///
+/// `round` is the rounding of the monthly interest. A loan that is paid too fast ends early.
+pub fn plan(loan: decimal.Decimal, percent: decimal.Decimal, months: u32, payment: decimal.Decimal, round: Rounded) -> Plan fails { Trouble } {
+    check_loan(loan, percent)?
+    if months == 0 { fail Trouble.Input("a loan needs at least one month") }
+    if months > LONGEST_LOAN { fail Trouble.Input("a plan can have $LONGEST_LOAN months at most") }
+    let rows: Vec<Row> = []
+    run(mut rows, loan, percent, payment, round, months, true)?
+    plan_of(loan, percent, round, move rows, .None)?
+}
+
+/// A plan that keeps the payment and goes on for as many months as it takes. The last payment is the smaller one.
+pub fn plan_until_paid(loan: decimal.Decimal, percent: decimal.Decimal, payment: decimal.Decimal, round: Rounded) -> Plan fails { Trouble } {
+    check_loan(loan, percent)?
+    let rows: Vec<Row> = []
+    run(mut rows, loan, percent, payment, round, LONGEST_LOAN, false)?
+    plan_of(loan, percent, round, move rows, .None)?
+}
+
+/// A hundred years.
+priv const LONGEST_LOAN: u32 = 1200
+
+/// Adds payments to `rows` until nothing is owed. With `ends` the payment with number `months` settles the rest.
+priv fn run(
+    mut rows: Vec<Row>,
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    payment: decimal.Decimal,
+    round: Rounded,
+    months: u32,
+    ends: bool,
+) fails { Trouble } {
+    let balance: decimal.Decimal = loan
+    let number: u32 = rows.len().to_u32() + 1
+    while balance.is_positive() {
+        if number > months { fail Trouble.Input("the loan is not paid after ${count_of(months.to_u64(), "month")}") }
+        let interest: decimal.Decimal = div_to(mul(balance, percent)?, int(1200), round)?
+        let due: decimal.Decimal = add(balance, interest)?
+        let last: bool = due.le(payment) || (ends && number == months)
+        if !last && !payment.gt(interest) { fail Trouble.NeverPaid { interest, payment } }
+        let pays: decimal.Decimal = if last { due } else { payment }
+        let principal: decimal.Decimal = if last { balance } else { sub(payment, interest)? }
+        let after: decimal.Decimal = sub(balance, principal)?
+        rows.push(Row { number, opening: balance, interest, principal, payment: pays, balance: after })
+        balance = after
+        number += 1
+    }
+}
+
+priv fn plan_of(
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    rounding: Rounded,
+    move rows: Vec<Row>,
+    early: Option<Early>,
+) -> Plan fails { Trouble } {
+    let interest: decimal.Decimal = decimal.Decimal.ZERO
+    let paid: decimal.Decimal = if early is .Some(e) { e.amount } else { decimal.Decimal.ZERO }
+    for r in rows {
+        interest = add(interest, r.interest)?
+        paid = add(paid, r.payment)?
+    }
+    Plan { loan, percent, rounding, rows, interest, paid, early }
+}
+
+/// How one payment was worked out. The numbers start at 1.
+pub fn Plan.explain(p: Plan, number: u32) -> Worked fails { Trouble } {
+    if number == 0 || number.to_u64() > p.rows.len() { fail Trouble.Input("there is no payment number $number") }
+    let r: Row = p.rows[number.to_u64() - 1].clone()
+    let round: Rounded = p.rounding
+    let w: Worked = start("Payment $number of ${p.rows.len()}, for a loan of ${plain(p.loan)} at ${plain(p.percent)}% a year")
+    let exact: decimal.Decimal = div(mul(r.opening, p.percent)?, int(1200))?
+    put(mut w, "interest", "${money(r.opening, round)} x ${plain(p.percent)} / 1200", exact, show(exact, telling_places(exact, r.interest, round)))
+    put(mut w, "interest rounded", round.words(), r.interest, money(r.interest, round))
+    if r.balance.is_zero() {
+        put(mut w, "payment", "${money(r.opening, round)} + ${money(r.interest, round)}", r.payment, money(r.payment, round))
+        remark(mut w, "the last payment settles everything that is still owed")
+    }
+    put(mut w, "principal", "${money(r.payment, round)} - ${money(r.interest, round)}", r.principal, money(r.principal, round))
+    put(mut w, "still owed", "${money(r.opening, round)} - ${money(r.principal, round)}", r.balance, money(r.balance, round))
+    w
+}
+
+/// The plan as a table with `places` decimals. More than `most` rows are cut in the middle; 0 prints all of them.
+///
+/// The table is rounded for display only. Its columns can therefore miss their totals by a little, although the
+/// numbers behind them do not. `adds_up` can tell such a difference from a real one.
+pub fn Plan.text(p: Plan, style: Style, places: u8, most: u64) -> str {
+    let heads: Vec<str> = ["month", "owed before", "interest", "principal", "payment", "owed after"]
+    let n: u64 = p.rows.len()
+    let cells: Vec<Vec<str>> = []
+    // How many rows were left out since the last one that was printed.
+    let hidden: u32 = 0
+    for i in 0..n {
+        let r: Row = p.rows[i].clone()
+        let extra: Option<decimal.Decimal> = p.early_with(r.number)
+        if most > 0 && n > most && i >= (most + 1) / 2 && i < n - most / 2 {
+            hidden += 1
+            if extra is .Some(amount) {
+                cells.push(gap(r.number, hidden))
+                hidden = 0
+                cells.push(early_cells(r, amount, style, places))
+            }
+            continue
+        }
+        if hidden > 0 { cells.push(gap(r.number - 1, hidden)) }
+        hidden = 0
+        cells.push([
+            "${r.number}",
+            cell(r.opening, style, places),
+            cell(r.interest, style, places),
+            cell(r.principal, style, places),
+            cell(r.payment, style, places),
+            cell(r.balance, style, places),
+        ])
+        if extra is .Some(amount) { cells.push(early_cells(r, amount, style, places)) }
+    }
+    if hidden > 0 { cells.push(gap(n.to_u32(), hidden)) }
+    cells.push(["total", "", cell(p.interest, style, places), cell(p.loan, style, places), cell(p.paid, style, places), ""])
+    table_text(heads, cells)
+}
+
+/// The line for rows that were left out: `4-21`, up to and with the number `last`.
+priv fn gap(last: u32, count: u32) -> Vec<str> {
+    let numbers: str = if count == 1 { "$last" } else { "${last - count + 1}-$last" }
+    [numbers, "...", "...", "...", "...", "..."]
+}
+
+priv fn early_cells(r: Row, amount: decimal.Decimal, style: Style, places: u8) -> Vec<str> {
+    let left: decimal.Decimal = r.balance.saturating_sub(amount)
+    ["early", "", "", cell(amount, style, places), cell(amount, style, places), cell(left, style, places)]
+}
+
+/// The early payment that comes with this payment, or nothing.
+pub fn Plan.early_with(p: Plan, number: u32) -> Option<decimal.Decimal> {
+    if p.early is .Some(e) && e.after == number { .Some(e.amount) } else { .None }
+}
+
+priv fn cell(x: decimal.Decimal, style: Style, places: u8) -> str { group_text(fixed(x, places), style) }
+
+/// Columns of text, all to the right. The line above the last row is empty.
+priv fn table_text(heads: [str], cells: [Vec<str>]) -> str {
+    let widths: Vec<u64> = []
+    for c in 0..heads.len() {
+        let widest: u64 = heads[c].len()
+        for line in cells { widest = std.num.max(widest, line[c].len()) }
+        widths.push(widest)
+    }
+    let out: str = ""
+    push_line(mut out, heads, widths)
+    for i in 0..cells.len() {
+        if i + 1 == cells.len() { out.push("\n") }
+        push_line(mut out, cells[i], widths)
+    }
+    out
+}
+
+priv fn push_line(mut out: str, line: [str], widths: [u64]) {
+    // Empty cells at the end would only leave blanks there.
+    let used: u64 = line.len()
+    while used > 0 && line[used - 1].len() == 0 { used -= 1 }
+    for c in 0..used {
+        if c > 0 { out.push("  ") }
+        push_right(mut out, line[c], widths[c])
+    }
+    out.push("\n")
+}
+
+/// The plan as JSON, with every number as a string.
+pub fn Plan.json(p: Plan) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"loan\":")
+    quote(mut out, p.loan.to_str())
+    out.push_str(",\"percent\":")
+    quote(mut out, p.percent.to_str())
+    out.push_str(",\"interest\":")
+    quote(mut out, p.interest.to_str())
+    out.push_str(",\"paid\":")
+    quote(mut out, p.paid.to_str())
+    if p.early is .Some(e) {
+        out.push_str(",\"early\":{\"after\":${e.after},\"amount\":")
+        quote(mut out, e.amount.to_str())
+        out.push_str("}")
+    }
+    out.push_str(",\"rows\":[")
+    for r in p.rows {
+        if r.number > 1 { out.push_str(",") }
+        out.push_str("{\"number\":${r.number},\"opening\":")
+        quote(mut out, r.opening.to_str())
+        out.push_str(",\"interest\":")
+        quote(mut out, r.interest.to_str())
+        out.push_str(",\"principal\":")
+        quote(mut out, r.principal.to_str())
+        out.push_str(",\"payment\":")
+        quote(mut out, r.payment.to_str())
+        out.push_str(",\"balance\":")
+        quote(mut out, r.balance.to_str())
+        out.push_str("}")
+    }
+    out.push_str("]}")
+    finished(out)
+}
+
+/// The plan as CSV for a spreadsheet, with a line of names and plain numbers.
+pub fn Plan.csv(p: Plan) -> str {
+    let out: str = "month,owed before,interest,principal,payment,owed after\n"
+    for r in p.rows {
+        out.push("${r.number},${r.opening.to_str()},${r.interest.to_str()},${r.principal.to_str()},${r.payment.to_str()},${r.balance.to_str()}\n")
+        if p.early_with(r.number) is .Some(extra) {
+            let left: decimal.Decimal = r.balance.saturating_sub(extra)
+            out.push("early,${r.balance.to_str()},0,${extra.to_str()},${extra.to_str()},${left.to_str()}\n")
+        }
+    }
+    out
+}
+
+/// What an early payment changes: the same payment for fewer months, or a smaller payment for the same months.
+pub struct Prepaid {
+    pub title: str
+    /// What is owed right after the early payment.
+    pub balance: decimal.Decimal
+    /// The plan with the old payment. It ends when the old one did, or earlier.
+    pub shorter: Plan
+    pub months_saved: u32
+    pub saved_by_shorter: decimal.Decimal
+    /// The plan with a smaller payment. It ends when the old one did, or a little earlier because of rounding.
+    pub smaller: Plan
+    pub new_payment: decimal.Decimal
+    pub saved_by_smaller: decimal.Decimal
+    pub steps: Vec<Step>
+}
+
+/// Pays `extra` together with payment number `after`, and works out both ways to go on.
+/// The interest that is saved does not include a charge that a bank may ask for.
+pub fn prepay(
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    months: u32,
+    payment: decimal.Decimal,
+    extra: decimal.Decimal,
+    after: u32,
+    round: Rounded,
+) -> Prepaid fails { Trouble } {
+    let before: Plan = plan(loan, percent, months, payment, round)?
+    if after == 0 || after.to_u64() >= before.rows.len() { fail Trouble.Input("there is no payment number $after with payments after it") }
+    if !extra.is_positive() { fail Trouble.Input("an early payment must be above 0") }
+    let owed: decimal.Decimal = before.rows[after.to_u64() - 1].balance
+    if extra.gt(owed) { fail Trouble.Input("only ${plain(owed)} is still owed after payment $after") }
+    let balance: decimal.Decimal = sub(owed, extra)?
+    // A loan can end before `months` when the payment is higher than it has to be.
+    let end: u32 = before.rows.len().to_u32()
+    let early: Option<Early> = .Some(Early { after, amount: extra })
+
+    let first: Vec<Row> = before.rows.slice(0, after.to_u64())
+    let shorter_rows: Vec<Row> = first.clone()
+    run(mut shorter_rows, balance, percent, payment, round, end, true)?
+    let shorter: Plan = plan_of(loan, percent, round, move shorter_rows, early)?
+
+    let new_payment: decimal.Decimal = smaller_payment(balance, owed, percent, payment, round)?
+    let smaller: Plan = plan_after(first, loan, balance, percent, new_payment, round, end, early)?
+    if smaller.interest.gt(before.interest) {
+        // A payment that was rounded down can cost a little more than the early payment saves. Rounded up it cannot.
+        new_payment = smaller_payment(balance, owed, percent, payment, Rounded { places: round.places, how: .AwayFromZero })?
+        smaller = plan_after(first, loan, balance, percent, new_payment, round, end, early)?
+    }
+
+    let saved_by_shorter: decimal.Decimal = sub(before.interest, shorter.interest)?
+    let saved_by_smaller: decimal.Decimal = sub(before.interest, smaller.interest)?
+    let months_saved: u32 = end - shorter.rows.len().to_u32()
+    let w: Worked = start("Paying ${plain(extra)} early, with payment $after of a loan of ${plain(loan)} at ${plain(percent)}% a year")
+    put(mut w, "owed after it", "${plain(owed)} - ${plain(extra)}", balance, money(balance, round))
+    put(mut w, "interest before", all_of(before.rows.len()), before.interest, money(before.interest, round))
+    put(mut w, "same payment", if balance.is_zero() { "nothing is left to pay" } else { "${plain(payment)} a month, ends after ${count_of(shorter.rows.len(), "payment")}" }, shorter.interest, money(shorter.interest, round))
+    put(mut w, "saved", "${plain(before.interest)} - ${plain(shorter.interest)}", saved_by_shorter, money(saved_by_shorter, round))
+    remark(mut w, "${count_of(months_saved.to_u64(), "payment")} fewer")
+    put(mut w, "same end", if balance.is_zero() { "nothing is left to pay" } else { "${plain(new_payment)} a month, ends after ${count_of(smaller.rows.len(), "payment")}" }, smaller.interest, money(smaller.interest, round))
+    put(mut w, "saved", "${plain(before.interest)} - ${plain(smaller.interest)}", saved_by_smaller, money(saved_by_smaller, round))
+    Prepaid { title: w.title.clone(), balance, shorter, months_saved, saved_by_shorter, smaller, new_payment, saved_by_smaller, steps: w.steps.clone() }
+}
+
+/// The plan that goes on after the rows in `first`.
+priv fn plan_after(
+    first: Vec<Row>,
+    loan: decimal.Decimal,
+    balance: decimal.Decimal,
+    percent: decimal.Decimal,
+    payment: decimal.Decimal,
+    round: Rounded,
+    end: u32,
+    early: Option<Early>,
+) -> Plan fails { Trouble } {
+    let rows: Vec<Row> = first.clone()
+    run(mut rows, balance, percent, payment, round, end, true)?
+    plan_of(loan, percent, round, move rows, early)?
+}
+
+/// The payment gets smaller in the same proportion as the balance. For a normal EMI this is the EMI of the new balance.
+/// When somebody pays more or less than the EMI, it keeps their pace.
+priv fn smaller_payment(
+    balance: decimal.Decimal,
+    owed: decimal.Decimal,
+    percent: decimal.Decimal,
+    payment: decimal.Decimal,
+    round: Rounded,
+) -> decimal.Decimal fails { Trouble } {
+    if balance.is_zero() { return decimal.Decimal.ZERO }
+    let smaller: decimal.Decimal = settle(div(mul(payment, balance)?, owed)?, round)?.min(payment)
+    // When very little is left, this can be the interest itself. One step more, or the balance would stay as it is.
+    let interest: decimal.Decimal = div_to(mul(balance, percent)?, int(1200), round)?
+    if smaller.gt(interest) { return smaller }
+    let step: decimal.Decimal = decimal.Decimal.from_i64_scale(1, round.places) catch { decimal.InvalidScale { .. } => decimal.Decimal.ONE }
+    add(interest, step)?
+}
+
+/// The workings as JSON, with both plans.
+pub fn Prepaid.json(p: Prepaid) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, p.title)
+    out.push_str(",\"balance\":\"${p.balance.to_str()}\",\"months_saved\":${p.months_saved},\"saved_by_shorter\":\"${p.saved_by_shorter.to_str()}\"")
+    out.push_str(",\"new_payment\":\"${p.new_payment.to_str()}\",\"saved_by_smaller\":\"${p.saved_by_smaller.to_str()}\",\"shorter\":")
+    out.push_str(p.shorter.json())
+    out.push_str(",\"smaller\":")
+    out.push_str(p.smaller.json())
+    out.push_str(",\"steps\":")
+    push_steps(mut out, p.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// The workings as text.
+pub fn Prepaid.text(p: Prepaid, style: Style) -> str { steps_text(p.title, p.steps, style) }
+
+/// The yearly cost of a loan with its charges, as the Reserve Bank of India works it out for a Key Facts Statement:
+/// the monthly rate at which all payments are worth what was paid out, times 12. It is not compounded.
+///
+/// `received` is the loan without the charges that were kept back.
+pub fn apr(received: decimal.Decimal, payments: [decimal.Decimal]) -> Worked fails { Trouble } {
+    if !received.is_positive() { fail Trouble.Input("the amount paid out must be above 0") }
+    let flows: Vec<decimal.Decimal> = [received.neg()]
+    for p in payments {
+        if p.is_negative() { fail Trouble.Input("a payment must not be below 0") }
+        flows.push(p)
+    }
+    let total: decimal.Decimal = sum_of(payments)?
+    let found: Rates = irr(flows)?
+    let monthly: decimal.Decimal = found.only()?
+    let w: Worked = start("Yearly cost of a loan: ${plain(received)} paid out, ${count_of(payments.len(), "monthly payment")}")
+    put(mut w, "payments", all_of(payments.len()), total, show(total, 6))
+    put(mut w, "monthly rate", "the rate at which they are worth ${plain(received)} today", monthly, "${show(monthly, 12)}%")
+    let yearly: decimal.Decimal = mul(monthly, int(12))?
+    put(mut w, "APR", "${show(monthly, 12)} x 12", yearly, "${show(yearly, 8)}%")
+    if quoted(as_growth(monthly)?, 12) is .Some(compounded) {
+        remark(mut w, "with interest on interest it would be ${show(compounded, 4)}%")
+    }
+    w
+}

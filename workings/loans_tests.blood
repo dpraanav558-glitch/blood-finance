@@ -1,0 +1,287 @@
+namespace workings
+
+test "published monthly payments" {
+    let cases: Vec<(str, str, u32, str)> = [
+        // RBI, frequently asked questions on housing loans: 16,133.50
+        ("1000000", "15", 120, "16133.4957074316"),
+        // ICICI Bank: about 11,122
+        ("500000", "12", 60, "11122.2238424509"),
+        // Microsoft, PMT: 1,037.03
+        ("10000", "8", 10, "1037.0320893592"),
+        ("1000000", "7.2", 120, "11714.1874476869"),
+        // RBI, Key Facts Statement: 970
+        ("20000", "15", 24, "969.7329609390"),
+        ("6000000", "8.5", 240, "52069.3940019320"),
+        ("120000", "0", 12, "10000"),
+        ("1000000", "9", 12, "87451.4767"),
+        ("2000000", "12", 180, "24003.36"),
+        ("5000000", "8.5", 240, "43391.16"),
+        ("10000000", "8.75", 360, "78670.04"),
+    ]
+    for c in cases { assert is_about(emi(d(c.0)?, d(c.1)?, c.2, unrounded())?.value, c.3)? }
+    assert emi(d("1000000")?, d("15")?, 120, paise())?.value.to_str() == "16133.50"
+    assert emi(d("20000")?, d("15")?, 24, whole())?.value.to_str() == "970"
+    assert emi(d("1000000")?, d("15")?, 120, whole_up())?.value.to_str() == "16134"
+}
+
+// The promise of this library: whoever types the printed numbers into a calculator gets the same money.
+test "the printed digits are enough to work it out again" {
+    for loan in ["20000", "1000000", "2000000", "5000000", "10000000", "1250000000"] {
+        for percent in ["0.1", "7.35", "8.5", "9", "12", "24"] {
+            for months in [1u32, 12, 24, 120, 180, 240, 360] {
+                let w: Worked = emi(d(loan)?, d(percent)?, months, paise())?
+                // The rate stands in the formula with all its digits: as 0.0075, or as 8.5/1200.
+                let i: decimal.Decimal = typed_rate(w.steps[1].formula)?
+                let g: decimal.Decimal = d(w.steps[1].shown)?
+                assert same(cut(power(add(int(1), i)?, months)?, g.scale()), g)
+                let again: decimal.Decimal = payment_for(d(loan)?, i, g)?
+                assert show(again, 4) == w.steps[2].shown
+                assert same(round_to(again, paise())?, w.value)
+            }
+        }
+    }
+}
+
+/// The rate in `(1 + 0.0075)^12` or `(1 + 8.5/1200)^240`.
+priv fn typed_rate(formula: str) -> decimal.Decimal fails { Trouble, NotFound } {
+    let rate: str = formula[5..formula.find(")")?].clone()
+    let words: Vec<str> = rate.split("/")
+    if words.len() == 1 { return d(words[0])? }
+    div(d(words[0])?, d(words[1])?)?
+}
+
+test "plans end at exactly 0" {
+    let up: Rounded = whole_up()
+    let cases: Vec<(str, str, u32, str, Rounded, u64, str, str)> = [
+        ("1000000", "15", 120, "16133.50", paise(), 120, "16132.46", "936018.96"),
+        ("1000000", "15", 120, "16133", paise(), 120, "16269.48", "936096.48"),
+        ("1000000", "15", 120, "16134", paise(), 120, "15995.18", "935941.18"),
+        ("1000000", "15", 120, "16133", whole(), 120, "16271", "936098"),
+        ("500000", "12", 60, "11122.22", paise(), 60, "11122.53", "167333.51"),
+        ("500000", "12", 60, "11122", whole(), 60, "11139", "167337"),
+        ("20000", "15", 24, "969.73", paise(), 24, "969.79", "3273.58"),
+        ("20000", "15", 24, "970", whole(), 24, "965", "3275"),
+        ("20000", "15", 24, "970", up, 24, "972", "3282"),
+        ("6000000", "8.5", 240, "52069.39", paise(), 240, "52071.82", "6496656.03"),
+        ("6000000", "8.5", 240, "52070", paise(), 240, "51689.94", "6496419.94"),
+        ("100000", "0", 12, "8333.33", paise(), 12, "8333.37", "0"),
+        ("10000", "12", 240, "111", paise(), 233, "35.58", "15787.58"),
+        ("1000000", "9", 12, "87451.48", paise(), 12, "87451.45", "49417.73"),
+    ]
+    for c in cases {
+        let p: Plan = plan(d(c.0)?, d(c.1)?, c.2, d(c.3)?, c.4)?
+        let last: Row = p.rows[p.rows.len() - 1]
+        assert p.rows.len() == c.5
+        assert same(last.payment, d(c.6)?)
+        assert same(p.interest, d(c.7)?)
+        assert last.balance.is_zero()
+        check_plan(p)?
+    }
+    let late: Plan = plan(d("10000")?, d("12")?, 240, d("110")?, paise())?
+    assert late.rows[239].payment.to_str() == "217.45"
+}
+
+priv fn check_plan(p: Plan) fails { Trouble } {
+    let principal: decimal.Decimal = int(0)
+    let owed: decimal.Decimal = p.loan
+    for r in p.rows {
+        assert same(r.opening, owed)
+        assert same(add(r.interest, r.principal)?, r.payment)
+        assert same(sub(r.opening, r.principal)?, r.balance)
+        principal = add(principal, r.principal)?
+        owed = r.balance
+    }
+    assert same(principal, p.loan)
+    assert same(add(p.loan, p.interest)?, p.paid)
+    assert owed.is_zero()
+}
+
+test "any loan is paid back to the last paisa" (seed: u64) {
+    for k in 0u64..40 {
+        let n: u64 = seed * 40 + k
+        let loan: decimal.Decimal = decimal.Decimal.from_u64_scale(1_000_00 + n * n * 77_777 + n * 31, 2)?
+        let percent: decimal.Decimal = decimal.Decimal.from_u64_scale(1 + (n * 173) % 3600, 2)?
+        let months: u32 = (1 + (n * 37) % 420).to_u32()
+        for round in [paise(), whole(), unrounded()] {
+            let pays: decimal.Decimal = emi(loan, percent, months, round)?.value
+            if pays.is_zero() { continue }
+            let p: Plan = plan(loan, percent, months, pays, round) catch { Trouble.NeverPaid { .. } => continue, _ => ? }
+            check_plan(p)?
+        }
+    }
+}
+
+test "a small plan for the readme" {
+    let p: Plan = plan(d("12000")?, d("12")?, 3, emi(d("12000")?, d("12")?, 3, paise())?.value, paise())?
+    let rows: Vec<(str, str, str, str)> = [("120.00", "3960.27", "4080.27", "8039.73"), ("80.40", "3999.87", "4080.27", "4039.86"), ("40.40", "4039.86", "4080.26", "0.00")]
+    for i in 0..3 {
+        assert p.rows[i].interest.to_str() == rows[i].0
+        assert p.rows[i].principal.to_str() == rows[i].1
+        assert p.rows[i].payment.to_str() == rows[i].2
+        assert p.rows[i].balance.to_str() == rows[i].3
+    }
+    assert p.explain(2)?.steps[0].formula == "8039.73 x 12 / 1200"
+    assert p.explain(3)?.steps[2].formula == "4039.86 + 40.40"
+    assert (try p.explain(4)) is .Err(_)
+    assert p.json().contains("\"number\":2")
+    assert p.csv().lines()[3] == "3,4039.86,40.40,4039.86,4080.26,0.00"
+}
+
+test "RBI's housing loan, which is not rounded from month to month" {
+    let exact: decimal.Decimal = emi(d("1000000")?, d("15")?, 120, unrounded())?.value
+    let p: Plan = plan(d("1000000")?, d("15")?, 120, exact, unrounded())?
+    let rows: Vec<(u64, str, str, str)> = [(1, "12500.00", "3633.50", "996366.50"), (60, "8571.59", "7561.91", "678164.91"), (120, "199.18", "15934.32", "0.00")]
+    for r in rows {
+        assert fixed(p.rows[r.0 - 1].interest, 2) == r.1
+        assert fixed(p.rows[r.0 - 1].principal, 2) == r.2
+        assert fixed(p.rows[r.0 - 1].balance, 2) == r.3
+    }
+    assert fixed(p.rows[11].balance, 2) == "953271.93"
+    let rounded: Plan = plan(d("1000000")?, d("15")?, 120, d("16133.50")?, paise())?
+    assert rounded.rows[11].balance.to_str() == "953271.87"
+    check_plan(p)?
+}
+
+// Annex C of RBI's circular RBI/2024-25/18 on Key Facts Statements: 20,000 at 15% for 24 months.
+test "all 24 rows of RBI's example, and why its columns miss the total" {
+    let exact: decimal.Decimal = emi(d("20000")?, d("15")?, 24, unrounded())?.value
+    let p: Plan = plan(d("20000")?, d("15")?, 24, exact, unrounded())?
+    let owed: Vec<decimal.Decimal> = list("20000 19280 18552 17814 17067 16310 15544 14769 13984 13189 12384 11569 10744 9909 9063 8206 7339 6461 5572 4672 3761 2838 1904 958")?
+    let principal: Vec<decimal.Decimal> = list("720 729 738 747 756 766 775 785 795 805 815 825 835 846 856 867 878 889 900 911 923 934 946 958")?
+    let interest: Vec<decimal.Decimal> = list("250 241 232 223 213 204 194 185 175 165 155 145 134 124 113 103 92 81 70 58 47 35 24 12")?
+    for i in 0u64..24 {
+        assert same(cut(p.rows[i].opening, 0), owed[i])
+        assert same(cut(p.rows[i].principal, 0), principal[i])
+        assert same(cut(p.rows[i].interest, 0), interest[i])
+    }
+    assert fixed(p.interest, 0) == "3274"
+
+    let one: decimal.Decimal = int(1)
+    let c: Check = adds_up(principal, d("20000")?, one)?
+    assert c.verdict is .OnlyRounding
+    assert c.sum.to_str() == "19999"
+    assert c.difference.to_str() == "1"
+    assert adds_up(interest, d("3274")?, one)?.verdict is .OnlyRounding
+}
+
+test "the yearly cost in RBI's example is 17.07%" {
+    let exact: decimal.Decimal = emi(d("20000")?, d("15")?, 24, unrounded())?.value
+    let payments: Vec<decimal.Decimal> = Vec.filled(24, exact)
+    let w: Worked = apr(d("19600")?, payments)?
+    assert is_about(w.value, "17.07055345")?
+    assert w.steps[2].note.contains("18.4716")
+    assert is_about(apr(d("19600")?, Vec.filled(24, d("970")?))?.value, "17.09889494")?
+    // Without charges the yearly cost is the rate itself.
+    assert is_about(apr(d("20000")?, payments)?.value, "15.0000000000")?
+}
+
+test "an early payment, both ways" {
+    let cases: Vec<(str, str, u32, str, str, u32, str, u64, str, str, str, str, str)> = [
+        ("1000000", "9", 240, "8997.26", "100000", 12, "881272.89", 190, "4869.87", "353990.11", "8080.36", "8081.89", "109051.39"),
+        ("1000000", "15", 120, "16133.50", "200000", 12, "753271.87", 83, "8583.92", "404488.04", "12748.63", "12748.00", "165565.55"),
+        ("6000000", "8.5", 240, "52069.39", "500000", 36, "5109160.66", 205, "12891.86", "1361608.61", "47427.93", "47430.22", "446857.98"),
+    ]
+    for c in cases {
+        let r: Prepaid = prepay(d(c.0)?, d(c.1)?, c.2, d(c.3)?, d(c.4)?, c.5, paise())?
+        assert same(r.balance, d(c.6)?)
+        assert r.shorter.rows.len() == c.7
+        assert same(r.shorter.rows[c.7 - 1].payment, d(c.8)?)
+        assert same(r.saved_by_shorter, d(c.9)?)
+        assert same(r.new_payment, d(c.10)?)
+        assert same(r.smaller.rows[r.smaller.rows.len() - 1].payment, d(c.11)?)
+        assert same(r.saved_by_smaller, d(c.12)?)
+        assert r.months_saved.to_u64() + c.7 == c.2.to_u64()
+    }
+    assert (try prepay(d("1000")?, d("9")?, 12, d("87.45")?, d("5000")?, 3, paise())) is .Err(_)
+    assert (try prepay(d("1000")?, d("9")?, 12, d("87.45")?, d("0")?, 3, paise())) is .Err(_)
+    // Paying everything ends the loan.
+    let all: Prepaid = prepay(d("12000")?, d("12")?, 3, d("4080.27")?, d("8039.73")?, 1, paise())?
+    assert all.balance.is_zero() && all.shorter.rows.len() == 1 && all.smaller.rows.len() == 1
+}
+
+// 8/1200 does not end as a decimal, so these results arrive with a little noise in the last digits.
+test "noise in the last digit is not rounded up" {
+    assert emi(d("12000")?, d("8")?, 1, whole_up())?.value.to_str() == "12080"
+    assert emi(d("15000")?, d("7")?, 1, whole())?.value.to_str() == "15088"
+    assert emi(d("2889600")?, d("8")?, 2, whole_up())?.value.to_str() == "1459264"
+    assert compound_interest(d("6000")?, d("8")?, 12, 1, whole_up())?.value.to_str() == "6040"
+    assert compound_interest(d("14400")?, d("10")?, 12, 2, Rounded { places: 0, how: .TowardZero })?.value.to_str() == "14641"
+    assert npv(d("10")?, list("0 110")?, Rounded { places: 0, how: .TowardZero })?.value.to_str() == "100"
+}
+
+test "the line above the rounding explains it" {
+    // The exact EMI is 7713.61495..., and 7713.615 above 7713.61 would look wrong.
+    let w: Worked = emi(d("1000000")?, d("9")?, 480, paise())?
+    assert w.steps[2].shown == "7713.61495" && w.value.to_str() == "7713.61"
+}
+
+test "an exact half is printed as a half" {
+    assert emi(int(81), int(358), 1, Rounded { places: 2, how: .HalfTowardZero })?.steps[2].shown == "105.165"
+}
+
+test "a long table says which rows it leaves out" {
+    assert plan(d("1000000")?, d("9")?, 24, d("45684.74")?, paise())?.text(.Plain, 0, 1).lines()[2].trim().starts_with("2-24  ")
+    let p: Plan = prepay(d("1000000")?, d("9")?, 24, d("45684.74")?, d("100000")?, 12, paise())?.shorter
+    let lines: Vec<str> = p.text(.Plain, 0, 6).lines()
+    assert lines[4].trim().starts_with("4-12  ") && lines[5].starts_with("early  ") && lines[6].trim().starts_with("13-19  ")
+    assert plan(d("1000000")?, d("9")?, 24, d("45684.74")?, paise())?.text(.Plain, 0, 6).lines()[4].trim().starts_with("4-21  ")
+}
+
+test "an early payment never makes a loan longer" {
+    let cases: Vec<(str, str, u32, str, str, u32, Rounded)> = [
+        ("1000000", "15", 120, "16133", "100", 119, paise()),
+        ("5000000", "15", 240, "65839", "100", 200, whole()),
+        ("5000000", "8.5", 240, "43000", "50000", 60, paise()),
+        ("1000000", "9", 60, "9000", "100000", 12, paise()),
+        ("639000", "10.41", 360, "5802.23", "1", 285, paise()),
+        // A little more than the EMI. An early version called a loss of 36,288.51 "saved" here.
+        ("5000000", "12", 180, "60500", "1000", 6, paise()),
+        ("100000", "8", 120, "2000", "1000", 6, paise()),
+        ("2088000", "12", 203, "24074", "1", 152, whole()),
+        // Paid faster than needed: this loan ends after 63 payments and not after 240.
+        ("1000000", "9", 240, "20000", "100000", 12, paise()),
+        // Almost nothing is left, and the new payment would be rounded down to the interest.
+        ("1000000", "9", 240, "8997.26", "981272", 12, paise()),
+        ("1000000", "9", 240, "8997", "981200", 12, whole()),
+    ]
+    for c in cases {
+        let before: Plan = plan(d(c.0)?, d(c.1)?, c.2, d(c.3)?, c.6)?
+        let r: Prepaid = prepay(d(c.0)?, d(c.1)?, c.2, d(c.3)?, d(c.4)?, c.5, c.6)?
+        assert r.shorter.rows.len() <= before.rows.len() && r.smaller.rows.len() <= before.rows.len()
+        assert r.new_payment.le(d(c.3)?)
+        assert !r.saved_by_shorter.is_negative() && !r.saved_by_smaller.is_negative()
+        for p in [r.shorter.clone(), r.smaller.clone()] {
+            // The table adds up when the early payment is counted.
+            let principal: decimal.Decimal = d(c.4)?
+            let paid: decimal.Decimal = d(c.4)?
+            for row in p.rows {
+                principal = add(principal, row.principal)?
+                paid = add(paid, row.payment)?
+            }
+            assert same(principal, p.loan) && same(paid, p.paid) && same(paid, add(p.loan, p.interest)?)
+        }
+    }
+    let early: Prepaid = prepay(d("1000000")?, d("9")?, 240, d("20000")?, d("100000")?, 12, paise())?
+    assert early.new_payment.to_str() == "17629.36" && early.saved_by_smaller.to_str() == "20670.54"
+}
+
+test "the table of an early payment shows it in a line of its own" {
+    let p: Plan = prepay(d("12000")?, d("12")?, 3, d("4080.27")?, d("4000")?, 1, paise())?.shorter
+    let lines: Vec<str> = p.text(.Plain, 2, 0).lines()
+    assert lines[2] == "early                           4000.00   4000.00     4039.73"
+    assert lines[5] == "total                 160.40   12000.00  12160.40"
+    assert p.csv().lines()[2] == "early,8039.73,0,4000,4000,4039.73"
+    assert p.json().contains("\"early\":{\"after\":1,\"amount\":\"4000\"}")
+}
+
+test "a loan that never ends is refused" {
+    assert (try plan(d("100000")?, d("12")?, 240, d("1000")?, paise())) is .Err(.NeverPaid { .. })
+    assert (try plan_until_paid(d("100000")?, d("12")?, d("999")?, paise())) is .Err(.NeverPaid { .. })
+    assert plan_until_paid(d("100000")?, d("12")?, d("1100")?, paise())?.rows.len() == 241
+    // Without a limit, a plan for four billion months filled the memory.
+    assert reason(try { plan(d("90497964586")?, d("0.0000001")?, 4_000_000_000, d("76.20")?, paise())?.paid }).contains("1200 months at most")
+    assert reason(try { emi(d("72.37")?, d("0.0000000000000000000000000001")?, 24, paise())?.value }).contains("too small")
+    for bad in ["0", "-5"] { assert (try emi(d(bad)?, d("9")?, 12, paise())) is .Err(_) }
+    assert (try emi(d("1000")?, d("-1")?, 12, paise())) is .Err(_)
+    assert (try emi(d("1000")?, d("9")?, 0, paise())) is .Err(_)
+}
