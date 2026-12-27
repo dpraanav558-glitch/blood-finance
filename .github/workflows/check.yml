@@ -1,0 +1,74 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.24
+      - name: The linker for the browser build
+        run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
+      - run: blood check
+      - run: blood lint
+      - run: blood test --release
+      - name: Work out thousands of random cases a second time, in another language
+        run: |
+          blood run --release check.main > results.txt
+          node check/compare.mjs results.txt
+      - name: Compare the README with what the library prints
+        run: |
+          blood run --release example.main > example.txt
+          node check/readme.mjs example.txt
+      - name: The browser build
+        run: |
+          blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o workings.wasm
+          node demo/try.mjs workings.wasm
+
+  # Installs the package in a new project, as the README says.
+  install:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.24
+        with:
+          version: 0.0.24
+      - run: |
+          blood new trial && cd trial
+          blood pkg add "github:${{ github.repository }}@${{ github.sha }}" --path workings --name workings
+          blood check
+
+  # Blood changes almost every day. This shows when its newest version breaks something here.
+  newest:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BLOOD_TOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+      - id: blood
+        run: echo "version=$(gh release view --repo anomalyco/blood --json tagName --jq '.tagName | ltrimstr("v")')" >> "$GITHUB_OUTPUT"
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.24
+        with:
+          version: ${{ steps.blood.outputs.version }}
+      - run: |
+          blood --version
+          blood pkg update
+          blood check
+          blood test --release
+          blood run --release check.main > results.txt
+          node check/compare.mjs results.txt
