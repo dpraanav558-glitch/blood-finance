@@ -1,0 +1,195 @@
+/// Do the parts give the total? If not, by how much not, and what could be the reason?
+///
+/// The rule for rounded numbers is the one of XBRL Calculations 1.1, the standard for company reports: a number that is
+/// rounded to thousands stands for everything within 500 of it, and a sum is fine as long as the ranges touch.
+namespace workings
+
+/// One number of a sum.
+pub struct Part {
+    pub name: str
+    pub value: decimal.Decimal
+    /// What it is rounded to: 1000 for thousands, 1 for whole numbers, 0.01 for paise, and 0 when it is exact.
+    pub unit: decimal.Decimal
+}
+
+/// A part of a sum.
+pub fn part(name: str, value: decimal.Decimal, unit: decimal.Decimal) -> Part { Part { name: name.clone(), value, unit } }
+
+/// What the check of a sum found.
+@derive(Copy, std.Eq)
+pub enum Verdict {
+    /// The parts give the total exactly.
+    AddsUp
+    /// They do not, but the difference is not larger than rounding can make it.
+    OnlyRounding
+    /// The difference is larger than that.
+    DoesNotAdd
+}
+
+/// What could explain a difference. These are ideas and not findings: numbers fit by chance too.
+/// Each one makes the sum fit exactly, so with rounded numbers a real cause is often not among them.
+pub enum Cause {
+    /// The part is counted, but the total does not hold it.
+    NotInTotal { name: str, value: decimal.Decimal }
+    /// The number has the wrong sign.
+    WrongSign { name: str, value: decimal.Decimal }
+    /// The number has a digit too many or one too few.
+    SlippedDigit { name: str, value: decimal.Decimal, instead: decimal.Decimal }
+    /// Two neighbouring digits changed places.
+    SwappedDigits { name: str, value: decimal.Decimal, instead: decimal.Decimal }
+}
+
+/// The cause in a sentence. Only the amounts are grouped, because a number in a name can be a year.
+pub fn Cause.words(c: Cause, style: Style) -> str {
+    match c {
+        .NotInTotal { name, value } => "$name (${grouped(value.normalize(), style)}) is counted, but the total could be without it",
+        .WrongSign { name, value } => "$name (${grouped(value.normalize(), style)}) could have the wrong sign",
+        .SlippedDigit { name, value, instead } => "$name (${grouped(value.normalize(), style)}) could be ${grouped(instead.normalize(), style)}, ${if value.is_integer() && instead.is_integer() { "with a digit more or less" } else { "with the point in another place" }}",
+        .SwappedDigits { name, value, instead } => "$name (${grouped(value.normalize(), style)}) could be ${grouped(instead.normalize(), style)}, with two digits swapped",
+    }
+}
+
+/// The check of a sum.
+pub struct Check {
+    pub verdict: Verdict
+    pub sum: decimal.Decimal
+    pub total: decimal.Decimal
+    /// Total less sum.
+    pub difference: decimal.Decimal
+    /// How large a difference rounding alone could make.
+    pub allowance: decimal.Decimal
+    pub could_be: Vec<Cause>
+    pub steps: Vec<Step>
+}
+
+/// Checks whether plain numbers give a total. `unit` is what all of them are rounded to, or 0 when they are exact.
+pub fn adds_up(parts: [decimal.Decimal], total: decimal.Decimal, unit: decimal.Decimal) -> Check fails { Trouble } {
+    let named: Vec<Part> = []
+    for i in 0..parts.len() { named.push(part("part ${i + 1}", parts[i], unit)) }
+    adds_up_named(named, part("the total", total, unit))?
+}
+
+/// Checks whether named parts give a total. Each number can be rounded in its own way.
+/// A part that is taken away has a value below 0.
+pub fn adds_up_named(parts: [Part], total: Part) -> Check fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let units: decimal.Decimal = total.unit
+    for p in parts {
+        if p.unit.is_negative() { fail Trouble.Input("a number cannot be rounded to less than 0") }
+        sum = whole_sum(sum, p.value)?
+        units = add(units, p.unit)?
+    }
+    if total.unit.is_negative() { fail Trouble.Input("a number cannot be rounded to less than 0") }
+    let difference: decimal.Decimal = whole_sum(total.value, sum.neg())?
+    let allowance: decimal.Decimal = div(units, decimal.Decimal.TWO)?
+    let verdict: Verdict = if difference.is_zero() {
+        .AddsUp
+    } else if difference.abs().le(allowance) {
+        .OnlyRounding
+    } else {
+        .DoesNotAdd
+    }
+    let could_be: Vec<Cause> = []
+    if verdict is .DoesNotAdd { find_causes(mut could_be, parts, total, difference) }
+
+    let w: Worked = start("Sum")
+    put(mut w, "sum of the parts", count_of(parts.len(), "number"), sum, plain(sum))
+    put(mut w, NAMED, total.name, total.value, plain(total.value))
+    put(mut w, "difference", "${plain(total.value)} - ${plain(sum)}", difference, plain(difference))
+    put(mut w, "rounding can make", if units.is_zero() { "nothing, the numbers are exact" } else { "half of what each number is rounded to, with the total" }, allowance, plain(allowance))
+    Check { verdict, sum, total: total.value, difference, allowance, could_be, steps: w.steps.clone() }
+}
+
+/// A sum with all its digits. A check of a sum must not lose any in silence.
+priv fn whole_sum(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let .Some(sum) = exact_sum(a, b) else { fail Trouble.TooLarge }
+    sum
+}
+
+/// The verdict in a sentence.
+pub fn Check.words(c: Check) -> str {
+    match c.verdict {
+        .AddsUp => "adds up",
+        .OnlyRounding => "consistent: the difference of ${plain(c.difference.abs())} is not more than rounding can make",
+        .DoesNotAdd => "does not add up: the difference is ${plain(c.difference)}",
+    }
+}
+
+/// The check as text, with up to twelve ideas about what could explain a difference.
+pub fn Check.text(c: Check, style: Style) -> str {
+    let out: str = steps_text(c.words(), c.steps, style)
+    if c.could_be.len() > 0 { out.push("\n  What could be the reason (ideas, not findings):\n") }
+    for cause in c.could_be { out.push("  - ${cause.words(style)}\n") }
+    if c.could_be.len() >= MOST_IDEAS { out.push("  There can be more ideas than these.\n") }
+    out
+}
+
+/// The check as JSON. The verdict is `adds`, `rounding` or `wrong`.
+pub fn Check.json(c: Check) -> str {
+    let verdict: str = match c.verdict { .AddsUp => "adds", .OnlyRounding => "rounding", .DoesNotAdd => "wrong" }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"verdict\":\"$verdict\",\"words\":")
+    quote(mut out, c.words())
+    out.push_str(",\"difference\":")
+    quote(mut out, c.difference.to_str())
+    out.push_str(",\"could_be\":[")
+    for i in 0..c.could_be.len() {
+        if i > 0 { out.push_str(",") }
+        quote(mut out, c.could_be[i].words(.Plain))
+    }
+    out.push_str("],\"steps\":")
+    push_steps(mut out, c.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// More ideas than this help nobody.
+priv const MOST_IDEAS: u64 = 12
+
+/// Looks at each part, and then at the total itself.
+priv fn find_causes(mut out: Vec<Cause>, parts: [Part], total: Part, difference: decimal.Decimal) {
+    for p in parts {
+        // The sum would fit if the part were this much instead.
+        let instead: decimal.Decimal = p.value.saturating_add(difference)
+        if instead.is_zero() && !p.value.is_zero() { out.push(.NotInTotal { name: p.name.clone(), value: p.value }) }
+        find_slip(mut out, p, instead)
+        if out.len() >= MOST_IDEAS { return }
+    }
+    find_slip(mut out, total, total.value.saturating_sub(difference))
+}
+
+/// Can a small mistake make `instead` into the number that stands there?
+priv fn find_slip(mut out: Vec<Cause>, p: Part, instead: decimal.Decimal) {
+    if p.value.is_zero() || instead.is_zero() { return }
+    let ten: decimal.Decimal = int(10)
+    if same(instead, p.value.neg()) {
+        out.push(.WrongSign { name: p.name.clone(), value: p.value })
+    } else if same(instead, p.value.saturating_mul(ten)) || same(p.value, instead.saturating_mul(ten)) {
+        out.push(.SlippedDigit { name: p.name.clone(), value: p.value, instead })
+    } else if digits_swapped(p.value, instead) {
+        out.push(.SwappedDigits { name: p.name.clone(), value: p.value, instead })
+    }
+}
+
+/// Are these the same digits, with two neighbours swapped?
+priv fn digits_swapped(a: decimal.Decimal, b: decimal.Decimal) -> bool {
+    if a.is_negative() != b.is_negative() { return false }
+    // With different places one of them would get a 0 that nobody wrote.
+    let places: u8 = a.normalize().scale()
+    if places != b.normalize().scale() { return false }
+    let x: str = fixed(a.abs(), places)
+    let y: str = fixed(b.abs(), places)
+    if x.len() != y.len() { return false }
+    // The places of the first and the last digit that differ, without the point.
+    let differ: u64 = 0
+    let first: u64 = 0
+    let second: u64 = 0
+    for i in 0..x.len() {
+        if x.byte(i) == y.byte(i) { continue }
+        if differ == 0 { first = i } else { second = i }
+        differ += 1
+    }
+    if differ != 2 { return false }
+    let next_to: bool = second == first + 1 || (second == first + 2 && x.byte(first + 1) == '.')
+    next_to && x.byte(first) == y.byte(second) && x.byte(second) == y.byte(first)
+}

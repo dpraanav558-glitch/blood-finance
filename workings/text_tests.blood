@@ -1,0 +1,64 @@
+namespace workings
+
+test "the text of an EMI" {
+    let w: Worked = emi(number("10,00,000")?, number("9")?, 12, paise())?
+    let lines: Vec<str> = w.text(.Indian).lines()
+    assert lines[0] == "EMI for a loan of 10,00,000 at 9% a year, 12 months"
+    assert lines[2] == "  rate per month   9 / 1,200                                                  = 0.0075"
+    assert lines[3] == "  growth           (1 + 0.0075)^12                                            = 1.093806897671"
+    assert lines[4] == "  EMI              10,00,000 x 0.0075 x 1.093806897671 / (1.093806897671 - 1) = 87,451.4768"
+    assert lines[5] == "  rounded          to 2 places, half up                                       = 87,451.48"
+    w.cite("rate", "sanction letter, page 2")
+    assert w.text(.Indian).ends_with("\n\n  rate: sanction letter, page 2\n")
+    assert w.json().ends_with("\"sources\":[{\"what\":\"rate\",\"origin\":\"sanction letter, page 2\"}]}")
+    assert w.find("growth") is .Some(_)
+    assert w.find("nothing") is .None
+}
+
+test "the JSON can be read again" {
+    let text: str = emi(number("1000000")?, number("9")?, 12, paise())?.json()
+    let c: std.json.Cursor = std.json.Cursor.new(text)
+    assert c.field("value")?.as_str()? == "87451.48"
+    let rates: str = irr(list("-1000 2500 -1540")?)?.json()
+    assert rates.contains("\"answer\":\"several\",\"rates\":[\"10\",\"40\"]")
+}
+
+test "a long list of steps is cut in the middle" {
+    let flows: Vec<decimal.Decimal> = Vec.filled(100, int(5))
+    let text: str = npv(int(1), flows, paise())?.text(.Plain)
+    assert text.contains("more steps")
+    assert text.lines().len() < 40
+}
+
+test "one is not many" {
+    let w: Worked = emi(int(1000), int(12), 1, Rounded { places: 1, how: .HalfAwayFromZero })?
+    assert w.title.ends_with(", 1 month") && w.steps[3].formula == "to 1 place, half up"
+    assert compound_interest(int(100), int(5), 1, 1, paise())?.title.ends_with("interest added once a year, 1 period")
+    assert xirr(dated("2024-01-01 -100 2024-01-02 100.1")?)?.steps[0].formula.ends_with("over 1 day")
+}
+
+test "names in other alphabets keep the columns straight" {
+    let text: str = adds_up_named([part("a", int(1), int(0))], part("Überschuß", int(1), int(0)))?.text(.Plain)
+    let lines: Vec<str> = text.lines()
+    for i in 2..6 { assert width_of(lines[i].split(" = ")[0]) == width_of(lines[2].split(" = ")[0]) }
+    assert lines[3].contains("Überschuß")
+}
+
+test "every result can be read as JSON" {
+    let texts: Vec<str> = [
+        prepay(int(12000), int(12), 3, d("4080.27")?, int(4000), 1, paise())?.json(),
+        payback(list("-100 60 60")?)?.json(),
+        payback(list("-100 6 6")?)?.json(),
+        straight_line(int(100), int(0), 3, full_year(), paise())?.json(),
+        adds_up(list("1 2")?, int(4), int(0))?.json(),
+        xirr(dated("2024-01-01 -100 2025-01-01 110")?)?.json(),
+        plan(int(12000), int(12), 3, d("4080.27")?, paise())?.json(),
+    ]
+    for text in texts { let _ = std.json.format_pretty(text)? }
+}
+
+test "every trouble has words" {
+    assert reason(try { emi(int(1000), int(9), 0, paise())?.value }).contains("at least one month")
+    assert Trouble.TooLarge.words().contains("28 digits")
+    assert reason(try { plan_until_paid(int(1000), int(12), int(10), paise())?.paid }).contains("never get smaller")
+}

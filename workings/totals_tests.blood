@@ -1,0 +1,63 @@
+namespace workings
+
+priv fn ideas(c: Check) -> str {
+    let out: str = ""
+    for cause in c.could_be {
+        out.push(match cause { .NotInTotal { .. } => "missing ", .WrongSign { .. } => "sign ", .SlippedDigit { .. } => "slipped ", .SwappedDigits { .. } => "swapped " })
+    }
+    out
+}
+
+test "sums and what could be wrong with them" {
+    let exact: decimal.Decimal = int(0)
+    let right: Check = adds_up(list("1250 3400 980")?, d("5630")?, exact)?
+    assert right.verdict is .AddsUp && right.could_be.len() == 0
+    let missing: Check = adds_up(list("1250 3400 980")?, d("4650")?, exact)?
+    assert missing.verdict is .DoesNotAdd && missing.difference.to_str() == "-980"
+    assert ideas(missing) == "missing "
+    assert ideas(adds_up(list("1250 3400 -980")?, d("5630")?, exact)?) == "sign "
+    assert ideas(adds_up(list("1250 340 980")?, d("5630")?, exact)?) == "slipped "
+    assert ideas(adds_up(list("1250 34000 980")?, d("5630")?, exact)?) == "slipped "
+    // 1520 was typed instead of 1250.
+    assert ideas(adds_up(list("1520 3400 980")?, d("5630")?, exact)?) == "swapped "
+    // The total itself has two digits swapped.
+    assert ideas(adds_up(list("1250 3400 980")?, d("5360")?, exact)?) == "swapped "
+    // 360 can be divided by 9, and still no single part explains it.
+    assert ideas(adds_up(list("1250 3400 980")?, d("5990")?, exact)?) == ""
+    // The total has a digit too few, too many, or the wrong sign.
+    assert ideas(adds_up(list("1250 3400 980")?, d("563")?, exact)?) == "slipped "
+    assert ideas(adds_up(list("1250 3400 980")?, d("56300")?, exact)?) == "slipped "
+    assert ideas(adds_up(list("-100 -200")?, d("300")?, exact)?) == "sign "
+    // 0.1 and 1 are a slipped digit and no swapped ones.
+    assert ideas(adds_up(list("0.1")?, d("1")?, exact)?) == "slipped slipped "
+    assert adds_up(list("0.0000001 0.0000002")?, d("0.0000004")?, exact)?.words() == "does not add up: the difference is 0.0000001"
+    // A digit that does not fit is an error here, and not a silent "adds up".
+    assert (try adds_up(list("10000000000000000000000000 0.0001")?, d("10000000000000000000000000")?, exact)) is .Err(.TooLarge)
+    assert adds_up([], d("0")?, exact)?.verdict is .AddsUp
+}
+
+test "rounded numbers may miss their total by a little" {
+    let k: decimal.Decimal = d("1000")?
+    assert adds_up(list("1000 2000")?, d("3000")?, k)?.verdict is .AddsUp
+    // The ranges only just touch.
+    assert adds_up(list("1000 2000 3000")?, d("8000")?, k)?.verdict is .OnlyRounding
+    assert adds_up(list("1000 2000")?, d("5000")?, k)?.verdict is .DoesNotAdd
+    // 10.4 + 20.4 + 30.4 = 61.2
+    assert adds_up(list("10 20 30")?, d("61")?, d("1")?)?.verdict is .OnlyRounding
+    assert adds_up(list("10 20 30")?, d("61")?, d("0")?)?.verdict is .DoesNotAdd
+}
+
+test "a year in a name stays a year" {
+    let parts: Vec<Part> = [part("Rent 2024", d("3400")?, d("0")?), part("Invoice 2024001", d("1250")?, d("0")?)]
+    let text: str = adds_up_named(parts, part("Total 2025", d("1250")?, d("0")?))?.text(.Indian)
+    assert text.contains("stated total        Total 2025 ") && text.contains("Rent 2024 (3,400) is counted")
+}
+
+test "parts with names and their own rounding" {
+    let parts: Vec<Part> = [part("Revenue", d("1250")?, d("1")?), part("Other income", d("35.5")?, d("0.1")?), part("Costs", d("-900")?, d("10")?)]
+    let c: Check = adds_up_named(parts, part("Profit", d("390")?, d("1")?))?
+    assert c.sum.to_str() == "385.5" && c.allowance.to_str() == "6.05" && c.verdict is .OnlyRounding
+    let wrong: Check = adds_up_named(parts, part("Profit", d("2185.5")?, d("0.1")?))?
+    assert wrong.could_be[0].words(.Plain) == "Costs (-900) could have the wrong sign"
+    assert wrong.text(.Western).contains("ideas, not findings")
+}
