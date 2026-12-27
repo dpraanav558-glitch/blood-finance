@@ -1,0 +1,57 @@
+/// Amounts in other currencies: how many decimals each one has, after ISO 4217, list one of 17 September 2026.
+///
+/// This is a short list, and the calculation follows ISO. Unicode's CLDR says how people write amounts, and it leaves the
+/// decimals away for some of these, such as IQD and IDR.
+namespace finance
+
+/// Currencies without decimals.
+priv const PLACES_0: str = "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF"
+/// The most used ones with two decimals. ISO's list has more.
+priv const PLACES_2: str = "INR USD EUR GBP AED AUD BDT BRL CAD CHF CNY CZK DKK EGP HKD IDR ILS KES LKR MXN MYR NGN NOK NPR NZD PEN PHP PKR PLN QAR RON RUB SAR SEK SGD THB TRY TWD TZS UAH ZAR"
+priv const PLACES_3: str = "BHD IQD JOD KWD LYD OMR TND"
+priv const PLACES_4: str = "CLF UYW"
+/// Gold, silver, units of account and codes for tests. ISO gives them no number of decimals.
+priv const PLACES_NONE: str = "XAG XAU XBA XBB XBC XBD XDR XPD XPT XSU XTS XUA XXX"
+
+priv fn is_in(codes: str, code: str) -> bool {
+    for one in codes.split(" ") {
+        if one == code { return true }
+    }
+    false
+}
+
+/// The rounding of a currency: its number of decimals after ISO 4217, half away from zero. `rounded_for("JPY")` has no
+/// decimals and `rounded_for("KWD")` has three. A code that is not in the short list is an error, and never two decimals
+/// in silence.
+pub fn rounded_for(code: str) -> Rounded fails { Trouble } {
+    let how: decimal.Rounding = .HalfAwayFromZero
+    if is_in(PLACES_2, code) { return Rounded { places: 2, how } }
+    if is_in(PLACES_0, code) { return Rounded { places: 0, how } }
+    if is_in(PLACES_3, code) { return Rounded { places: 3, how } }
+    if is_in(PLACES_4, code) { return Rounded { places: 4, how } }
+    if is_in(PLACES_NONE, code) { fail Trouble.Input("ISO 4217 gives $code no number of decimals") }
+    fail Trouble.Input("\"$code\" is not in this short list of currencies")
+}
+
+/// An amount with its currency, such as `KWD 1,234,567.892` or `-₹12,34,567.90`. Only the rupee has its sign, because `$`
+/// and `¥` stand for several currencies. An amount with more decimals than the currency has is an error here:
+/// `rounded_amount` rounds it.
+///
+/// The groups belong to the reader and not to the currency, so `style` is an argument.
+pub fn amount(x: decimal.Decimal, code: str, style: Style) -> str fails { Trouble } {
+    let round: Rounded = rounded_for(code)?
+    let exact: decimal.Decimal = round_to(x, round)?
+    if !same(exact, x) { fail Trouble.Input("${plain(x)} has more decimals than the ${round.places} of $code") }
+    money_text(exact, code, style)
+}
+
+/// The same, but rounded to the decimals of the currency first, half away from zero.
+pub fn rounded_amount(x: decimal.Decimal, code: str, style: Style) -> str fails { Trouble } {
+    money_text(round_to(x, rounded_for(code)?)?, code, style)
+}
+
+priv fn money_text(x: decimal.Decimal, code: str, style: Style) -> str {
+    let minus: str = if x.is_negative() { "-" } else { "" }
+    let digits: str = grouped(x.abs(), style)
+    if code == "INR" { "$minus₹$digits" } else { "$minus$code $digits" }
+}

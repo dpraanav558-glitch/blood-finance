@@ -1,0 +1,82 @@
+/// Treasury bills. They pay no coupon: they are sold below 100 and paid back at 100.
+///
+/// India says the yield on the price, over 365 days. The United States say a discount on the face value, over 360 days.
+/// These are two different numbers for the same bill, so they have two different names.
+namespace finance
+
+/// The longest bill, in days. More than this is a mistake in the input.
+priv const LONGEST_BILL: u32 = 3660
+
+priv fn check_bill(days_left: u32) fails { Trouble } {
+    if days_left == 0 { fail Trouble.Input("a bill needs at least one day until it is paid back") }
+    if days_left > LONGEST_BILL { fail Trouble.Input("a bill with $days_left days is too long") }
+}
+
+/// The yield of an Indian treasury bill in percent a year: `(100 - price) / price x 365 / days x 100`.
+/// Three auctions of the Reserve Bank of 23 July 2025 give the same.
+pub fn bill_yield(price: decimal.Decimal, days_left: u32) -> Worked fails { Trouble } {
+    check_bill(days_left)?
+    if !price.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let w: Worked = start("Yield of a treasury bill at ${plain(price)}, ${count_of(days_left.to_u64(), "day")} left")
+    let gain: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, price)?
+    put(mut w, "gain", "100 - ${plain(price)}", gain, plain(gain))
+    let result: decimal.Decimal = cut(div(mul(gain, int(36_500))?, mul(price, int(days_left.to_i64()))?)?, 15).normalize()
+    put(mut w, "yield", "${plain(gain)} / ${plain(price)} x 365 / $days_left x 100", result, "${show(result, 10)}%")
+    remark(mut w, "simple interest on the price, actual/365")
+    put_check(mut w, "the price at this yield", price, price_at(result, days_left)?)?
+    w
+}
+
+/// The price of an Indian treasury bill at a yield: `100 / (1 + yield x days / 36500)`.
+pub fn bill_price(percent: decimal.Decimal, days_left: u32, round: Rounded) -> Worked fails { Trouble } {
+    check_bill(days_left)?
+    let w: Worked = start("Price of a treasury bill at a yield of ${plain(percent)}%, ${count_of(days_left.to_u64(), "day")} left")
+    let exact: decimal.Decimal = tidy(price_at(percent, days_left)?)
+    let rounded: decimal.Decimal = settle(exact, round)?
+    put(mut w, "price", "100 / (1 + ${plain(percent)} x $days_left / 36500)", exact, show(exact, telling_places(exact, rounded, round)))
+    remark(mut w, "simple interest on the price, actual/365")
+    put_rounded(mut w, rounded, round)
+    let interest: decimal.Decimal = div(mul(mul(exact, percent)?, int(days_left.to_i64()))?, int(36_500))?
+    put_check(mut w, "the price and its interest for ${count_of(days_left.to_u64(), "day")}", decimal.Decimal.ONE_HUNDRED, add(exact, interest)?)?
+    w
+}
+
+priv fn price_at(percent: decimal.Decimal, days_left: u32) -> decimal.Decimal fails { Trouble } {
+    let bottom: decimal.Decimal = add(int(36_500), mul(percent, int(days_left.to_i64()))?)?
+    if !bottom.is_positive() { fail Trouble.Input("at a yield of ${plain(percent)}% a bill has no price") }
+    div(int(3_650_000), bottom)?
+}
+
+/// The discount rate of a bill in the United States, in percent: `(100 - price) / 100 x 360 / days x 100`.
+/// It is a part of the face value and not of the price, so it is lower than the yield.
+pub fn bill_discount(price: decimal.Decimal, days_left: u32) -> Worked fails { Trouble } {
+    check_bill(days_left)?
+    if !price.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let w: Worked = start("Discount rate of a bill at ${plain(price)}, ${count_of(days_left.to_u64(), "day")} left")
+    let gain: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, price)?
+    put(mut w, "discount", "100 - ${plain(price)}", gain, plain(gain))
+    let result: decimal.Decimal = cut(div(mul(gain, int(360))?, int(days_left.to_i64()))?, 15).normalize()
+    put(mut w, "discount rate", "${plain(gain)} / 100 x 360 / $days_left x 100", result, "${show(result, 10)}%")
+    remark(mut w, "on the face value, actual/360, as the United States Treasury says it")
+    put_check(mut w, "the price at this rate", price, price_less(result, days_left)?)?
+    w
+}
+
+/// The price of a bill in the United States from its discount rate: `100 x (1 - rate x days / 36000)`.
+pub fn bill_price_from_discount(percent: decimal.Decimal, days_left: u32, round: Rounded) -> Worked fails { Trouble } {
+    check_bill(days_left)?
+    let w: Worked = start("Price of a bill at a discount rate of ${plain(percent)}%, ${count_of(days_left.to_u64(), "day")} left")
+    let exact: decimal.Decimal = price_less(percent, days_left)?
+    if !exact.is_positive() { fail Trouble.Input("a discount of ${plain(percent)}% leaves nothing to pay") }
+    let rounded: decimal.Decimal = settle(exact, round)?
+    put(mut w, "price", "100 x (1 - ${plain(percent)} x $days_left / 36000)", exact, show(exact, telling_places(exact, rounded, round)))
+    remark(mut w, "on the face value, actual/360")
+    put_rounded(mut w, rounded, round)
+    let again: decimal.Decimal = div(mul(sub(decimal.Decimal.ONE_HUNDRED, exact)?, int(360))?, int(days_left.to_i64()))?
+    put_check(mut w, "the discount rate of this price", percent, again)?
+    w
+}
+
+priv fn price_less(percent: decimal.Decimal, days_left: u32) -> decimal.Decimal fails { Trouble } {
+    sub(decimal.Decimal.ONE_HUNDRED, div(mul(percent, int(days_left.to_i64()))?, int(360))?)?
+}

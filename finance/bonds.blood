@@ -1,0 +1,466 @@
+/// Bonds with a fixed coupon: accrued interest, price, yield, duration and convexity, for a face value of 100.
+///
+/// Two bonds with the same dates and the same coupon can have different prices at the same yield, because markets count
+/// days in different ways. So every choice stands in `Bond`, and every result names it in its steps.
+namespace finance
+
+/// How the days inside a coupon period are counted.
+@derive(Copy)
+pub enum BondDays {
+    /// Months of 30 days, and every 31st is the 30th: 30E/360, Excel's basis 4. Indian government bonds, after the
+    /// Reserve Bank's primer.
+    Euro30
+    /// Months of 30 days as a bond basis, 30/360.
+    BondBasis30
+    /// Real days over the real length of this coupon period: actual/actual as for United States Treasury notes and bonds.
+    ActualPeriod
+}
+
+/// How a payment is discounted over a part of a coupon period.
+@derive(Copy)
+pub enum PartPeriod {
+    /// With interest on interest, always.
+    Compound
+    /// With interest on interest, but with simple interest when only one coupon is left. Spreadsheets do it like this.
+    SimpleAtTheEnd
+    /// With simple interest, always. The United States Treasury prices its new notes like this (31 CFR 356, Appendix B).
+    Simple
+}
+
+/// A bond with a fixed coupon. All coupon dates are counted back from the maturity.
+@derive(Copy)
+pub struct Bond {
+    pub maturity: std.time.Date
+    /// In percent a year, of a face value of 100.
+    pub coupon: decimal.Decimal
+    /// `.Month`, `.Quarter`, `.HalfYear` or `.Year`.
+    pub every: Every
+    pub day: DayOfMonth
+    pub days: BondDays
+    pub part_period: PartPeriod
+    /// How the accrued interest is rounded. The Reserve Bank's primer rounds it to four places per 100 for the amount to
+    /// pay. The yields of its auctions fit when it is not rounded, with `unrounded()`.
+    pub accrued: Rounded
+}
+
+/// An Indian government bond: a coupon every half-year, 30E/360, a yield that is compounded every half-year.
+///
+/// For the last half-year it uses simple interest, as spreadsheets do. No Indian source was found for that part.
+pub fn indian_government_bond(maturity: std.time.Date, coupon: decimal.Decimal, day: DayOfMonth, accrued: Rounded) -> Bond {
+    Bond { maturity, coupon, every: .HalfYear, day, days: .Euro30, part_period: .SimpleAtTheEnd, accrued }
+}
+
+/// A note or bond of the United States Treasury: a coupon every half-year, real days over the real coupon period.
+///
+/// The Treasury itself prices with `.Simple` in a broken period. Spreadsheets use `.SimpleAtTheEnd`.
+/// Its printed prices of reopened notes fit when the accrued interest is rounded to 6 places.
+pub fn us_treasury(maturity: std.time.Date, coupon: decimal.Decimal, day: DayOfMonth, part_period: PartPeriod, accrued: Rounded) -> Bond {
+    Bond { maturity, coupon, every: .HalfYear, day, days: .ActualPeriod, part_period, accrued }
+}
+
+/// Where a day lies between two coupons.
+priv struct Coupons {
+    last: std.time.Date
+    next: std.time.Date
+    /// Days since the last coupon, in the whole period, and until the next coupon.
+    gone: i64
+    /// The same as the day rule counts it. It can be more than the whole period.
+    counted: i64
+    whole: i64
+    left: i64
+    /// How many coupons are still to come.
+    count: u32
+    /// One coupon, for a face value of 100.
+    each: decimal.Decimal
+}
+
+priv fn BondDays.words(d: BondDays) -> str {
+    match d {
+        .Euro30 => "30E/360",
+        .BondBasis30 => "30/360 bond basis",
+        .ActualPeriod => "actual/actual by coupon period",
+    }
+}
+
+priv fn coupons(b: Bond, settle: std.time.Date) -> Coupons fails { Trouble } {
+    if b.every is .Week | .Fortnight { fail Trouble.Input("a bond pays its coupon every month, quarter, half-year or year") }
+    if b.coupon.is_negative() { fail Trouble.Input("a coupon must not be below 0") }
+    check_day(b.maturity, b.every, b.day)?
+    if !is_before(settle, b.maturity) { fail Trouble.Input("${date_text(settle)} is not before the maturity on ${date_text(b.maturity)}") }
+    let months: i64 = (b.maturity.year.to_i64() - settle.year.to_i64()) * 12 + b.maturity.month.to_i64() - settle.month.to_i64()
+    if months > LONGEST_YEARS.to_i64() * 12 { fail Trouble.Input("a bond can run for $LONGEST_YEARS years at most") }
+    let step: i64 = 12 / b.every.a_year().to_i64()
+    let count: i64 = std.num.max(months / step - 1, 0)
+    let last: std.time.Date = shifted(b.maturity, b.every, -count, b.day)?
+    while is_before(settle, last) {
+        count += 1
+        last = shifted(b.maturity, b.every, -count, b.day)?
+    }
+    let next: std.time.Date = shifted(b.maturity, b.every, 1 - count, b.day)?
+    let whole: i64 = if b.days is .ActualPeriod { std.time.days_from_civil(next) - std.time.days_from_civil(last) } else { 30 * step }
+    let counted: i64 = match b.days {
+        .ActualPeriod => std.time.days_from_civil(settle) - std.time.days_from_civil(last),
+        .Euro30 => days(last, settle, .Euro30)?.days,
+        .BondBasis30 => days(last, settle, .BondBasis30)?.days,
+    }
+    // After 28 February, months of 30 days can count 182 days up to 30 August. More than the whole coupon never accrues.
+    let gone: i64 = std.num.min(counted, whole)
+    Coupons { last, next, gone, counted, whole, left: whole - gone, count: count.to_u32(), each: div(b.coupon, int(b.every.a_year().to_i64()))? }
+}
+
+priv fn accrued_of(c: Coupons, b: Bond) -> decimal.Decimal fails { Trouble } {
+    div_to(mul(b.coupon, int(c.gone))?, int(b.every.a_year().to_i64() * c.whole), b.accrued)?
+}
+
+/// Adds the lines about the days and the accrued interest, and gives the accrued interest back.
+priv fn put_accrued(mut w: Worked, b: Bond, c: Coupons, settle: std.time.Date) -> decimal.Decimal fails { Trouble } {
+    put(mut w, "days", "${date_text(c.last)} to ${date_text(settle)}", int(c.counted), "${c.counted}")
+    remark(mut w, "${b.days.words()}: ${c.counted} of ${c.whole} days since the last coupon; the next one of ${count_of(c.count.to_u64(), "coupon")} comes on ${date_text(c.next)}")
+    if c.counted > c.gone {
+        put(mut w, "days that count", "no more than the whole period", int(c.gone), "${c.gone}")
+        remark(mut w, "more than one coupon never accrues here; no source was found that says how markets count these days")
+    }
+    let accrued: decimal.Decimal = accrued_of(c, b)?
+    let exact: decimal.Decimal = div(mul(b.coupon, int(c.gone))?, int(b.every.a_year().to_i64() * c.whole))?
+    put(mut w, "accrued interest", "${plain(b.coupon)} / ${b.every.a_year()} x ${c.gone} / ${c.whole}", exact, show(exact, std.num.min(telling_places(exact, accrued, b.accrued), 12)))
+    if b.accrued.places <= 10 { put(mut w, "accrued rounded", b.accrued.words(), accrued, money(accrued, b.accrued)) }
+    accrued
+}
+
+/// The interest that a buyer pays to the seller for the days since the last coupon, for a face value of 100.
+pub fn accrued_interest(b: Bond, settle: std.time.Date) -> Worked fails { Trouble } {
+    let c: Coupons = coupons(b, settle)?
+    let w: Worked = start("Accrued interest on ${date_text(settle)}, ${title_of(b)}")
+    let accrued: decimal.Decimal = put_accrued(mut w, b, c, settle)?
+    // The second way: the whole coupon, less the part that belongs to the days until the next one.
+    let rest: decimal.Decimal = div(mul(c.each, int(c.left))?, int(c.whole))?
+    put_check(mut w, "the whole coupon of ${plain(c.each)} less ${c.left} / ${c.whole} of it", div(mul(c.each, int(c.gone))?, int(c.whole))?, sub(c.each, rest)?)?
+    w.value = accrued
+    w
+}
+
+priv fn title_of(b: Bond) -> str { "${plain(b.coupon)}% bond until ${date_text(b.maturity)}, a coupon every ${b.every.words()}" }
+
+/// Is the broken period discounted with simple interest?
+priv fn is_simple(b: Bond, c: Coupons) -> bool {
+    match b.part_period {
+        .Compound => false,
+        .SimpleAtTheEnd => c.count == 1,
+        .Simple => true,
+    }
+}
+
+/// The growth over the days until the next coupon, from the growth over a whole period.
+priv fn part_growth(c: Coupons, growth: decimal.Decimal, simple: bool) -> decimal.Decimal fails { Trouble } {
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    if c.left == 0 { return one }
+    if c.left == c.whole { return growth }
+    if simple { return add(one, div(mul(sub(growth, one)?, int(c.left))?, int(c.whole))?)? }
+    let shared: i64 = common(c.left, c.whole)
+    raised(root(growth, (c.whole / shared).to_u32())?, (c.left / shared).to_u32())?
+}
+
+/// The greatest common divisor.
+priv fn common(a: i64, b: i64) -> i64 {
+    let x: i64 = a
+    let y: i64 = b
+    while y != 0 {
+        let rest: i64 = x % y
+        x = y
+        y = rest
+    }
+    x
+}
+
+/// What all payments are worth on the day of the next coupon. It goes back from the maturity, coupon by coupon.
+priv fn worth_at_next(c: Coupons, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let discount: decimal.Decimal = div(decimal.Decimal.ONE, growth)?
+    let worth: decimal.Decimal = add(decimal.Decimal.ONE_HUNDRED, c.each)?
+    for _ in 1..c.count { worth = add(mul(worth, discount)?, c.each)? }
+    worth
+}
+
+/// The same with the formula for a row of equal payments.
+priv fn worth_by_formula(c: Coupons, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let n: i64 = c.count.to_i64()
+    if same(growth, one) { return add(decimal.Decimal.ONE_HUNDRED, mul(c.each, int(n))?)? }
+    let discount: decimal.Decimal = div(one, growth)?
+    let far: decimal.Decimal = raised(discount, c.count - 1)?
+    let row: decimal.Decimal = div(sub(one, mul(far, discount)?)?, sub(one, discount)?)?
+    add(mul(c.each, row)?, mul(decimal.Decimal.ONE_HUNDRED, far)?)?
+}
+
+priv fn growth_of(b: Bond, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let growth: decimal.Decimal = add(decimal.Decimal.ONE, div(percent, int(100 * b.every.a_year().to_i64()))?)?
+    if growth.gt(int(WIDEST)) { fail Trouble.Input("a yield of ${plain(percent)}% is too high to make sense") }
+    if !growth.is_positive() { fail Trouble.Input("a yield must be above -${100 * b.every.a_year()}% here") }
+    growth
+}
+
+/// The price with the accrued interest.
+priv fn dirty_price(b: Bond, c: Coupons, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let growth: decimal.Decimal = growth_of(b, percent)?
+    div(worth_at_next(c, growth)?, part_growth(c, growth, is_simple(b, c))?)?
+}
+
+/// `3.165 + 3.165/1.0315^1 + ... + 103.165/1.0315^19`.
+priv fn sum_formula(c: Coupons, growth: str) -> str {
+    let one: str = telling(c.each)
+    let end: str = telling(c.each.saturating_add(decimal.Decimal.ONE_HUNDRED))
+    let last: u32 = c.count - 1
+    match c.count {
+        1 => end,
+        2 => "$one + $end/$growth^1",
+        3 => "$one + $one/$growth^1 + $end/$growth^2",
+        _ => "$one + $one/$growth^1 + ... + $end/$growth^$last",
+    }
+}
+
+/// A price of a bond, for a face value of 100.
+pub struct BondPrice {
+    /// The quoted price, without accrued interest.
+    pub clean: decimal.Decimal
+    pub accrued: decimal.Decimal
+    /// What the buyer pays: `clean + accrued`.
+    pub dirty: decimal.Decimal
+    /// Its value is the quoted price.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn BondPrice.text(p: BondPrice, style: Style) -> str { p.worked.text(style) }
+
+/// The workings as JSON.
+pub fn BondPrice.json(p: BondPrice) -> str { p.worked.json() }
+
+/// The price of a bond at a yield, for a settlement on `settle`. `percent` is the yield a year, compounded as often as the
+/// coupon is paid. `round` is for the quoted price.
+pub fn bond_price(b: Bond, settle: std.time.Date, percent: decimal.Decimal, round: Rounded) -> BondPrice fails { Trouble } {
+    let c: Coupons = coupons(b, settle)?
+    let growth: decimal.Decimal = growth_of(b, percent)?
+    let w: Worked = start("Price of a ${title_of(b)}, at a yield of ${plain(percent)}% on ${date_text(settle)}")
+    let accrued: decimal.Decimal = put_accrued(mut w, b, c, settle)?
+    let part: decimal.Decimal = put_growth(mut w, b, c, percent, growth)?
+    let dirty: decimal.Decimal = div(worth_at_next(c, growth)?, part)?
+    put(mut w, "with interest", "(${sum_formula(c, show(growth, 12))}) / ${show(part, 12)}", dirty, show(dirty, 10))
+    note_growth(mut w, growth)
+    let exact: decimal.Decimal = tidy(sub(dirty, accrued)?)
+    let clean: decimal.Decimal = settle_price(exact, round)?
+    put(mut w, "price", "${show(dirty, 10)} - ${show(accrued, 10)}", exact, show(exact, std.num.max(telling_places(exact, clean, round), 6)))
+    put_rounded(mut w, clean, round)
+    put_check(mut w, "the same payments with the formula for a row of equal ones", dirty, div(worth_by_formula(c, growth)?, part)?)?
+    BondPrice { clean, accrued, dirty: add(clean, accrued)?, worked: w }
+}
+
+/// The growth can have more digits than the line shows.
+priv fn note_growth(mut w: Worked, growth: decimal.Decimal) {
+    if !same(cut(growth, 12), growth) { remark(mut w, "the growth is printed with 12 decimals, and the sum uses all its digits") }
+}
+
+/// `settle` is a date in this file, so the rounding has a name of its own.
+priv fn settle_price(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } { settle(x, round)? }
+
+/// Adds the lines about the growth in a whole and in the broken period, and gives the second one back.
+priv fn put_growth(mut w: Worked, b: Bond, c: Coupons, percent: decimal.Decimal, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let simple: bool = is_simple(b, c)
+    let part: decimal.Decimal = part_growth(c, growth, simple)?
+    put(mut w, "growth", "1 + ${plain(percent)} / ${100 * b.every.a_year()}", growth, show(growth, 12))
+    remark(mut w, "for one ${b.every.words()}; the yield is compounded ${times_of(b.every.a_year())}")
+    let g: str = show(growth, 12)
+    put(mut w, "until next coupon", if simple { "1 + ($g - 1) x ${c.left} / ${c.whole}" } else { "$g^(${c.left}/${c.whole})" }, part, show(part, 12))
+    remark(mut w, if simple { "simple interest in the broken period" } else { "interest on interest in the broken period too" })
+    part
+}
+
+/// The yield of a bond at a quoted price.
+pub struct BondYield {
+    /// In percent a year, compounded as often as the coupon is paid.
+    pub percent: decimal.Decimal
+    /// The same yield in percent, compounded once a year.
+    pub yearly: decimal.Decimal
+    pub accrued: decimal.Decimal
+    /// What the buyer pays: the quoted price with the accrued interest.
+    pub dirty: decimal.Decimal
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn BondYield.text(y: BondYield, style: Style) -> str { y.worked.text(style) }
+
+/// The workings as JSON.
+pub fn BondYield.json(y: BondYield) -> str { y.worked.json() }
+
+/// The largest growth per period that the search looks at: a million. The smallest is one in a million.
+priv const WIDEST: i64 = 1_000_000
+
+/// The yield of a bond that is quoted at `clean`, without the accrued interest.
+///
+/// There is exactly one, because each payment is worth less when the yield is higher, so the price only falls. The search
+/// halves the line until 28 digits are used up, and then a hair below and a hair above must lie on two sides of the price.
+pub fn bond_yield(b: Bond, settle: std.time.Date, clean: decimal.Decimal) -> BondYield fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let c: Coupons = coupons(b, settle)?
+    if c.left == 0 && c.count == 1 { fail Trouble.Input("no day is left until the last payment, so there is no yield") }
+    let w: Worked = start("Yield of a ${title_of(b)}, at a price of ${plain(clean)} on ${date_text(settle)}")
+    let accrued: decimal.Decimal = put_accrued(mut w, b, c, settle)?
+    let dirty: decimal.Decimal = add(clean, accrued)?
+    put(mut w, "with interest", "${plain(clean)} + ${show(accrued, 10)}", dirty, show(dirty, 10))
+
+    let growth: decimal.Decimal = growth_for(c, dirty, is_simple(b, c))?
+    let times: i64 = b.every.a_year().to_i64()
+    let percent: decimal.Decimal = cut(mul(sub(growth, decimal.Decimal.ONE)?, int(100 * times))?, 15).normalize()
+    put(mut w, "yield", "the payments that are left are worth ${show(dirty, 10)} together", percent, "${show(percent, 10)}%")
+    remark(mut w, "compounded ${times_of(times.to_u32())}; ${if is_simple(b, c) { "simple interest" } else { "interest on interest" }} in the broken period")
+    let hair: decimal.Decimal = one_at(9)
+    let above: decimal.Decimal = dirty_price(b, c, sub(percent, hair)?)?
+    let below: decimal.Decimal = dirty_price(b, c, add(percent, hair)?)?
+    if !above.gt(dirty) || !below.lt(dirty) { fail Trouble.TooLarge }
+    w.steps.push(step_of("answers", "a higher yield makes every payment worth less, so the price only falls", decimal.Decimal.ONE, "1", "proved: there is exactly one yield; 0.000000001 points lower the price is already too high, and 0.000000001 points higher it is too low"))
+    put_check(mut w, "the price at this yield, worked out from the start", clean, sub(dirty_price(b, c, percent)?, accrued)?)?
+    let yearly: decimal.Decimal = if times == 1 { percent } else { as_percent(raised(growth, times.to_u32())?)? }
+    if times > 1 { w.steps.push(step_of("once a year", "the same yield, compounded once a year", yearly, "${show(yearly, 10)}%", "for comparing with a yield that is said this way")) }
+    BondYield { percent, yearly, accrued, dirty, worked: w }
+}
+
+/// The growth per period at which the payments are worth `dirty`.
+///
+/// With interest on interest the search looks for the growth in one part of the period, because then no root is needed:
+/// 30E/360 with 125 of 180 days left has parts of 5 days, 36 in the period and 25 until the coupon.
+priv fn growth_for(c: Coupons, dirty: decimal.Decimal, simple: bool) -> decimal.Decimal fails { Trouble } {
+    let shared: i64 = common(c.left, c.whole)
+    let parts: u32 = if simple { 1 } else { (c.whole / shared).to_u32() }
+    let high: decimal.Decimal = root(int(WIDEST), parts)?
+    let low: decimal.Decimal = div(decimal.Decimal.ONE, high)?
+    if is_dear(c, high, parts, simple, dirty) || !is_dear(c, low, parts, simple, dirty) { fail Trouble.Input("no yield that makes sense gives this price") }
+    loop {
+        let middle: decimal.Decimal = div(add(low, high)?, decimal.Decimal.TWO)?
+        if !middle.gt(low) || !middle.lt(high) { break }
+        if is_dear(c, middle, parts, simple, dirty) { low = middle } else { high = middle }
+    }
+    raised(low, parts)?
+}
+
+/// Are the payments worth more than `dirty`, when money grows by `x` in one of `parts` parts of a period?
+priv fn is_dear(c: Coupons, x: decimal.Decimal, parts: u32, simple: bool, dirty: decimal.Decimal) -> bool {
+    let worth: Result<decimal.Decimal, Trouble> = try {
+        let growth: decimal.Decimal = raised(x, parts)?
+        let until: decimal.Decimal = if simple { part_growth(c, growth, true)? } else { raised(x, (c.left * parts.to_i64() / c.whole).to_u32())? }
+        div(worth_at_next(c, growth)?, until)?
+    }
+    // Only a very low yield makes the payments worth more than 28 digits can hold.
+    match worth { .Ok(sum) => sum.gt(dirty), .Err(_) => true }
+}
+
+/// How a price moves when the yield moves.
+pub struct BondRisk {
+    /// Macaulay's duration in years: how long the money is out on average.
+    pub duration: decimal.Decimal
+    /// Modified duration: by how many percent the price falls when the yield rises by one point, for small moves.
+    pub modified: decimal.Decimal
+    /// In years squared. In half-years squared it would be four times as much.
+    pub convexity: decimal.Decimal
+    /// What the price loses for each 100 of face value when the yield rises by 0.01 points.
+    pub per_point: decimal.Decimal
+    /// The price with accrued interest, which all of this refers to.
+    pub dirty: decimal.Decimal
+    /// Its value is the modified duration.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn BondRisk.text(r: BondRisk, style: Style) -> str { r.worked.text(style) }
+
+/// The workings as JSON.
+pub fn BondRisk.json(r: BondRisk) -> str { r.worked.json() }
+
+/// Duration, modified duration and convexity of a bond at a yield.
+pub fn bond_risk(b: Bond, settle: std.time.Date, percent: decimal.Decimal) -> BondRisk fails { Trouble } {
+    let c: Coupons = coupons(b, settle)?
+    let growth: decimal.Decimal = growth_of(b, percent)?
+    let w: Worked = start("Duration of a ${title_of(b)}, at a yield of ${plain(percent)}% on ${date_text(settle)}")
+    let part: decimal.Decimal = put_growth(mut w, b, c, percent, growth)?
+    let times: i64 = b.every.a_year().to_i64()
+    let simple: bool = is_simple(b, c)
+    // `until` is the time to the next coupon in periods, and payment number k comes k periods after that.
+    let until: decimal.Decimal = div(int(c.left), int(c.whole))?
+    let discount: decimal.Decimal = div(decimal.Decimal.ONE, growth)?
+    let factor: decimal.Decimal = div(decimal.Decimal.ONE, part)?
+    let dirty: decimal.Decimal = decimal.Decimal.ZERO
+    let timed: decimal.Decimal = decimal.Decimal.ZERO
+    let steps_1: decimal.Decimal = decimal.Decimal.ZERO
+    let steps_2: decimal.Decimal = decimal.Decimal.ZERO
+    let curved: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..c.count {
+        let amount: decimal.Decimal = if k + 1 == c.count { add(c.each, decimal.Decimal.ONE_HUNDRED)? } else { c.each }
+        let worth: decimal.Decimal = mul(amount, factor)?
+        let time: decimal.Decimal = add(until, int(k.to_i64()))?
+        dirty = add(dirty, worth)?
+        timed = add(timed, mul(worth, time)?)?
+        curved = add(curved, mul(mul(worth, time)?, add(time, decimal.Decimal.ONE)?)?)?
+        steps_1 = add(steps_1, mul(worth, int(k.to_i64()))?)?
+        steps_2 = add(steps_2, mul(worth, int(k.to_i64() * (k.to_i64() + 1)))?)?
+        factor = mul(factor, discount)?
+    }
+    if dirty.is_zero() { fail Trouble.TooLarge }
+    let duration: decimal.Decimal = tidy(div(timed, mul(dirty, int(times))?)?)
+    let modified: decimal.Decimal = decimal.Decimal.ZERO
+    let convexity: decimal.Decimal = decimal.Decimal.ZERO
+    if simple {
+        // The broken period grows by 1 + i x until, so its slope is another one than that of a power.
+        let bend: decimal.Decimal = div(until, part)?
+        let mean: decimal.Decimal = div(div(steps_1, dirty)?, growth)?
+        modified = tidy(div(add(mean, bend)?, int(times))?)
+        let square: decimal.Decimal = add(add(div(div(div(steps_2, dirty)?, growth)?, growth)?, mul(mul(mean, bend)?, decimal.Decimal.TWO)?)?, mul(mul(bend, bend)?, decimal.Decimal.TWO)?)?
+        convexity = tidy(div(square, int(times * times))?)
+    } else {
+        modified = tidy(div(duration, growth)?)
+        convexity = tidy(div(div(div(div(curved, dirty)?, growth)?, growth)?, int(times * times))?)
+    }
+    let g: str = show(growth, 12)
+    put(mut w, "with interest", "(${sum_formula(c, g)}) / ${show(part, 12)}", dirty, show(dirty, 10))
+    note_growth(mut w, growth)
+    put(mut w, "duration", "years until each of ${count_of(c.count.to_u64(), "payment")}, weighted with its worth in ${show(dirty, 10)}", duration, "${show(duration, 10)} years")
+    remark(mut w, "Macaulay's duration, measured with the price including accrued interest")
+    put(mut w, "modified duration", if simple { "how fast the price falls, with simple interest in the broken period" } else { "${show(duration, 10)} / $g" }, modified, show(modified, 10))
+    let per_point: decimal.Decimal = tidy(div(mul(modified, dirty)?, int(10_000))?)
+    put(mut w, "for 0.01 points", "${show(modified, 10)} x ${show(dirty, 10)} / 10000", per_point, show(per_point, 10))
+    remark(mut w, "what the price of 100 loses when the yield rises by 0.01 points")
+    put(mut w, "convexity", "how fast the duration changes, in years x years", convexity, show(convexity, 10))
+    remark(mut w, "in ${b.every.words()}s x ${b.every.words()}s it would be ${show(mul(convexity, int(times * times))?, 6)}")
+    put_slope_check(mut w, b, c, percent, dirty, modified, convexity)?
+    w.value = modified
+    BondRisk { duration, modified, convexity, per_point, dirty, worked: w }
+}
+
+/// The second way: three prices close to each other, and what lies between them.
+priv fn put_slope_check(mut w: Worked, b: Bond, c: Coupons, percent: decimal.Decimal, dirty: decimal.Decimal, modified: decimal.Decimal, convexity: decimal.Decimal) fails { Trouble } {
+    let step: decimal.Decimal = one_at(4)
+    let low: decimal.Decimal = dirty_price(b, c, sub(percent, step)?)?
+    let high: decimal.Decimal = dirty_price(b, c, add(percent, step)?)?
+    // One point is 0.01, so the step is 0.000001.
+    let slope: decimal.Decimal = div(div(sub(low, high)?, mul(step, decimal.Decimal.TWO)?)?, div(dirty, decimal.Decimal.ONE_HUNDRED)?)?
+    let bend: decimal.Decimal = div(mul(div(sub(add(low, high)?, mul(dirty, decimal.Decimal.TWO)?)?, mul(step, step)?)?, int(10_000))?, dirty)?
+    // Between three prices lies a small part of the next curve, so this way is only near.
+    let off: decimal.Decimal = std.num.max(relative(modified, slope)?, relative(convexity, bend)?)
+    if off.gt(one_at(5)) { fail Trouble.TooLarge }
+    w.steps.push(step_of("check", "from the prices 0.0001 points lower and higher", slope, "${show(slope, places_for(slope, 8))} and ${show(bend, places_for(bend, 6))}", "a second way for modified duration and convexity: both agree ${if modified.gt(decimal.Decimal.ONE) && convexity.gt(decimal.Decimal.ONE) { "in their first 5 digits" } else { "to 5 decimals" }} or more"))
+}
+
+/// The difference as a part of `a`, or the difference itself when `a` is small.
+priv fn relative(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let off: decimal.Decimal = sub(a, b)?.abs()
+    if a.abs().gt(decimal.Decimal.ONE) { div(off, a.abs())? } else { off }
+}
+
+/// The coupon as a part of the price, in percent. It leaves out what the price gains or loses until the maturity.
+pub fn current_yield(coupon: decimal.Decimal, clean: decimal.Decimal) -> Worked fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    if coupon.is_negative() { fail Trouble.Input("a coupon must not be below 0") }
+    let w: Worked = start("Current yield of a ${plain(coupon)}% bond at a price of ${plain(clean)}")
+    let result: decimal.Decimal = cut(div(mul(coupon, decimal.Decimal.ONE_HUNDRED)?, clean)?, 15).normalize()
+    put(mut w, "current yield", "${plain(coupon)} / ${plain(clean)} x 100", result, "${show(result, 10)}%")
+    remark(mut w, "without the gain or loss until the maturity")
+    put_check(mut w, "this part of the price is the coupon again", coupon, div(mul(clean, result)?, decimal.Decimal.ONE_HUNDRED)?)?
+    w
+}

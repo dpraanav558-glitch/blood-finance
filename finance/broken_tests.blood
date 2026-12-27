@@ -1,0 +1,55 @@
+namespace finance
+
+/// Numbers that nobody should send, and some normal ones.
+priv fn odd_numbers() -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = [decimal.Decimal.MAX, decimal.Decimal.MIN, decimal.Decimal.ZERO, one_at(28), one_at(28).neg(), int(1), int(-1), int(100), int(1_000_000_000_000_000)]
+    out.push(d("33.33333333333333333333333333")?)
+    out.push(d("99999999999999.99999999999999")?)
+    out
+}
+
+// Each call may give a result or a reason. A crash would end the test.
+test "odd input gives a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = odd_numbers()?
+    let kinds: Vec<Every> = [.Week, .Fortnight, .Month, .Quarter, .HalfYear, .Year]
+    let dates: Vec<std.time.Date> = [day("0001-01-01")?, day("2024-02-29")?, day("2025-01-31")?, day("2025-02-28")?, day("2055-08-31")?, day("9999-12-31")?]
+    let rounds: Vec<Rounded> = [paise(), whole(), unrounded(), Rounded { places: 28, how: .HalfEven }, Rounded { places: 200, how: .Floor }]
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..250 {
+        let n: u64 = (seed * 250 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 11]
+        let b: decimal.Decimal = odd[n / 11 % 11]
+        let c: decimal.Decimal = odd[n / 121 % 11]
+        let from: std.time.Date = dates[n % 6]
+        let to: std.time.Date = dates[n / 6 % 6]
+        let every: Every = kinds[n / 5 % 6]
+        let round: Rounded = rounds[n % 5]
+        let count: u32 = ([0u32, 1, 2, 60, 1200, std.u32.MAX])[n / 7 % 6]
+        let when: When = if n % 2 == 0 { .End } else { .Beginning }
+        let bond: Bond = Bond { maturity: to, coupon: a, every, day: if n % 3 == 0 { .LastDay } else { .SameDay }, days: if n % 5 == 0 { .ActualPeriod } else { .Euro30 }, part_period: if n % 7 == 0 { .Simple } else { .Compound }, accrued: round }
+        let terms: Terms = Terms { paid_out: from, first_due: to, every, day: .SameDay, interest: if n % 2 == 0 { .Days } else { .Period }, rule: .ActualActual, extra_days: .AddedToLoan, ends: if n % 3 == 0 { .WhenPaid } else { .AfterPayments(count) } }
+        let answers: Vec<bool> = [
+            (try payment(a, b, every, count, when, c, round)) is .Ok(_),
+            (try plan_dates(a, b, c, terms, round)) is .Ok(_),
+            (try plan_dates_early(a, b, c, terms, Dated { on: to, amount: b }, round)) is .Ok(_),
+            (try prepay_between(a, b, from, dates[n / 3 % 6], to, c, .ActualActual, round)) is .Ok(_),
+            (try close_on(a, b, from, to, .Euro30, round)) is .Ok(_),
+            (try late_charge(a, b, from, to, LateTerms { percent: c, least: .Some(b), most: .Some(a), tax_percent: b }, .Actual365, round)) is .Ok(_),
+            (try accrued_interest(bond, from)) is .Ok(_),
+            (try bond_price(bond, from, b, round)) is .Ok(_),
+            (try bond_yield(bond, from, c)) is .Ok(_),
+            (try bond_risk(bond, from, b)) is .Ok(_),
+            (try current_yield(a, b)) is .Ok(_),
+            (try bill_yield(a, count)) is .Ok(_),
+            (try bill_price(a, count, round)) is .Ok(_),
+            (try bill_discount(a, count)) is .Ok(_),
+            (try bill_price_from_discount(a, count, round)) is .Ok(_),
+            (try lease([a, b, c], b, every, when, if n % 2 == 0 { .Root } else { .Divided }, FirstDay { costs: c, ..only_payments() }, count, round)) is .Ok(_),
+            (try rounded_amount(a, "KWD", .Indian)) is .Ok(_),
+            (try amount(a, "KWD", .Indian)) is .Ok(_),
+        ]
+        for fine in answers { if fine { results += 1 } else { reasons += 1 } }
+    }
+    assert results > 0 && reasons > 0
+}

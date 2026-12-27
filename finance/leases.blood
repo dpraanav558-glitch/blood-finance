@@ -1,0 +1,363 @@
+/// Leases in the books of the lessee, after IFRS 16 and Ind AS 116: the liability, the right-of-use asset and their tables.
+namespace finance
+
+/// How a yearly rate becomes a rate for a month or a quarter. The standards do not say it, and the two ways differ.
+@derive(Copy)
+pub enum RateSplit {
+    /// The yearly rate divided by the number of periods: 9% a year is 0.75% a month.
+    Divided
+    /// The root: a rate per month that gives exactly 9% after a year with interest on interest.
+    Root
+}
+
+/// What else belongs into the asset on the first day, beside the liability and a payment on that day.
+@derive(Copy)
+pub struct FirstDay {
+    /// Paid to the lessor before the lease begins.
+    pub paid_before: decimal.Decimal
+    /// Received from the lessor. They make the asset smaller.
+    pub incentives: decimal.Decimal
+    /// Direct costs of the lessee, such as a commission.
+    pub costs: decimal.Decimal
+    /// What it will cost to bring the thing or the place back into its old state.
+    pub restoring: decimal.Decimal
+}
+
+/// Nothing beside the payments.
+pub fn only_payments() -> FirstDay {
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    FirstDay { paid_before: zero, incentives: zero, costs: zero, restoring: zero }
+}
+
+/// One period of a lease, or one year when several periods are put together.
+pub struct LeaseRow {
+    pub number: u32
+    /// The liability at the beginning.
+    pub opening: decimal.Decimal
+    pub paid: decimal.Decimal
+    pub interest: decimal.Decimal
+    /// The liability at the end.
+    pub closing: decimal.Decimal
+    pub written_off: decimal.Decimal
+    /// The asset at the end.
+    pub asset: decimal.Decimal
+}
+
+/// A lease with both of its tables. The liability ends at exactly 0, and so does the asset.
+pub struct Lease {
+    /// All payments from the first day on, or from the day of the change on.
+    pub payments: Vec<decimal.Decimal>
+    pub percent: decimal.Decimal
+    pub every: Every
+    pub when: When
+    pub split: RateSplit
+    pub rounding: Rounded
+    pub liability: decimal.Decimal
+    /// The right-of-use asset.
+    pub asset: decimal.Decimal
+    pub rows: Vec<LeaseRow>
+    /// By how much a change made the liability larger, or smaller when it is below 0. 0 for a new lease.
+    pub change: decimal.Decimal
+    /// What a change brings to profit or loss, because the asset cannot fall below 0. 0 most of the time.
+    pub gain: decimal.Decimal
+    /// Its value is the liability.
+    pub worked: Worked
+}
+
+/// The liability and the asset on the first day of a lease, and what happens to them in each period.
+///
+/// `payments` has one amount for each period, from the first one to the last one. With `.Beginning` the first amount is
+/// paid on the first day, so it goes into the asset and not into the liability. `asset_periods` is how long the asset is
+/// written off: most of the time the length of the lease, but the life of the thing when it belongs to the lessee at the
+/// end. The rate is the caller's: the rate in the lease, or the lessee's own borrowing rate.
+pub fn lease(
+    payments: [decimal.Decimal],
+    percent: decimal.Decimal,
+    every: Every,
+    when: When,
+    split: RateSplit,
+    first_day: FirstDay,
+    asset_periods: u32,
+    round: Rounded,
+) -> Lease fails { Trouble } {
+    check_lease(payments, percent, every, asset_periods, round)?
+    for x in [first_day.paid_before, first_day.incentives, first_day.costs, first_day.restoring] { check_places(x, round)? }
+    if first_day.paid_before.is_negative() || first_day.incentives.is_negative() || first_day.costs.is_negative() || first_day.restoring.is_negative() { fail Trouble.Input("an amount on the first day must not be below 0; incentives are taken off by themselves") }
+    let n: u64 = payments.len()
+    let w: Worked = start("Lease with ${count_of(n, "payment")}, one at the ${if when is .End { "end" } else { "beginning" }} of each ${every.words()}, at ${plain(percent)}% a year")
+    let growth: decimal.Decimal = put_lease_rate(mut w, percent, every, split)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    // With payments at the beginning the first one is no debt any more.
+    let open: [decimal.Decimal] = if when is .End { payments } else { payments[1..] }
+    let liability: decimal.Decimal = put_liability(mut w, open, growth, .End, if when is .End { "" } else { "${plain(payments[0])} is paid on the first day, so it is no debt and not in it" }, round)?
+    let asset: decimal.Decimal = liability
+    let sum: str = money(liability, round)
+    if when is .Beginning {
+        asset = add(asset, payments[0])?
+        sum.push(" + ${plain(payments[0])}")
+    }
+    for more in [first_day.paid_before, first_day.costs, first_day.restoring] {
+        asset = add(asset, more)?
+        if !more.is_zero() { sum.push(" + ${plain(more)}") }
+    }
+    asset = sub(asset, first_day.incentives)?
+    if !first_day.incentives.is_zero() { sum.push(" - ${plain(first_day.incentives)}") }
+    if asset.is_negative() { fail Trouble.Input("the incentives are larger than everything else, so the asset would be below 0") }
+    asset = round_to(asset, round)?
+    put(mut w, "asset", sum, asset, money(asset, round))
+    remark(mut w, "the right-of-use asset: the liability, what is paid by the first day, and costs, less incentives")
+    let rows: Vec<LeaseRow> = lease_rows(liability, asset, payments, when, when is .Beginning, sub(growth, decimal.Decimal.ONE)?, asset_periods, 1, round)?
+    put_lease_end(mut w, rows, open, asset, asset_periods, every, liability, round)?
+    Lease { payments: owned(payments), percent, every, when, split, rounding: round, liability, asset, rows, change: zero, gain: zero, worked: w }
+}
+
+/// What changes in a lease. It decides which rate is right, and that is where most mistakes happen.
+@derive(Copy)
+pub enum LeaseChange {
+    /// The lease gets longer: by agreement, or because an option to go on is now likely. It needs a new rate.
+    Longer { percent: decimal.Decimal }
+    /// The payments change because of a price index or a rent review. The old rate stays.
+    Index
+    /// Only the amount of the payments changes, by agreement. It needs a new rate.
+    Payment { percent: decimal.Decimal }
+    /// Less space or a shorter time. A part of the difference is then profit or loss, and this version does not work it out.
+    Less
+}
+
+/// The lease after a change at the end of period number `after`. `payments` are all payments from then on, and
+/// `asset_periods` says how long the asset is still written off.
+///
+/// The liability is worked out again, and the difference goes to the asset. When the asset would fall below 0, the rest is
+/// profit (`gain`).
+pub fn lease_change(old: Lease, after: u32, payments: [decimal.Decimal], change: LeaseChange, asset_periods: u32) -> Lease fails { Trouble } {
+    if old.payments.len() == 0 || old.rows.len() < old.payments.len() { fail Trouble.Input("this lease has no table") }
+    let first: u32 = old.rows[0].number
+    let n: u64 = payments.len()
+    if after < first || (after - first).to_u64() + 1 >= old.payments.len() { fail Trouble.Input("period $after does not lie inside the lease") }
+    let at: u64 = (after - first).to_u64()
+    let left: u64 = old.payments.len() - at - 1
+    let percent: decimal.Decimal = match change {
+        .Longer(percent) => percent,
+        .Index => old.percent,
+        .Payment(percent) => percent,
+        .Less => fail Trouble.Input("a lease for less space or a shorter time splits the difference between asset and profit; this version does not work that out"),
+    }
+    if change is .Longer(_) && n <= left { fail Trouble.Input("${count_of(left, "payment")} were left and there are $n now, so the lease does not get longer") }
+    if change is .Index | .Payment(_) && n != left { fail Trouble.Input("${count_of(left, "payment")} were left and there are $n now, so more than the amount changes") }
+    let round: Rounded = old.rounding
+    check_lease(payments, percent, old.every, asset_periods, round)?
+    let every: str = old.every.words()
+    let w: Worked = start("Change of a lease after $every $after: ${count_of(n, "payment")} from then on, at ${plain(percent)}% a year")
+    let growth: decimal.Decimal = put_lease_rate(mut w, percent, old.every, old.split)?
+    remark(mut w, match change {
+        .Longer(_) => "a new rate, because the lease gets longer",
+        .Index => "the old rate, because only an index or a rent review changes the payments",
+        .Payment(_) => "a new rate, because the payments change by agreement",
+        .Less => "",
+    })
+    let liability: decimal.Decimal = put_liability(mut w, payments, growth, old.when, if old.when is .End { "" } else { "the next payment falls due at once and is still a debt, so it is in it" }, round)?
+    let before: LeaseRow = old.rows[at].clone()
+    let more: decimal.Decimal = sub(liability, before.closing)?
+    put(mut w, "difference", "${money(liability, round)} - ${money(before.closing, round)}", more, money(more, round))
+    let asset: decimal.Decimal = add(before.asset, more)?
+    let gain: decimal.Decimal = decimal.Decimal.ZERO
+    let sum: str = if more.is_negative() { "${money(before.asset, round)} - ${money(more.abs(), round)}" } else { "${money(before.asset, round)} + ${money(more, round)}" }
+    put(mut w, "asset", sum, asset, money(asset, round))
+    if asset.is_negative() {
+        gain = asset.neg()
+        asset = decimal.Decimal.ZERO
+        put(mut w, "profit", "the asset cannot fall below 0, so the rest is profit", gain, money(gain, round))
+    } else {
+        remark(mut w, "the difference goes to the right-of-use asset")
+    }
+    let rows: Vec<LeaseRow> = lease_rows(liability, asset, payments, old.when, false, sub(growth, decimal.Decimal.ONE)?, asset_periods, after + 1, round)?
+    put_lease_end(mut w, rows, payments, asset, asset_periods, old.every, liability, round)?
+    Lease { payments: owned(payments), percent, every: old.every, when: old.when, split: old.split, rounding: round, liability, asset, rows, change: more, gain, worked: w }
+}
+
+priv fn owned(xs: [decimal.Decimal]) -> Vec<decimal.Decimal> {
+    let out: Vec<decimal.Decimal> = Vec.with_capacity(xs.len())
+    for x in xs { out.push(x) }
+    out
+}
+
+/// Amounts in the books have no more decimals than the rounding. Otherwise the printed tables would not add up.
+priv fn check_places(x: decimal.Decimal, round: Rounded) fails { Trouble } {
+    if !same(round_to(x, round)?, x) { fail Trouble.Input("${plain(x)} has more decimals than the rounding of this lease; round it first") }
+}
+
+priv fn check_lease(payments: [decimal.Decimal], percent: decimal.Decimal, every: Every, asset_periods: u32, round: Rounded) fails { Trouble } {
+    let n: u64 = payments.len()
+    if n > (LONGEST_YEARS * every.a_year()).to_u64() { fail Trouble.Input("a lease can run for $LONGEST_YEARS years at most") }
+    check_count(n.to_u32(), every)?
+    if asset_periods == 0 || asset_periods > LONGEST_YEARS * every.a_year() { fail Trouble.Input("the asset must be written off over at least one ${every.words()} and at most $LONGEST_YEARS years") }
+    if percent.is_negative() { fail Trouble.Input("the rate of a lease must not be below 0") }
+    for p in payments {
+        if p.is_negative() { fail Trouble.Input("a payment must not be below 0") }
+        check_places(p, round)?
+    }
+    if !payments[n - 1].is_positive() { fail Trouble.Input("the last payment must be above 0; leave out what comes after it") }
+}
+
+/// Adds the line with the rate per period, and gives the growth back.
+priv fn put_lease_rate(mut w: Worked, percent: decimal.Decimal, every: Every, split: RateSplit) -> decimal.Decimal fails { Trouble } {
+    let times: u32 = every.a_year()
+    if split is .Root && times > 1 {
+        let year: decimal.Decimal = as_growth(percent)?
+        let growth: decimal.Decimal = root(year, times)?
+        put(mut w, "rate per ${every.words()}", "${plain(year)}^(1/$times) - 1", sub(growth, decimal.Decimal.ONE)?, never_0(sub(growth, decimal.Decimal.ONE)?, 14))
+        return growth
+    }
+    let rate: decimal.Decimal = div(percent, int(100 * times.to_i64()))?
+    put(mut w, "rate per ${every.words()}", "${plain(percent)} / ${100 * times}", rate, never_0(rate, 14))
+    add(decimal.Decimal.ONE, rate)?
+}
+
+/// Adds the lines with the present value of payments. With `.Beginning` the first one is due at once.
+priv fn put_liability(mut w: Worked, payments: [decimal.Decimal], growth: decimal.Decimal, when: When, note: str, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let n: u64 = payments.len()
+    let late: u64 = if when is .End { 1 } else { 0 }
+    let worth: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        // From the last payment back to the first one.
+        worth = add(worth, payments[n - 1 - i])?
+        if i + 1 < n || late == 1 { worth = div(worth, growth)? }
+    }
+    let exact: decimal.Decimal = tidy(worth)
+    let rounded: decimal.Decimal = settle(exact, round)?
+    let g: str = show(growth, 14)
+    let sum: str = if n == 0 { "nothing is left to pay" } else { "" }
+    for i in 0..n {
+        // A long sum shows its first two and its last part.
+        if n > 4 && i > 1 && i + 1 < n {
+            if i == 2 { sum.push(" + ...") }
+            continue
+        }
+        if i > 0 { sum.push(" + ") }
+        sum.push(plain(payments[i]))
+        if i + late > 0 { sum.push("/$g^${i + late}") }
+    }
+    put(mut w, "liability", sum, exact, show(exact, telling_places(exact, rounded, round)))
+    if note.len() > 0 { remark(mut w, note) }
+    put_rounded(mut w, rounded, round)
+    // The second way discounts each payment on its own.
+    let again: decimal.Decimal = decimal.Decimal.ZERO
+    let discount: decimal.Decimal = div(decimal.Decimal.ONE, growth)?
+    for i in 0..n { again = add(again, mul(payments[i], raised(discount, (i + late).to_u32())?)?)? }
+    put_check(mut w, "each payment discounted on its own, and then added up", exact, again)?
+    rounded
+}
+
+/// The table. The last interest takes the difference that rounding leaves, so that the liability ends at exactly 0.
+priv fn lease_rows(
+    liability: decimal.Decimal,
+    asset: decimal.Decimal,
+    payments: [decimal.Decimal],
+    when: When,
+    first_is_paid: bool,
+    rate: decimal.Decimal,
+    asset_periods: u32,
+    number: u32,
+    round: Rounded,
+) -> Vec<LeaseRow> fails { Trouble } {
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let n: u64 = payments.len()
+    let charge: decimal.Decimal = div_to(asset, int(asset_periods.to_i64()), round)?
+    let rows: Vec<LeaseRow> = []
+    let owed: decimal.Decimal = liability
+    let worth: decimal.Decimal = asset
+    for k in 0..std.num.max(n, asset_periods.to_u64()) {
+        let paid: decimal.Decimal = if k >= n || (k == 0 && first_is_paid) { zero } else { payments[k] }
+        // Interest runs on what is owed during the period, so a payment at the beginning comes off first.
+        let base: decimal.Decimal = if when is .End { owed } else { sub(owed, paid)? }
+        let interest: decimal.Decimal = zero
+        if when is .End && k + 1 == n { interest = sub(paid, owed)? } else if when is .Beginning && k + 2 == n { interest = sub(payments[n - 1], base)? } else if k < n && !(when is .Beginning && k + 1 == n) { interest = settle(mul(base, rate)?, round)? }
+        // Rounding grows with interest on interest. With high rates, many periods and few places it would no longer be small.
+        let off_by: decimal.Decimal = if k < n { sub(interest, mul(base, rate)?)?.abs() } else { zero }
+        if off_by.gt(add(decimal.Decimal.ONE, div(payments[n - 1], int(100))?)?) { fail Trouble.Input("with this rounding the table would not end close to 0; use more places") }
+        let closing: decimal.Decimal = if when is .End { sub(add(owed, interest)?, paid)? } else { add(base, interest)? }
+        let off: decimal.Decimal = if k + 1 >= asset_periods.to_u64() { worth } else { charge.min(worth) }
+        worth = sub(worth, off)?
+        rows.push(LeaseRow { number: number + k.to_u32(), opening: owed, paid, interest, closing, written_off: off, asset: worth })
+        owed = closing
+    }
+    if !owed.is_zero() || !worth.is_zero() { fail Trouble.TooLarge }
+    rows
+}
+
+/// Adds the lines about the asset and about all interest.
+priv fn put_lease_end(
+    mut w: Worked,
+    rows: [LeaseRow],
+    open: [decimal.Decimal],
+    asset: decimal.Decimal,
+    asset_periods: u32,
+    every: Every,
+    liability: decimal.Decimal,
+    round: Rounded,
+) fails { Trouble } {
+    put(mut w, "written off", "${money(asset, round)} / $asset_periods", rows[0].written_off, money(rows[0].written_off, round))
+    if !asset.is_zero() { remark(mut w, if asset_periods == 1 { "all of it in one ${every.words()}" } else { "in each of the ${count_of(asset_periods.to_u64(), every.words())} of the asset, the same amount; the last one takes the difference that rounding leaves" }) }
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for r in rows { total = add(total, r.interest)? }
+    let paid: decimal.Decimal = sum_of(open)?
+    put(mut w, "interest", "${plain(paid)} - ${money(liability, round)}", total, money(total, round))
+    remark(mut w, "over the whole time; it is what the payments are more than the liability, and the last one takes the difference that rounding leaves")
+    if !same(add(liability, total)?, paid) { fail Trouble.TooLarge }
+    w.value = liability
+}
+
+/// The table by years. A lease that is paid once a year has the same rows already.
+pub fn Lease.years(l: Lease) -> Vec<LeaseRow> fails { Trouble } {
+    let times: u32 = l.every.a_year()
+    let out: Vec<LeaseRow> = []
+    for r in l.rows {
+        let year: u32 = (r.number - 1) / times + 1
+        let n: u64 = out.len()
+        if n == 0 || out[n - 1].number != year {
+            out.push(LeaseRow { number: year, ..r.clone() })
+            continue
+        }
+        let y: LeaseRow = out[n - 1].clone()
+        out[n - 1] = LeaseRow { number: year, opening: y.opening, paid: add(y.paid, r.paid)?, interest: add(y.interest, r.interest)?, closing: r.closing, written_off: add(y.written_off, r.written_off)?, asset: r.asset }
+    }
+    out
+}
+
+/// The table by years as text, with `places` decimals. It is rounded for display only.
+pub fn Lease.table(l: Lease, style: Style, places: u8) -> str fails { Trouble } {
+    let cells: Vec<Vec<str>> = []
+    let paid: decimal.Decimal = decimal.Decimal.ZERO
+    let interest: decimal.Decimal = decimal.Decimal.ZERO
+    for r in l.years()? {
+        paid = add(paid, r.paid)?
+        interest = add(interest, r.interest)?
+        cells.push(["${r.number}", cell(r.opening, style, places), cell(r.paid, style, places), cell(r.interest, style, places), cell(r.closing, style, places), cell(r.written_off, style, places), cell(r.asset, style, places)])
+    }
+    cells.push(["total", "", cell(paid, style, places), cell(interest, style, places), "", cell(l.asset, style, places), ""])
+    let out: str = table_text(["year", "liability", "paid", "interest", "at the end", "written off", "asset at the end"], cells)
+    let times: u32 = l.every.a_year()
+    let skipped: u32 = (l.rows[0].number - 1) % times
+    if skipped > 0 { out.push("\n  year ${l.rows[0].number / times + 1} has only the ${count_of((times - skipped).to_u64(), l.every.words())} after the change\n") }
+    if l.when is .Beginning && l.payments[0].is_positive() && l.rows[0].paid.is_zero() { out.push("\n  the first payment of ${grouped(l.payments[0], style)} was made on the first day, so it is not in this table\n") }
+    out
+}
+
+/// The workings as text.
+pub fn Lease.text(l: Lease, style: Style) -> str { l.worked.text(style) }
+
+/// The lease as JSON: all periods, with every number as a string, and the workings.
+pub fn Lease.json(l: Lease) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"liability\":\"${l.liability.to_str()}\",\"asset\":\"${l.asset.to_str()}\",\"change\":\"${l.change.to_str()}\",\"gain\":\"${l.gain.to_str()}\",\"rows\":[")
+    for i in 0..l.rows.len() {
+        let r: LeaseRow = l.rows[i].clone()
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"number\":${r.number},\"opening\":\"${r.opening.to_str()}\",\"paid\":\"${r.paid.to_str()}\",\"interest\":\"${r.interest.to_str()}\"")
+        out.push_str(",\"closing\":\"${r.closing.to_str()}\",\"written_off\":\"${r.written_off.to_str()}\",\"asset\":\"${r.asset.to_str()}\"}")
+    }
+    out.push_str("],\"worked\":")
+    out.push_str(l.worked.json())
+    out.push_str("}")
+    finished(out)
+}

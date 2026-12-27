@@ -1,0 +1,215 @@
+namespace finance
+
+/// Terms with normal periods: paid out one period before the first due date.
+priv fn normal_terms(first: str, every: Every, interest: InterestBy, ends: Ends) -> Terms fails { Trouble, std.Malformed } {
+    let first_due: std.time.Date = day(first)?
+    Terms { paid_out: shifted(first_due, every, -1, .SameDay)?, first_due, every, day: .SameDay, interest, rule: .Actual365, extra_days: .PaidApart, ends }
+}
+
+priv fn check_due_plan(p: DuePlan) fails { Trouble } {
+    let owed: decimal.Decimal = p.rows[0].opening
+    for r in p.rows {
+        assert same(r.opening, owed)
+        assert same(sub(sub(r.opening, r.early)?, r.principal)?, r.balance)
+        assert same(add(r.interest, r.principal)?, r.payment)
+        owed = r.balance
+    }
+    assert owed.is_zero()
+    assert same(add(p.loan, p.interest)?, p.paid)
+}
+
+priv fn ends_with(p: DuePlan, payments: u64, last: str, interest: str) -> bool fails { Trouble } {
+    check_due_plan(p)?
+    p.rows.len() == payments && same(p.rows[payments - 1].payment, d(last)?) && same(p.interest, d(interest)?)
+}
+
+test "plans for every period end at exactly 0" {
+    let cases: Vec<(Every, u32, str, str, str)> = [
+        (.Week, 260, "4779.50", "4778.20", "242668.70"),
+        (.Fortnight, 130, "9565.53", "9565.99", "243519.36"),
+        (.Quarter, 20, "62642.07", "62642.07", "252841.40"),
+        (.HalfYear, 10, "126378.82", "126378.83", "263788.21"),
+        (.Year, 5, "257092.46", "257092.45", "285462.29"),
+    ]
+    for c in cases {
+        let p: DuePlan = plan_dates(d("1000000")?, d("9")?, d(c.2)?, normal_terms("2026-02-05", c.0, .Period, .AfterPayments(c.1))?, paise())?
+        assert ends_with(p, c.1.to_u64(), c.3, c.4)?
+    }
+}
+
+test "payments at the beginning carry no interest at first" {
+    let cases: Vec<(str, str, Every, u32, str, str, str)> = [
+        ("10000", "8", .Month, 10, "1030.16", "1030.20", "301.64"),
+        ("1000000", "9", .Month, 12, "86800.47", "86800.50", "41605.67"),
+        ("500000", "12", .Quarter, 8, "69153.59", "69153.57", "53228.70"),
+    ]
+    for c in cases {
+        let t: Terms = normal_terms("2026-01-05", c.2, .Period, .AfterPayments(c.3))?
+        t.paid_out = t.first_due
+        let p: DuePlan = plan_dates(d(c.0)?, d(c.1)?, d(c.4)?, t, paise())?
+        assert p.rows[0].interest.is_zero() && ends_with(p, c.3.to_u64(), c.5, c.6)?
+        assert p.explain(1)?.steps[1].formula == "paid on the day of the payout"
+    }
+    let end: DuePlan = plan_dates(d("10000")?, d("8")?, d("1037.03")?, normal_terms("2026-01-05", .Month, .Period, .AfterPayments(10))?, paise())?
+    assert ends_with(end, 10, "1037.07", "370.34")?
+}
+
+test "a balloon takes the rounding difference" {
+    let cases: Vec<(str, str, Every, u32, str, str, str)> = [
+        ("1000000", "9", .Month, 60, "16780.85", "299999.95", "306850.95"),
+        ("1000000", "9", .Month, 60, "7500.00", "1000000.00", "450000.00"),
+        ("800000", "10.5", .Month, 36, "21251.47", "199999.86", "165052.78"),
+        ("5000000", "12", .Quarter, 20, "280254.98", "1499999.87", "2105099.47"),
+        ("600000", "0", .Month, 24, "20000.00", "120000.00", "0.00"),
+    ]
+    for c in cases {
+        let p: DuePlan = plan_dates(d(c.0)?, d(c.1)?, d(c.4)?, normal_terms("2026-02-05", c.2, .Period, .AfterPayments(c.3))?, paise())?
+        assert ends_with(p, c.3.to_u64(), add(d(c.4)?, d(c.5)?)?.to_str(), c.6)?
+        assert p.worked.find("last payment") is .Some(step) && step.formula.ends_with(" + ${d(c.5)?.to_str()}")
+    }
+}
+
+test "real days instead of a twelfth" {
+    let p: DuePlan = plan_dates(d("1000000")?, d("9")?, d("87451.48")?, normal_terms("2026-02-05", .Month, .Days, .AfterPayments(12))?, paise())?
+    assert ends_with(p, 12, "87237.63", "49203.91")?
+    let rows: Vec<(str, i64, str, str)> = [("2026-02-05", 31, "7643.84", "920192.36"), ("2026-03-05", 28, "6353.11", "839093.99"), ("2026-04-05", 31, "6413.90", "758056.41")]
+    for i in 0..3 {
+        assert date_text(p.rows[i].due) == rows[i].0 && p.rows[i].days == rows[i].1
+        assert p.rows[i].interest.to_str() == rows[i].2 && p.rows[i].balance.to_str() == rows[i].3
+    }
+    assert p.explain(2)?.steps[1].formula == "920192.36 x 9 / 100 x 28 / 365"
+    let long: DuePlan = plan_dates(d("1000000")?, d("9")?, d("8997.26")?, normal_terms("2026-02-05", .Month, .Days, .AfterPayments(240))?, paise())?
+    assert ends_with(long, 240, "10394.46", "1160739.60")?
+    let until: DuePlan = plan_dates(d("1000000")?, d("9")?, d("8997.26")?, normal_terms("2026-02-05", .Month, .Days, .WhenPaid)?, paise())?
+    assert ends_with(until, 241, "1407.88", "1160750.28")?
+    let twelfth: DuePlan = plan_dates(d("1000000")?, d("9")?, d("8997.26")?, normal_terms("2026-02-05", .Month, .Period, .AfterPayments(240))?, paise())?
+    assert ends_with(twelfth, 240, "8996.98", "1159342.12")?
+    let year_end: Terms = Terms { paid_out: day("2025-12-31")?, ..normal_terms("2026-01-31", .Month, .Days, .AfterPayments(12))? }
+    assert ends_with(plan_dates(d("300000")?, d("12")?, d("26654.64")?, year_end, paise())?, 12, "26566.45", "19767.49")?
+}
+
+test "a broken first period, in three ways" {
+    let t: Terms = Terms { paid_out: day("2026-01-12")?, ..normal_terms("2026-03-05", .Month, .Period, .AfterPayments(240))? }
+    let loan: decimal.Decimal = d("1000000")?
+    let apart: DuePlan = plan_dates(loan, d("9")?, d("8997.26")?, t, paise())?
+    check_due_plan(apart)?
+    assert apart.extra.to_str() == "5917.81" && same(apart.interest, d("1165259.93")?) && apart.rows[0].payment.to_str() == "8997.26"
+    let first: DuePlan = plan_dates(loan, d("9")?, d("8997.26")?, Terms { extra_days: .WithFirst, ..t }, paise())?
+    check_due_plan(first)?
+    assert first.rows[0].payment.to_str() == "14915.07" && same(first.interest, apart.interest)
+    assert first.explain(1)?.find("to pay") is .Some(step) && step.formula == "8997.26 + 5917.81"
+    let pays: Worked = payment(d("1005917.81")?, d("9")?, .Month, 240, .End, int(0), unrounded())?
+    assert is_about(pays.value, "9050.5036310896")?
+    let added: DuePlan = plan_dates(loan, d("9")?, d("9050.50")?, Terms { extra_days: .AddedToLoan, ..t }, paise())?
+    check_due_plan(added)?
+    assert added.rows[0].opening.to_str() == "1005917.81"
+    // Paid out later than normal: 13 days cost less than a month.
+    let short: DuePlan = plan_dates(loan, d("9")?, d("8997.26")?, Terms { paid_out: day("2026-02-20")?, ..t }, paise())?
+    check_due_plan(short)?
+    assert short.rows[0].days == 13 && short.rows[0].interest.to_str() == "3205.48" && short.extra.is_zero()
+    for p in [apart, first, added, short] {
+        assert p.text(.Indian, 2, 6).lines().len() > 6
+        let _ = std.json.format_pretty(p.json())?
+        for k in 1u32..=p.rows.len().to_u32() { assert same(p.explain(k)?.value, p.rows[k.to_u64() - 1].balance) }
+    }
+}
+
+test "an early payment between two due dates" {
+    let t: Terms = normal_terms("2026-02-05", .Month, .Days, .WhenPaid)?
+    let early: Dated = Dated { on: day("2027-01-20")?, amount: d("100000")? }
+    let p: DuePlan = plan_dates_early(d("1000000")?, d("9")?, d("8997.26")?, t, early, paise())?
+    assert ends_with(p, 190, "6884.95", "807367.09")?
+    let without: DuePlan = plan_dates(d("1000000")?, d("9")?, d("8997.26")?, t, paise())?
+    assert same(sub(without.interest, p.interest)?, d("353383.19")?)
+    assert p.text(.Indian, 2, 0).contains("early")
+    assert same(p.explain(13)?.value, p.rows[12].balance) && !p.rows[12].early.is_zero()
+    assert (try plan_dates_early(d("1000000")?, d("9")?, d("8997.26")?, Terms { interest: .Period, ..t }, early, paise())) is .Err(_)
+    assert (try plan_dates_early(d("1000000")?, d("9")?, d("8997.26")?, t, Dated { on: day("2026-01-20")?, amount: int(5) }, paise())) is .Err(_)
+    assert (try plan_dates_early(d("1000000")?, d("9")?, d("8997.26")?, t, Dated { on: day("2099-01-20")?, amount: int(5) }, paise())) is .Err(_)
+    assert (try plan_dates_early(d("1000000")?, d("9")?, d("8997.26")?, t, Dated { on: day("2027-01-20")?, amount: int(2_000_000) }, paise())) is .Err(_)
+}
+
+test "part of a loan is paid back in the middle of a month" {
+    let cases: Vec<(str, str, str, str, str, str, str, str)> = [
+        ("1000000", "9", "2026-01-05", "2026-01-20", "2026-02-05", "100000", "7249.3150684932", "3698.6301369863"),
+        ("5109160.66", "8.5", "2026-02-10", "2026-02-25", "2026-03-10", "500000", "31800.8284131507", "17847.0680589041"),
+        ("300000", "12", "2024-01-31", "2024-02-12", "2024-02-29", "50000", "2580.8219178082", "1183.5616438356"),
+    ]
+    let closing: Vec<str> = ["1003698.6301369863", "5127007.7280589041", "301183.5616438356"]
+    for i in 0..3 {
+        let w: Worked = prepay_between(d(cases[i].0)?, d(cases[i].1)?, day(cases[i].2)?, day(cases[i].3)?, day(cases[i].4)?, d(cases[i].5)?, .Actual365, unrounded())?
+        assert is_about(w.value, cases[i].6)? && is_about(w.steps[0].value, cases[i].7)?
+        assert is_about(close_on(d(cases[i].0)?, d(cases[i].1)?, day(cases[i].2)?, day(cases[i].3)?, .Actual365, unrounded())?.value, closing[i])?
+    }
+    let a: std.time.Date = day("2026-01-05")?
+    let b: std.time.Date = day("2026-01-20")?
+    let c: std.time.Date = day("2026-02-05")?
+    assert reason(try { prepay_between(int(1000), int(9), a, a, c, int(10), .Actual365, paise())?.value }).contains("`prepay`")
+    assert reason(try { prepay_between(int(1000), int(9), a, c, c, int(10), .Actual365, paise())?.value }).contains("`prepay`")
+    assert reason(try { prepay_between(int(1000), int(9), a, b, c, int(1001), .Actual365, paise())?.value }).contains("`close_on`")
+    assert reason(try { prepay_between(int(1000), int(9), a, b, c, int(0), .Actual365, paise())?.value }).contains("above 0")
+    assert (try close_on(int(1000), int(9), b, a, .Actual365, paise())) is .Err(_)
+    // Over new year ISDA's actual/actual has two different years, and the two parts have different fractions.
+    let over: Worked = prepay_between(int(100000), int(9), day("2023-12-20")?, day("2024-01-01")?, day("2024-01-20")?, int(50000), .ActualActual, unrounded())?
+    assert is_about(over.value, "529.4969683359")?
+}
+
+test "plans that cannot be" {
+    let t: Terms = normal_terms("2026-02-05", .Month, .Period, .AfterPayments(12))?
+    let loan: decimal.Decimal = int(1_000_000)
+    assert (try plan_dates(loan, int(9), int(7499), t, paise())) is .Err(.NeverPaid { .. })
+    // The interest alone is enough when the rest falls due at the end, and not when the plan goes on until it is paid.
+    assert plan_dates(loan, int(9), int(7500), t, paise())?.rows.len() == 12
+    assert (try plan_dates(loan, int(9), int(7500), Terms { ends: .WhenPaid, ..t }, paise())) is .Err(.NeverPaid { .. })
+    // By real days a month of 31 days costs more than a twelfth.
+    assert (try plan_dates(loan, int(9), int(7600), Terms { interest: .Days, ..t }, paise())) is .Err(.NeverPaid { .. })
+    assert (try plan_dates(loan, int(9), int(90000), Terms { paid_out: day("2026-02-06")?, ..t }, paise())) is .Err(_)
+    assert (try plan_dates(loan, int(9), int(90000), Terms { ends: .AfterPayments(0), ..t }, paise())) is .Err(_)
+    assert (try plan_dates(loan, int(9), int(90000), Terms { day: .LastDay, ..t }, paise())) is .Err(_)
+    assert (try plan_dates(int(1_000_000_000), int(0), int(1), Terms { ends: .WhenPaid, ..t }, paise())) is .Err(_)
+    let p: DuePlan = plan_dates(loan, int(9), int(2_000_000), t, paise())?
+    assert p.rows.len() == 1 && (try p.explain(0)) is .Err(_) && (try p.explain(2)) is .Err(_)
+}
+
+test "any plan with dates is paid back to the last paisa" (seed: u64) {
+    let kinds: Vec<Every> = [.Week, .Fortnight, .Month, .Quarter, .HalfYear, .Year]
+    let rules: Vec<DayRule> = [.Actual365, .Actual360, .ActualActual, .Euro30]
+    for k in 0u64..25 {
+        let n: u64 = seed * 25 + k
+        let loan: decimal.Decimal = decimal.Decimal.from_u64_scale(500_000 + n * n * 91_331, 2)?
+        let percent: decimal.Decimal = decimal.Decimal.from_u64_scale(n * 211 % 3000, 2)?
+        let every: Every = kinds[n % 6]
+        let count: u32 = (1 + n * 13 % 100).to_u32()
+        let first: std.time.Date = std.time.civil_from_days(20_000 + (n * 37 % 700).to_i64())
+        let ways: Vec<ExtraDays> = [.PaidApart, .WithFirst, .AddedToLoan]
+        let t: Terms = Terms { paid_out: std.time.add_days(first, -(n * 17 % 90).to_i64()), first_due: first, every, day: .SameDay, interest: if n % 2 == 0 { .Period } else { .Days }, rule: rules[n % 4], extra_days: ways[n % 3], ends: .AfterPayments(count) }
+        let pays: decimal.Decimal = payment(loan, percent, every, count, .End, int(0), paise())?.value
+        let p: DuePlan = plan_dates(loan, percent, pays, t, paise()) catch { Trouble.NeverPaid { .. } => continue, _ => ? }
+        check_due_plan(p)?
+        for number in [1u32, p.rows.len().to_u32()] { assert same(p.explain(number)?.value, p.rows[number.to_u64() - 1].balance) }
+    }
+}
+
+test "months of 30 days: paying one paisa early never costs a day" {
+    let from: std.time.Date = day("2025-11-30")?
+    let to: std.time.Date = day("2025-12-31")?
+    for rule in [DayRule.BondBasis30, DayRule.Us30, DayRule.Euro30] {
+        let whole: decimal.Decimal = simple_interest(d("1000000")?, d("12")?, from, to, rule, paise())?.value
+        for on in ["2025-12-01", "2025-12-15", "2025-12-30"] {
+            assert same(prepay_between(d("1000000")?, d("12")?, from, day(on)?, to, d("0.01")?, rule, paise())?.value, whole)
+        }
+    }
+    let quarter: Worked = prepay_between(d("1000000")?, d("12")?, day("2025-12-31")?, day("2026-02-28")?, day("2026-03-31")?, d("0.01")?, .Us30, paise())?
+    assert same(quarter.value, d("30000")?)
+    assert quarter.text(.Plain).contains("the 90 days of the whole period less the 58 before")
+}
+
+test "the printed parts of a broken period add up" {
+    let w: Worked = prepay_between(d("20775849")?, d("9")?, day("2100-02-28")?, day("2100-09-25")?, day("2100-10-26")?, d("0.01")?, .Actual360, Rounded { places: 2, how: .TowardZero })?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for s in w.steps {
+        if s.name == "interest before" || s.name == "interest after" { sum = add(sum, number(s.shown)?)? }
+    }
+    assert same(sum, shown_in(w, "interest")?)
+    assert same(w.value, d("1246550.93")?)
+}

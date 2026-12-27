@@ -1,0 +1,232 @@
+namespace finance
+
+/// 6.33% GS 2035 and other Indian government bonds, with accrued interest that is not rounded.
+priv fn indian(maturity: str, coupon: str) -> Bond fails { Trouble, std.Malformed } { indian_government_bond(day(maturity)?, d(coupon)?, .SameDay, unrounded()) }
+
+// Yields that the Reserve Bank of India printed for its auctions, press releases 60719 and 60897. The last two come from
+// search excerpts only.
+test "the Reserve Bank's auctions" {
+    let cases: Vec<(str, str, str, str, str, str)> = [
+        ("2035-05-05", "6.33", "2025-06-30", "100.19", "6.3024", "6.3023763785"),
+        ("2035-05-05", "6.33", "2025-07-28", "99.95", "6.3352", "6.3352403716"),
+        ("2028-06-30", "5.91", "2025-07-28", "100.27", "5.8061", "5.8061262251"),
+        ("2035-05-05", "6.33", "2025-07-28", "99.97", "6.3325", "6.3324638776"),
+        ("2035-05-05", "6.33", "2025-06-02", "100.97", "6.1969", "6.1968534315"),
+    ]
+    for c in cases {
+        let b: Bond = indian(c.0, c.1)?
+        let y: BondYield = bond_yield(b, day(c.2)?, d(c.3)?)?
+        assert fixed(y.percent, 4) == c.4 && is_about(y.percent, c.5)?
+        assert fixed(bond_price(b, day(c.2)?, d(c.4)?, unrounded())?.clean, 2) == fixed(d(c.3)?, 2)
+    }
+    // The auctions fit only when the accrued interest is not rounded. With four places the last one would be 6.1968.
+    let rounded: Bond = Bond { accrued: Rounded { places: 4, how: .HalfAwayFromZero }, ..indian("2035-05-05", "6.33")? }
+    assert fixed(bond_yield(rounded, day("2025-06-02")?, d("100.97")?)?.percent, 4) == "6.1968"
+}
+
+// Reserve Bank of India, frequently asked questions on government securities, questions 22 to 27.
+test "the Reserve Bank's primer" {
+    let four: Rounded = Rounded { places: 4, how: .HalfAwayFromZero }
+    let old: Bond = indian_government_bond(day("2023-11-25")?, d("8.83")?, .SameDay, four)
+    let accrued: Worked = accrued_interest(old, day("2014-01-30")?)?
+    assert accrued.steps[0].shown == "65" && is_about(accrued.steps[1].value, "1.5943055556")? && accrued.value.to_str() == "1.5943"
+    // 5 crore at 100.50. The primer rounds the accrued interest first; without that it would be 5,10,47,152.78.
+    assert same(mul(add(d("100.50")?, accrued.value)?, int(500_000))?, d("51047150")?)
+    let two: Bond = indian("2022-01-01", "10")?
+    let at: std.time.Date = day("2020-01-01")?
+    let price: decimal.Decimal = bond_price(two, at, int(9), unrounded())?.clean
+    assert fixed(price, 2) == "101.79" && is_about(price, "101.7937628490")?
+    let near: decimal.Decimal = bond_price(two, at, d("9.05")?, unrounded())?.clean
+    assert fixed(near, 2) == "101.70" && is_about(near, "101.7030784128")?
+    let risk: BondRisk = bond_risk(two, at, int(9))?
+    assert fixed(risk.duration, 2) == "1.86" && is_about(risk.duration, "1.8629933272")?
+    assert fixed(risk.modified, 2) == "1.78" && is_about(risk.modified, "1.7827687342")?
+    assert is_about(risk.convexity, "4.1619640342")? && is_about(risk.per_point, "0.0181474738")?
+    assert is_about(bond_yield(indian("2022-01-01", "8")?, at, int(102))?.percent, "6.9121310145")?
+    assert fixed(current_yield(d("8.24")?, int(103))?.value, 2) == "8.00"
+    assert is_about(current_yield(d("6.33")?, d("100.19")?)?.value, "6.3179958080")?
+    assert is_about(current_yield(d("5.91")?, d("100.27")?)?.value, "5.8940859679")?
+    assert is_about(current_yield(int(8), int(102))?.value, "7.8431372549")?
+}
+
+test "Microsoft's examples for PRICE, YIELD, DURATION and MDURATION" {
+    let b: Bond = Bond { maturity: day("2017-11-15")?, coupon: d("5.75")?, every: .HalfYear, day: .SameDay, days: .BondBasis30, part_period: .SimpleAtTheEnd, accrued: unrounded() }
+    let price: decimal.Decimal = bond_price(b, day("2008-02-15")?, d("6.5")?, unrounded())?.clean
+    assert fixed(price, 2) == "94.63" && is_about(price, "94.6343616213")?
+    let y: decimal.Decimal = bond_yield(Bond { maturity: day("2016-11-15")?, ..b }, day("2008-02-15")?, d("95.04287")?)?.percent
+    assert fixed(y, 1) == "6.5" && is_about(y, "6.5000006881")?
+    let long: Bond = us_treasury(day("2048-01-01")?, int(8), .SameDay, .Compound, unrounded())
+    let duration: decimal.Decimal = bond_risk(long, day("2018-07-01")?, int(9))?.duration
+    assert fixed(duration, 7) == "10.9191453" && is_about(duration, "10.9191452816")?
+    let modified: decimal.Decimal = bond_risk(Bond { maturity: day("2016-01-01")?, ..long }, day("2008-01-01")?, int(9))?.modified
+    assert fixed(modified, 3) == "5.736" && is_about(modified, "5.7356698139")?
+}
+
+test "the example of MathWorks for convexity" {
+    let b: Bond = us_treasury(day("2004-06-15")?, d("5.5")?, .SameDay, .Compound, unrounded())
+    let cases: Vec<(str, str, str)> = [("4", "21.4825", "85.9298"), ("5.5", "21.0358", "84.1434"), ("6", "20.8885", "83.5541")]
+    for c in cases {
+        let r: BondRisk = bond_risk(b, day("1999-08-02")?, d(c.0)?)?
+        assert fixed(r.convexity, 4) == c.1 && fixed(mul(r.convexity, int(4))?, 4) == c.2
+    }
+}
+
+// 31 CFR 356, Appendix B, examples A and D. Example B has a short first coupon, which this version does not know.
+test "the United States Treasury prices with simple interest" {
+    let a: Bond = us_treasury(day("2020-05-15")?, d("8.75")?, .SameDay, .Simple, unrounded())
+    assert fixed(bond_price(a, day("1990-05-15")?, d("8.84")?, unrounded())?.clean, 6) == "99.057893"
+    let reopened: Bond = us_treasury(day("1995-11-15")?, d("9.5")?, .SameDay, .Simple, unrounded())
+    let p: BondPrice = bond_price(reopened, day("1985-11-29")?, d("9.54")?, unrounded())?
+    assert fixed(p.accrued, 6) == "0.367403" && fixed(p.clean, 6) == "99.730918"
+    assert p.text(.Western).contains("simple interest in the broken period")
+    // The way back, and the price with interest on interest, which is another number.
+    assert fixed(bond_yield(reopened, day("1985-11-29")?, p.clean)?.percent, 10) == "9.5400000000"
+    assert fixed(bond_price(Bond { part_period: .Compound, ..reopened }, day("1985-11-29")?, d("9.54")?, unrounded())?.clean, 6) != "99.730918"
+    // With simple interest the slope is another one too. The library checks it with three prices.
+    let r: BondRisk = bond_risk(reopened, day("1985-11-29")?, d("9.54")?)?
+    assert !same(cut(r.modified, 6), cut(div(r.duration, d("1.0477")?)?, 6))
+}
+
+test "the last coupon period, simple and compound" {
+    let b: Bond = indian("2026-05-05", "6.33")?
+    let at: std.time.Date = day("2026-02-10")?
+    assert is_about(bond_price(b, at, int(6), unrounded())?.clean, "100.0534945905")?
+    assert is_about(bond_price(Bond { part_period: .Compound, ..b }, at, int(6), unrounded())?.clean, "100.0645763796")?
+    assert fixed(bond_yield(b, at, bond_price(b, at, int(6), unrounded())?.clean)?.percent, 9) == "6.000000000"
+    assert bond_risk(b, at, int(6))?.dirty.is_positive()
+}
+
+test "a 31st, a month end and a day with a coupon" {
+    let b: Bond = indian("2035-05-05", "6.33")?
+    let at: std.time.Date = day("2025-07-31")?
+    assert accrued_interest(b, at)?.steps[0].shown == "85" && is_about(accrued_interest(b, at)?.value, "1.4945833333")?
+    let other: Worked = accrued_interest(Bond { days: .BondBasis30, ..b }, at)?
+    assert other.steps[0].shown == "86" && is_about(other.value, "1.5121666667")?
+    assert accrued_interest(b, day("2025-05-05")?)?.value.is_zero()
+    // Coupon dates go back from 30 September to 30 or to 31 March.
+    let autumn: Bond = us_treasury(day("2026-09-30")?, int(4), .SameDay, .Compound, unrounded())
+    assert accrued_interest(autumn, day("2026-04-01")?)?.steps[0].formula == "2026-03-30 to 2026-04-01"
+    assert accrued_interest(Bond { day: .LastDay, ..autumn }, day("2026-04-01")?)?.steps[0].formula == "2026-03-31 to 2026-04-01"
+    // From 28 February to 30 August months of 30 days count 182 days. No more than the coupon accrues.
+    let august: Bond = indian_government_bond(day("2030-08-31")?, int(7), .LastDay, unrounded())
+    assert accrued_interest(august, day("2026-08-30")?)?.value.to_str().starts_with("3.5000")
+    assert fixed(bond_price(august, day("2026-08-30")?, int(7), unrounded())?.dirty, 6) == "103.500000"
+    // SIX Swiss Exchange: 2.75% every half-year, 85 of 182 days.
+    let swiss: Bond = us_treasury(day("2030-04-22")?, d("2.75")?, .SameDay, .Compound, unrounded())
+    assert is_about(accrued_interest(swiss, day("2025-01-15")?)?.value, "0.6421703297")?
+}
+
+test "prices that everybody knows" {
+    let b: Bond = indian("2036-05-05", "7")?
+    let at: std.time.Date = day("2026-05-05")?
+    assert fixed(bond_price(b, at, int(7), unrounded())?.clean, 12) == "100.000000000000"
+    assert is_about(bond_price(Bond { coupon: int(0), ..b }, at, int(7), unrounded())?.clean, "50.2565884432")?
+    assert bond_price(b, at, int(0), unrounded())?.clean.normalize().to_str() == "170"
+    assert fixed(bond_yield(b, at, int(170))?.percent, 12) == "0.000000000000"
+    assert bond_yield(b, at, int(180))?.percent.is_negative()
+    assert bond_price(b, at, d("7.1")?, Rounded { places: 4, how: .HalfAwayFromZero })?.clean.to_str() == "99.2926"
+}
+
+test "how a price moves" {
+    let b: Bond = indian("2035-05-05", "6.33")?
+    let at: std.time.Date = day("2025-06-30")?
+    let r: BondRisk = bond_risk(b, at, d("6.3024")?)?
+    assert is_about(r.duration, "7.4084771954")? && is_about(r.modified, "7.1821531842")?
+    assert is_about(r.convexity, "65.0883990951")? && is_about(r.dirty, "101.1569117175")? && is_about(r.per_point, "0.0726524436")?
+    let after: decimal.Decimal = bond_price(b, at, d("7.3024")?, unrounded())?.dirty
+    assert is_about(mul(sub(div(after, r.dirty)?, int(1))?, int(100))?, "-6.8672613171")?
+    assert is_about(sub(div(r.convexity, int(200))?, r.modified)?, "-6.8567111887")?
+    assert is_about(bond_yield(b, at, bond_price(b, at, d("6.3024")?, unrounded())?.clean)?.yearly, "6.4017006144")?
+}
+
+test "a yield says that it is the only one" {
+    let y: BondYield = bond_yield(indian("2035-05-05", "6.33")?, day("2025-06-30")?, d("100.19")?)?
+    assert y.worked.find("answers") is .Some(step) && step.note.starts_with("proved: there is exactly one yield")
+    assert y.worked.find("check") is .Some(again) && again.note.contains("both agree")
+    assert y.text(.Indian).contains("30E/360") && y.text(.Indian).contains("compounded 2 times a year")
+    let _ = std.json.format_pretty(y.json())?
+    let _ = std.json.format_pretty(bond_risk(indian("2035-05-05", "6.33")?, day("2025-06-30")?, int(6))?.json())?
+    let _ = std.json.format_pretty(bond_price(indian("2035-05-05", "6.33")?, day("2025-06-30")?, int(6), paise())?.json())?
+}
+
+test "any bond: from the price to the yield and back" (seed: u64) {
+    let kinds: Vec<Every> = [.Month, .Quarter, .HalfYear, .Year]
+    let counts: Vec<BondDays> = [.Euro30, .BondBasis30, .ActualPeriod]
+    let parts: Vec<PartPeriod> = [.Compound, .SimpleAtTheEnd, .Simple]
+    for k in 0u64..6 {
+        let n: u64 = seed * 6 + k
+        let at: std.time.Date = std.time.civil_from_days(18_000 + (n * 97 % 3000).to_i64())
+        let maturity: std.time.Date = std.time.add_days(at, (1 + n * n * 53 % 9000).to_i64())
+        let b: Bond = Bond { maturity, coupon: decimal.Decimal.from_u64_scale(n * 131 % 1500, 2)?, every: kinds[n % 4], day: .SameDay, days: counts[n % 3], part_period: parts[n / 3 % 3], accrued: unrounded() }
+        let percent: decimal.Decimal = sub(decimal.Decimal.from_u64_scale(1 + n * 173 % 2500, 2)?, int(1))?
+        let p: BondPrice = bond_price(b, at, percent, unrounded())?
+        let y: BondYield = bond_yield(b, at, p.clean)?
+        assert sub(y.percent, percent)?.abs().lt(one_at(9))
+        let r: BondRisk = bond_risk(b, at, percent)?
+        assert same(cut(r.dirty, 12), cut(p.dirty, 12))
+    }
+}
+
+test "bonds that cannot be" {
+    let b: Bond = indian("2035-05-05", "6.33")?
+    let at: std.time.Date = day("2025-06-30")?
+    let end: std.time.Date = day("2035-05-05")?
+    let later: std.time.Date = day("2036-05-05")?
+    let long_ago: std.time.Date = day("1900-01-01")?
+    assert reason(try { bond_price(b, end, int(6), paise())?.clean }).contains("not before the maturity")
+    assert reason(try { bond_yield(b, later, int(100))?.percent }).contains("not before the maturity")
+    assert reason(try { bond_yield(b, at, int(0))?.percent }).contains("above 0")
+    assert reason(try { bond_price(Bond { coupon: int(-1), ..b }, at, int(6), paise())?.clean }).contains("coupon")
+    assert reason(try { bond_price(Bond { every: .Week, ..b }, at, int(6), paise())?.clean }).contains("every month, quarter")
+    assert reason(try { bond_price(b, at, int(-200), paise())?.clean }).contains("above -200%")
+    assert reason(try { bond_price(b, long_ago, int(6), paise())?.clean }).contains("100 years")
+    assert reason(try { bond_price(Bond { day: .LastDay, ..b }, at, int(6), paise())?.clean }).contains("last day")
+    assert (try bond_yield(b, at, decimal.Decimal.MAX)) is .Err(_)
+    // Without accrued interest nobody pays next to nothing for 100 and a coupon.
+    assert (try bond_yield(b, day("2025-05-05")?, one_at(28))) is .Err(_)
+    assert (try bond_price(b, at, decimal.Decimal.MAX, paise())) is .Err(_)
+    assert (try bond_risk(Bond { coupon: decimal.Decimal.MAX, ..b }, at, int(6))) is .Err(_)
+    assert (try current_yield(int(6), int(0))) is .Err(_) && (try current_yield(int(-6), int(1))) is .Err(_)
+}
+
+// Reserve Bank of India, press release 60882: auction of 23 July 2025.
+test "three auctions of treasury bills" {
+    let cases: Vec<(u32, str, str, str)> = [(91, "98.6747", "5.3872", "5.3871597646"), (182, "97.3170", "5.5291", "5.5290871669"), (364, "94.7375", "5.5701", "5.5700830374")]
+    for c in cases {
+        let y: decimal.Decimal = bill_yield(d(c.1)?, c.0)?.value
+        assert fixed(y, 4) == c.2 && is_about(y, c.3)?
+        assert fixed(bill_price(d(c.2)?, c.0, unrounded())?.value, 4) == c.1
+    }
+    assert is_about(bill_yield(d("98.20")?, 91)?.value, "7.3521183501")?
+}
+
+test "bills in the United States" {
+    // 31 CFR 356, Appendix B.
+    assert bill_price_from_discount(d("7.610")?, 90, Rounded { places: 6, how: .HalfAwayFromZero })?.value.to_str() == "98.097500"
+    assert fixed(bill_discount(d("95.934567")?, 182)?.value, 3) == "8.042"
+    let investment: decimal.Decimal = bill_yield(d("99.559444")?, 20)?.value
+    assert fixed(investment, 3) == "8.076" && is_about(investment, "8.0757250914")?
+    // Microsoft, TBILLYIELD and TBILLEQ (search excerpts): 9.14% over 360 days, and 9.42%.
+    assert fixed(div(mul(bill_yield(d("98.45")?, 62)?.value, int(360))?, int(365))?, 2) == "9.14"
+    assert fixed(bill_yield(bill_price_from_discount(d("9.14")?, 62, unrounded())?.value, 62)?.value, 2) == "9.42"
+}
+
+test "bills that cannot be" {
+    assert (try bill_yield(int(98), 0)) is .Err(_) && (try bill_yield(int(0), 91)) is .Err(_) && (try bill_yield(int(98), 9999)) is .Err(_)
+    assert (try bill_price(int(-500), 91, paise())) is .Err(_) && (try bill_price_from_discount(int(400), 91, paise())) is .Err(_)
+    assert (try bill_discount(int(0), 91)) is .Err(_)
+    assert bill_yield(int(101), 91)?.value.is_negative()
+}
+
+test "more days than the period has" {
+    let w: Worked = accrued_interest(Bond { day: .SameDay, ..indian("2030-08-31", "6")? }, day("2025-08-30")?)?
+    assert same(w.value, int(3))
+    assert w.text(.Plain).contains("182 of 180 days") && w.text(.Plain).contains("days that count")
+}
+
+test "a check says only what it proved" {
+    let near: str = bond_risk(Bond { days: .ActualPeriod, part_period: .Simple, ..indian("2076-10-31", "0")? }, day("2076-10-29")?, int(5))?.text(.Plain)
+    assert near.contains("both agree to 5 decimals or more")
+    let far: str = bond_risk(indian("2036-10-31", "7")?, day("2026-10-29")?, int(7))?.text(.Plain)
+    assert far.contains("both agree in their first 5 digits or more")
+}

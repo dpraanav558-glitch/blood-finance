@@ -1,0 +1,61 @@
+namespace finance
+
+priv fn agreed(percent: str) -> LateTerms fails { Trouble } { LateTerms { percent: d(percent)?, least: .None, most: .None, tax_percent: int(0) } }
+
+// Axis Bank's page on penal charges for personal loans.
+test "the examples of Axis Bank" {
+    let from: std.time.Date = day("2026-06-01")?
+    let a: LateCharge = late_charge(int(10000), int(20), from, day("2026-07-01")?, agreed("8")?, .Actual365, paise())?
+    assert a.charge.to_str() == "65.75" && a.interest.to_str() == "164.38" && a.tax.is_zero()
+    assert is_about(a.worked.steps[1].value, "164.3835616438")? && is_about(a.worked.steps[3].value, "65.7534246575")?
+    let b: LateCharge = late_charge(int(25000), int(20), from, day("2026-06-11")?, agreed("8")?, .Actual365, paise())?
+    assert b.charge.to_str() == "54.79" && is_about(b.worked.steps[3].value, "54.7945205479")?
+    // The least charge takes the place of the 65.75.
+    let c: LateCharge = late_charge(int(10000), int(20), from, day("2026-07-01")?, LateTerms { least: .Some(int(300)), ..agreed("8")? }, .Actual365, paise())?
+    assert c.charge.to_str() == "300.00" && c.worked.value.to_str() == "464.38"
+    // The bank prints 132.00 for its old rule. The formula gives 131.51.
+    assert late_charge(int(10000), int(16), from, day("2026-07-01")?, agreed("0")?, .Actual365, paise())?.interest.to_str() == "131.51"
+}
+
+test "days, years and several instalments" {
+    let missed: decimal.Decimal = d("8997.26")?
+    let from: std.time.Date = day("2026-02-05")?
+    let to: std.time.Date = day("2026-02-22")?
+    assert is_about(late_charge(missed, int(9), from, to, agreed("24")?, .Actual365, unrounded())?.charge, "100.5721117808")?
+    assert is_about(late_charge(missed, int(9), day("2024-02-05")?, day("2024-02-22")?, agreed("24")?, .ActualActual, unrounded())?.charge, "100.2973245902")?
+    let sum: decimal.Decimal = int(0)
+    for due in ["2026-02-05", "2026-03-05", "2026-04-05"] { sum = add(sum, late_charge(missed, int(9), day(due)?, day("2026-04-20")?, agreed("24")?, .Actual365, paise())?.charge)? }
+    assert sum.to_str() == "798.66"
+    // 4,000 is paid after 10 days and the rest after 17.
+    let one: LateCharge = late_charge(int(4000), int(9), from, day("2026-02-15")?, agreed("24")?, .Actual365, unrounded())?
+    let two: LateCharge = late_charge(d("4997.26")?, int(9), from, to, agreed("24")?, .Actual365, unrounded())?
+    assert is_about(add(one.charge, two.charge)?, "82.1611528767")?
+}
+
+test "limits, tax and no delay" {
+    let from: std.time.Date = day("2026-06-01")?
+    let to: std.time.Date = day("2026-07-01")?
+    let t: LateTerms = LateTerms { percent: int(8), least: .Some(int(10)), most: .Some(int(50)), tax_percent: int(18) }
+    let high: LateCharge = late_charge(int(10000), int(20), from, to, t, .Actual365, paise())?
+    assert high.charge.to_str() == "50.00" && high.tax.to_str() == "9.00" && high.worked.value.to_str() == "223.38"
+    // 18% on 65.75, only because the caller asks for it.
+    let taxed: LateCharge = late_charge(int(10000), int(20), from, to, LateTerms { most: .None, ..t }, .Actual365, paise())?
+    assert taxed.tax.to_str() == "11.84" && taxed.text(.Indian).contains("the caller asked for this tax")
+    let none: LateCharge = late_charge(int(10000), int(20), from, from, t, .Actual365, paise())?
+    assert none.charge.is_zero() && none.worked.value.is_zero()
+    let plain_one: LateCharge = late_charge(int(10000), int(20), from, to, agreed("8")?, .Actual365, paise())?
+    assert plain_one.text(.Indian).contains("no GST is payable") && plain_one.text(.Indian).contains("not added to the loan")
+    let _ = std.json.format_pretty(plain_one.json())?
+    assert (try late_charge(int(0), int(20), from, to, t, .Actual365, paise())) is .Err(_)
+    assert (try late_charge(int(1), int(-1), from, to, t, .Actual365, paise())) is .Err(_)
+    assert (try late_charge(int(1), int(1), from, to, LateTerms { percent: int(-1), ..t }, .Actual365, paise())) is .Err(_)
+    assert (try late_charge(int(1), int(1), from, to, LateTerms { least: .Some(int(51)), ..t }, .Actual365, paise())) is .Err(_)
+    assert (try late_charge(int(1), int(1), from, to, LateTerms { least: .Some(int(-1)), ..t }, .Actual365, paise())) is .Err(_)
+    assert (try late_charge(int(1), int(1), to, from, t, .Actual365, paise())) is .Err(_)
+}
+
+test "a tiny amount is not printed as 0" {
+    let c: LateCharge = late_charge(d("0.01")?, int(20), day("2026-06-01")?, day("2026-06-02")?, agreed("8")?, .Actual365, paise())?
+    assert c.worked.text(.Plain).contains("= 0.00000547945205479452")
+    assert c.worked.text(.Plain).contains("its questions and answers")
+}

@@ -1,0 +1,90 @@
+/// Late payments: the normal interest, and a penal charge after the rules of the Reserve Bank of India.
+namespace finance
+
+/// What a loan agreement says about a late payment.
+pub struct LateTerms {
+    /// The penal charge in percent a year of the overdue amount.
+    pub percent: decimal.Decimal
+    /// The charge is never less than this, or `.None`.
+    pub least: Option<decimal.Decimal>
+    /// The charge is never more than this, or `.None`.
+    pub most: Option<decimal.Decimal>
+    /// Tax on the charge in percent. India's tax board says that none is payable on penal charges of regulated lenders
+    /// (CBIC circular 245/02/2025-GST of 28 January 2025), so 0 is the normal answer. The library never adds it by itself.
+    pub tax_percent: decimal.Decimal
+}
+
+/// What a late payment costs. These are three separate amounts, and none of them belongs to the debt.
+pub struct LateCharge {
+    /// Normal interest on the overdue amount, at the rate of the loan.
+    pub interest: decimal.Decimal
+    /// The penal charge. It is a charge and not interest: never add it to the loan, or interest would run on it.
+    pub charge: decimal.Decimal
+    pub tax: decimal.Decimal
+    /// All three together. Its value is the sum.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn LateCharge.text(c: LateCharge, style: Style) -> str { c.worked.text(style) }
+
+/// The workings as JSON.
+pub fn LateCharge.json(c: LateCharge) -> str { c.worked.json() }
+
+/// What an instalment costs that was due on `from` and is paid on `to`.
+///
+/// The rules are those of the Reserve Bank's circular of 18 August 2023 on penal charges, and of its questions and
+/// answers: the charge stands on the overdue amount and not on the loan, it is no extra interest, and it is not added to
+/// what is owed. They hold for loans of lenders that the Reserve Bank regulates, from 1 April 2024, and not for credit
+/// cards. Other contracts can say something else, and the notes in the steps do not know that. `loan_percent` is the normal rate of the loan. For several instalments, call this for each one.
+pub fn late_charge(
+    overdue: decimal.Decimal,
+    loan_percent: decimal.Decimal,
+    from: std.time.Date,
+    to: std.time.Date,
+    agreed: LateTerms,
+    rule: DayRule,
+    round: Rounded,
+) -> LateCharge fails { Trouble } {
+    if !overdue.is_positive() { fail Trouble.Input("an overdue amount must be above 0") }
+    if loan_percent.is_negative() || agreed.percent.is_negative() || agreed.tax_percent.is_negative() { fail Trouble.Input("a rate must not be below 0 here") }
+    if agreed.least is .Some(x) && x.is_negative() { fail Trouble.Input("the least charge must not be below 0") }
+    if agreed.most is .Some(x) && x.is_negative() { fail Trouble.Input("the highest charge must not be below 0") }
+    if agreed.least is .Some(low) && agreed.most is .Some(high) && low.gt(high) { fail Trouble.Input("the least charge of ${plain(low)} is above the highest one of ${plain(high)}") }
+    let c: Counted = days(from, to, rule)?
+    let w: Worked = start("Late payment of ${plain(overdue)}, due on ${date_text(from)} and paid on ${date_text(to)}")
+    put_days(mut w, from, to, c, rule)
+
+    let interest: decimal.Decimal = interest_between(overdue, loan_percent, c, round)?
+    let exact: decimal.Decimal = div(mul(mul(overdue, loan_percent)?, int(c.top))?, int(100 * c.bottom))?
+    put(mut w, "normal interest", interest_formula(plain(overdue), loan_percent, c), exact, never_0(exact, telling_places(exact, interest, round)))
+    remark(mut w, "the rate of the loan goes on, on the overdue amount")
+    put(mut w, "interest rounded", round.words(), interest, money(interest, round))
+
+    let charge: decimal.Decimal = interest_between(overdue, agreed.percent, c, round)?
+    let raw: decimal.Decimal = div(mul(mul(overdue, agreed.percent)?, int(c.top))?, int(100 * c.bottom))?
+    put(mut w, "penal charge", interest_formula(plain(overdue), agreed.percent, c), raw, never_0(raw, telling_places(raw, charge, round)))
+    remark(mut w, "a charge and not interest (Reserve Bank of India, circular of 2023-08-18), on the overdue amount and not on the loan (its questions and answers); for loans of lenders that it regulates")
+    put(mut w, "charge rounded", round.words(), charge, money(charge, round))
+    // Nothing is late after 0 days, so the least charge does not apply either.
+    if c.days > 0 {
+        if agreed.least is .Some(low) && charge.lt(low) {
+            charge = round_to(low, round)?
+            put(mut w, "least charge", "the agreement asks for ${plain(low)} at least", charge, money(charge, round))
+            remark(mut w, "it takes the place of the charge and is not added to it")
+        }
+        if agreed.most is .Some(high) && charge.gt(high) {
+            charge = round_to(high, round)?
+            put(mut w, "highest charge", "the agreement asks for ${plain(high)} at most", charge, money(charge, round))
+        }
+    }
+
+    let tax: decimal.Decimal = div_to(mul(charge, agreed.tax_percent)?, int(100), round)?
+    put(mut w, "tax", "${money(charge, round)} x ${plain(agreed.tax_percent)} / 100", tax, money(tax, round))
+    remark(mut w, if agreed.tax_percent.is_zero() { "no GST is payable on penal charges of regulated lenders (CBIC circular 245 of 2025-01-28)" } else { "the caller asked for this tax; for regulated lenders in India CBIC circular 245 of 2025-01-28 says that no GST is payable" })
+    let total: decimal.Decimal = add(add(interest, charge)?, tax)?
+    put(mut w, "together", "${money(interest, round)} + ${money(charge, round)} + ${money(tax, round)}", total, money(total, round))
+    remark(mut w, "besides the overdue amount; the charge is not added to the loan, and no interest runs on it")
+    put_share_check(mut w, overdue, agreed.percent, c, raw)?
+    LateCharge { interest, charge, tax, worked: w }
+}

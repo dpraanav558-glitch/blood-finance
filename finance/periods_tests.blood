@@ -1,0 +1,136 @@
+namespace finance
+
+test "Microsoft's three examples for PMT" {
+    let end: Worked = payment(d("10000")?, d("8")?, .Month, 10, .End, int(0), unrounded())?
+    let beginning: Worked = payment(d("10000")?, d("8")?, .Month, 10, .Beginning, int(0), unrounded())?
+    assert fixed(end.value, 2) == "1037.03" && is_about(end.value, "1037.0320893592")?
+    assert fixed(beginning.value, 2) == "1030.16" && is_about(beginning.value, "1030.1643271780")?
+    // Saving 50,000 in 18 years at 6%: no loan, and money at the end instead of a debt.
+    assert fixed(instalment(int(0), int(-50000), div(int(6), int(1200))?, 216, .End)?, 2) == "129.08"
+}
+
+test "a payment for every period" {
+    let cases: Vec<(Every, u32, str)> = [
+        (.Week, 260, "4779.4962120609"),
+        (.Fortnight, 130, "9565.5326553768"),
+        (.Month, 60, "20758.3552263540"),
+        (.Quarter, 20, "62642.0707679982"),
+        (.HalfYear, 10, "126378.8217420393"),
+        (.Year, 5, "257092.4569567450"),
+    ]
+    for c in cases { assert is_about(payment(d("1000000")?, d("9")?, c.0, c.1, .End, int(0), unrounded())?.value, c.2)? }
+    // The monthly one is the EMI.
+    assert same(payment(d("1000000")?, d("9")?, .Month, 60, .End, int(0), paise())?.value, emi(d("1000000")?, d("9")?, 60, paise())?.value)
+    assert is_about(payment(d("1000000")?, d("9")?, .Month, 12, .Beginning, int(0), unrounded())?.value, "86800.4732207657")?
+    assert is_about(payment(d("500000")?, d("12")?, .Quarter, 8, .Beginning, int(0), unrounded())?.value, "69153.5868093394")?
+}
+
+test "a balloon at the end" {
+    let cases: Vec<(str, str, Every, u32, str, str)> = [
+        ("1000000", "9", .Month, 60, "300000", "16780.8486584478"),
+        ("1000000", "9", .Month, 60, "1000000", "7500"),
+        ("800000", "10.5", .Month, 36, "200000", "21251.4661028122"),
+        ("5000000", "12", .Quarter, 20, "1500000", "280254.9765890070"),
+        ("600000", "0", .Month, 24, "120000", "20000"),
+    ]
+    for c in cases { assert is_about(payment(d(c.0)?, d(c.1)?, c.2, c.3, .End, d(c.4)?, unrounded())?.value, c.5)? }
+    assert same(payment(int(1000), int(0), .Month, 5, .Beginning, int(1000), paise())?.value, int(0))
+}
+
+test "the text of a payment shows every choice" {
+    let w: Worked = payment(d("1000000")?, d("9")?, .Quarter, 8, .Beginning, d("200000")?, paise())?
+    let text: str = w.text(.Indian)
+    assert text.starts_with("Payment for a loan of 10,00,000 at 9% a year, 8 payments, one at the beginning of each quarter, and 2,00,000 at the end")
+    assert w.find("at the beginning") is .Some(_) && w.find("with interest") is .Some(_)
+    assert text.contains("a second way to work it out: both agree")
+    assert w.steps[w.steps.len() - 2].name == "rounded" && same(w.value, w.steps[w.steps.len() - 2].value)
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "any payment brings the loan back to its last part" (seed: u64) {
+    let kinds: Vec<Every> = [.Week, .Fortnight, .Month, .Quarter, .HalfYear, .Year]
+    for k in 0u64..30 {
+        let n: u64 = seed * 30 + k
+        let loan: decimal.Decimal = decimal.Decimal.from_u64_scale(100_000 + n * n * 91_331, 2)?
+        let percent: decimal.Decimal = decimal.Decimal.from_u64_scale(n * 211 % 3000, 2)?
+        let last: decimal.Decimal = if n % 3 == 0 { int(0) } else { cut(mul(loan, decimal.Decimal.from_u64_scale(n * 7 % 100, 2)?)?, 2) }
+        let when: When = if n % 2 == 0 { .End } else { .Beginning }
+        // Every result carries its own check, and it fails when the two ways do not agree.
+        let w: Worked = payment(loan, percent, kinds[n % 6], (1 + n * 13 % 100).to_u32(), when, last, unrounded())?
+        assert w.steps[w.steps.len() - 1].name == "check"
+    }
+}
+
+test "loans that cannot be" {
+    assert reason(try { payment(int(1000), int(9), .Week, 0, .End, int(0), paise())?.value }).contains("at least one payment")
+    assert reason(try { payment(int(1000), int(9), .Year, 101, .End, int(0), paise())?.value }).contains("100 years")
+    assert reason(try { payment(int(0), int(9), .Year, 1, .End, int(0), paise())?.value }).contains("above 0")
+    assert reason(try { payment(int(1000), int(-1), .Year, 1, .End, int(0), paise())?.value }).contains("below 0")
+    assert reason(try { payment(int(1000), int(9), .Year, 1, .End, int(1001), paise())?.value }).contains("more than the loan")
+    assert reason(try { payment(int(1000), int(9), .Year, 1, .End, int(-1), paise())?.value }).contains("below 0")
+    assert (try payment(decimal.Decimal.MAX, int(9), .Year, 1, .End, int(0), paise())) is .Err(_)
+    assert (try payment(int(1000), decimal.Decimal.MAX, .Year, 100, .Beginning, int(0), paise())) is .Err(_)
+}
+
+priv fn dates(first: str, every: Every, count: u32, on: DayOfMonth) -> str fails { Trouble, std.Malformed } {
+    let out: str = ""
+    for x in due_dates(day(first)?, every, count, on)? {
+        if out.len() > 0 { out.push(" ") }
+        out.push(date_text(x))
+    }
+    out
+}
+
+test "due dates are counted from the first one" {
+    assert dates("2025-01-31", .Month, 6, .SameDay)? == "2025-01-31 2025-02-28 2025-03-31 2025-04-30 2025-05-31 2025-06-30"
+    assert dates("2024-01-31", .Month, 4, .SameDay)? == "2024-01-31 2024-02-29 2024-03-31 2024-04-30"
+    assert dates("2025-01-30", .Month, 4, .SameDay)? == "2025-01-30 2025-02-28 2025-03-30 2025-04-30"
+    assert dates("2024-08-31", .Quarter, 5, .SameDay)? == "2024-08-31 2024-11-30 2025-02-28 2025-05-31 2025-08-31"
+    assert dates("2024-02-29", .Year, 5, .SameDay)? == "2024-02-29 2025-02-28 2026-02-28 2027-02-28 2028-02-29"
+    assert dates("2025-08-31", .HalfYear, 4, .SameDay)? == "2025-08-31 2026-02-28 2026-08-31 2027-02-28"
+    assert dates("2026-01-05", .Week, 5, .SameDay)? == "2026-01-05 2026-01-12 2026-01-19 2026-01-26 2026-02-02"
+    assert dates("2026-02-20", .Fortnight, 3, .SameDay)? == "2026-02-20 2026-03-06 2026-03-20"
+    assert dates("2025-02-28", .Month, 4, .SameDay)? == "2025-02-28 2025-03-28 2025-04-28 2025-05-28"
+    assert dates("2025-02-28", .Month, 4, .LastDay)? == "2025-02-28 2025-03-31 2025-04-30 2025-05-31"
+}
+
+// Negotiable Instruments Act 1881, section 23. For the second and the third the Act adds three days of grace.
+test "months after date in an Act of 1881" {
+    assert date_text(shifted(day("1878-01-29")?, .Month, 1, .SameDay)?) == "1878-02-28"
+    assert date_text(shifted(day("1878-08-30")?, .Month, 3, .SameDay)?) == "1878-11-30"
+    assert date_text(shifted(day("1878-08-31")?, .Month, 3, .SameDay)?) == "1878-11-30"
+}
+
+test "dates that cannot be" {
+    assert (try due_dates(day("2025-01-30")?, .Month, 3, .LastDay)) is .Err(_)
+    assert (try due_dates(day("2025-01-31")?, .Week, 3, .LastDay)) is .Err(_)
+    assert (try due_dates(day("2025-01-31")?, .Month, 0, .SameDay)) is .Err(_)
+    assert (try due_dates(day("2025-01-31")?, .Month, 1201, .SameDay)) is .Err(_)
+    assert (try due_dates(day("9990-01-31")?, .Year, 100, .SameDay)) is .Err(_)
+    assert due_dates(day("9900-01-31")?, .Year, 100, .SameDay)?.len() == 100
+}
+
+test "interest for a broken period" {
+    let w: Worked = broken_interest(d("1000000")?, d("9")?, day("2026-01-12")?, day("2026-02-05")?, .Actual365, paise())?
+    assert w.steps[0].shown == "24" && w.value.to_str() == "5917.81" && is_about(w.steps[1].value, "5917.8082191781")?
+    assert is_about(broken_interest(d("1000000")?, d("9")?, day("2026-02-20")?, day("2026-03-05")?, .Actual365, unrounded())?.value, "3205.4794520548")?
+    assert is_about(broken_interest(d("2500000")?, d("8.4")?, day("2024-02-10")?, day("2024-03-05")?, .Actual365, unrounded())?.value, "13808.2191780822")?
+    // One week by the period, and by its real days.
+    assert is_about(div(mul(d("1000000")?, int(9))?, int(5200))?, "1730.7692307692")?
+    assert is_about(broken_interest(d("1000000")?, d("9")?, day("2026-01-05")?, day("2026-01-12")?, .Actual365, unrounded())?.value, "1726.0273972603")?
+    assert is_about(broken_interest(d("1000000")?, d("9")?, day("2026-01-05")?, day("2026-01-19")?, .Actual365, unrounded())?.value, "3452.0547945205")?
+    assert (try broken_interest(int(1), int(1), day("2026-01-05")?, day("2026-01-04")?, .Actual365, paise())) is .Err(_)
+}
+
+test "the lines after the payment lead to the same payment" {
+    let w: Worked = payment(d("93656960")?, d("15")?, .Week, 3, .Beginning, int(0), paise())?
+    assert same(w.value, d("31308954.85")?)
+    let before: decimal.Decimal = shown_in(w, "payment")?
+    let after: decimal.Decimal = div(before, add(decimal.Decimal.ONE, div(int(15), int(5200))?)?)?
+    assert same(round_to(after, paise())?, w.value)
+}
+
+test "dates have years with four digits" {
+    assert (try due_dates(day("9999-12-31")?, .Month, 2, .LastDay)).is_err()
+    assert due_dates(day("9999-11-30")?, .Month, 2, .LastDay)?.len() == 2
+}

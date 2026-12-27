@@ -1,0 +1,46 @@
+namespace finance
+
+test "decimals after ISO 4217" {
+    let cases: Vec<(str, u8)> = [("JPY", 0), ("KRW", 0), ("XAF", 0), ("UGX", 0), ("INR", 2), ("USD", 2), ("EUR", 2), ("IDR", 2), ("KWD", 3), ("BHD", 3), ("IQD", 3), ("CLF", 4)]
+    for c in cases { assert rounded_for(c.0)?.places == c.1 }
+    for code in ["XAU", "XXX", "inr", "", "RUPEE", "ABC", "INR USD"] { assert (try rounded_for(code)) is .Err(_) }
+    assert reason(try { int(rounded_for("XAU")?.places.to_i64()) }).contains("no number of decimals")
+}
+
+test "amounts are rounded half away from 0 and written with their currency" {
+    let cases: Vec<(str, str, str, str)> = [
+        ("1234567.5", "JPY", "JPY 1,234,568", "JPY 12,34,568"),
+        ("0.5", "JPY", "JPY 1", "JPY 1"),
+        ("-2.5", "JPY", "-JPY 3", "-JPY 3"),
+        ("1234567.8915", "KWD", "KWD 1,234,567.892", "KWD 12,34,567.892"),
+        ("0.0005", "KWD", "KWD 0.001", "KWD 0.001"),
+        ("1.2345", "BHD", "BHD 1.235", "BHD 1.235"),
+        ("38123.45675", "CLF", "CLF 38,123.4568", "CLF 38,123.4568"),
+        ("1234567.895", "INR", "₹1,234,567.90", "₹12,34,567.90"),
+        ("-1234567.895", "INR", "-₹1,234,567.90", "-₹12,34,567.90"),
+        ("-0.005", "INR", "-₹0.01", "-₹0.01"),
+        ("1.005", "USD", "USD 1.01", "USD 1.01"),
+        ("2.675", "EUR", "EUR 2.68", "EUR 2.68"),
+        ("655.957", "XAF", "XAF 656", "XAF 656"),
+        ("1499.5", "UGX", "UGX 1,500", "UGX 1,500"),
+    ]
+    for c in cases {
+        assert rounded_amount(d(c.0)?, c.1, .Western)? == c.2
+        assert rounded_amount(d(c.0)?, c.1, .Indian)? == c.3
+    }
+}
+
+test "more decimals than the currency has are not cut in silence" {
+    assert amount(d("12.5")?, "INR", .Indian)? == "₹12.50"
+    assert amount(d("12.500")?, "INR", .Indian)? == "₹12.50"
+    assert amount(d("-0.001")?, "KWD", .Plain)? == "-KWD 0.001"
+    assert (try amount(d("12.505")?, "INR", .Indian)) is .Err(_)
+    assert (try amount(d("12.5")?, "JPY", .Indian)) is .Err(_)
+    assert (try amount(d("12")?, "XXX", .Indian)) is .Err(_)
+    assert rounded_amount(d("-0.001")?, "INR", .Plain)? == "₹0.00"
+}
+
+test "a payment in yen and in dinars" {
+    assert emi(d("3000000")?, d("1.2")?, 120, rounded_for("JPY")?)?.value.to_str() == "26542"
+    assert emi(d("3000")?, d("1.2")?, 120, rounded_for("KWD")?)?.value.to_str() == "26.542"
+}

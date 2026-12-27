@@ -37,3 +37,9 @@ priv fn dated(text: str) -> Vec<Dated> fails { Trouble, std.Malformed } {
     }
     out
 }
+
+/// The number that a step prints.
+priv fn shown_in(w: Worked, name: str) -> decimal.Decimal fails { Trouble } {
+    let .Some(s) = w.find(name) else { fail Trouble.Input("there is no step $name") }
+    number(s.shown)?
+}

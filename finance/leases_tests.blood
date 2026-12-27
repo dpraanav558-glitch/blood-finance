@@ -1,0 +1,168 @@
+namespace finance
+
+priv fn same_payments(amount: str, n: u64) -> Vec<decimal.Decimal> fails { Trouble } { Vec.filled(n, number(amount)?) }
+
+/// Whole numbers as a standard prints them.
+priv fn printed(x: decimal.Decimal) -> str { fixed(x, 0) }
+
+/// The printed tables are rounded for display, so some cells can differ by 1. `off` counts them.
+priv fn cells_off(rows: [LeaseRow], text: str) -> u64 fails { Trouble } {
+    let off: u64 = 0
+    let lines: Vec<str> = text.split("/")
+    for i in 0..lines.len() {
+        let want: Vec<decimal.Decimal> = list(lines[i])?
+        let got: Vec<decimal.Decimal> = [rows[i].opening, rows[i].interest, rows[i].closing]
+        for k in 0..3 {
+            let distance: decimal.Decimal = sub(round_to(got[k], whole())?, want[k])?.abs()
+            assert distance.le(int(1))
+            if !distance.is_zero() { off += 1 }
+        }
+    }
+    off
+}
+
+priv fn example_13(round: Rounded) -> Lease fails { Trouble } {
+    lease(same_payments("50000", 10)?, int(5), .Year, .Beginning, .Divided, FirstDay { costs: int(20000), incentives: int(5000), ..only_payments() }, 10, round)?
+}
+
+priv fn longer(l: Lease) -> Lease fails { Trouble } {
+    let payments: Vec<decimal.Decimal> = same_payments("50000", 4)?
+    for _ in 0..5 { payments.push(int(55000)) }
+    lease_change(l, 6, payments, .Longer(int(6)), 9)?
+}
+
+test "IFRS 16, example 13: the first day and the change after six years" {
+    let l: Lease = example_13(unrounded())?
+    assert printed(l.liability) == "355391" && printed(l.asset) == "420391" && printed(l.rows[0].written_off) == "42039"
+    // In year 5 the interest is 10,823.7. The standard prints 10,823, and so the next two cells differ too.
+    assert cells_off(l.rows, "355391 17770 373161/373161 16158 339319/339319 14466 303785/303785 12689 266474/266474 10823 227297/227297 8865 186162")? == 3
+    let more: Lease = longer(l)?
+    assert printed(more.liability) == "378174" && printed(more.rows[0].written_off) == "40019" && is_about(more.change, "192011.20")?
+    assert cells_off(more.rows, "378174 19690 347864/347864 17872 315736/315736 15944 281680/281680 13901 245581/245581 11435 202016/202016 8821 155837/155837 6050 106887/106887 3113 55000/55000 0 0")? == 0
+    // The asset can differ by 1 too, because the standard takes printed whole numbers off: 40,019, and 40,018 at the end.
+    let nine: Vec<decimal.Decimal> = list("320150 280131 240112 200093 160074 120055 80036 40018 0")?
+    for i in 0..9 { assert sub(round_to(more.rows[i].asset, whole())?, nine[i])?.abs().le(int(1)) }
+    assert more.rows[0].number == 7 && more.rows[8].asset.is_zero() && more.gain.is_zero()
+    assert l.rows[0].paid.is_zero() && more.rows[0].paid.to_str() == "50000"
+}
+
+test "IFRS 16, example 13: the asset in whole numbers" {
+    let l: Lease = example_13(whole())?
+    let six: Vec<str> = ["378352", "336313", "294274", "252235", "210196", "168157"]
+    for i in 0..6 { assert l.rows[i].asset.to_str() == six[i] }
+    // The standard rounds only for display. Whole numbers in each year end one higher, with 186,163 instead of 186,162.
+    assert l.rows[5].closing.to_str() == "186163"
+}
+
+test "IFRS 16, example 14A: an index changes the payments and not the rate" {
+    let l: Lease = lease(same_payments("50000", 10)?, int(5), .Year, .Beginning, .Divided, only_payments(), 10, unrounded())?
+    let new: decimal.Decimal = div(mul(int(50000), int(135))?, int(125))?
+    assert plain(new) == "54000"
+    let changed: Lease = lease_change(l, 2, Vec.filled(8, new), .Index, 8)?
+    assert printed(l.rows[1].closing) == "339319" && printed(changed.liability) == "366464" && printed(changed.change) == "27145"
+    assert same(changed.percent, int(5)) && changed.text(.Western).contains("the old rate")
+}
+
+test "IFRS 16, examples 16 and 19: a longer lease and a lower payment" {
+    let l: Lease = lease(same_payments("100000", 10)?, int(6), .Year, .End, .Divided, only_payments(), 10, unrounded())?
+    let long: Lease = lease_change(l, 6, same_payments("100000", 8)?, .Longer(int(7)), 8)?
+    assert printed(l.rows[5].closing) == "346511" && printed(long.liability) == "597130" && printed(long.change) == "250619"
+    let lower: Lease = lease_change(l, 5, same_payments("95000", 5)?, .Payment(int(7)), 5)?
+    // The standard subtracts printed numbers: 421,236 - 389,519 = 31,717. Without rounding it is 31,717.62.
+    assert printed(l.rows[4].closing) == "421236" && printed(lower.liability) == "389519" && is_about(lower.change, "-31717.62")?
+}
+
+// HM Revenue & Customs, Business Leasing Manual, BLM18000.
+test "the example of the British tax office" {
+    let l: Lease = lease(same_payments("100000", 10)?, int(5), .Year, .Beginning, .Divided, only_payments(), 10, unrounded())?
+    let owed: Vec<str> = ["710782", "746321", "678637", "607569", "532948", "454595", "372325", "285941", "195238", "100000"]
+    for i in 0..10 { assert printed(l.rows[i].opening) == owed[i] }
+}
+
+test "a small lease in paise" {
+    let end: Lease = lease(same_payments("100000", 3)?, int(9), .Year, .End, .Divided, only_payments(), 3, paise())?
+    let beginning: Lease = lease(same_payments("100000", 3)?, int(9), .Year, .Beginning, .Divided, only_payments(), 3, paise())?
+    assert end.liability.to_str() == "253129.47" && same(end.asset, end.liability)
+    assert beginning.liability.to_str() == "175911.12" && beginning.asset.to_str() == "275911.12"
+    let interest: Vec<str> = ["22781.65", "15832.00", "8256.88"]
+    for i in 0..3 { assert end.rows[i].interest.to_str() == interest[i] }
+    assert beginning.rows[0].interest.to_str() == interest[1] && beginning.rows[1].interest.to_str() == interest[2] && beginning.rows[2].interest.is_zero()
+    assert end.rows[2].closing.is_zero() && end.rows[2].asset.is_zero()
+    assert end.table(.Indian, 2)?.contains("2,53,129.47")
+    assert end.text(.Indian).contains("1,00,000/1.09^1 + 1,00,000/1.09^2 + 1,00,000/1.09^3")
+    let _ = std.json.format_pretty(end.json())?
+}
+
+test "a yearly rate for months" {
+    let divided: Lease = lease(same_payments("10000", 36)?, int(9), .Month, .End, .Divided, only_payments(), 36, unrounded())?
+    let rooted: Lease = lease(same_payments("10000", 36)?, int(9), .Month, .End, .Root, only_payments(), 36, unrounded())?
+    assert is_about(divided.liability, "314468.0525128242")? && is_about(rooted.liability, "316090.3291640470")?
+    let years: Vec<LeaseRow> = divided.years()?
+    assert years.len() == 3 && same(years[0].paid, int(120000)) && years[2].closing.is_zero()
+    assert same(sum_of([years[0].interest, years[1].interest, years[2].interest])?, sub(int(360000), divided.liability)?)
+}
+
+test "the asset can live longer than the lease, or fall to 0" {
+    let l: Lease = lease(same_payments("1000", 2)?, int(5), .Year, .End, .Divided, only_payments(), 5, paise())?
+    assert l.rows.len() == 5 && l.rows[1].closing.is_zero() && l.rows[4].asset.is_zero() && l.rows[3].asset.is_positive()
+    // No interest: the liability is the sum of the payments.
+    let free: Lease = lease(same_payments("1000", 4)?, int(0), .Quarter, .End, .Divided, only_payments(), 4, paise())?
+    assert same(free.liability, int(4000)) && free.rows[3].interest.is_zero()
+    // Incentives made the asset small, and a much lower payment then brings more than the asset is worth.
+    let small: Lease = lease(same_payments("1000", 5)?, int(5), .Year, .End, .Divided, FirstDay { incentives: int(4000), ..only_payments() }, 5, paise())?
+    let less: Lease = lease_change(small, 1, same_payments("100", 4)?, .Payment(int(5)), 4)?
+    assert less.asset.is_zero() && less.gain.is_positive() && same(add(small.rows[0].asset, less.change)?, less.gain.neg())
+    // One payment on the first day leaves no debt.
+    let one: Lease = lease(same_payments("1000", 1)?, int(5), .Year, .Beginning, .Divided, only_payments(), 1, paise())?
+    assert one.liability.is_zero() && same(one.asset, int(1000))
+}
+
+test "leases that cannot be" {
+    let year: Vec<decimal.Decimal> = same_payments("1000", 5)?
+    let none: Vec<decimal.Decimal> = []
+    assert (try lease(none, int(5), .Year, .End, .Divided, only_payments(), 1, paise())) is .Err(_)
+    assert (try lease(year, int(-5), .Year, .End, .Divided, only_payments(), 5, paise())) is .Err(_)
+    assert (try lease(year, int(5), .Year, .End, .Divided, only_payments(), 0, paise())) is .Err(_)
+    assert (try lease(year, int(5), .Year, .End, .Divided, FirstDay { incentives: int(9000), ..only_payments() }, 5, paise())) is .Err(_)
+    assert (try lease(year, int(5), .Year, .End, .Divided, FirstDay { costs: int(-1), ..only_payments() }, 5, paise())) is .Err(_)
+    assert (try lease(list("100 -5 100")?, int(5), .Year, .End, .Divided, only_payments(), 3, paise())) is .Err(_)
+    assert (try lease(list("100 100 0")?, int(5), .Year, .End, .Divided, only_payments(), 3, paise())) is .Err(_)
+    // Whole numbers and 60% a year for 50 years: rounding would grow into something large.
+    assert (try lease(same_payments("10", 600)?, int(60), .Month, .End, .Divided, only_payments(), 600, whole())) is .Err(_)
+    let l: Lease = lease(year, int(5), .Year, .End, .Divided, only_payments(), 5, paise())?
+    let two: Vec<decimal.Decimal> = same_payments("1000", 2)?
+    assert reason(try { lease_change(l, 3, two, .Less, 2)?.liability }).contains("less space")
+    assert reason(try { lease_change(l, 3, two, .Longer(int(5)), 2)?.liability }).contains("does not get longer")
+    assert reason(try { lease_change(l, 2, two, .Index, 2)?.liability }).contains("more than the amount")
+    assert (try lease_change(l, 0, two, .Index, 2)) is .Err(_) && (try lease_change(l, 5, two, .Index, 2)) is .Err(_) && (try lease_change(l, 9, two, .Index, 2)) is .Err(_)
+}
+
+test "any lease ends at 0" (seed: u64) {
+    let kinds: Vec<Every> = [.Month, .Quarter, .Year, .Week]
+    for k in 0u64..15 {
+        let n: u64 = seed * 15 + k
+        let payments: Vec<decimal.Decimal> = []
+        for i in 0..1 + n * 7 % 60 { payments.push(decimal.Decimal.from_u64_scale(100_000 + (i * n * 7919) % 900_000, 2)?) }
+        let count: u32 = payments.len().to_u32()
+        let l: Lease = lease(payments, decimal.Decimal.from_u64_scale(n * 57 % 1000, 2)?, kinds[n % 4], if n % 2 == 0 { .End } else { .Beginning }, if n % 3 == 0 { .Root } else { .Divided }, only_payments(), count, paise())?
+        let paid: decimal.Decimal = int(0)
+        let interest: decimal.Decimal = int(0)
+        for r in l.rows {
+            paid = add(paid, r.paid)?
+            interest = add(interest, r.interest)?
+        }
+        assert same(sub(paid, interest)?, l.liability) && l.rows[l.rows.len() - 1].closing.is_zero() && l.rows[l.rows.len() - 1].asset.is_zero()
+    }
+}
+
+test "a lease says when something is missing in its table, and refuses parts of a paisa" {
+    let odd: Vec<decimal.Decimal> = same_payments("100.005", 3)?
+    assert (try lease(odd, d("5")?, .Year, .End, .Divided, only_payments(), 3, paise())).is_err()
+    let early: Lease = lease(same_payments("100", 10)?, d("12")?, .Quarter, .Beginning, .Divided, only_payments(), 10, paise())?
+    assert early.table(.Plain, 2)?.contains("the first payment of 100 was made on the first day, so it is not in this table")
+    let late: Lease = lease(same_payments("100", 10)?, d("12")?, .Quarter, .End, .Divided, only_payments(), 10, paise())?
+    let after: Lease = lease_change(late, 2, same_payments("120", 8)?, .Index, 8)?
+    assert after.table(.Plain, 2)?.contains("year 1 has only the 2 quarters after the change")
+    let short: Lease = lease(same_payments("100", 3)?, d("5")?, .Year, .End, .Divided, only_payments(), 2, paise())?
+    assert short.text(.Plain).contains("in each of the 2 years of the asset")
+}

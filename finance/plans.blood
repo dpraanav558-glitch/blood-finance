@@ -1,0 +1,452 @@
+/// Payment plans with real due dates, broken first periods and early payments on any day.
+namespace finance
+
+/// How the interest of a period is worked out. The usual payment of a loan stands on the first way. With the second one
+/// the same payment no longer ends evenly, and over 20 years the last payment differs by more than a thousand rupees.
+@derive(Copy)
+pub enum InterestBy {
+    /// Each whole period costs the same part of the yearly rate, such as 1/12. Only broken periods are counted in days.
+    Period
+    /// Each period costs interest for its real days, by the day rule of the contract.
+    Days
+}
+
+/// What happens to the interest for the extra days, when a loan is paid out more than one period before the first
+/// due date.
+@derive(Copy)
+pub enum ExtraDays {
+    /// It is paid apart, on the day when the first normal period begins.
+    PaidApart
+    /// It is paid on top of the first payment.
+    WithFirst
+    /// It is added to the loan, so it costs interest too.
+    AddedToLoan
+}
+
+/// How a plan ends.
+@derive(Copy)
+pub enum Ends {
+    /// With payment number `count`, which takes everything that is still owed: the rounding, the difference between real
+    /// days and 1/12, and a balloon. A loan that is paid too fast ends earlier.
+    AfterPayments { count: u32 }
+    /// When nothing is owed any more. The last payment is the smaller one.
+    WhenPaid
+}
+
+/// What a contract says about its dates. Nothing here has a hidden default, because contracts differ in all of it.
+@derive(Copy)
+pub struct Terms {
+    pub paid_out: std.time.Date
+    /// The day of the first payment. The same day as `paid_out` means payments at the beginning of each period.
+    pub first_due: std.time.Date
+    pub every: Every
+    pub day: DayOfMonth
+    pub interest: InterestBy
+    /// For the days of a broken period, and with `.Days` for all of them.
+    pub rule: DayRule
+    pub extra_days: ExtraDays
+    pub ends: Ends
+}
+
+/// One payment of a plan with dates.
+pub struct DueRow {
+    pub number: u32
+    pub due: std.time.Date
+    /// Days since the due date before, or since the payout, by the day rule.
+    pub days: i64
+    /// What is owed before this payment.
+    pub opening: decimal.Decimal
+    /// Paid on a day of its own inside this period. 0 in most rows.
+    pub early: decimal.Decimal
+    pub interest: decimal.Decimal
+    pub principal: decimal.Decimal
+    pub payment: decimal.Decimal
+    /// What is owed after this payment: `opening - early - principal`.
+    pub balance: decimal.Decimal
+}
+
+/// A payment plan with due dates. The loan and all interest together are what was paid, to the last paisa.
+pub struct DuePlan {
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub payment: decimal.Decimal
+    pub terms: Terms
+    pub rounding: Rounded
+    pub rows: Vec<DueRow>
+    /// Interest for the days before the first normal period, or 0.
+    pub extra: decimal.Decimal
+    /// All interest together, with `extra`.
+    pub interest: decimal.Decimal
+    /// Everything that was paid, with an early payment.
+    pub paid: decimal.Decimal
+    pub early: Option<Dated>
+    pub worked: Worked
+}
+
+/// A plan with due dates. The payment comes from the caller: from `payment`, or from the contract.
+pub fn plan_dates(loan: decimal.Decimal, percent: decimal.Decimal, pays: decimal.Decimal, terms: Terms, round: Rounded) -> DuePlan fails { Trouble } {
+    dated_plan(loan, percent, pays, terms, .None, round)?
+}
+
+/// The same plan with one early payment on any day from the first due date on. All of it lowers the debt on that day, and
+/// interest runs on the daily balance. This needs a plan by real days.
+pub fn plan_dates_early(
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    pays: decimal.Decimal,
+    terms: Terms,
+    early: Dated,
+    round: Rounded,
+) -> DuePlan fails { Trouble } {
+    if terms.interest is .Period { fail Trouble.Input("a payment between two due dates needs interest by real days") }
+    if !early.amount.is_positive() { fail Trouble.Input("an early payment must be above 0") }
+    if is_before(early.on, terms.first_due) { fail Trouble.Input("an early payment before the first due date is not possible here") }
+    let p: DuePlan = dated_plan(loan, percent, pays, terms, .Some(early), round)?
+    for r in p.rows {
+        if !r.early.is_zero() { return p }
+    }
+    fail Trouble.Input("the loan is already paid on ${date_text(early.on)}")
+}
+
+priv fn dated_plan(
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    pays: decimal.Decimal,
+    terms: Terms,
+    early: Option<Dated>,
+    round: Rounded,
+) -> DuePlan fails { Trouble } {
+    check_loan(loan, percent)?
+    check_day(terms.first_due, terms.every, terms.day)?
+    let end: u32 = LONGEST_YEARS * terms.every.a_year()
+    let ends: bool = false
+    if terms.ends is .AfterPayments(count) {
+        check_count(count, terms.every)?
+        end = count
+        ends = true
+    }
+    if is_before(terms.first_due, terms.paid_out) { fail Trouble.Input("the first payment on ${date_text(terms.first_due)} lies before the payout on ${date_text(terms.paid_out)}") }
+    // The first normal period begins one period before the first due date.
+    let normal: std.time.Date = shifted(terms.first_due, terms.every, -1, terms.day)?
+    let extra: decimal.Decimal = decimal.Decimal.ZERO
+    let since: std.time.Date = terms.paid_out
+    if is_before(terms.paid_out, normal) {
+        extra = interest_between(loan, percent, days(terms.paid_out, normal, terms.rule)?, round)?
+        since = normal
+    }
+    let balance: decimal.Decimal = if terms.extra_days is .AddedToLoan { add(loan, extra)? } else { loan }
+    let by: i64 = 100 * terms.every.a_year().to_i64()
+    let rows: Vec<DueRow> = []
+    let number: u32 = 1
+    while balance.is_positive() {
+        if number > end { fail Trouble.Input("the loan is not paid after $LONGEST_YEARS years") }
+        let due: std.time.Date = shifted(terms.first_due, terms.every, number.to_i64() - 1, terms.day)?
+        let counted: Counted = days(since, due, terms.rule)?
+        let before: decimal.Decimal = decimal.Decimal.ZERO
+        let interest: decimal.Decimal = decimal.Decimal.ZERO
+        let is_whole: bool = number > 1 || std.time.days_from_civil(since) == std.time.days_from_civil(normal)
+        if early is .Some(e) && !is_before(e.on, since) && is_before(e.on, due) {
+            if e.amount.gt(balance) { fail Trouble.Input("only ${plain(balance)} is still owed on ${date_text(e.on)}") }
+            before = e.amount
+            interest = split_interest(balance, before, percent, days(since, e.on, terms.rule)?, days_after(since, e.on, due, terms.rule)?, round)?.due
+        } else if terms.interest is .Period && is_whole {
+            interest = div_to(mul(balance, percent)?, int(by), round)?
+        } else {
+            interest = interest_between(balance, percent, counted, round)?
+        }
+        let owed: decimal.Decimal = sub(balance, before)?
+        let all: decimal.Decimal = add(owed, interest)?
+        let last: bool = all.le(pays) || (ends && number == end)
+        // With a fixed end a payment may be the interest alone. Without one the loan would never get smaller then.
+        if !last && (pays.lt(interest) || (!ends && !pays.gt(interest))) { fail Trouble.NeverPaid { interest, payment: pays } }
+        let principal: decimal.Decimal = if last { owed } else { sub(pays, interest)? }
+        let row: DueRow = DueRow { number, due, days: counted.days, opening: balance, early: before, interest, principal, payment: if last { all } else { pays }, balance: sub(owed, principal)? }
+        if number == 1 && terms.extra_days is .WithFirst {
+            row.interest = add(interest, extra)?
+            row.payment = add(row.payment, extra)?
+        }
+        balance = row.balance
+        rows.push(move row)
+        since = due
+        number += 1
+    }
+    finished_plan(loan, percent, pays, terms, early, round, extra, move rows)?
+}
+
+/// Adds everything up and writes the workings.
+priv fn finished_plan(
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    pays: decimal.Decimal,
+    terms: Terms,
+    early: Option<Dated>,
+    round: Rounded,
+    extra: decimal.Decimal,
+    move rows: Vec<DueRow>,
+) -> DuePlan fails { Trouble } {
+    let interest: decimal.Decimal = if terms.extra_days is .WithFirst { decimal.Decimal.ZERO } else { extra }
+    let paid: decimal.Decimal = if terms.extra_days is .PaidApart { extra } else { decimal.Decimal.ZERO }
+    for r in rows {
+        interest = add(interest, r.interest)?
+        paid = add(add(paid, r.payment)?, r.early)?
+    }
+    let n: u64 = rows.len()
+    let last: decimal.Decimal = rows[n - 1].payment
+    let how: str = if terms.interest is .Period { "interest by ${terms.every.words()}s" } else { "interest by real days, ${terms.rule.words()}" }
+    let w: Worked = start("Loan of ${plain(loan)} at ${plain(percent)}% a year, ${plain(pays)} every ${terms.every.words()}, $how")
+    if !extra.is_zero() {
+        let normal: std.time.Date = shifted(terms.first_due, terms.every, -1, terms.day)?
+        let c: Counted = days(terms.paid_out, normal, terms.rule)?
+        put_days(mut w, terms.paid_out, normal, c, terms.rule)
+        let exact: decimal.Decimal = div(mul(mul(loan, percent)?, int(c.top))?, int(100 * c.bottom))?
+        put(mut w, "extra interest", interest_formula(plain(loan), percent, c), exact, show(exact, telling_places(exact, extra, round)))
+        remark(mut w, match terms.extra_days {
+            .PaidApart => "for the days before the first normal ${terms.every.words()}; it is paid apart",
+            .WithFirst => "for the days before the first normal ${terms.every.words()}; it is paid with the first payment",
+            .AddedToLoan => "for the days before the first normal ${terms.every.words()}; it is added to the loan and costs interest too",
+        })
+        put(mut w, "extra rounded", round.words(), extra, money(extra, round))
+    }
+    put(mut w, "payments", "${date_text(rows[0].due)} to ${date_text(rows[n - 1].due)}, every ${terms.every.words()}", int(n.to_i64()), "$n")
+    if early is .Some(e) { put(mut w, "early payment", "on ${date_text(e.on)}, all of it lowers the debt", e.amount, money(e.amount, round)) }
+    let off: decimal.Decimal = sub(last, pays)?
+    let sum: str = if off.is_negative() { "${plain(pays)} - ${money(off.abs(), round)}" } else { "${plain(pays)} + ${money(off, round)}" }
+    put(mut w, "last payment", sum, last, money(last, round))
+    remark(mut w, "it takes everything that is still owed")
+    put(mut w, "interest", if n == 1 && extra.is_zero() { "the only one" } else { "all of it together" }, interest, money(interest, round))
+    let total: decimal.Decimal = add(loan, interest)?
+    put(mut w, "paid", "${plain(loan)} + ${money(interest, round)}", total, money(total, round))
+    // All of these are sums of whole paise, so nothing less than the same number will do.
+    if !same(total, paid) { fail Trouble.TooLarge }
+    w.steps.push(step_of("check", "all payments added up, one after the other", paid, money(paid, round), "a second way to work it out: both agree to the last digit"))
+    DuePlan { loan, percent, payment: pays, terms, rounding: round, rows, extra, interest, paid, early, worked: w }
+}
+
+/// Simple interest for counted days, rounded once.
+priv fn interest_between(amount: decimal.Decimal, percent: decimal.Decimal, c: Counted, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    div_to(mul(mul(amount, percent)?, int(c.top))?, int(100 * c.bottom), round)?
+}
+
+/// `100000 x 9 / 100 x 24 / 365`.
+priv fn interest_formula(amount: str, percent: decimal.Decimal, c: Counted) -> str {
+    if c.bottom == 365 * 366 { return "$amount x ${plain(percent)} / 100 x (${c.fraction()})" }
+    "$amount x ${plain(percent)} / 100 x ${c.fraction()}"
+}
+
+/// How one payment was worked out. The numbers start at 1.
+pub fn DuePlan.explain(p: DuePlan, number: u32) -> Worked fails { Trouble } {
+    if number == 0 || number.to_u64() > p.rows.len() { fail Trouble.Input("there is no payment number $number") }
+    let r: DueRow = p.rows[number.to_u64() - 1].clone()
+    let round: Rounded = p.rounding
+    let every: str = p.terms.every.words()
+    let normal: std.time.Date = shifted(p.terms.first_due, p.terms.every, number.to_i64() - 2, p.terms.day)?
+    let since: std.time.Date = if number == 1 && is_before(normal, p.terms.paid_out) { p.terms.paid_out } else { normal }
+    let w: Worked = start("Payment $number of ${p.rows.len()}, due on ${date_text(r.due)}")
+    let c: Counted = days(since, r.due, p.terms.rule)?
+    put_days(mut w, since, r.due, c, p.terms.rule)
+    // The first payment can carry the interest of the days before.
+    let own: decimal.Decimal = if number == 1 && p.terms.extra_days is .WithFirst { sub(r.interest, p.extra)? } else { r.interest }
+    if !r.early.is_zero() && p.early is .Some(e) {
+        let s: Split = split_interest(r.opening, r.early, p.percent, days(since, e.on, p.terms.rule)?, days_after(since, e.on, r.due, p.terms.rule)?, round)?
+        put_split(mut w, r.opening, r.early, p.percent, since, e.on, r.due, p.terms.rule, s, round)?
+    } else if own.is_zero() && std.time.days_from_civil(since) == std.time.days_from_civil(r.due) {
+        put(mut w, "interest", "paid on the day of the payout", own, money(own, round))
+    } else {
+        let is_whole: bool = p.terms.interest is .Period && std.time.days_from_civil(since) == std.time.days_from_civil(normal)
+        let by: i64 = 100 * p.terms.every.a_year().to_i64()
+        let exact: decimal.Decimal = if is_whole { div(mul(r.opening, p.percent)?, int(by))? } else { div(mul(mul(r.opening, p.percent)?, int(c.top))?, int(100 * c.bottom))? }
+        let formula: str = if is_whole { "${money(r.opening, round)} x ${plain(p.percent)} / $by" } else { interest_formula(money(r.opening, round), p.percent, c) }
+        put(mut w, "interest", formula, exact, show(exact, telling_places(exact, own, round)))
+        if is_whole { remark(mut w, "a whole $every, whatever number of days it has") }
+        put(mut w, "interest rounded", round.words(), own, money(own, round))
+    }
+    let pays: decimal.Decimal = sub(r.payment, sub(r.interest, own)?)?
+    if r.balance.is_zero() {
+        put(mut w, "payment", "${money(sub(r.opening, r.early)?, round)} + ${money(own, round)}", pays, money(pays, round))
+        remark(mut w, "the last payment settles everything that is still owed")
+    }
+    put(mut w, "principal", "${money(pays, round)} - ${money(own, round)}", r.principal, money(r.principal, round))
+    if !same(own, r.interest) { put(mut w, "to pay", "${money(pays, round)} + ${money(p.extra, round)}", r.payment, money(r.payment, round)) }
+    let before: str = if r.early.is_zero() { money(r.opening, round) } else { "${money(r.opening, round)} - ${money(r.early, round)}" }
+    put(mut w, "still owed", "$before - ${money(r.principal, round)}", r.balance, money(r.balance, round))
+    w
+}
+
+/// The plan as a table with `places` decimals. More than `most` rows are cut in the middle; 0 prints all of them.
+pub fn DuePlan.text(p: DuePlan, style: Style, places: u8, most: u64) -> str {
+    let heads: Vec<str> = ["payment", "due", "days", "owed before", "interest", "principal", "paid", "owed after"]
+    let n: u64 = p.rows.len()
+    let cells: Vec<Vec<str>> = []
+    let principal: decimal.Decimal = decimal.Decimal.ZERO
+    if !p.extra.is_zero() && p.terms.extra_days is .PaidApart { cells.push(["extra", "", "", "", cell(p.extra, style, places), "", cell(p.extra, style, places), cell(p.loan, style, places)]) }
+    if n > 0 && !p.extra.is_zero() && p.terms.extra_days is .AddedToLoan {
+        principal = p.extra.neg()
+        cells.push(["extra", "", "", cell(p.loan, style, places), cell(p.extra, style, places), cell(principal, style, places), cell(decimal.Decimal.ZERO, style, places), cell(p.rows[0].opening, style, places)])
+    }
+    for i in 0..n {
+        let r: DueRow = p.rows[i].clone()
+        principal = principal.saturating_add(r.principal).saturating_add(r.early)
+        if most > 0 && n > most && i >= (most + 1) / 2 && i < n - most / 2 && r.early.is_zero() {
+            if i == (most + 1) / 2 || !p.rows[i - 1].early.is_zero() { cells.push(["...", "...", "...", "...", "...", "...", "...", "..."]) }
+            continue
+        }
+        if p.early is .Some(e) && !r.early.is_zero() {
+            cells.push(["early", date_text(e.on), "", cell(r.opening, style, places), "", cell(r.early, style, places), cell(r.early, style, places), cell(r.opening.saturating_sub(r.early), style, places)])
+        }
+        cells.push([
+            "${r.number}",
+            date_text(r.due),
+            "${r.days}",
+            cell(r.opening.saturating_sub(r.early), style, places),
+            cell(r.interest, style, places),
+            cell(r.principal, style, places),
+            cell(r.payment, style, places),
+            cell(r.balance, style, places),
+        ])
+    }
+    cells.push(["total", "", "", "", cell(p.interest, style, places), cell(principal, style, places), cell(p.paid, style, places), ""])
+    table_text(heads, cells)
+}
+
+/// The plan as JSON, with every number as a string, and with the workings.
+pub fn DuePlan.json(p: DuePlan) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"loan\":\"${p.loan.to_str()}\",\"percent\":\"${p.percent.to_str()}\",\"extra\":\"${p.extra.to_str()}\"")
+    out.push_str(",\"interest\":\"${p.interest.to_str()}\",\"paid\":\"${p.paid.to_str()}\",\"rows\":[")
+    for r in p.rows {
+        if r.number > 1 { out.push_str(",") }
+        out.push_str("{\"number\":${r.number},\"due\":\"${date_text(r.due)}\",\"days\":${r.days},\"opening\":\"${r.opening.to_str()}\",\"early\":\"${r.early.to_str()}\"")
+        out.push_str(",\"interest\":\"${r.interest.to_str()}\",\"principal\":\"${r.principal.to_str()}\",\"payment\":\"${r.payment.to_str()}\",\"balance\":\"${r.balance.to_str()}\"}")
+    }
+    out.push_str("],\"worked\":")
+    out.push_str(p.worked.json())
+    out.push_str("}")
+    finished(out)
+}
+
+// Between two due dates ---------------------------------------------------------------------------------------------
+
+/// The interest of a period in which the debt got smaller on one day.
+@derive(Copy)
+priv struct Split {
+    /// For the days before the early payment, not rounded.
+    before: decimal.Decimal
+    /// For the days after it, not rounded.
+    after: decimal.Decimal
+    exact: decimal.Decimal
+    /// Both together, rounded once.
+    due: decimal.Decimal
+}
+
+/// The days from `on` to `next`, as the rest of the period that began at `last`.
+///
+/// With months of 30 days two parts of a period can count one day more or less than the period itself: 30 November to
+/// 1 December is 1 day, 1 December to 31 December is 30, and the whole month is 30 too. So the rest is what the days
+/// before leave of the period. Otherwise paying one paisa early could cost a day of interest.
+priv fn days_after(last: std.time.Date, on: std.time.Date, next: std.time.Date, rule: DayRule) -> Counted fails { Trouble } {
+    if rule is .Actual365 | .Actual360 | .ActualActual { return days(on, next, rule)? }
+    let whole: Counted = days(last, next, rule)?
+    let first: Counted = days(last, on, rule)?
+    if first.top > whole.top { fail Trouble.Input("the day rule counts more days up to ${date_text(on)} than in the whole period") }
+    Counted { days: whole.days - first.days, leap_days: 0, top: whole.top - first.top, bottom: whole.bottom }
+}
+
+/// How many places two parts need, so that a reader who adds them gets the printed sum and the same rounded amount.
+priv fn places_for_sum(a: decimal.Decimal, b: decimal.Decimal, exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> u8 {
+    let places: u8 = telling_places(exact, rounded, round)
+    while places < 24 {
+        let sum: decimal.Decimal = cut(a, places).saturating_add(cut(b, places))
+        if same(sum, cut(exact, places)) && same((try round_to(sum, round)).ok().unwrap_or(exact), rounded) { break }
+        places += 1
+    }
+    places
+}
+
+priv fn split_interest(owed: decimal.Decimal, extra: decimal.Decimal, percent: decimal.Decimal, first: Counted, second: Counted, round: Rounded) -> Split fails { Trouble } {
+    let top_1: decimal.Decimal = mul(mul(owed, percent)?, int(first.top))?
+    let top_2: decimal.Decimal = mul(mul(sub(owed, extra)?, percent)?, int(second.top))?
+    let before: decimal.Decimal = div(top_1, int(100 * first.bottom))?
+    let after: decimal.Decimal = div(top_2, int(100 * second.bottom))?
+    if first.bottom != second.bottom {
+        let exact: decimal.Decimal = add(before, after)?
+        return Split { before, after, exact, due: settle(exact, round)? }
+    }
+    let top: decimal.Decimal = add(top_1, top_2)?
+    Split { before, after, exact: div(top, int(100 * first.bottom))?, due: div_to(top, int(100 * first.bottom), round)? }
+}
+
+priv fn put_split(
+    mut w: Worked,
+    owed: decimal.Decimal,
+    extra: decimal.Decimal,
+    percent: decimal.Decimal,
+    last_due: std.time.Date,
+    on: std.time.Date,
+    next_due: std.time.Date,
+    rule: DayRule,
+    s: Split,
+    round: Rounded,
+) fails { Trouble } {
+    let first: Counted = days(last_due, on, rule)?
+    let second: Counted = days_after(last_due, on, next_due, rule)?
+    let left: decimal.Decimal = sub(owed, extra)?
+    let places: u8 = places_for_sum(s.before, s.after, s.exact, s.due, round)
+    put(mut w, "interest before", interest_formula(money(owed, round), percent, first), s.before, show(s.before, places))
+    remark(mut w, "${date_text(last_due)} to ${date_text(on)}, on the whole debt")
+    put(mut w, "owed after it", "${money(owed, round)} - ${money(extra, round)}", left, money(left, round))
+    put(mut w, "interest after", interest_formula(money(left, round), percent, second), s.after, show(s.after, places))
+    remark(mut w, if second.days == days(on, next_due, rule)?.days { "${date_text(on)} to ${date_text(next_due)}, on what is left" } else { "${date_text(on)} to ${date_text(next_due)}, on what is left: the ${first.days + second.days} days of the whole period less the ${first.days} before" })
+    put(mut w, "interest", "${show(s.before, places)} + ${show(s.after, places)}", s.exact, show(s.exact, places))
+    put(mut w, "interest rounded", round.words(), s.due, money(s.due, round))
+}
+
+/// The interest at the next due date, when `extra` is paid on a day between two due dates. All of it lowers the debt on
+/// that day, and interest runs on what was owed on each day.
+///
+/// No bank's example with numbers was found for this. It follows the one firm rule: no interest for days on which the
+/// money was already back (Reserve Bank of India, circular RBI/2024-25/30).
+pub fn prepay_between(
+    owed: decimal.Decimal,
+    percent: decimal.Decimal,
+    last_due: std.time.Date,
+    on: std.time.Date,
+    next_due: std.time.Date,
+    extra: decimal.Decimal,
+    rule: DayRule,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    check_loan(owed, percent)?
+    if !is_before(last_due, on) || !is_before(on, next_due) { fail Trouble.Input("${date_text(on)} does not lie between the due dates; on a due date use `prepay`") }
+    if !extra.is_positive() { fail Trouble.Input("an early payment must be above 0") }
+    if extra.gt(owed) { fail Trouble.Input("only ${plain(owed)} is still owed; `close_on` gives the amount that closes the loan") }
+    let rest: Counted = days_after(last_due, on, next_due, rule)?
+    let whole: Counted = days(last_due, next_due, rule)?
+    let s: Split = split_interest(owed, extra, percent, days(last_due, on, rule)?, rest, round)?
+    let w: Worked = start("Paying ${plain(extra)} on ${date_text(on)}, with ${plain(owed)} owed at ${plain(percent)}% a year, ${rule.words()}")
+    put_split(mut w, owed, extra, percent, last_due, on, next_due, rule, s, round)?
+    // The second way: interest on the whole debt for the whole period, less the interest that the early payment saves.
+    let saved: decimal.Decimal = div(mul(mul(extra, percent)?, int(rest.top))?, int(100 * rest.bottom))?
+    let whole_debt: decimal.Decimal = div(mul(mul(owed, percent)?, int(whole.top))?, int(100 * whole.bottom))?
+    put_check(mut w, "${show(whole_debt, 6)} on the whole debt - ${show(saved, 6)} that ${plain(extra)} saves", s.exact, sub(whole_debt, saved)?)?
+    w
+}
+
+/// What closes a loan on any day: everything that is owed, and the interest since the last due date.
+pub fn close_on(
+    owed: decimal.Decimal,
+    percent: decimal.Decimal,
+    last_due: std.time.Date,
+    on: std.time.Date,
+    rule: DayRule,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    check_loan(owed, percent)?
+    let w: Worked = simple_interest(owed, percent, last_due, on, rule, round)?
+    w.title = "Closing a loan on ${date_text(on)}, with ${plain(owed)} owed at ${plain(percent)}% a year"
+    let interest: decimal.Decimal = w.value
+    let all: decimal.Decimal = add(owed, interest)?
+    put(mut w, "to pay", "${plain(owed)} + ${money(interest, round)}", all, money(all, round))
+    remark(mut w, "without a charge that a bank may ask for")
+    put_share_check(mut w, owed, percent, days(last_due, on, rule)?, w.steps[1].value)?
+    w
+}

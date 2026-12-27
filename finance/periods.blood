@@ -1,0 +1,248 @@
+/// Loans that are not paid every month: other periods, payments at the beginning, and plans with real due dates.
+namespace finance
+
+/// How often something is paid. A rate per period is the yearly rate divided by the number of periods in a year.
+@derive(Copy)
+pub enum Every {
+    /// 52 in a year. One week is 1/52 of a year here, and not 7 days of 365.
+    Week
+    /// Every two weeks, 26 in a year.
+    Fortnight
+    Month
+    Quarter
+    HalfYear
+    Year
+}
+
+/// How many of these periods a year has: 52, 26, 12, 4, 2 or 1.
+pub fn Every.a_year(e: Every) -> u32 {
+    match e {
+        .Week => 52,
+        .Fortnight => 26,
+        .Month => 12,
+        .Quarter => 4,
+        .HalfYear => 2,
+        .Year => 1,
+    }
+}
+
+/// The period in words, such as `month` or `half-year`.
+pub fn Every.words(e: Every) -> str {
+    match e {
+        .Week => "week",
+        .Fortnight => "fortnight",
+        .Month => "month",
+        .Quarter => "quarter",
+        .HalfYear => "half-year",
+        .Year => "year",
+    }
+}
+
+/// Where in its period a payment is made.
+@derive(Copy)
+pub enum When {
+    /// At the end of each period, as with most loans.
+    End
+    /// At the beginning of each period, so the first payment is made on the day of the payout and carries no interest.
+    Beginning
+}
+
+/// What "every month" means when the first date is the last day of its month. 28 February can stand for "the 28th" and
+/// for "the last day", and no library can know which one the contract means.
+@derive(Copy)
+pub enum DayOfMonth {
+    /// The same day, or the last day of a month that is too short: 28 February, 28 March, 28 April.
+    SameDay
+    /// Always the last day: 28 February, 31 March, 30 April.
+    LastDay
+}
+
+/// Nothing here runs longer than this many years.
+priv const LONGEST_YEARS: u32 = 100
+
+/// The payment of a loan with any period, at the end or at the beginning of it, and with `last` to pay at the end
+/// (a balloon; 0 when there is none).
+///
+/// The payment is the one for `loan - last`, plus the interest on `last`. At the beginning of a period it is smaller,
+/// divided by `1 + i`. There, `last` falls due at the end of the last period, one period after the last payment.
+pub fn payment(
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    every: Every,
+    count: u32,
+    when: When,
+    last: decimal.Decimal,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    check_loan(loan, percent)?
+    check_count(count, every)?
+    if last.is_negative() { fail Trouble.Input("the last part of a loan must not be below 0") }
+    if last.gt(loan) { fail Trouble.Input("the last part of ${plain(last)} is more than the loan, so the debt would grow") }
+    let at: str = if when is .End { "end" } else { "beginning" }
+    let rest: str = if last.is_zero() { "" } else { ", and ${plain(last)} at the end" }
+    let w: Worked = start("Payment for a loan of ${plain(loan)} at ${plain(percent)}% a year, ${count_of(count.to_u64(), "payment")}, one at the $at of each ${every.words()}$rest")
+    let by: i64 = 100 * every.a_year().to_i64()
+    let rate: decimal.Decimal = div(percent, int(by))?
+    let exact: decimal.Decimal = tidy(instalment(loan, last, rate, count, when)?)
+    let rounded: decimal.Decimal = settle(exact, round)?
+    let shown: u8 = telling_places(exact, rounded, round)
+    let part: decimal.Decimal = sub(loan, last)?
+    let what: str = if last.is_zero() { plain(loan) } else { "(${plain(loan)} - ${plain(last)})" }
+    if percent.is_zero() {
+        put(mut w, "payment", "$what / $count", exact, show(exact, shown))
+        remark(mut w, "without interest every payment pays the same part")
+    } else {
+        let one: decimal.Decimal = decimal.Decimal.ONE
+        let growth: decimal.Decimal = raised(add(one, rate)?, count)?
+        let i: str = rate_text(percent, by, rate)
+        put(mut w, "rate per ${every.words()}", "${plain(percent)} / $by", rate, never_0(rate, 10))
+        let alone: decimal.Decimal = tidy(instalment(part, decimal.Decimal.ZERO, rate, count, .End)?)
+        // Print so many digits that a reader who uses them gets the next line, and at the end the same payment.
+        while shown < 20 && !leads_on(alone, last, rate, when, shown, exact, rounded, round)? { shown += 1 }
+        // The growth has 28 digits, and the last ones of a power are not sure. So 25 are the most that are printed.
+        let most: u8 = 25 - std.num.min(growth.trunc().normalize().to_str().len(), 20).to_u8()
+        let places: u8 = std.num.min(10, most)
+        while places < most && !gives_again(part, rate, cut(growth, places), shown, alone) { places += 1 }
+        let g: str = show(growth, places)
+        put(mut w, "growth", "(1 + $i)^$count", growth, g)
+        put(mut w, "payment", "$what x $i x $g / ($g - 1)", alone, show(alone, shown))
+        if !gives_again(part, rate, cut(growth, places), shown, alone) { remark(mut w, "worked out with 28 digits of the growth; the line above shows 25 of them") }
+        if !last.is_zero() {
+            let more: decimal.Decimal = mul(last, rate)?
+            put(mut w, "with interest", "${show(alone, shown)} + ${plain(last)} x $i", tidy(add(alone, more)?), show(add(alone, more)?, shown))
+            remark(mut w, if when is .End { "${plain(last)} is not paid back before the end, so it costs interest in every period; it is due with the last payment" } else { "${plain(last)} is not paid back before the end, so it costs interest in every period; it is due one period after the last payment" })
+        }
+        if when is .Beginning {
+            put(mut w, "at the beginning", "${w.steps[w.steps.len() - 1].shown.clone()} / (1 + $i)", exact, show(exact, shown))
+            remark(mut w, "the first payment is made on the day of the payout and carries no interest")
+        }
+    }
+    put_rounded(mut w, rounded, round)
+    // The second way needs no power: it walks back from the last payment to the day of the payout.
+    let worth: decimal.Decimal = worth_today(last, exact, add(decimal.Decimal.ONE, rate)?, count, when)?
+    put_check(mut w, "all payments, taken back to the first day one ${every.words()} after the other", loan, worth)?
+    w
+}
+
+/// Do the printed lines after the payment lead to the printed results, and to the same rounded payment?
+priv fn leads_on(alone: decimal.Decimal, last: decimal.Decimal, rate: decimal.Decimal, when: When, places: u8, exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> bool fails { Trouble } {
+    let printed: decimal.Decimal = cut(alone, places)
+    if !last.is_zero() {
+        let true_sum: decimal.Decimal = cut(tidy(add(alone, mul(last, rate)?)?), places)
+        if !same(cut(add(printed, mul(last, rate)?)?, places), true_sum) { return false }
+        printed = true_sum
+    }
+    if when is .Beginning {
+        let again: decimal.Decimal = div(printed, add(decimal.Decimal.ONE, rate)?)?
+        if !same(cut(again, places), cut(exact, places)) || !same(settle(again, round)?, rounded) { return false }
+    }
+    true
+}
+
+/// The payment without any rounding. `loan` can be 0 and `last` below 0: that is saving up.
+priv fn instalment(loan: decimal.Decimal, last: decimal.Decimal, rate: decimal.Decimal, count: u32, when: When) -> decimal.Decimal fails { Trouble } {
+    let part: decimal.Decimal = sub(loan, last)?
+    if rate.is_zero() { return div(part, int(count.to_i64()))? }
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let growth: decimal.Decimal = raised(add(one, rate)?, count)?
+    if same(growth, one) { fail Trouble.Input("the rate is too small for 28 digits") }
+    let end: decimal.Decimal = add(payment_for(part, rate, growth)?, mul(last, rate)?)?
+    if when is .End { end } else { div(end, add(one, rate)?)? }
+}
+
+/// What `count` equal payments and a last amount are worth on the first day.
+priv fn worth_today(last: decimal.Decimal, pays: decimal.Decimal, growth: decimal.Decimal, count: u32, when: When) -> decimal.Decimal fails { Trouble } {
+    let worth: decimal.Decimal = last
+    for _ in 0..count {
+        worth = if when is .End { div(add(worth, pays)?, growth)? } else { add(div(worth, growth)?, pays)? }
+    }
+    worth
+}
+
+priv fn check_count(count: u32, every: Every) fails { Trouble } {
+    if count == 0 { fail Trouble.Input("there has to be at least one payment") }
+    if count > LONGEST_YEARS * every.a_year() { fail Trouble.Input("$LONGEST_YEARS years are the longest time here, and $count payments are more") }
+}
+
+/// Adds a line that compares the result with a second way to work it out. It does not change the value of the result.
+/// When the two do not agree, the numbers were too large for 28 digits, and then there is no result at all.
+priv fn put_check(mut w: Worked, formula: str, wanted: decimal.Decimal, again: decimal.Decimal) fails { Trouble } {
+    let words: str = agreement(wanted, again)?
+    w.steps.push(step_of("check", formula, again, show(again, 6), "a second way to work it out: $words"))
+}
+
+/// The second way for interest by days: the part of the year first, then the rate, then the amount.
+priv fn put_share_check(mut w: Worked, amount: decimal.Decimal, percent: decimal.Decimal, c: Counted, exact: decimal.Decimal) fails { Trouble } {
+    let share: decimal.Decimal = mul(div(int(c.top), int(c.bottom))?, div(percent, decimal.Decimal.ONE_HUNDRED)?)?
+    put_check(mut w, "${c.fraction()} of a year first, then the rate, and the amount last", exact, mul(share, amount)?)?
+}
+
+/// How closely two ways to the same number agree.
+priv fn agreement(a: decimal.Decimal, b: decimal.Decimal) -> str fails { Trouble } {
+    let off: decimal.Decimal = sub(a, b)?.abs()
+    if off.is_zero() { return "both agree to the last digit" }
+    for places in [20u8, 18, 16, 14, 12, 10, 8] {
+        if off.le(one_at(places)) { return "both agree to $places decimals" }
+    }
+    // Very large amounts have no digits left behind the point.
+    if off.le(mul(a.abs(), one_at(12))?) { return "both agree in their first 12 digits" }
+    fail Trouble.TooLarge
+}
+
+/// 0.01 for 2 places.
+priv fn one_at(places: u8) -> decimal.Decimal { decimal.Decimal.from_i64_scale(1, places) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO } }
+
+// Dates -------------------------------------------------------------------------------------------------------------
+
+/// The due dates, `count` of them. Each one is counted from the first and never from the one before, so 31 January and
+/// 28 February are followed by 31 March, and not by the 28th.
+pub fn due_dates(first: std.time.Date, every: Every, count: u32, day: DayOfMonth) -> Vec<std.time.Date> fails { Trouble } {
+    check_count(count, every)?
+    check_day(first, every, day)?
+    let out: Vec<std.time.Date> = []
+    for k in 0..count { out.push(shifted(first, every, k.to_i64(), day)?) }
+    out
+}
+
+priv fn check_day(first: std.time.Date, every: Every, day: DayOfMonth) fails { Trouble } {
+    if day is .SameDay { return }
+    if every is .Week | .Fortnight { fail Trouble.Input("weeks know no last day of a month") }
+    if !ends_month(first) { fail Trouble.Input("${std.time.format_date(first)} is not the last day of its month") }
+}
+
+/// The date `k` periods after `first`, or before it when `k` is below 0.
+priv fn shifted(first: std.time.Date, every: Every, k: i64, day: DayOfMonth) -> std.time.Date fails { Trouble } {
+    let moved: Option<std.time.Date> = match every {
+        .Week => std.time.add_days_checked(first, 7 * k),
+        .Fortnight => std.time.add_days_checked(first, 14 * k),
+        _ => std.time.add_months_checked(first, 12 / every.a_year().to_i64() * k),
+    }
+    let .Some(d) = moved else { fail Trouble.Input("that date lies outside the calendar") }
+    // Years have four digits here, from 0001 to 9999.
+    if d.year.to_i64() < 1 || d.year.to_i64() > 9999 { fail Trouble.Input("that date lies outside the calendar") }
+    if day is .SameDay { return d }
+    try { std.time.date(d.year, d.month, std.time.Day(std.time.days_in_month(d.year, d.month)))? } catch { std.Malformed { .. } => d }
+}
+
+priv fn is_before(a: std.time.Date, b: std.time.Date) -> bool { std.time.days_from_civil(a) < std.time.days_from_civil(b) }
+
+priv fn date_text(d: std.time.Date) -> str { std.time.format_date(d) }
+
+/// Interest for the days between the payout and the day on which the first normal period begins.
+///
+/// The Reserve Bank of India calls it unfair to take interest for a whole month when the loan ran only for a part of it
+/// (circular RBI/2024-25/30 of 29 April 2024). It names no day count, so the rule is an argument.
+pub fn broken_interest(
+    loan: decimal.Decimal,
+    percent: decimal.Decimal,
+    from: std.time.Date,
+    to: std.time.Date,
+    rule: DayRule,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    check_loan(loan, percent)?
+    let w: Worked = simple_interest(loan, percent, from, to, rule, round)?
+    w.title = "Interest for a broken period, on ${plain(loan)} at ${plain(percent)}% a year"
+    put_share_check(mut w, loan, percent, days(from, to, rule)?, w.steps[1].value)?
+    w
+}
