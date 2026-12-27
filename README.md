@@ -1,13 +1,6 @@
-# blood-math
+# blood-finance
 
-**Math that shows its work**, for the language [Blood](https://github.com/anomalyco/blood). Every result carries the steps that lead to it, so you can check it with a calculator.
-
-| Part | What it does | State |
-|---|---|---|
-| [`finance`](finance) | Loans, interest, returns, depreciation and totals | Ready |
-| `calculus`, `matrices`, `quantum` | Derivatives and integrals with the rule behind each step, matrices step by step, and small quantum circuits | Planned |
-
-Each part is a package of its own. You add only what you need.
+**Finance that shows its work**, for the language [Blood](https://github.com/anomalyco/blood). Loans, interest, returns, depreciation and totals. Every result carries the steps that lead to it, so you can check it with a calculator.
 
 ```blood
 let w: finance.Worked = finance.emi(finance.number("10,00,000")?, finance.number("9")?, 12, finance.paise())?
@@ -70,12 +63,12 @@ total                 240.80  12,000.00  12,240.80
 ## Add it
 
 ```sh
-blood pkg add github:dpraanav558-glitch/blood-math@v0.1.0 --path finance --name finance
+blood pkg add github:dpraanav558-glitch/blood-finance@v0.1.0 --path finance --name finance
 ```
 
 It needs no access to files, network or clock. Its only dependency is Blood's own `decimal`. It was made with Blood 0.0.24 and also tested with 0.0.25. Blood is young and changes often, so a daily run also tries the newest version.
 
-## What is in `finance`
+## What is in it
 
 | | |
 |---|---|
@@ -132,13 +125,13 @@ The same jobs in four languages, on one GitHub machine (27 December 2026, best o
 | 200 plans of 360 months | 11 ms | 9 ms | 55 ms | | 192 ms |
 | 2,000 rates of return | 231 ms | 242 ms | 535 ms | 133 ms | 2,814 ms |
 
-`numpy-financial` counts with ordinary numbers of 16 digits, all others with 28. The programs are in [`speed`](speed), and [anybody can run them again](https://github.com/dpraanav558-glitch/blood-math/actions/workflows/speed.yml).
+`numpy-financial` counts with ordinary numbers of 16 digits, all others with 28. The programs are in [`speed`](speed), and [anybody can run them again](https://github.com/dpraanav558-glitch/blood-finance/actions/workflows/speed.yml).
 
 ## Good to know
 
 - Numbers have 28 digits. Sums and products of money are exact as long as they fit. Divisions, powers, roots and rates keep up to 28 digits on the way, and what lies behind their 21st digit counts as noise before the money is rounded.
 - Two rates that lie closer together than about 0.00000001% cannot be told apart. Then the answer is "not certain".
-- Loans have monthly payments. Other periods, broken first months and late fees are not there yet.
+- Loans have monthly payments. Other periods, broken first months, late fees, bonds and leases come next.
 - Your bank may round in another way. Try `whole()` and `whole_up()` if your plan differs by a rupee.
 - [finmath](https://github.com/ZhijieGears/finmath) for Rust had the idea of results with steps too, and it covers more ground.
 - This is a calculator and not advice. Check what matters before you rely on it.

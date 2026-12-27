@@ -38,7 +38,7 @@ jobs:
           printf '%s\n' published steps rates loans days sums broken | xargs -P 4 -I {} sh -c 'node proof/{}.mjs > {}.txt || touch red'
           for s in published steps rates loans days sums broken; do echo "== $s"; tail -4 $s.txt; done
           test ! -e red
-          printf '%s\n' published steps rates loans days sums broken | xargs -P 4 -I {} sh -c 'node proof/{}.mjs --spoil > {}-spoil.txt && touch blind'
+          printf '%s\n' published steps rates loans days sums broken | xargs -P 4 -I {} sh -c 'if node proof/{}.mjs --spoil > {}-spoil.txt; then touch blind; fi'
           tail -n 2 ./*-spoil.txt
           test ! -e blind
       - name: The browser build

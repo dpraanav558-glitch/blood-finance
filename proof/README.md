@@ -16,7 +16,7 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
 
-The [runs on GitHub](https://github.com/dpraanav558-glitch/blood-math/actions) repeat all of this with every change.
+The [runs on GitHub](https://github.com/dpraanav558-glitch/blood-finance/actions) repeat all of this with every change.
 
 **Can these tests see a fault at all?** Add `--spoil`, and a script changes every 50th reply of the library a little before it compares. It must then find all of these, and it does. GitHub checks that too.
 
@@ -69,7 +69,7 @@ Testers sent more than 700,000 requests to break the library. Normal loans, inte
 - The text of the 2006 ISDA definitions was not available. The day rules follow the tables of other libraries, which name it as their source.
 - No bank has compared its own plans with these.
 - For amounts on dates the number of rates is not counted with Sturm's theorem, because the powers go into the thousands. There the rates themselves are checked, and the count by walking along the line in small steps (`../check/compare.mjs`).
-- Nobody outside has read the code yet. If you do and find something, please [open an issue](https://github.com/dpraanav558-glitch/blood-math/issues).
+- Nobody outside has read the code yet. If you do and find something, please [open an issue](https://github.com/dpraanav558-glitch/blood-finance/issues).
 
 ## The requests
 
