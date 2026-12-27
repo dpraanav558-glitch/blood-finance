@@ -1,0 +1,145 @@
+/// Days between two dates. There is no such thing as "the" number: every contract names a rule, and the rules differ.
+namespace workings
+
+/// A rule for counting days. The first day counts and the last one does not.
+@derive(Copy)
+pub enum DayRule {
+    /// Real days over 365, also in a leap year.
+    Actual365
+    /// Real days over 360.
+    Actual360
+    /// Real days, split at 1 January: days in leap years over 366, all others over 365. ISDA's actual/actual.
+    ActualActual
+    /// Months of 30 days. The 31st becomes the 30th; at the end only if the start is the 30th too. ISDA 4.16(f).
+    BondBasis30
+    /// Months of 30 days as in the United States: the last day of February counts as the 30th,
+    /// at the end only if the start is one too.
+    Us30
+    /// Months of 30 days: every 31st becomes the 30th. Also called Eurobond basis. ISDA 4.16(g).
+    Euro30
+    /// Months of 30 days: the last day of every month becomes the 30th, except at maturity in February. ISDA 4.16(h).
+    Isda30 { matures: std.time.Date }
+}
+
+/// The name of the rule.
+pub fn DayRule.words(rule: DayRule) -> str {
+    match rule {
+        .Actual365 => "actual/365",
+        .Actual360 => "actual/360",
+        .ActualActual => "actual/actual ISDA",
+        .BondBasis30 => "30/360 bond basis",
+        .Us30 => "30/360 US",
+        .Euro30 => "30E/360",
+        .Isda30(matures) => "30E/360 ISDA, maturity ${std.time.format_date(matures)}",
+    }
+}
+
+/// Days by a rule, and the part of a year that they are. The part stays a fraction, so nothing is rounded too early.
+@derive(Copy)
+pub struct Counted {
+    /// The days by this rule.
+    pub days: i64
+    /// Days that lie in leap years. They are counted for actual/actual only, and are 0 for every other rule.
+    pub leap_days: i64
+    /// The part of a year is `top / bottom`.
+    pub top: i64
+    pub bottom: i64
+}
+
+/// Counts the days from `from` to `to`.
+pub fn days(from: std.time.Date, to: std.time.Date, rule: DayRule) -> Counted fails { Trouble } {
+    let real: i64 = std.time.days_from_civil(to) - std.time.days_from_civil(from)
+    if real < 0 { fail Trouble.Input("the end ${std.time.format_date(to)} lies before the start ${std.time.format_date(from)}") }
+    if real == 0 {
+        // Without this, ISDA's rule would count 28 February to itself as -2 days at maturity.
+        return Counted { days: 0, leap_days: 0, top: 0, bottom: if rule is .Actual365 | .ActualActual { 365 } else { 360 } }
+    }
+    match rule {
+        .Actual365 => Counted { days: real, leap_days: 0, top: real, bottom: 365 },
+        .Actual360 => Counted { days: real, leap_days: 0, top: real, bottom: 360 },
+        .ActualActual => {
+            let leap: i64 = days_in_leap_years(from, to)
+            if leap == 0 { return Counted { days: real, leap_days: 0, top: real, bottom: 365 } }
+            if leap == real { return Counted { days: real, leap_days: leap, top: real, bottom: 366 } }
+            Counted { days: real, leap_days: leap, top: (real - leap) * 366 + leap * 365, bottom: 365 * 366 }
+        },
+        .BondBasis30 => {
+            let first: i64 = thirty(from.day.to_i64())
+            let last: i64 = if first == 30 { thirty(to.day.to_i64()) } else { to.day.to_i64() }
+            of_360(from, to, first, last)
+        },
+        .Us30 => {
+            let first: i64 = if ends_february(from) { 30 } else { thirty(from.day.to_i64()) }
+            let last: i64 = if ends_february(from) && ends_february(to) {
+                30
+            } else if first == 30 {
+                thirty(to.day.to_i64())
+            } else {
+                to.day.to_i64()
+            }
+            of_360(from, to, first, last)
+        },
+        .Euro30 => of_360(from, to, thirty(from.day.to_i64()), thirty(to.day.to_i64())),
+        .Isda30(matures) => {
+            let first: i64 = if ends_month(from) { 30 } else { from.day.to_i64() }
+            let at_maturity: bool = std.time.days_from_civil(to) == std.time.days_from_civil(matures)
+            let last: i64 = if ends_month(to) && !(at_maturity && ends_february(to)) { 30 } else { to.day.to_i64() }
+            of_360(from, to, first, last)
+        },
+    }
+}
+
+/// The part of a year between two dates, with the workings.
+pub fn year_fraction(from: std.time.Date, to: std.time.Date, rule: DayRule) -> Worked fails { Trouble } {
+    let c: Counted = days(from, to, rule)?
+    let w: Worked = start("Part of a year from ${std.time.format_date(from)} to ${std.time.format_date(to)}, ${rule.words()}")
+    put_days(mut w, from, to, c, rule)
+    let part: decimal.Decimal = div(int(c.top), int(c.bottom))?
+    put(mut w, "part of a year", c.fraction(), part, show(part, 12))
+    w
+}
+
+/// The fraction as it is written: `181 / 365`, or `184 / 365 + 182 / 366`.
+pub fn Counted.fraction(c: Counted) -> str {
+    if c.bottom == 365 * 366 { return "${c.days - c.leap_days} / 365 + ${c.leap_days} / 366" }
+    "${c.top} / ${c.bottom}"
+}
+
+priv fn put_days(mut w: Worked, from: std.time.Date, to: std.time.Date, c: Counted, rule: DayRule) {
+    let n: decimal.Decimal = int(c.days)
+    put(mut w, "days", "${std.time.format_date(from)} to ${std.time.format_date(to)}", n, n.to_str())
+    remark(mut w, "${rule.words()}; the last day does not count")
+}
+
+priv fn thirty(day: i64) -> i64 { if day == 31 { 30 } else { day } }
+
+priv fn ends_month(d: std.time.Date) -> bool { d.day.to_i64() == std.time.days_in_month(d.year, d.month).to_i64() }
+
+priv fn ends_february(d: std.time.Date) -> bool { d.month.to_i64() == 2 && ends_month(d) }
+
+priv fn of_360(from: std.time.Date, to: std.time.Date, first: i64, last: i64) -> Counted {
+    let years: i64 = to.year.to_i64() - from.year.to_i64()
+    let months: i64 = to.month.to_i64() - from.month.to_i64()
+    let n: i64 = 360 * years + 30 * months + last - first
+    Counted { days: n, leap_days: 0, top: n, bottom: 360 }
+}
+
+/// How many of the days from `from` up to the day before `to` lie in a leap year.
+priv fn days_in_leap_years(from: std.time.Date, to: std.time.Date) -> i64 {
+    let first: i64 = std.time.days_from_civil(from)
+    let last: i64 = std.time.days_from_civil(to)
+    let total: i64 = 0
+    for year in from.year..=to.year {
+        if !std.time.is_leap(year) { continue }
+        let begin: i64 = new_year(year)
+        let end: i64 = begin + 366
+        let low: i64 = std.num.max(first, begin)
+        let high: i64 = std.num.min(last, end)
+        if high > low { total += high - low }
+    }
+    total
+}
+
+priv fn new_year(year: i32) -> i64 {
+    try { std.time.days_from_civil(std.time.date(year, 1, 1)?) } catch { std.Malformed { .. } => 0 }
+}

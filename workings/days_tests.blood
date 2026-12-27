@@ -1,0 +1,82 @@
+namespace workings
+
+priv fn count(from: str, to: str, rule: DayRule) -> i64 fails { Trouble, std.Malformed } { days(day(from)?, day(to)?, rule)?.days }
+
+test "ISDA's own pairs for the three 30/360 rules" {
+    let cases: Vec<(str, str, i64, i64, i64)> = [
+        ("2006-08-20", "2007-02-20", 180, 180, 180),
+        ("2006-08-31", "2007-02-28", 178, 178, 178),
+        ("2007-02-28", "2007-08-31", 183, 180, 182),
+        ("2007-08-31", "2008-02-29", 179, 179, 179),
+        ("2008-02-29", "2008-08-31", 182, 180, 181),
+        ("2006-01-31", "2006-02-28", 28, 28, 28),
+        ("2006-02-28", "2006-03-03", 5, 3, 5),
+        ("2006-02-14", "2006-02-28", 14, 14, 14),
+        ("2006-09-30", "2006-10-31", 30, 30, 30),
+        ("2008-02-28", "2008-08-31", 183, 183, 182),
+        ("2007-02-26", "2008-02-29", 363, 363, 363),
+        ("2008-02-29", "2009-02-28", 359, 360, 359),
+        ("2008-02-28", "2008-03-31", 33, 33, 32),
+        ("2024-01-31", "2024-02-29", 29, 29, 29),
+        ("2023-02-28", "2024-02-29", 361, 360, 361),
+        ("2025-04-01", "2026-03-31", 360, 360, 359),
+        ("2023-07-01", "2024-07-01", 360, 360, 360),
+    ]
+    for c in cases {
+        assert count(c.0, c.1, .BondBasis30)? == c.2
+        assert count(c.0, c.1, .Us30)? == c.3
+        assert count(c.0, c.1, .Euro30)? == c.4
+    }
+}
+
+test "30E/360 ISDA looks at the maturity date" {
+    let cases: Vec<(str, str, str, i64)> = [
+        ("2006-08-31", "2007-02-28", "2012-02-29", 180),
+        ("2011-08-31", "2012-02-29", "2012-02-29", 179),
+        ("2006-01-31", "2006-02-28", "2008-02-29", 30),
+        ("2007-02-28", "2008-02-29", "2008-02-29", 359),
+        ("2008-02-29", "2009-02-28", "2008-02-29", 360),
+    ]
+    for c in cases { assert count(c.0, c.1, .Isda30(day(c.2)?))? == c.3 }
+}
+
+test "actual/actual splits at new year" {
+    let cases: Vec<(str, str, i64, i64, str)> = [
+        ("2003-11-01", "2004-05-01", 182, 121, "0.497724380567"),
+        ("1999-02-01", "1999-07-01", 150, 0, "0.410958904110"),
+        ("1999-07-01", "2000-07-01", 366, 182, "1.001377348604"),
+        ("2003-07-15", "2004-01-15", 184, 14, "0.504004790778"),
+        ("1999-07-30", "2000-01-30", 184, 29, "0.503892506924"),
+        ("2000-01-30", "2000-06-30", 152, 152, "0.415300546448"),
+        ("2023-02-28", "2024-02-29", 366, 59, "1.0022980762"),
+        ("2024-02-29", "2025-02-28", 365, 307, "0.9977019238"),
+        ("2023-07-01", "2024-07-01", 366, 182, "1.0013773486"),
+    ]
+    for c in cases {
+        let n: Counted = days(day(c.0)?, day(c.1)?, .ActualActual)?
+        assert n.days == c.2
+        assert n.leap_days == c.3
+        assert is_about(year_fraction(day(c.0)?, day(c.1)?, .ActualActual)?.value, c.4)?
+    }
+}
+
+test "real days over 365 and 360" {
+    assert is_about(year_fraction(day("2024-01-31")?, day("2024-02-29")?, .Actual365)?.value, "0.0794520548")?
+    assert is_about(year_fraction(day("2024-01-31")?, day("2024-02-29")?, .Actual360)?.value, "0.0805555556")?
+    assert is_about(year_fraction(day("2012-01-01")?, day("2012-07-30")?, .Actual365)?.value, "0.57808219")?
+    assert is_about(year_fraction(day("2012-01-01")?, day("2012-07-30")?, .Us30)?.value, "0.58055556")?
+    // The Indian financial year has 364 days when the last one does not count.
+    assert count("2025-04-01", "2026-03-31", .Actual365)? == 364
+    assert count("2025-04-01", "2026-04-01", .Actual365)? == 365
+}
+
+test "a day counts from itself as 0, and backwards not at all" {
+    assert year_fraction(day("2024-01-01")?, day("2024-01-01")?, .Actual365)?.steps[1].formula == "0 / 365"
+    let first: std.time.Date = day("2024-02-29")?
+    let second: std.time.Date = day("2024-03-01")?
+    for rule in [DayRule.Actual365, DayRule.Actual360, DayRule.ActualActual, DayRule.BondBasis30, DayRule.Us30, DayRule.Euro30, DayRule.Isda30(first)] {
+        assert count("2024-02-29", "2024-02-29", rule)? == 0
+        assert count("2023-02-28", "2023-02-28", .Isda30(day("2023-02-28")?))? == 0
+        assert (try days(second, first, rule)) is .Err(_)
+    }
+}
