@@ -45,6 +45,11 @@ jobs:
         run: |
           blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o finance.wasm
           node demo/try.mjs finance.wasm
+      - name: The page to try it, with its own file and with the new one
+        run: |
+          node page/test.mjs | tail -1
+          node page/test.mjs "$PWD/finance.wasm" | tail -1
+          cmp page/finance.wasm finance.wasm && echo "the page has the newest library" || echo "::warning::page/finance.wasm is older than the library"
 
   # Installs the package in a new project, as the README says.
   install:

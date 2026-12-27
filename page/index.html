@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance that shows its work: try blood-finance</title>
+<meta name="description" content="Type a loan, a list of amounts or a sum. You see the answer and every line that leads to it. Nothing to install.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fcfdff">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23fcfdff'/%3E%3Cpath d='M0 8.5h32M0 16.5h32M0 24.5h32M16.5 0v32M24.5 0v32' stroke='%23bcd2e6'/%3E%3Cpath d='M6.5 0v32' stroke='%23d9666e'/%3E%3Cpath d='M9 18c3 2 5 5 6 8 3-9 7-15 13-20' fill='none' stroke='%23c0141c' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./page.css">
+<link rel="modulepreload" href="./finance.js">
+<script type="module" src="./page.js"></script>
+</head>
+<body>
+<div class="sheet">
+
+<header class="top">
+  <div>
+    <h1>Finance that shows its work</h1>
+    <p>Type your own numbers. Every line of the working changes with them.</p>
+  </div>
+  <fieldset class="switch">
+    <legend>Write numbers as</legend>
+    <div>
+      <label><input type="radio" name="style" value="indian" checked><span>10,00,000</span></label>
+      <label><input type="radio" name="style" value="western"><span>1,000,000</span></label>
+    </div>
+  </fieldset>
+</header>
+
+<main>
+  <noscript><p class="stop">This page needs JavaScript, because the library runs in your browser.</p></noscript>
+  <p class="stop" id="stop" hidden></p>
+
+  <div class="tabs" role="tablist" aria-label="What to work out">
+    <button type="button" role="tab" id="tab-loan" aria-controls="loan" aria-selected="true">A loan</button>
+    <button type="button" role="tab" id="tab-return" aria-controls="return" aria-selected="false" tabindex="-1">A rate of return</button>
+    <button type="button" role="tab" id="tab-sum" aria-controls="sum" aria-selected="false" tabindex="-1">Does it add up?</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="loan" aria-labelledby="tab-loan">
+    <h2 class="hung given">Given</h2>
+    <div class="fields three">
+      <div class="field">
+        <label for="loan-amount">Loan</label>
+        <input id="loan-amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="10,00,000" aria-describedby="loan-amount-trouble">
+        <p class="trouble" id="loan-amount-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="loan-rate">Percent a year</label>
+        <input id="loan-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="9" aria-describedby="loan-rate-trouble">
+        <p class="trouble" id="loan-rate-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="loan-months">Months</label>
+        <input id="loan-months" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="12" aria-describedby="loan-months-trouble">
+        <p class="trouble" id="loan-months-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="loan-trouble"></p>
+
+    <div class="work" id="loan-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="loan-title"></p>
+      <div class="answer">
+        <div id="loan-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside">You pay this every month. Banks in India call it the EMI.</p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="loan-steps"></ol>
+
+      <h2 class="hung" id="plan-head">Payment plan</h2>
+      <p id="plan-hint">Tap any interest number. It shows how that number was worked out.</p>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="plan-head" aria-describedby="plan-hint">
+          <thead><tr>
+            <th scope="col">Month</th>
+            <th scope="col" class="extra">Owed before</th>
+            <th scope="col">Interest</th>
+            <th scope="col">Principal</th>
+            <th scope="col" class="extra">Payment</th>
+            <th scope="col">Owed after</th>
+          </tr></thead>
+          <tbody id="plan-rows"></tbody>
+          <tfoot id="plan-total"></tfoot>
+        </table>
+      </div>
+      <button type="button" class="plain" id="plan-all" aria-expanded="false" hidden></button>
+      <p id="plan-end"></p>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="return" aria-labelledby="tab-return" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields">
+      <div class="field">
+        <label for="return-amounts">Amounts, from first to last</label>
+        <input id="return-amounts" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="-5, 10.5, 1, -8, 1" aria-describedby="return-hint return-amounts-trouble">
+        <p class="hint" id="return-hint">Money you pay has a minus. Put a space between the amounts. They are one period apart, such as a year.</p>
+        <p class="trouble" id="return-amounts-trouble"></p>
+      </div>
+    </div>
+
+    <div class="work" id="return-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="return-title"></p>
+      <div class="answer">
+        <div id="return-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="return-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="return-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="sum" aria-labelledby="tab-sum" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields sum">
+      <div class="field parts">
+        <label for="sum-parts">Parts</label>
+        <textarea id="sum-parts" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sum-hint sum-parts-trouble">720 729 738 747 756 766 775 785 795 805 815 825 835 846 856 867 878 889 900 911 923 934 946 958</textarea>
+        <p class="hint" id="sum-hint">Put a space or a new line between the numbers.</p>
+        <p class="trouble" id="sum-parts-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sum-total">Total</label>
+        <input id="sum-total" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="20,000" aria-describedby="sum-total-trouble">
+        <p class="trouble" id="sum-total-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sum-unit">Rounded to</label>
+        <input id="sum-unit" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1" aria-describedby="sum-unit-hint sum-unit-trouble">
+        <p class="hint" id="sum-unit-hint">1 for whole numbers, 0.01 for paise, 0 if they are exact.</p>
+        <p class="trouble" id="sum-unit-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="sum-trouble"></p>
+
+    <div class="work" id="sum-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="sum-title"></p>
+      <div class="answer">
+        <div id="sum-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="sum-aside"></p>
+      <div id="sum-ideas" hidden>
+        <p>What could be the reason? These are ideas, not findings.</p>
+        <ul id="sum-ideas-list"></ul>
+      </div>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="sum-steps"></ol>
+    </div>
+  </section>
+
+  <p class="unseen" id="says" role="status" aria-live="polite"></p>
+</main>
+
+<footer class="end">
+  <h2 class="hung">About</h2>
+  <p>This is blood-finance, a library for the young language Blood. It runs inside this page, so your numbers stay with you.</p>
+  <p id="add-label">Add it to a Blood project:</p>
+  <div class="add">
+    <code id="add-line">blood pkg add github:dpraanav558-glitch/blood-finance@v0.1.0 --path finance --name finance</code>
+    <button type="button" class="plain" id="copy" aria-describedby="add-label">Copy</button>
+  </div>
+  <p class="links"><a href="https://github.com/dpraanav558-glitch/blood-finance">See the code on GitHub</a> <a href="https://pranavdhabale.vercel.app">Made by Pranav Dhabale</a></p>
+  <p>A calculator, not advice.</p>
+</footer>
+
+</div>
+</body>
+</html>

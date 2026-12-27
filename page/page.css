@@ -1,0 +1,355 @@
+/* A page of a squared exercise book. One square is --sq, and every height on the page is a whole number of squares,
+   so that the writing sits on the lines. Nothing has a border that would add to its height. */
+:root {
+  color-scheme: light;
+  --sq: 22px;
+  --paper: #fcfdff;
+  --line: #dbe7f2;
+  --square: #a9c4de;
+  --margin-line: #d9666e;
+  --ink: #1d3789;
+  --ink-soft: #43558f;
+  --pencil: #b80f1a;
+  --ink-pale: #566494;
+  --pencil-pale: #9b4a52;
+  --edge: 1;
+  --gutter: 0;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html {
+  background-color: var(--paper);
+  /* The lines of the squares, one pixel each. */
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: var(--sq) var(--sq);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--ink);
+  font: 16px/var(--sq) "Century Schoolbook", "C059", "TeX Gyre Schola", "New Century Schoolbook", "Charter", "Bitstream Charter", "Noto Serif", "Cambria", serif;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+h1, h2, p, ol, ul, fieldset, legend { margin: 0; padding: 0; border: 0; }
+h2 { font-size: 1em; font-weight: 700; }
+
+.sheet {
+  position: relative;
+  min-height: 100vh;
+  padding: var(--sq) calc(var(--sq) / 2) calc(var(--sq) * 3) calc(var(--sq) * var(--edge));
+}
+/* The red line of the margin runs down the whole page. */
+.sheet::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--sq) * (var(--edge) - .5));
+  width: 1px;
+  background: var(--margin-line);
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  user-select: none;
+}
+
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* Head ------------------------------------------------------------------------------------------------------------- */
+
+h1 {
+  font-size: 32px;
+  line-height: calc(var(--sq) * 2);
+  font-weight: 700;
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+.top p { max-width: 34em; }
+.switch { margin-top: var(--sq); min-width: 0; }
+.switch legend { color: var(--ink-soft); }
+.switch div { display: flex; }
+.switch label { position: relative; display: block; cursor: pointer; }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch span {
+  display: block;
+  height: calc(var(--sq) * 2);
+  padding: 0 calc(var(--sq) / 2);
+  line-height: calc(var(--sq) * 2);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.switch label + label span { margin-left: -1px; }
+.switch input:checked + span { background: var(--ink); color: var(--paper); }
+.switch input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* Tabs ------------------------------------------------------------------------------------------------------------- */
+
+.tabs {
+  display: flex;
+  margin-top: var(--sq);
+  box-shadow: inset 0 -1px 0 var(--ink);
+}
+.tabs button {
+  min-height: calc(var(--sq) * 2);
+  padding: 0 calc(var(--sq) / 2);
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  cursor: pointer;
+}
+.tabs button:first-child { flex: none; }
+.tabs button:hover { color: var(--ink); box-shadow: inset 0 -3px 0 var(--ink-pale); }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--paper); box-shadow: none; }
+.panel { padding-top: var(--sq); }
+
+/* What is given ---------------------------------------------------------------------------------------------------- */
+
+.fields { display: grid; column-gap: var(--sq); }
+.fields.three, .fields.sum { grid-template-columns: 1fr 1fr; }
+.fields.three .field:first-child, .fields.sum .parts { grid-column: 1 / -1; }
+.field label { display: block; }
+.field input, .field textarea {
+  display: block;
+  width: 100%;
+  height: calc(var(--sq) * 2);
+  margin: 0;
+  padding: 0 calc(var(--sq) / 2);
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  font-variant-numeric: inherit;
+}
+.field textarea { height: calc(var(--sq) * 6); padding-block: calc(var(--sq) / 2 - 1px); resize: vertical; }
+.field [aria-invalid] { border-width: 3px; border-style: dashed; padding-inline: calc(var(--sq) / 2 - 2px); }
+.hint { color: var(--ink-soft); }
+.trouble { min-height: var(--sq); font-weight: 700; overflow-wrap: break-word; }
+.trouble:not(:empty) { padding-bottom: var(--sq); }
+.trouble.wide:empty { display: none; }
+.stop { margin-top: var(--sq); font-weight: 700; }
+
+/* The answer ------------------------------------------------------------------------------------------------------- */
+
+.work { position: relative; }
+.title { padding-right: calc(var(--sq) * 2); overflow-wrap: break-word; }
+.answer { display: flex; align-items: flex-end; gap: calc(var(--sq) / 2); padding-bottom: calc(var(--sq) / 2); margin-bottom: calc(var(--sq) / 2); }
+.answer > div { min-width: 0; }
+.number { position: relative; color: var(--pencil); }
+.squares { display: flex; flex-wrap: wrap; width: max-content; max-width: 100%; }
+/* One digit for each square, drawn a little stronger than the paper. A comma stands on the line between two of them. */
+.squares i {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  width: var(--sq);
+  height: calc(var(--sq) * 2);
+  font-size: 29px;
+  font-style: normal;
+  line-height: calc(var(--sq) * 2);
+  background: #fff;
+  box-shadow: inset 1px 1px 0 var(--square), 1px 1px 0 var(--square);
+}
+.squares .between { position: relative; width: 0; box-shadow: none; }
+/* Two lines below the final result, as in every school. */
+.large::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 6px;
+  border-block: 2px solid;
+}
+.large { width: max-content; max-width: 100%; }
+.verdict { color: var(--pencil); font-size: 26px; line-height: calc(var(--sq) * 2); text-wrap: balance; }
+.mark { position: absolute; right: 0; top: calc(var(--sq) * -.5); flex: none; width: calc(var(--sq) * 2); height: calc(var(--sq) * 2); fill: none; stroke: var(--pencil); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.mark.none { display: none; }
+.aside { max-width: 40em; }
+.aside:empty { display: none; }
+.work .hung:not(:first-child) { margin-top: var(--sq); }
+.hung.given { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* An answer that no longer belongs to what is typed. */
+.stale { color: var(--ink-pale); }
+.stale .number, .stale .verdict { color: var(--pencil-pale); }
+.stale .mark { visibility: hidden; }
+.stale .title::before { content: "The last answer that worked: "; font-weight: 700; }
+.stale .plan .interest button[aria-expanded="false"] { color: var(--ink-pale); }
+
+/* The working ------------------------------------------------------------------------------------------------------ */
+
+.steps { list-style: none; }
+.steps li { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: .45em; padding-bottom: calc(var(--sq) / 2); }
+.steps li:last-child { padding-bottom: 0; }
+.steps span { overflow-wrap: break-word; min-width: 0; }
+.steps .name, .steps .formula, .steps .note { grid-column: 1 / -1; }
+.steps .name, .steps .note { color: var(--ink-soft); }
+.stale .steps .name, .stale .steps .note { color: inherit; }
+.steps .value { font-weight: 700; }
+sup { font-size: .72em; line-height: 0; vertical-align: super; }
+#sum-ideas { margin-top: var(--sq); }
+#sum-ideas ul { padding-left: 1.2em; }
+
+/* The payment plan ------------------------------------------------------------------------------------------------- */
+
+.scroll { overflow-x: auto; }
+.plan { width: 100%; border-collapse: collapse; border-spacing: 0; font-size: 14px; }
+.plan th, .plan td { height: calc(var(--sq) * 2); padding: var(--sq) 0 0 calc(var(--sq) / 4); text-align: right; vertical-align: bottom; font-weight: 400; white-space: nowrap; }
+.plan th:first-child { padding-left: 0; text-align: left; }
+.plan thead th { color: var(--ink-soft); box-shadow: inset 0 -1px 0 var(--ink); }
+.plan tfoot th, .plan tfoot td { font-weight: 700; box-shadow: inset 0 1px 0 var(--ink); }
+.plan .extra { display: none; }
+.plan .interest { padding: 0; }
+.plan .interest button {
+  display: block;
+  width: max-content;
+  min-width: 44px;
+  height: calc(var(--sq) * 2);
+  margin-left: auto;
+  padding: var(--sq) 0 0 calc(var(--sq) / 4);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  font-variant-numeric: inherit;
+  line-height: var(--sq);
+  text-align: right;
+  text-decoration: underline 1.5px dotted;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.plan .interest button:hover { text-decoration-style: solid; }
+.plan .interest button:focus-visible { outline-offset: -3px; }
+.plan .interest button[aria-expanded="true"] { background: var(--ink); color: var(--paper); text-decoration: none; box-shadow: calc(var(--sq) / 4) 0 0 var(--ink); }
+.plan .gap td, .plan .why td { text-align: left; white-space: normal; }
+.plan .gap td { padding-left: 0; color: var(--ink-soft); }
+.plan .why td { padding: calc(var(--sq) / 2) calc(var(--sq) / 2); background: #fff; box-shadow: inset 0 0 0 2px var(--ink); font-size: 16px; }
+.why-title { font-weight: 700; padding-bottom: calc(var(--sq) / 2); }
+.why-note { padding-top: calc(var(--sq) / 2); color: var(--ink-soft); }
+
+.plain {
+  min-height: calc(var(--sq) * 2);
+  padding: 0 calc(var(--sq) / 2);
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.plain:hover { background: var(--ink); color: var(--paper); }
+#plan-all { margin-block: var(--sq); }
+
+/* The end ---------------------------------------------------------------------------------------------------------- */
+
+.end { margin-top: calc(var(--sq) * 2); padding-top: var(--sq); box-shadow: inset 0 1px 0 var(--ink); }
+.end p { max-width: 38em; }
+#add-label { margin-top: var(--sq); }
+.add { display: flex; flex-wrap: wrap; gap: calc(var(--sq) / 2); align-items: flex-start; }
+.add code {
+  flex: 1 1 14em;
+  max-width: 100%;
+  padding: calc(var(--sq) / 2);
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--ink);
+  font: 14px/var(--sq) ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  overflow-wrap: anywhere;
+}
+.add button { min-width: 6em; }
+.links { display: flex; flex-wrap: wrap; column-gap: var(--sq); margin-block: calc(var(--sq) / 2); }
+.links a { padding-block: calc(var(--sq) / 2); }
+a { color: var(--ink); text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 2px; }
+
+/* Wider pages ------------------------------------------------------------------------------------------------------ */
+
+@media (min-width: 360px) {
+  .plan { font-size: 15px; }
+  .short i { width: calc(var(--sq) * 2); height: calc(var(--sq) * 3); font-size: 62px; line-height: calc(var(--sq) * 3); }
+}
+
+@media (min-width: 640px) {
+  :root { --sq: 26px; --edge: 2; }
+  body { font-size: 17px; }
+  h1 { font-size: 44px; }
+  .sheet { padding-right: var(--sq); }
+  .fields.three { grid-template-columns: 2fr 1fr 1fr; }
+  .fields.sum { grid-template-columns: 2fr 1fr; }
+  .fields.three .field:first-child, .fields.sum .parts { grid-column: auto; }
+  .fields.sum .parts { grid-row: span 2; }
+  .field textarea { height: calc(var(--sq) * 5); }
+  .squares i { font-size: 36px; }
+  .large i { width: calc(var(--sq) * 2); height: calc(var(--sq) * 3); font-size: 74px; line-height: calc(var(--sq) * 3); }
+  .large .between { width: 0; }
+  .verdict { font-size: 36px; }
+  .title { padding-right: 0; }
+  .mark { position: static; width: calc(var(--sq) * 3); height: calc(var(--sq) * 3); }
+  .plan { font-size: 17px; }
+  .plan .extra { display: table-cell; }
+  .plan .why td { font-size: 17px; }
+
+  /* Name, formula, equals sign and value stand below each other. */
+  .steps { display: grid; grid-template-columns: max-content minmax(0, max-content) max-content max-content; justify-content: start; column-gap: calc(var(--sq) / 2); }
+  .steps li { grid-column: 1 / -1; grid-template-columns: 9em minmax(0, 1fr) max-content minmax(8em, max-content); column-gap: inherit; padding: 0; }
+  .steps .name, .steps .formula { grid-column: auto; }
+  /* A long note must not make the columns wider, so it counts as nothing and then takes what is there. */
+  .steps .note { grid-column: 2 / -1; width: 0; min-width: 100%; }
+  .steps .equals, .steps .value { align-self: end; }
+  @supports (grid-template-columns: subgrid) {
+    .steps li { grid-template-columns: subgrid; }
+  }
+}
+
+@media (min-width: 1120px) {
+  /* The headings move into the margin, where a school book has them. */
+  :root { --edge: 6; }
+  html { background-position: calc(50% + var(--sq) / 2) 0; }
+  .sheet { width: calc(var(--sq) * 42); margin-inline: auto; padding-right: calc(var(--sq) * 2); }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sq); }
+  .switch { flex: none; margin-top: 0; }
+  .hung { float: left; width: calc(var(--sq) * 5); margin-left: calc(var(--sq) * -6); text-align: right; }
+  .hung.given { position: static; width: calc(var(--sq) * 5); height: auto; overflow: visible; clip-path: none; }
+  .work .hung:not(:first-child) + * { margin-top: var(--sq); }
+  .answer { position: relative; }
+  .mark { position: absolute; top: auto; right: calc(100% + var(--sq) * 1.25); bottom: calc(var(--sq) / 2); }
+  .answer:has(.verdict) .mark { width: calc(var(--sq) * 2); height: calc(var(--sq) * 2); }
+}
+
+/* Movement --------------------------------------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .mark path { stroke-dasharray: 1; animation: draw .45s .25s ease-out backwards; }
+  @keyframes draw { 0% { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
+  /* The lines of an interest number are written one after the other. */
+  .fresh .steps li, .fresh .why-note { animation: pen .32s ease-out backwards; }
+  .fresh .steps li:nth-child(2) { animation-delay: .18s; }
+  .fresh .steps li:nth-child(3) { animation-delay: .36s; }
+  .fresh .steps li:nth-child(4) { animation-delay: .54s; }
+  .fresh .steps li:nth-child(5) { animation-delay: .72s; }
+  .fresh .why-note { animation-delay: .9s; }
+  @keyframes pen { from { clip-path: inset(0 100% 0 0); } }
+}
+
+@media (forced-colors: active) {
+  .switch input:checked + span, .tabs button[aria-selected="true"], .plan .interest button[aria-expanded="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .switch span, .add code { border: 1px solid; }
+}
+
+@media print {
+  .switch, .tabs, .plain { display: none; }
+}
