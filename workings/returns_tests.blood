@@ -1,0 +1,281 @@
+namespace workings
+
+test "present value, with today or one period first" {
+    assert is_about(npv_excel(d("10")?, list("-10000 3000 4200 6800")?, unrounded())?.value, "1188.4434123352")?
+    assert is_about(npv(d("10")?, list("-10000 3000 4200 6800")?, unrounded())?.value, "1307.2877535687")?
+    assert is_about(npv(d("8")?, list("-40000 8000 9200 10000 12000 14500")?, unrounded())?.value, "1922.0615549324")?
+    assert is_about(npv(d("8")?, list("-40000 8000 9200 10000 12000 14500 -9000")?, unrounded())?.value, "-3749.4650870156")?
+    assert npv(d("0")?, list("-10 4 7")?, paise())?.value.to_str() == "1.00"
+    assert (try npv(d("-100")?, list("-10 4 7")?, paise())) is .Err(_)
+    assert (try npv(d("10")?, [], paise())) is .Err(_)
+}
+
+priv fn all_rates(flows: str) -> str fails { Trouble } {
+    let r: Rates = irr(list(flows)?)?
+    let out: str = match r.answer { .One(_) => "one", .Several(_) => "several", .NoRate(_) => "none", .Unsure { .. } => "unsure" }
+    for x in r.found() { out.push(" ${show(x, 10)}") }
+    out
+}
+
+test "every rate of return is found" {
+    let cases: Vec<(str, str)> = [
+        // Microsoft's three examples: 8.7%, -2.1% and -44.4%
+        ("-70000 12000 15000 18000 21000 26000", "one 8.6630948037"),
+        ("-70000 12000 15000 18000 21000", "one -2.1244848273"),
+        ("-70000 12000 15000", "one -44.3506941335"),
+        ("-123400 36200 54800 48100", "one 5.9616378567"),
+        ("-1000 2500 -1540", "several 10 40"),
+        ("-4000 25000 -25000", "several 25 400"),
+        ("-10 21 -11", "several 0 10"),
+        ("-1000 1450 1500 -2200", "several 28.5175751094 39.3373560249"),
+        ("-1000 3600 -4310 1716", "several 10 20 30"),
+        ("-1000 800 600 -50", "several -92.3690288464 24.8499815205"),
+        // A double rate: the present value touches 0 and turns back.
+        ("-100 400 -400", "one 100"),
+        // The same rate three times.
+        ("-1000 3300 -3630 1331", "one 10"),
+        // Four times 0%, and five times.
+        ("-1 4 -6 4 -1", "one 0"),
+        ("-1 5 -10 10 -5 1", "one 0"),
+        // Only 0% is a rate here. The amounts change their sign 15 times.
+        ("-1 13 -76 260 -560 728 -364 -572 1430 -1430 572 364 -728 560 -260 76 -13 1", "one 0"),
+        ("-1 1 -1", "none"),
+        ("-100 -10 -5", "none"),
+        ("100 10 5", "none"),
+        ("0 0 0", "none"),
+        ("-100 110", "one 10"),
+        ("-100 100", "one 0"),
+        ("0 -100 0 0 133.1 0", "one 10"),
+        ("100 -110", "one 10"),
+    ]
+    for c in cases { assert all_rates(c.0)? == c.1 }
+}
+
+test "the example in the help of numpy-financial has three rates, not one" {
+    let r: Rates = irr(list("-5 10.5 1 -8 1")?)?
+    let .Several(found) = r.answer else { assert false; return }
+    assert found.len() == 3
+    assert is_about(found[0], "-87.0201")? && is_about(found[1], "8.8598")? && is_about(found[2], "70.9560")?
+    assert (try r.only()) is .Err(_)
+}
+
+test "each rate that is found brings the present value to 0" (seed: u64) {
+    let state: u64 = seed * 1_000_003 + 17
+    for _ in 0..25 {
+        let flows: Vec<decimal.Decimal> = []
+        state = (state * 48_271) % 2_147_483_647
+        let n: u64 = 3 + state % 9
+        for _ in 0..n {
+            state = (state * 48_271) % 2_147_483_647
+            flows.push(int((state % 20_001).to_i64() - 10_000))
+        }
+        let r: Rates = irr(flows)?
+        for x in r.found() {
+            assert x.gt(int(-100))
+            // Discount for gains and compound for losses, so that no number gets too large.
+            let list: Vec<Flow> = []
+            for i in 0..flows.len() { list.push(Flow { when: i.to_i64(), amount: flows[i] }) }
+            let left: decimal.Decimal = left_over(list, as_growth(x)?)?
+            assert left.abs().lt(d("0.000001")?)
+        }
+    }
+}
+
+// Here many rates lie so close together that the present value is flat. An early version answered "exactly one", and wrong.
+test "nearly equal rates are never answered with false certainty" {
+    let cases: Vec<str> = [
+        // The true rates are 0% and 2%.
+        "-50 1151 -12672 88781 -444290 1689765 -5073684 12332463 -24686244 41179270 -57700720 68250546 -68309332 57849946 -41356920 24835470 -12428394 5121963 -1708784 450065 -90090 12881 -1172 51",
+        "-1 26 -324 2574 -14625 63180 -215280 592020 -1332045 2466750 -3749460 4601610 -4345965 2674440 0 -2674440 4345965 -4601610 3749460 -2466750 1332045 -592020 215280 -63180 14625 -2574 324 -26 1",
+        "-100 1001 -4509 12036 -21084 25326 -21126 12084 -4536 1009 -101",
+        // The rates are 198.5%, 200% and 201.5%.
+        "100000000000000000 -2700000000000000000 32400000000000000000 -226800000000000000001 1020600000000000000003 -3061800000000000000000 6123600000000000000000 -7873200000000000000000 5904900000000000000000 -1968300000000000000000",
+        // 10% and 10.0000000003%.
+        "-10000000000000 22000000000030 -12100000000033",
+        // 10% and 10.0000000001%: the value is exactly 0 at 10%, and its slope is not.
+        "-100 220.0000000001 -121.00000000011",
+        "1000000000000 -9999999999992 24999999999960",
+        // -25% twice, and a third rate a trillionth away from it.
+        "-268800000000000 969600000000672 -1389600000001920 988200000002034 -348300000000945 48600000000162",
+        // One amount is lost against the other.
+        "-0.0000000001 100000000000000000000",
+    ]
+    for c in cases { assert irr(list(c)?)?.answer is .Unsure { .. } }
+    assert irr(list("0 0 0")?)?.words() == "no rate: all amounts are 0, or they cancel each other"
+}
+
+test "a fast loss is no loss of everything" {
+    let day_loss: Rates = xirr(dated("2024-01-01 -10000 2024-01-02 9000")?)?
+    assert day_loss.answer is .One(_)
+    assert day_loss.words() == "-99.999999999999998%"
+    assert day_loss.text(.Plain).contains("-10000 + 9000/0.9^1")
+    let gone: Rates = xirr(dated("2024-01-01 -10000 2024-02-01 100")?)?
+    assert gone.answer is .Unsure { .. } && gone.words().contains("so fast")
+}
+
+test "the check of a rate gives 0.00 on a calculator" {
+    for flows in ["-1000000 300000 400000 500000", "-2460000 1276820 1553130", "-0.001 0.0015", "-83962 3547 22827 37998 32663"] {
+        let list: Vec<decimal.Decimal> = list(flows)?
+        let r: Rates = irr(list)?
+        let formula: str = r.steps[2].formula.clone()
+        // The growth stands behind the first "/", up to the "^".
+        let from: u64 = formula.find("/")? + 1
+        let typed: decimal.Decimal = d(formula[from..formula.find_from("^", from)?].clone())?
+        let total: decimal.Decimal = int(0)
+        for i in 0..list.len() { total = add(total, div(list[i], power(typed, i.to_u32())?)?)? }
+        assert cut(total, 2).is_zero()
+    }
+}
+
+test "deep losses keep all their digits" {
+    let after: Vec<decimal.Decimal> = Vec.filled(41, int(0))
+    after[40] = int(1_000_000)
+    assert npv(d("-50")?, after, paise())?.value.to_str() == "1099511627776000000.00"
+    assert npv(d("-60")?, after, paise())?.value.to_str() == "8271806125530276748714.09"
+}
+
+test "both ways to find a rate agree" (seed: u64) {
+    let state: u64 = seed * 999_983 + 5
+    let settled: u32 = 0
+    for _ in 0..40 {
+        // Like the statement of a fund: money goes in and out, and at the end there is a value.
+        let flows: Vec<Flow> = [Flow { when: 0, amount: int(-20_000) }]
+        let when: i64 = 0
+        state = (state * 48_271) % 2_147_483_647
+        for _ in 0..2 + state % 9 {
+            state = (state * 48_271) % 2_147_483_647
+            when += 1 + (state % 200).to_i64()
+            state = (state * 48_271) % 2_147_483_647
+            flows.push(Flow { when, amount: int((state % 10_001).to_i64() - 5_500) })
+        }
+        flows.push(Flow { when: when + 30, amount: int(30_000) })
+        let parts: Vec<Flow> = scaled(in_order(flows)?)?
+        let .Some(spot) = only_spot(parts)? else { continue }
+        settled += 1
+        let all: Search = search(parts)?
+        assert all.sure && all.spots.len() == 1
+        assert sub(all.spots[0].place, spot.place)?.abs().lt(d("0.00000000000000000001")?)
+    }
+    assert settled > 20
+}
+
+test "a savings plan with fifty changes of sign still has its one rate" {
+    let flows: Vec<decimal.Decimal> = [int(-100_000)]
+    for i in 0..50 { flows.push(int(if i % 2 == 0 { 900 } else { -300 })) }
+    flows.push(int(120_000))
+    let r: Rates = irr(flows)?
+    assert r.answer is .One(_) && r.steps[0].note.contains("money is out")
+}
+
+test "present value on dates" {
+    let m: Vec<Dated> = dated("2008-01-01 -10000 2008-03-01 2750 2008-10-30 4250 2009-02-15 3250 2009-04-01 2750")?
+    assert is_about(xnpv(d("9")?, m, unrounded())?.value, "2086.647602031")?
+    assert xnpv(d("0")?, m, paise())?.value.to_str() == "3000.00"
+    let halves: Vec<Dated> = dated("2024-01-01 -1000 2024-07-01 600 2025-01-01 600")?
+    assert is_about(xnpv(d("10")?, halves, unrounded())?.value, "117.4643828463")?
+    assert is_about(xnpv(d("-5")?, halves, unrounded())?.value, "247.2114678059")?
+    assert (try xnpv(d("9")?, dated("2024-07-01 600 2024-01-01 -1000")?, paise())) is .Err(_)
+}
+
+test "yearly rates on dates" {
+    let cases: Vec<(str, str)> = [
+        // Microsoft's example. Its help prints 0.373362535, which is wrong from the ninth digit on.
+        ("2008-01-01 -10000 2008-03-01 2750 2008-10-30 4250 2009-02-15 3250 2009-04-01 2750", "37.3362533518"),
+        // From the test file of LibreOffice.
+        ("2001-01-01 -10000 2001-01-02 2000 2001-03-15 2500 2001-05-12 5000 2001-08-10 1000", "19.4818475056"),
+        ("2016-01-01 -7500 2016-02-01 3000 2016-04-15 5000 2016-08-01 1200 2017-03-26 4000", "266.0242036089"),
+        ("2016-04-30 -5000 2016-05-31 800 2016-09-01 1300 2016-12-31 600 2017-01-31 7500", "218.6309682376"),
+        // 2020 has 366 days.
+        ("2020-01-01 -1000 2021-01-01 1100", "9.9713585934"),
+        // Losses that spreadsheets are known to miss.
+        ("2024-01-01 -10000 2024-07-01 100 2025-01-01 4000", "-59.2639986068"),
+        ("2024-01-01 -10000 2025-01-01 50", "-99.4927092171"),
+        // A first amount of 0 changes nothing.
+        ("2024-01-01 0 2024-02-01 -1000 2025-02-01 1200", "19.9402373269"),
+        ("2024-02-01 -1000 2025-02-01 1200", "19.9402373269"),
+        // The order does not matter.
+        ("2009-04-01 2750 2008-03-01 2750 2008-01-01 -10000 2009-02-15 3250 2008-10-30 4250", "37.3362533518"),
+        // Two amounts on one day are one amount.
+        ("2020-01-01 -400 2020-01-01 -600 2021-01-01 1100", "9.9713585934"),
+    ]
+    for c in cases {
+        let r: Rates = xirr(dated(c.0)?)?
+        assert r.answer is .One(_)
+        assert is_about(r.only()?, c.1)?
+    }
+}
+
+test "5,000 a month for a year" {
+    let flows: Vec<Dated> = []
+    for month in 1u8..=12 {
+        flows.push(Dated { on: std.time.date(2025, std.time.Month(month), 1)?, amount: d("-5000")? })
+    }
+    flows.push(Dated { on: day("2026-01-01")?, amount: d("63000")? })
+    assert is_about(xirr(flows)?.only()?, "9.3201670884")?
+}
+
+test "a very large rate shows only its safe digits" {
+    assert irr(list("-1 15050000 -750000000000")?)?.words().contains("1499999900%")
+}
+
+test "a rate that is too large to write is not hidden" {
+    let r: Rates = xirr(dated("2024-01-01 -1 2024-01-03 5000")?)?
+    let .Unsure { percents, why } = r.answer else { assert false; return }
+    assert percents.len() == 0 && why.contains("so large")
+}
+
+test "two yearly rates on dates that are whole years apart" {
+    let r: Rates = xirr(dated("2021-01-01 -1000 2022-01-01 2500 2023-01-01 -1540")?)?
+    let .Several(found) = r.answer else { assert false; return }
+    assert found.len() == 2 && found[0].to_str() == "10" && found[1].to_str() == "40"
+    // One day later the powers are no whole years any more, and both rates are still found.
+    let odd: Rates = xirr(dated("2021-01-01 -1000 2022-01-02 2500 2023-01-01 -1540")?)?
+    assert odd.found().len() == 2
+}
+
+test "yearly growth" {
+    assert is_about(cagr(d("10000")?, d("11000")?, 96)?.value, "0.0993307376291")?
+    assert is_about(cagr(d("100000")?, d("200000")?, 5)?.value, "14.8698354997035")?
+    assert cagr(d("1000")?, d("1331")?, 3)?.value.to_str() == "10"
+    assert is_about(cagr(d("250000")?, d("180000")?, 4)?.value, "-7.8844129680619")?
+    assert cagr(d("100")?, d("0")?, 4)?.value.to_str() == "-100"
+    assert is_about(cagr_dates(d("100000")?, d("150000")?, day("2021-04-01")?, day("2026-04-01")?)?.value, "8.4423610660988")?
+    let short: Worked = cagr_dates(d("100000")?, d("110000")?, day("2025-01-01")?, day("2025-06-01")?)?
+    assert is_about(short.value, "25.908533652945")?
+    assert short.steps[short.steps.len() - 1].note.contains("less than a year")
+    assert (try cagr(d("100000000000000000000")?, d("0.000000001")?, 2)) is .Err(.TooLarge)
+    assert (try cagr(d("-1")?, d("5")?, 4)) is .Err(_)
+    assert (try cagr(d("1")?, d("-5")?, 4)) is .Err(_)
+    assert (try cagr(d("1")?, d("5")?, 0)) is .Err(_)
+}
+
+priv fn back(flows: str, percent: str) -> str fails { Trouble } {
+    let r: PaidBack = if percent == "" { payback(list(flows)?)? } else { payback_discounted(d(percent)?, list(flows)?)? }
+    match r.answer {
+        .Never => "never",
+        .After { years, year_end } => "${show(years, 10)} $year_end${if r.lost_again { " lost" } else { "" }}",
+    }
+}
+
+test "how long it takes to get the money back" {
+    // The money is back exactly at the end of a year. Noise in the last digit once made "never" of it.
+    assert back("-200 212", "6")? == "1 1" && back("-200 212 1000", "6")? == "1 1"
+    assert back("-10000 5500 6050", "10")? == "2 2" && back("-100000 0 116640", "8")? == "2 2"
+    // Without discounting every digit counts: here a hair is missing after the first year.
+    assert back("-100 99.99999999999999999999 0.00000000000000000001 5", "")? == "2 2"
+    assert payback(list("-100 99.9999999999 0.0000000001 5")?)?.text(.Plain).contains("1 + 0.0000000001 / 0.0000000001")
+    let long: Vec<decimal.Decimal> = Vec.filled(51, int(40_000))
+    long[0] = int(-1_000_000)
+    assert payback(long)?.text(.Plain).contains("Answer: 25 years, or 25 years if")
+    assert reason(try { payback(list("100 -50 20")?)?.steps[0].value }).contains("never below 0")
+    assert irr(list("100 -50 10 -80")?)?.steps[0].note.contains("money is owed")
+    assert back("-40000 17500 17500 17500 17500", "")? == "2.2857142857 3"
+    assert back("-40000 0 0 17500 17500 17500", "")? == "4.2857142857 5"
+    assert back("-40000 17500 17500 17500 17500", "10")? == "2.7322857143 3"
+    assert back("-100000 40000 40000 40000 40000", "12")? == "3.1544704 4"
+    assert back("-100000 30000 40000 50000 20000", "")? == "2.6 3"
+    assert back("-90000 30000 30000 30000", "")? == "3 3"
+    assert back("-100000 20000 20000", "")? == "never"
+    assert back("-100000 30000 30000 30000 30000", "20")? == "never"
+    assert back("-1000 1200 -500 400", "")? == "0.8333333333 1 lost"
+}

@@ -1,0 +1,537 @@
+/// Returns: present value, rates of return, yearly growth and payback.
+///
+/// Money that goes out is below 0 and money that comes in is above 0.
+namespace workings
+
+/// The present value when the first amount is today. All later amounts are one period apart.
+pub fn npv(percent: decimal.Decimal, flows: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } {
+    present_value("Present value at ${plain(percent)}% a period, first amount today", percent, flows, 0, round)?
+}
+
+/// The present value as Excel's NPV gives it: the first amount is already one period away.
+pub fn npv_excel(percent: decimal.Decimal, flows: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } {
+    present_value("Present value at ${plain(percent)}% a period, first amount after one period (as in Excel)", percent, flows, 1, round)?
+}
+
+priv fn present_value(title: str, percent: decimal.Decimal, flows: [decimal.Decimal], first: u32, round: Rounded) -> Worked fails { Trouble } {
+    if flows.len() == 0 { fail Trouble.Input("there are no amounts") }
+    let growth: decimal.Decimal = as_growth(percent)?
+    let w: Worked = start(title)
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..flows.len() {
+        let when: u32 = first + i.to_u32()
+        let worth: decimal.Decimal = discounted(flows[i], growth, when)?
+        total = add(total, worth)?
+        let formula: str = if when == 0 { plain(flows[i]) } else { "${plain(flows[i])} / ${plain(growth)}^$when" }
+        put(mut w, "period $when", formula, worth, show(worth, 6))
+    }
+    let rounded: decimal.Decimal = settle(total, round)?
+    put(mut w, "sum", all_of(flows.len()), total, show(total, std.num.max(6, telling_places(total, rounded, round))))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+/// `amount / growth^when`. It multiplies with the power of `1 / growth`, because the power of a small growth would keep
+/// only a few digits. A growth too large for 28 digits leaves nothing of the amount.
+priv fn discounted(amount: decimal.Decimal, growth: decimal.Decimal, when: u32) -> decimal.Decimal fails { Trouble } {
+    mul(amount, raised(div(decimal.Decimal.ONE, growth)?, when)?)?
+}
+
+/// An amount on a date.
+@derive(Copy)
+pub struct Dated {
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+}
+
+/// The present value of amounts on dates, on the day of the first one in the list. A year has 365 days, as in Excel.
+pub fn xnpv(percent: decimal.Decimal, flows: [Dated], round: Rounded) -> Worked fails { Trouble } {
+    if flows.len() == 0 { fail Trouble.Input("there are no amounts") }
+    let growth: decimal.Decimal = as_growth(percent)?
+    let daily: decimal.Decimal = root(growth, 365)?
+    let base: i64 = std.time.days_from_civil(flows[0].on)
+    let w: Worked = start("Present value on ${std.time.format_date(flows[0].on)} at ${plain(percent)}% a year")
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for f in flows {
+        let after: i64 = std.time.days_from_civil(f.on) - base
+        if after < 0 { fail Trouble.Input("${std.time.format_date(f.on)} lies before the first date") }
+        let worth: decimal.Decimal = discounted(f.amount, daily, after.to_u32())?
+        total = add(total, worth)?
+        let formula: str = if after == 0 { plain(f.amount) } else { "${plain(f.amount)} / ${plain(growth)}^($after/365)" }
+        put(mut w, std.time.format_date(f.on), formula, worth, show(worth, 6))
+    }
+    let rounded: decimal.Decimal = settle(total, round)?
+    put(mut w, "sum", all_of(flows.len()), total, show(total, std.num.max(6, telling_places(total, rounded, round))))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+/// What a search for a rate of return found. All rates are in percent.
+///
+/// Two rates that lie closer together than about 0.00000001% cannot be told apart. Then the answer is `Unsure`.
+pub enum Answer {
+    /// There is exactly one rate.
+    One { percent: decimal.Decimal }
+    /// There are several, and all of them are right. No single one of them says how good the investment is.
+    Several { percents: Vec<decimal.Decimal> }
+    /// There is no rate at all.
+    NoRate { why: str }
+    /// These rates were found, but the digits do not suffice to say that the list is right and complete.
+    Unsure { percents: Vec<decimal.Decimal>, why: str }
+}
+
+/// The rates of return, with the workings.
+pub struct Rates {
+    pub title: str
+    pub answer: Answer
+    pub steps: Vec<Step>
+}
+
+/// The rate, if there is exactly one.
+pub fn Rates.only(r: Rates) -> decimal.Decimal fails { Trouble } {
+    match r.answer {
+        .One(percent) => percent,
+        .Several(percents) => fail Trouble.Input("there are ${percents.len()} rates: ${list_of(percents)}"),
+        .NoRate(why) => fail Trouble.Input("there is no rate: $why"),
+        .Unsure { percents, why } => fail Trouble.Input("the rate is not certain: $why"),
+    }
+}
+
+/// The answer in a sentence.
+pub fn Rates.words(r: Rates) -> str {
+    match r.answer {
+        .One(percent) => percent_text(percent),
+        .Several(percents) => "${percents.len()} rates: ${list_of(percents)}",
+        .NoRate(why) => "no rate: $why",
+        .Unsure { percents, why } => if percents.len() == 0 { "not certain: $why" } else { "not certain, perhaps ${list_of(percents)}: $why" },
+    }
+}
+
+/// The workings as text.
+pub fn Rates.text(r: Rates, style: Style) -> str {
+    let out: str = steps_text(r.title, r.steps, style)
+    out.push("\n  Answer: ${group_text(r.words(), style)}\n")
+    out
+}
+
+/// The workings as JSON. `rates` holds every rate that was found.
+pub fn Rates.json(r: Rates) -> str {
+    let kind: str = match r.answer {
+        .One(_) => "one",
+        .Several(_) => "several",
+        .NoRate(_) => "none",
+        .Unsure { .. } => "unsure",
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, r.title)
+    out.push_str(",\"answer\":\"$kind\",\"rates\":[")
+    let found: Vec<decimal.Decimal> = r.found()
+    for i in 0..found.len() {
+        if i > 0 { out.push_str(",") }
+        quote(mut out, found[i].to_str())
+    }
+    out.push_str("],\"words\":")
+    quote(mut out, r.words())
+    out.push_str(",\"steps\":")
+    push_steps(mut out, r.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// Every rate that was found, in rising order.
+pub fn Rates.found(r: Rates) -> Vec<decimal.Decimal> {
+    match r.answer {
+        .One(percent) => [percent],
+        .Several(percents) => percents.clone(),
+        .NoRate(_) => [],
+        .Unsure { percents, .. } => percents.clone(),
+    }
+}
+
+priv fn list_of(percents: [decimal.Decimal]) -> str {
+    // Neighbours that look the same get all their digits.
+    let alike: bool = false
+    for i in 1..percents.len() { if percent_text(percents[i]) == percent_text(percents[i - 1]) { alike = true } }
+    let out: str = ""
+    for i in 0..percents.len() {
+        if i > 0 { out.push(if i + 1 == percents.len() { " and " } else { ", " }) }
+        out.push(if alike { "${plain(percents[i])}%" } else { percent_text(percents[i]) })
+    }
+    out
+}
+
+/// The rates of return of amounts that are one period apart.
+pub fn irr(flows: [decimal.Decimal]) -> Rates fails { Trouble } {
+    let list: Vec<Flow> = []
+    for i in 0..flows.len() { list.push(Flow { when: i.to_i64(), amount: flows[i] }) }
+    rates("Rate of return of ${count_of(flows.len(), "amount")}, one period apart", list, 1, "period")?
+}
+
+/// The yearly rates of return of amounts on dates. A year has 365 days, as in Excel's XIRR.
+/// The dates can be in any order.
+pub fn xirr(flows: [Dated]) -> Rates fails { Trouble } {
+    let list: Vec<Flow> = []
+    for f in flows { list.push(Flow { when: std.time.days_from_civil(f.on), amount: f.amount }) }
+    rates("Yearly rate of return of ${count_of(flows.len(), "amount")} on dates", list, 365, "day")?
+}
+
+/// More changes of sign than this are not searched, unless the shorter way already settles it.
+priv const MOST_CHANGES: u32 = 30
+
+/// Changes of sign times amounts. More than this would take seconds.
+priv const MOST_WORK: u64 = 100_000
+
+/// `periods` is how many periods make up the time that a rate is quoted for.
+priv fn rates(title: str, all: [Flow], periods: u32, unit: str) -> Rates fails { Trouble } {
+    let steps: Vec<Step> = []
+    let flows: Vec<Flow> = in_order(all)?
+    if flows.len() == 0 {
+        return Rates { title: title.clone(), answer: .NoRate(if all.len() == 0 { "there are no amounts" } else { "all amounts are 0, or they cancel each other" }), steps }
+    }
+    let size: i64 = flows[flows.len() - 1].when
+    // Amounts that are whole years apart need no days.
+    let years: bool = periods > 1 && all_divide(flows, periods.to_i64())
+    let per: u32 = if years { 1 } else { periods }
+    if years {
+        for f in mut flows { f.when = f.when / periods.to_i64() }
+    }
+    let changes: u32 = sign_changes(flows)
+    let count: decimal.Decimal = int(changes.to_i64())
+    steps.push(step_of("changes of sign", "from money out to money in, or back, over ${count_of(size.to_u64(), unit)}", count, "$changes", most_words(changes)))
+    if changes == 0 {
+        let why: str = if flows[0].amount.is_negative() { "money only goes out" } else { "money only comes in" }
+        return Rates { title: title.clone(), answer: .NoRate(why), steps }
+    }
+    let parts: Vec<Flow> = scaled(flows)?
+    for p in parts {
+        if p.amount.is_zero() {
+            return Rates { title: title.clone(), answer: .Unsure { percents: [], why: "some amounts are too small against the others" }, steps }
+        }
+    }
+    let result: Search = match only_spot(parts)? {
+        .Some(spot) => {
+            if changes > 1 { steps[0].note = "${if flows[0].amount.is_negative() { "money is out" } else { "money is owed" }} until the last amount, so there is exactly one rate above -100%" }
+            Search { spots: [spot], sure: true }
+        },
+        .None => {
+            if changes > MOST_CHANGES {
+                return Rates { title: title.clone(), answer: .Unsure { percents: [], why: "the amounts change their sign $changes times" }, steps }
+            }
+            if flows.len() * changes.to_u64() > MOST_WORK {
+                return Rates { title: title.clone(), answer: .Unsure { percents: [], why: "so many amounts with $changes changes of sign would take too long" }, steps }
+            }
+            search(parts)?
+        },
+    }
+    let sure: bool = result.sure
+    let why: str = "28 digits are not enough for so many changes of sign"
+    let percents: Vec<decimal.Decimal> = []
+    // There are never more rates than changes of sign, and a double rate counts twice. So a double rate is certain when
+    // the count is used up. Otherwise more rates could hide next to it.
+    let counted: u32 = 0
+    let hidden: Option<decimal.Decimal> = .None
+    // The places run from high rates to low ones.
+    for i in 0..result.spots.len() {
+        let spot: Spot = result.spots[result.spots.len() - 1 - i]
+        let growth: decimal.Decimal = growth_at(spot.place)?
+        let .Some(percent) = quoted(growth, per) else {
+            sure = false
+            why = "a rate is so large that 28 digits cannot hold it"
+            continue
+        }
+        // A rate such as 10% often fits exactly. Then its last digits need no doubt.
+        let short: decimal.Decimal = cut(percent, 9).normalize()
+        if percent.gt(int(900)) { percent = cut(percent, percent_places(percent)).normalize() }
+        let exact: bool = per == 1 && is_exactly_zero(flows, add(decimal.Decimal.ONE, div(short, int(100))?)?)
+        if exact { percent = short }
+        if spot.turning {
+            // A many-fold rate has several turning points about on the same place. It is one rate and counts once.
+            if exact && percents.len() > 0 && same(percents[percents.len() - 1], percent) { continue }
+            hidden = .Some(percent)
+            // Without an exact 0 it is not even certain that there is a rate, and the count stays too small on purpose.
+            if exact { counted += exact_times(flows, add(decimal.Decimal.ONE, div(short, int(100))?)?) } else { sure = false }
+        } else {
+            counted += 1
+        }
+        let hair: decimal.Decimal = decimal.Decimal.from_i64_scale(5, if exact { 7 } else { 11 }) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO }
+        if !spot.turning && !is_settled(parts, spot, div(hair, int(per.to_i64()))?)? {
+            sure = false
+            why = "around ${percent_text(percent)} the value stays so close to 0 that 28 digits cannot tell where it gets there, or how often"
+        }
+        if !percent.gt(int(-100)) {
+            sure = false
+            why = "the loss is so fast that its yearly rate cannot be told from -100%"
+        }
+        let rest: decimal.Decimal = left_over(flows, growth)?
+        let shown: str = percent_text(percent)
+        let note: str = if exact { "this rate is exact" } else { "" }
+        steps.push(step_of("rate", "the amounts are worth 0 together", percent, shown, note))
+        steps.push(step_of("check", check_words(flows, growth, per), rest, fixed(rest, 2), ""))
+        percents.push(percent)
+    }
+    if hidden is .Some(percent) && (counted < changes || !sure) {
+        sure = false
+        why = "around ${percent_text(percent)} the value is so close to 0 that 28 digits cannot tell how many rates are there"
+    }
+    let answer: Answer = if !sure {
+        .Unsure { percents, why }
+    } else if percents.len() == 0 {
+        .NoRate("the present value is not 0 at any rate")
+    } else if percents.len() == 1 {
+        .One(percents[0])
+    } else {
+        .Several(percents)
+    }
+    Rates { title: title.clone(), answer, steps }
+}
+
+/// The rate in percent for `per` periods, or nothing when it is too large to be written.
+priv fn quoted(growth: decimal.Decimal, per: u32) -> Option<decimal.Decimal> {
+    (try { as_percent(raised(growth, per)?)? }).ok()
+}
+
+priv fn most_words(changes: u32) -> str {
+    if changes == 0 { return "without one there is no rate" }
+    if changes == 1 { return "with one there is exactly one rate above -100%" }
+    "so there can be up to $changes rates above -100%"
+}
+
+/// More amounts than this are not all written into a check.
+priv const MOST_WRITTEN: u64 = 5
+
+/// `-70000 + 12000/1.086631^1 + ...`, shortened after a few amounts. When all amounts stand there, the growth has so many
+/// digits that a calculator gives 0.00 too.
+///
+/// With days the growth stands there for a year. For very fast gains and losses that is no number to write down, and then
+/// it stands there for one day.
+priv fn check_words(flows: [Flow], growth_once: decimal.Decimal, per_year: u32) -> str {
+    let per: u32 = per_year
+    let whole: decimal.Decimal = growth_once
+    if per > 1 {
+        let yearly: decimal.Decimal = (try raised(growth_once, per)).ok().unwrap_or(decimal.Decimal.ZERO)
+        if yearly.gt(tiny_growth()) && yearly.lt(int(100_000)) { whole = yearly } else { per = 1 }
+    }
+    let places: u8 = 6
+    while places < 26 && flows.len() <= MOST_WRITTEN && !gives_nothing(flows, growth_once, whole, cut(whole, places), per) { places += 2 }
+    let growth: str = show(whole, places)
+    let out: str = ""
+    for i in 0..flows.len() {
+        if i == MOST_WRITTEN - 1 && flows.len() > MOST_WRITTEN {
+            out.push(" + ...")
+            return out
+        }
+        let f: Flow = flows[i]
+        if i > 0 { out.push(if f.amount.is_negative() { " - " } else { " + " }) }
+        out.push(plain(if i > 0 { f.amount.abs() } else { f.amount }))
+        if f.when > 0 { out.push(if per == 1 { "/$growth^${f.when}" } else { "/$growth^(${f.when}/$per)" }) }
+    }
+    out
+}
+
+/// Is the present value 0.00 for somebody who types `typed` instead of the whole growth?
+priv fn gives_nothing(flows: [Flow], growth_once: decimal.Decimal, whole: decimal.Decimal, typed: decimal.Decimal, per: u32) -> bool {
+    let result: Result<bool, Trouble> = try {
+        // The small error of a year, spread over its days.
+        let off: decimal.Decimal = div(sub(div(typed, whole)?, decimal.Decimal.ONE)?, int(per.to_i64()))?
+        let once: decimal.Decimal = mul(growth_once, add(decimal.Decimal.ONE, off)?)?
+        let total: decimal.Decimal = decimal.Decimal.ZERO
+        for f in flows { total = add(total, discounted(f.amount, once, f.when.to_u32())?)? }
+        cut(total, 2).is_zero()
+    }
+    result.ok().unwrap_or(false)
+}
+
+priv fn tiny_growth() -> decimal.Decimal { decimal.Decimal.from_i64_scale(1, 2) catch { decimal.InvalidScale { .. } => decimal.Decimal.ONE } }
+
+/// Eight places for a rate, and one less for every ten times that the growth is larger. The search makes sure of ten digits
+/// of the growth, so more would only look exact.
+priv fn percent_places(percent: decimal.Decimal) -> u8 {
+    // 900% is a growth of 10.
+    let whole: u64 = percent.saturating_add(int(100)).trunc().normalize().to_str().len()
+    if whole <= 3 { 8 } else if whole < 11 { (11 - whole).to_u8() } else { 0 }
+}
+
+/// A rate with eight places, or with more when it would look like -100% otherwise.
+priv fn percent_text(percent: decimal.Decimal) -> str {
+    let short: str = show(percent, percent_places(percent))
+    if short == "-100" { return "${show(percent, 15)}%" }
+    "${short}%"
+}
+
+/// What is left of the present value at a growth per period. For losses the amounts are grown instead of discounted.
+priv fn left_over(flows: [Flow], growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if growth.lt(decimal.Decimal.ONE) { return sum_at(flows, sub(decimal.Decimal.TWO, growth)?)? }
+    sum_at(flows, div(decimal.Decimal.ONE, growth)?)?
+}
+
+/// The flows in order of time, from 0 on. Amounts at the same time are added, and zeros are left out.
+priv fn in_order(all: [Flow]) -> Vec<Flow> fails { Trouble } {
+    let sorted: Vec<Flow> = []
+    for f in all { sorted.push(f) }
+    sorted.sort_by { a, b => a.when.cmp(b.when) }
+    let merged: Vec<Flow> = []
+    for f in sorted {
+        let n: u64 = merged.len()
+        if n > 0 && merged[n - 1].when == f.when {
+            merged[n - 1].amount = add(merged[n - 1].amount, f.amount)?
+        } else {
+            merged.push(f)
+        }
+    }
+    let out: Vec<Flow> = []
+    let first: i64 = 0
+    for f in merged {
+        if f.amount.is_zero() { continue }
+        if out.len() == 0 { first = f.when }
+        out.push(Flow { when: f.when - first, amount: f.amount })
+    }
+    if out.len() > 0 && out[out.len() - 1].when > MOST_PERIODS { fail Trouble.Input("the amounts lie more than $MOST_PERIODS periods apart") }
+    out
+}
+
+/// About a hundred years of days.
+priv const MOST_PERIODS: i64 = 36600
+
+priv fn all_divide(flows: [Flow], by: i64) -> bool {
+    for f in flows { if f.when % by != 0 { return false } }
+    true
+}
+
+/// Yearly growth from `begin` to `end` over whole years.
+pub fn cagr(begin: decimal.Decimal, end: decimal.Decimal, years: u32) -> Worked fails { Trouble } {
+    if years == 0 { fail Trouble.Input("growth needs at least one year") }
+    let w: Worked = start("Yearly growth from ${plain(begin)} to ${plain(end)} in ${count_of(years.to_u64(), "year")}")
+    let ratio: decimal.Decimal = growth_ratio(begin, end)?
+    put(mut w, "growth in all", "${plain(end)} / ${plain(begin)}", ratio, telling(ratio))
+    let yearly: decimal.Decimal = root(ratio, years)?
+    put(mut w, "growth in a year", "${telling(ratio)}^(1/$years)", yearly, show(yearly, 10))
+    let result: decimal.Decimal = as_percent(yearly)?
+    put(mut w, "CAGR", "(${show(yearly, 10)} - 1) x 100", result, "${show(result, 8)}%")
+    w
+}
+
+/// Yearly growth between two dates. A year has 365 days, so the result fits the one of `xirr`.
+pub fn cagr_dates(begin: decimal.Decimal, end: decimal.Decimal, from: std.time.Date, to: std.time.Date) -> Worked fails { Trouble } {
+    let after: i64 = days(from, to, .Actual365)?.days
+    if after == 0 { fail Trouble.Input("growth needs at least one day") }
+    let w: Worked = start("Yearly growth from ${plain(begin)} on ${std.time.format_date(from)} to ${plain(end)} on ${std.time.format_date(to)}")
+    let ratio: decimal.Decimal = growth_ratio(begin, end)?
+    put(mut w, "days", "${std.time.format_date(from)} to ${std.time.format_date(to)}", int(after), "$after")
+    put(mut w, "growth in all", "${plain(end)} / ${plain(begin)}", ratio, telling(ratio))
+    let yearly: decimal.Decimal = raised(root(ratio, after.to_u32())?, 365)?
+    // Over a few days a small error in the ratio grows many times, so all its digits stand there.
+    let typed: str = if after < 365 { plain(ratio) } else { telling(ratio) }
+    put(mut w, "growth in a year", "$typed^(365/$after)", yearly, show(yearly, 10))
+    let result: decimal.Decimal = as_percent(yearly)?
+    put(mut w, "CAGR", "(${show(yearly, 10)} - 1) x 100", result, "${show(result, 8)}%")
+    if after < 365 { remark(mut w, "less than a year, so this is what a whole year would bring at the same pace") }
+    w
+}
+
+priv fn growth_ratio(begin: decimal.Decimal, end: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !begin.is_positive() { fail Trouble.Input("growth needs a start above 0") }
+    if end.is_negative() { fail Trouble.Input("growth has no meaning when the end is below 0") }
+    let ratio: decimal.Decimal = div(end, begin)?
+    // A ratio that vanishes in 28 digits would look like a loss of everything.
+    if ratio.is_zero() && !end.is_zero() { fail Trouble.TooLarge }
+    ratio
+}
+
+/// When an investment has paid for itself.
+@derive(Copy)
+pub enum Payback {
+    /// `years` when the money comes in evenly through the year, `year_end` when it comes at the end of each year.
+    After { years: decimal.Decimal, year_end: u32 }
+    /// Not within the years that were given.
+    Never
+}
+
+/// The payback time, with the workings.
+pub struct PaidBack {
+    pub title: str
+    pub answer: Payback
+    /// The total falls below 0 again later.
+    pub lost_again: bool
+    pub steps: Vec<Step>
+}
+
+/// How long it takes until the money is back. The first amount is today, the others are one year apart.
+pub fn payback(flows: [decimal.Decimal]) -> PaidBack fails { Trouble } {
+    paid_back("Payback of ${count_of(flows.len(), "yearly amount")}", flows, decimal.Decimal.ONE)?
+}
+
+/// The same with every amount discounted, so that money tomorrow counts less than money today.
+pub fn payback_discounted(percent: decimal.Decimal, flows: [decimal.Decimal]) -> PaidBack fails { Trouble } {
+    paid_back("Payback of ${count_of(flows.len(), "yearly amount")}, discounted at ${plain(percent)}% a year", flows, as_growth(percent)?)?
+}
+
+priv fn paid_back(title: str, flows: [decimal.Decimal], growth: decimal.Decimal) -> PaidBack fails { Trouble } {
+    if flows.len() == 0 { fail Trouble.Input("there are no amounts") }
+    let w: Worked = start(title)
+    let same_worth: bool = same(growth, decimal.Decimal.ONE)
+    let largest: decimal.Decimal = decimal.Decimal.ZERO
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    let answer: Payback = .Never
+    let lost_again: bool = false
+    for i in 0..flows.len() {
+        let year: u32 = i.to_u32()
+        let worth: decimal.Decimal = discounted(flows[i], growth, year)?
+        let before: decimal.Decimal = total
+        total = add(total, worth)?
+        // A discounted amount has a little noise in its last digits. A total that is only this noise is 0, and it matters
+        // here whether the money is back or a hair is missing.
+        largest = largest.max(worth.abs())
+        if !same_worth && total.abs().lt(mul(largest, hair_of_all())?) { total = decimal.Decimal.ZERO }
+        // Without discounting nothing is rounded, so all digits stand there.
+        let owed: str = if same_worth { plain(before) } else { never_0(before, 8) }
+        let came: str = if same_worth { plain(worth) } else { never_0(worth, 8) }
+        put(mut w, "after year $year", if i == 0 { came } else { "$owed + $came" }, total, if same_worth { plain(total) } else { never_0(total, 6) })
+        if !same_worth && i > 0 { remark(mut w, "$came is ${plain(flows[i])} / ${plain(growth)}^$year") }
+        if before.is_negative() && !total.is_negative() && answer is .Never {
+            let part: decimal.Decimal = div(before.abs(), worth)?
+            let years: decimal.Decimal = add(int(year.to_i64() - 1), part)?
+            put(mut w, "paid back after", "${year - 1} + ${if same_worth { plain(before.abs()) } else { never_0(before.abs(), 8) }} / $came", years, years_text(years))
+            remark(mut w, "or ${count_of(year.to_u64(), "year")} if the money comes at the end of each year")
+            answer = .After { years, year_end: year }
+        }
+        if total.is_negative() && !(answer is .Never) { lost_again = true }
+    }
+    if answer is .Never && !total.is_negative() && !flows[0].is_negative() {
+        fail Trouble.Input("the total is never below 0, so there is nothing to pay back")
+    }
+    PaidBack { title: title.clone(), answer, lost_again, steps: w.steps.clone() }
+}
+
+priv fn hair_of_all() -> decimal.Decimal { decimal.Decimal.from_i64_scale(1, 20) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO } }
+
+priv fn years_text(years: decimal.Decimal) -> str {
+    let shown: str = show(years, 4)
+    if shown == "1" { "1 year" } else { "$shown years" }
+}
+
+/// The workings as JSON. `years` and `year_end` are missing when the money is not back within the given years.
+pub fn PaidBack.json(p: PaidBack) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, p.title)
+    match p.answer {
+        .Never => { out.push_str(",\"answer\":\"never\"") },
+        .After { years, year_end } => { out.push_str(",\"answer\":\"after\",\"years\":\"${years.to_str()}\",\"year_end\":$year_end") },
+    }
+    out.push_str(",\"lost_again\":${p.lost_again},\"steps\":")
+    push_steps(mut out, p.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// The workings as text.
+pub fn PaidBack.text(p: PaidBack, style: Style) -> str {
+    let out: str = steps_text(p.title, p.steps, style)
+    match p.answer {
+        .Never => { out.push("\n  Answer: the money is not back at the end\n") },
+        .After { years, year_end } => { out.push("\n  Answer: ${years_text(years)}, or ${count_of(year_end.to_u64(), "year")} if the money comes at the end of each year\n") },
+    }
+    if p.lost_again { out.push("  Later the total falls below 0 again.\n") }
+    out
+}

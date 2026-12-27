@@ -1,0 +1,260 @@
+/// The search behind `irr` and `xirr`: it finds every rate, and it knows when it cannot be sure.
+///
+/// Discounting turns the flows into a sum of powers, `c0 v^e0 + c1 v^e1 + ...`, where `v` is the worth today of one
+/// unit that comes a period later. A rate of return is a `v` above 0 where that sum is 0.
+///
+/// Trying rates until one fits, as spreadsheets do, finds some rate or none. This search cuts the line into stretches
+/// on which the sum only rises or only falls. Such a stretch holds one rate at most, and the signs at its two ends say
+/// whether it holds one. The cuts are the turning points of the sum, and they are again places where a sum of powers
+/// is 0, one with fewer changes of sign. So the search calls itself, and it ends when no change of sign is left.
+/// That is the proof of Descartes' rule of signs, used as a recipe.
+namespace workings
+
+/// An amount and when it comes, counted in periods from the first one.
+@derive(Copy)
+priv struct Flow {
+    when: i64
+    amount: decimal.Decimal
+}
+
+/// A place on the line where the sum is 0.
+///
+/// The line runs from 0 to 2. Up to 1 a place is `v` itself, so 1 is a rate of 0% and 0 is a rate without end.
+/// Above 1 a place `p` stands for a growth of `2 - p`, so 2 is a loss of everything. No power leaves 0 to 1 that way.
+@derive(Copy)
+priv struct Spot {
+    place: decimal.Decimal
+    /// The sum goes through 0 here. Otherwise it only touches 0, or it comes so close that 28 digits cannot tell.
+    crosses: bool
+    /// It was found as a turning point about on the zero line. Several rates can hide there.
+    turning: bool
+}
+
+priv struct Search {
+    spots: Vec<Spot>
+    /// False when an amount got so small against the others that its digits are not safe.
+    sure: bool
+}
+
+/// Halving a stretch of length 2 this often leaves less than the last digit.
+priv const HALVINGS: u32 = 100
+
+priv fn sign_changes(flows: [Flow]) -> u32 {
+    let count: u32 = 0
+    for i in 1..flows.len() {
+        if flows[i].amount.is_negative() != flows[i - 1].amount.is_negative() { count += 1 }
+    }
+    count
+}
+
+/// The same flows, divided so that all amounts together are 1.
+priv fn scaled(flows: [Flow]) -> Vec<Flow> fails { Trouble } {
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for f in flows { total = add(total, f.amount.abs())? }
+    let out: Vec<Flow> = []
+    for f in flows { out.push(Flow { when: f.when, amount: div(f.amount, total)? }) }
+    out
+}
+
+/// The sum at a place. Below 1 it is discounted to the first flow, above 1 it is grown to the last one.
+priv fn sum_at(flows: [Flow], place: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let n: u64 = flows.len()
+    if !place.gt(decimal.Decimal.ONE) {
+        let sum: decimal.Decimal = flows[n - 1].amount
+        for i in 1..n {
+            let at: u64 = n - 1 - i
+            let gap: u32 = (flows[at + 1].when - flows[at].when).to_u32()
+            sum = add(mul(sum, raised(place, gap)?)?, flows[at].amount)?
+        }
+        return sum
+    }
+    let growth: decimal.Decimal = sub(decimal.Decimal.TWO, place)?
+    let sum: decimal.Decimal = flows[0].amount
+    for i in 1..n {
+        let gap: u32 = (flows[i].when - flows[i - 1].when).to_u32()
+        sum = add(mul(sum, raised(growth, gap)?)?, flows[i].amount)?
+    }
+    sum
+}
+
+/// How far a computed sum can be from the true one. Generous on purpose.
+priv fn noise(flows: [Flow]) -> decimal.Decimal {
+    let n: u64 = flows.len()
+    let span: i64 = flows[n - 1].when - flows[0].when
+    decimal.Decimal.from_i64_scale(40 * (span + 4 * n.to_i64() + 10), 28) catch { decimal.InvalidScale { .. } => decimal.Decimal.ONE }
+}
+
+/// 1 or -1, or 0 when the sum is too close to 0 to tell.
+priv fn sign_at(flows: [Flow], place: decimal.Decimal, noise: decimal.Decimal) -> i8 fails { Trouble } {
+    let sum: decimal.Decimal = sum_at(flows, place)?
+    if !sum.abs().gt(noise) { return 0 }
+    sum.signum()
+}
+
+/// The place between `low` and `high` where the sum changes its sign. `before` is the sign at `low`.
+priv fn halve(flows: [Flow], low: decimal.Decimal, high: decimal.Decimal, before: i8) -> decimal.Decimal fails { Trouble } {
+    let a: decimal.Decimal = low
+    let b: decimal.Decimal = high
+    for _ in 0..HALVINGS {
+        let middle: decimal.Decimal = div(add(a, b)?, decimal.Decimal.TWO)?
+        if !middle.gt(a) || !middle.lt(b) { break }
+        let sign: i8 = sum_at(flows, middle)?.signum()
+        if sign == 0 { return middle }
+        if sign == before { a = middle } else { b = middle }
+    }
+    a
+}
+
+/// All places where the sum is 0. The flows are in order of time, no two at the same time, and none is 0.
+priv fn search(flows: [Flow]) -> Search fails { Trouble } {
+    let n: u64 = flows.len()
+    let turn: u64 = 0
+    for i in 1..n {
+        if turn == 0 && flows[i].amount.is_negative() != flows[i - 1].amount.is_negative() { turn = i }
+    }
+    // Without a change of sign the sum is never 0.
+    if turn == 0 { return Search { spots: [], sure: true } }
+
+    // Divide the sum by a power that lies between the two amounts with different signs, and take its slope. Every
+    // amount is multiplied with its distance from there, and so this change of sign disappears.
+    let half: i64 = flows[turn].when + flows[turn - 1].when
+    let slopes: Vec<Flow> = []
+    for f in flows { slopes.push(Flow { when: f.when, amount: mul(f.amount, int(2 * f.when - half))? }) }
+    let even: Vec<Flow> = scaled(slopes)?
+    let sure: bool = true
+    for f in even {
+        if f.amount.abs().lt(tiny_part()) { sure = false }
+        // The search below cannot work with an amount that has vanished.
+        if f.amount.is_zero() { return Search { spots: [], sure: false } }
+    }
+    let turns: Search = search(even)?
+    if !turns.sure { sure = false }
+
+    let limit: decimal.Decimal = noise(flows)
+    let spots: Vec<Spot> = []
+    let from: decimal.Decimal = decimal.Decimal.ZERO
+    let sign: i8 = flows[0].amount.signum()
+    // The last sign that was certain. It says whether a place where the sum is about 0 was crossed.
+    let certain: i8 = sign
+    let open: bool = false
+    for i in 0..turns.spots.len() + 1 {
+        let at_end: bool = i == turns.spots.len()
+        let to: decimal.Decimal = if at_end { decimal.Decimal.TWO } else { turns.spots[i].place }
+        let next: i8 = if at_end { flows[n - 1].amount.signum() } else { sign_at(flows, to, limit)? }
+        if next == 0 {
+            // A turning point about on the zero line. A rate is here or close to it, and `is_settled` finds out how close.
+            spots.push(Spot { place: to, crosses: false, turning: true })
+            open = true
+        } else {
+            if open {
+                if next != certain {
+                    let last: u64 = spots.len() - 1
+                    spots[last].crosses = true
+                }
+                open = false
+            } else if next != sign {
+                spots.push(Spot { place: halve(flows, from, to, sign)?, crosses: true, turning: false })
+            }
+            certain = next
+        }
+        sign = next
+        from = to
+    }
+    Search { spots, sure }
+}
+
+/// A shorter way that settles most real cases: finds a rate, and proves that it is the only one.
+///
+/// Follow the balance of an investment at the rate that was found. As long as money is still out before every single
+/// flow, a higher rate makes each balance worse and a lower rate makes it better, so the end can be 0 only once. This
+/// works for any number of changes of sign, and it fails when the investor owes money in between.
+priv fn only_spot(flows: [Flow]) -> Option<Spot> fails { Trouble } {
+    let n: u64 = flows.len()
+    let begin: i8 = flows[0].amount.signum()
+    if begin == flows[n - 1].amount.signum() { return .None }
+    let place: decimal.Decimal = halve(flows, decimal.Decimal.ZERO, decimal.Decimal.TWO, begin)?
+    let limit: decimal.Decimal = noise(flows)
+    let gains: bool = !place.gt(decimal.Decimal.ONE)
+    let factor: decimal.Decimal = if gains { place } else { sub(decimal.Decimal.TWO, place)? }
+    // For gains the balance is discounted, for losses it is grown, and so no number gets too large.
+    let balance: decimal.Decimal = flows[0].amount
+    let discount: decimal.Decimal = decimal.Decimal.ONE
+    for i in 1..n {
+        if balance.signum() != begin || !balance.abs().gt(limit) { return .None }
+        let step: decimal.Decimal = raised(factor, (flows[i].when - flows[i - 1].when).to_u32())?
+        if gains {
+            discount = mul(discount, step)?
+            balance = add(balance, mul(flows[i].amount, discount)?)?
+        } else {
+            balance = add(mul(balance, step)?, flows[i].amount)?
+        }
+    }
+    .Some(Spot { place, crosses: true, turning: false })
+}
+
+/// An amount below this part of all amounts has lost too many digits.
+priv fn tiny_part() -> decimal.Decimal { decimal.Decimal.from_i64_scale(1, 16) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO } }
+
+/// Is the rate really here, and is it only one? The sum must have a certain sign a hair before this place and a hair
+/// after it, and the two must differ when the sum goes through 0. Where many rates lie close together the sum is flat,
+/// 28 digits see only noise there, and then the answer is no.
+priv fn is_settled(flows: [Flow], spot: Spot, hair: decimal.Decimal) -> bool fails { Trouble } {
+    let limit: decimal.Decimal = noise(flows)
+    let factor: decimal.Decimal = if spot.place.gt(decimal.Decimal.ONE) { sub(decimal.Decimal.TWO, spot.place)? } else { spot.place }
+    let step: decimal.Decimal = mul(factor, hair)?
+    let before: i8 = sign_at(flows, sub(spot.place, step)?.max(decimal.Decimal.ZERO), limit)?
+    let after: i8 = sign_at(flows, add(spot.place, step)?.min(decimal.Decimal.TWO), limit)?
+    before != 0 && after != 0 && (before != after) == spot.crosses
+}
+
+/// The growth in one period that belongs to a place.
+priv fn growth_at(place: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if place.gt(decimal.Decimal.ONE) { return sub(decimal.Decimal.TWO, place)? }
+    div(decimal.Decimal.ONE, place)?
+}
+
+/// Is the sum exactly 0 at this growth? Only an answer of `true` says something: every step was free of rounding.
+priv fn is_exactly_zero(flows: [Flow], growth: decimal.Decimal) -> bool {
+    let sum: decimal.Decimal = flows[0].amount
+    for i in 1..flows.len() {
+        let gap: i64 = flows[i].when - flows[i - 1].when
+        if gap > 60 { return false }
+        for _ in 0..gap {
+            let .Some(next) = exact_product(sum, growth) else { return false }
+            sum = next
+        }
+        let .Some(next) = exact_sum(sum, flows[i].amount) else { return false }
+        sum = next
+    }
+    sum.is_zero()
+}
+
+/// How many times this growth is a rate: 1 for a simple one, 2 for a double one, and 0 when the sum is not exactly 0 there.
+/// At a double rate the slope is exactly 0 too. The slope is the sum of the same amounts, each multiplied with its time.
+priv fn exact_times(flows: [Flow], growth: decimal.Decimal) -> u32 {
+    let now: Vec<Flow> = flows.to_vec()
+    let times: u32 = 0
+    while times < sign_changes(flows) && is_exactly_zero(now, growth) {
+        times += 1
+        for f in mut now {
+            let .Some(amount) = exact_product(f.amount, int(f.when)) else { return times }
+            f.amount = amount
+        }
+    }
+    times
+}
+
+/// Rounding down and rounding up give the same number only when there was nothing to round.
+priv fn exact_product(a: decimal.Decimal, b: decimal.Decimal) -> Option<decimal.Decimal> {
+    try {
+        let low: decimal.Decimal = a.mul_with(b, .Floor)?
+        if same(low, a.mul_with(b, .Ceiling)?) { .Some(low) } else { .None }
+    } catch { std.Overflow {} => .None }
+}
+
+priv fn exact_sum(a: decimal.Decimal, b: decimal.Decimal) -> Option<decimal.Decimal> {
+    try {
+        let low: decimal.Decimal = a.add_with(b, .Floor)?
+        if same(low, a.add_with(b, .Ceiling)?) { .Some(low) } else { .None }
+    } catch { std.Overflow {} => .None }
+}
