@@ -54,6 +54,7 @@ priv fn rule(text: str, matures: str) -> finance.DayRule fails { finance.Trouble
     if text == "bond" { return .BondBasis30 }
     if text == "us" { return .Us30 }
     if text == "euro" { return .Euro30 }
+    if text != "isda" { fail unknown(text, "act365, act360, actact, bond, us, euro, isda") }
     .Isda30(day(matures)?)
 }
 
@@ -61,6 +62,141 @@ priv fn first_year(text: str) -> finance.FirstYear fails { finance.Trouble } {
     if text == "" { return finance.full_year() }
     let two: Vec<str> = text.split("/")
     finance.FirstYear { days: u(two, 0)?, year_days: u(two, 1)? }
+}
+
+// The choices of 0.2. An unknown word is an error, and so is an empty one: the library has no hidden default either.
+
+priv fn unknown(text: str, words: str) -> finance.Trouble { finance.Trouble.Input("\"$text\" is not one of these: $words") }
+
+priv fn every(text: str) -> finance.Every fails { finance.Trouble } {
+    for e in [finance.Every.Week, finance.Every.Fortnight, finance.Every.Month, finance.Every.Quarter, finance.Every.HalfYear, finance.Every.Year] {
+        if e.words() == text { return e }
+    }
+    fail unknown(text, "week, fortnight, month, quarter, half-year, year")
+}
+
+priv fn when(text: str) -> finance.When fails { finance.Trouble } {
+    if text == "end" { return .End }
+    if text == "beginning" { return .Beginning }
+    fail unknown(text, "end, beginning")
+}
+
+priv fn day_of_month(text: str) -> finance.DayOfMonth fails { finance.Trouble } {
+    if text == "same" { return .SameDay }
+    if text == "last" { return .LastDay }
+    fail unknown(text, "same, last")
+}
+
+priv fn interest_by(text: str) -> finance.InterestBy fails { finance.Trouble } {
+    if text == "period" { return .Period }
+    if text == "days" { return .Days }
+    fail unknown(text, "period, days")
+}
+
+priv fn extra_days(text: str) -> finance.ExtraDays fails { finance.Trouble } {
+    if text == "apart" { return .PaidApart }
+    if text == "first" { return .WithFirst }
+    if text == "loan" { return .AddedToLoan }
+    fail unknown(text, "apart, first, loan")
+}
+
+/// `2026-01-12 2026-02-28 month last days act365 apart 6`: payout, first due date, period, day of the month, interest by,
+/// day rule, extra days, and the number of payments or `paid`. The rule `isda` needs the maturity as a ninth word.
+priv fn terms(text: str) -> finance.Terms fails { finance.Trouble } {
+    let t: Vec<str> = text.split(" ")
+    if t.len() < 8 || t.len() > 9 { fail finance.Trouble.Input("the terms of a plan are 8 words, or 9 with a maturity") }
+    let ends: finance.Ends = if w(t, 7) == "paid" { .WhenPaid } else { .AfterPayments(u(t, 7)?) }
+    finance.Terms {
+        paid_out: day(w(t, 0))?,
+        first_due: day(w(t, 1))?,
+        every: every(w(t, 2))?,
+        day: day_of_month(w(t, 3))?,
+        interest: interest_by(w(t, 4))?,
+        rule: rule(w(t, 5), w(t, 8))?,
+        extra_days: extra_days(w(t, 6))?,
+        ends,
+    }
+}
+
+/// One early payment: `100000@2026-04-15`.
+priv fn one_dated(text: str) -> finance.Dated fails { finance.Trouble } {
+    let all: Vec<finance.Dated> = dated(text)?
+    if all.len() != 1 { fail finance.Trouble.Input("only one early payment is possible") }
+    all[0]
+}
+
+priv fn part_period(text: str) -> finance.PartPeriod fails { finance.Trouble } {
+    if text == "compound" { return .Compound }
+    if text == "end" { return .SimpleAtTheEnd }
+    if text == "simple" { return .Simple }
+    fail unknown(text, "compound, end, simple")
+}
+
+priv fn bond_days(text: str) -> finance.BondDays fails { finance.Trouble } {
+    if text == "euro" { return .Euro30 }
+    if text == "bond" { return .BondBasis30 }
+    if text == "actual" { return .ActualPeriod }
+    fail unknown(text, "euro, bond, actual")
+}
+
+/// `indian MATURITY COUPON DAY ACCRUED`, `treasury MATURITY COUPON DAY PART ACCRUED` or
+/// `own MATURITY COUPON EVERY DAY DAYS PART ACCRUED`. The rounding of the accrued interest has no default here.
+priv fn bond(text: str) -> finance.Bond fails { finance.Trouble } {
+    let b: Vec<str> = text.split(" ")
+    let kind: str = w(b, 0)
+    if w(b, b.len() - 1) == "" { fail finance.Trouble.Input("say how the accrued interest is rounded, such as 4h or unrounded") }
+    if kind == "indian" && b.len() == 5 { return finance.indian_government_bond(day(w(b, 1))?, n(b, 2)?, day_of_month(w(b, 3))?, rounded(w(b, 4))?) }
+    if kind == "treasury" && b.len() == 6 { return finance.us_treasury(day(w(b, 1))?, n(b, 2)?, day_of_month(w(b, 3))?, part_period(w(b, 4))?, rounded(w(b, 5))?) }
+    if kind == "own" && b.len() == 8 {
+        return finance.Bond {
+            maturity: day(w(b, 1))?,
+            coupon: n(b, 2)?,
+            every: every(w(b, 3))?,
+            day: day_of_month(w(b, 4))?,
+            days: bond_days(w(b, 5))?,
+            part_period: part_period(w(b, 6))?,
+            accrued: rounded(w(b, 7))?,
+        }
+    }
+    fail finance.Trouble.Input("a bond is indian with 4 more words, treasury with 5, or own with 7")
+}
+
+/// A number, or nothing.
+priv fn maybe(text: str) -> Option<decimal.Decimal> fails { finance.Trouble } {
+    if text == "" { return .None }
+    .Some(finance.number(text)?)
+}
+
+/// `PAID_BEFORE INCENTIVES COSTS RESTORING`, or nothing.
+priv fn first_day(text: str) -> finance.FirstDay fails { finance.Trouble } {
+    if text == "" { return finance.only_payments() }
+    let x: Vec<decimal.Decimal> = list(text)?
+    if x.len() != 4 { fail finance.Trouble.Input("the first day of a lease has 4 numbers: paid before, incentives, costs, restoring") }
+    finance.FirstDay { paid_before: x[0], incentives: x[1], costs: x[2], restoring: x[3] }
+}
+
+/// The first eight arguments of `lease` and `lease_change`.
+priv fn lease(a: [str]) -> finance.Lease fails { finance.Trouble } {
+    let split: finance.RateSplit = if w(a, 4) == "divided" { .Divided } else if w(a, 4) == "root" { .Root } else { fail unknown(w(a, 4), "divided, root") }
+    finance.lease(list(w(a, 0))?, n(a, 1)?, every(w(a, 2))?, when(w(a, 3))?, split, first_day(w(a, 5))?, u(a, 6)?, rounded(w(a, 7))?)?
+}
+
+/// `longer 6`, `index`, `payment 7` or `less`. The number is the new rate.
+priv fn lease_change(text: str) -> finance.LeaseChange fails { finance.Trouble } {
+    let two: Vec<str> = text.split(" ")
+    if w(two, 0) == "longer" && two.len() == 2 { return .Longer(n(two, 1)?) }
+    if w(two, 0) == "payment" && two.len() == 2 { return .Payment(n(two, 1)?) }
+    if text == "index" { return .Index }
+    if text == "less" { return .Less }
+    fail unknown(text, "longer PERCENT, index, payment PERCENT, less")
+}
+
+/// The decimals of a table: 2 when nothing is said.
+priv fn places(a: [str], at: u64) -> u8 fails { finance.Trouble } {
+    if w(a, at) == "" { return 2 }
+    let x: u32 = u(a, at)?
+    if x > 28 { fail finance.Trouble.Input("a number can have 28 places at most") }
+    x.to_u8()
 }
 
 priv fn worked(x: finance.Worked, style: finance.Style) -> str { "{\"json\":${x.json()},\"text\":${std.json.encode(x.text(style))}}" }
@@ -77,6 +213,25 @@ priv fn schedule(s: finance.Schedule, style: finance.Style) -> str {
 
 priv fn plan_json(p: finance.Plan, style: finance.Style) -> str {
     "{\"json\":${p.json()},\"csv\":${std.json.encode(p.csv())},\"text\":${std.json.encode(p.text(style, 2, 0))},\"short\":${std.json.encode(p.text(style, 0, 6))}}"
+}
+
+/// `text` is the table, with the decimals and the number of rows that stand at `at`. `worked` is the workings.
+priv fn due_plan(p: finance.DuePlan, style: finance.Style, a: [str], at: u64) -> str fails { finance.Trouble } {
+    let most: u32 = if w(a, at + 1) == "" { 0 } else { u(a, at + 1)? }
+    "{\"json\":${p.json()},\"text\":${std.json.encode(p.text(style, places(a, at)?, most.to_u64()))},\"worked\":${std.json.encode(p.worked.text(style))}}"
+}
+
+/// `text` is the workings, `table` the table by years, and `years` the same as numbers.
+priv fn lease_json(l: finance.Lease, style: finance.Style, digits: u8) -> str fails { finance.Trouble } {
+    let out: str = "{\"json\":${l.json()},\"years\":["
+    let years: Vec<finance.LeaseRow> = l.years()?
+    for i in 0..years.len() {
+        let r: finance.LeaseRow = years[i].clone()
+        if i > 0 { out.push(",") }
+        out.push("[${r.number},\"${r.opening.to_str()}\",\"${r.paid.to_str()}\",\"${r.interest.to_str()}\",\"${r.closing.to_str()}\",\"${r.written_off.to_str()}\",\"${r.asset.to_str()}\"]")
+    }
+    out.push("],\"table\":${std.json.encode(l.table(style, digits)?)},\"text\":${std.json.encode(l.text(style))}}")
+    out
 }
 
 priv fn work_out(all: [str]) -> str fails { finance.Trouble } {
@@ -128,6 +283,73 @@ priv fn work_out(all: [str]) -> str fails { finance.Trouble } {
     if kind == "grouped" { return "{\"value\":\"${finance.grouped(n(a, 0)?, style)}\"}" }
     if kind == "power" { return "{\"value\":\"${finance.power(n(a, 0)?, u(a, 1)?)?.to_str()}\"}" }
     if kind == "root" { return "{\"value\":\"${finance.root(n(a, 0)?, u(a, 1)?)?.to_str()}\"}" }
+    // New in 0.2: other periods and real dates.
+    if kind == "every" { let e: finance.Every = every(w(a, 0))?; return "{\"a_year\":${e.a_year()},\"words\":\"${e.words()}\"}" }
+    if kind == "payment" { return worked(finance.payment(n(a, 0)?, n(a, 1)?, every(w(a, 2))?, u(a, 3)?, when(w(a, 4))?, n(a, 5)?, rounded(w(a, 6))?)?, style) }
+    if kind == "due_dates" {
+        let out: str = "{\"dates\":["
+        for d in finance.due_dates(day(w(a, 0))?, every(w(a, 1))?, u(a, 2)?, day_of_month(w(a, 3))?)? {
+            if !out.ends_with("[") { out.push(",") }
+            out.push("\"${std.time.format_date(d)}\"")
+        }
+        out.push("]}")
+        return out
+    }
+    if kind == "broken_interest" { return worked(finance.broken_interest(n(a, 0)?, n(a, 1)?, day(w(a, 2))?, day(w(a, 3))?, rule(w(a, 4), w(a, 6))?, rounded(w(a, 5))?)?, style) }
+    if kind == "plan_dates" { return due_plan(finance.plan_dates(n(a, 0)?, n(a, 1)?, n(a, 2)?, terms(w(a, 3))?, rounded(w(a, 4))?)?, style, a, 5)? }
+    if kind == "plan_dates_early" { return due_plan(finance.plan_dates_early(n(a, 0)?, n(a, 1)?, n(a, 2)?, terms(w(a, 3))?, one_dated(w(a, 4))?, rounded(w(a, 5))?)?, style, a, 6)? }
+    if kind == "plan_dates_explain" {
+        // The early payment is the last argument here, and it can be left out.
+        let t: finance.Terms = terms(w(a, 3))?
+        let r: finance.Rounded = rounded(w(a, 4))?
+        let p: finance.DuePlan = if w(a, 6) == "" { finance.plan_dates(n(a, 0)?, n(a, 1)?, n(a, 2)?, t, r)? } else { finance.plan_dates_early(n(a, 0)?, n(a, 1)?, n(a, 2)?, t, one_dated(w(a, 6))?, r)? }
+        return worked(p.explain(u(a, 5)?)?, style)
+    }
+    if kind == "prepay_between" { return worked(finance.prepay_between(n(a, 0)?, n(a, 1)?, day(w(a, 2))?, day(w(a, 3))?, day(w(a, 4))?, n(a, 5)?, rule(w(a, 6), w(a, 8))?, rounded(w(a, 7))?)?, style) }
+    if kind == "close_on" { return worked(finance.close_on(n(a, 0)?, n(a, 1)?, day(w(a, 2))?, day(w(a, 3))?, rule(w(a, 4), w(a, 6))?, rounded(w(a, 5))?)?, style) }
+    if kind == "late_charge" {
+        let agreed: finance.LateTerms = finance.LateTerms { percent: n(a, 4)?, least: maybe(w(a, 5))?, most: maybe(w(a, 6))?, tax_percent: n(a, 7)? }
+        let c: finance.LateCharge = finance.late_charge(n(a, 0)?, n(a, 1)?, day(w(a, 2))?, day(w(a, 3))?, agreed, rule(w(a, 8), w(a, 10))?, rounded(w(a, 9))?)?
+        return "{\"interest\":\"${c.interest.to_str()}\",\"charge\":\"${c.charge.to_str()}\",\"tax\":\"${c.tax.to_str()}\",\"json\":${c.json()},\"text\":${std.json.encode(c.text(style))}}"
+    }
+    // Bonds and bills.
+    if kind == "accrued_interest" { return worked(finance.accrued_interest(bond(w(a, 0))?, day(w(a, 1))?)?, style) }
+    if kind == "bond_price" {
+        let p: finance.BondPrice = finance.bond_price(bond(w(a, 0))?, day(w(a, 1))?, n(a, 2)?, rounded(w(a, 3))?)?
+        return "{\"clean\":\"${p.clean.to_str()}\",\"accrued\":\"${p.accrued.to_str()}\",\"dirty\":\"${p.dirty.to_str()}\",\"json\":${p.json()},\"text\":${std.json.encode(p.text(style))}}"
+    }
+    if kind == "bond_yield" {
+        let y: finance.BondYield = finance.bond_yield(bond(w(a, 0))?, day(w(a, 1))?, n(a, 2)?)?
+        return "{\"percent\":\"${y.percent.to_str()}\",\"yearly\":\"${y.yearly.to_str()}\",\"accrued\":\"${y.accrued.to_str()}\",\"dirty\":\"${y.dirty.to_str()}\",\"json\":${y.json()},\"text\":${std.json.encode(y.text(style))}}"
+    }
+    if kind == "bond_risk" {
+        let r: finance.BondRisk = finance.bond_risk(bond(w(a, 0))?, day(w(a, 1))?, n(a, 2)?)?
+        return "{\"duration\":\"${r.duration.to_str()}\",\"modified\":\"${r.modified.to_str()}\",\"convexity\":\"${r.convexity.to_str()}\",\"per_point\":\"${r.per_point.to_str()}\",\"dirty\":\"${r.dirty.to_str()}\",\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))}}"
+    }
+    if kind == "current_yield" { return worked(finance.current_yield(n(a, 0)?, n(a, 1)?)?, style) }
+    if kind == "bill_yield" { return worked(finance.bill_yield(n(a, 0)?, u(a, 1)?)?, style) }
+    if kind == "bill_price" { return worked(finance.bill_price(n(a, 0)?, u(a, 1)?, rounded(w(a, 2))?)?, style) }
+    if kind == "bill_discount" { return worked(finance.bill_discount(n(a, 0)?, u(a, 1)?)?, style) }
+    if kind == "bill_price_from_discount" { return worked(finance.bill_price_from_discount(n(a, 0)?, u(a, 1)?, rounded(w(a, 2))?)?, style) }
+    // Leases.
+    if kind == "lease" { return lease_json(lease(a)?, style, places(a, 8)?)? }
+    if kind == "lease_change" {
+        // Four arguments are one change, and four more are a change of the changed lease.
+        let l: finance.Lease = lease(a)?
+        let at: u64 = 8
+        loop {
+            let next: finance.Lease = finance.lease_change(l, u(a, at)?, list(w(a, at + 1))?, lease_change(w(a, at + 2))?, u(a, at + 3)?)?
+            l = next
+            at += 4
+            if a.len() < at + 4 { break }
+        }
+        if a.len() > at + 1 { fail finance.Trouble.Input("a change of a lease has 4 parts") }
+        return lease_json(l, style, places(a, at)?)?
+    }
+    // Currencies.
+    if kind == "rounded_for" { let r: finance.Rounded = finance.rounded_for(w(a, 0))?; return "{\"places\":${r.places},\"words\":\"${r.words()}\"}" }
+    if kind == "amount" { return "{\"value\":${std.json.encode(finance.amount(n(a, 0)?, w(a, 1), style)?)}}" }
+    if kind == "rounded_amount" { return "{\"value\":${std.json.encode(finance.rounded_amount(n(a, 0)?, w(a, 1), style)?)}}" }
     fail finance.Trouble.Input("this kind of request does not exist")
 }
 
