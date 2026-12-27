@@ -1,0 +1,14 @@
+namespace demo
+
+test "requests are answered as JSON" {
+    assert answer("emi|10,00,000|9|12").contains("\"value\":\"87451.48\"")
+    assert answer("explain|12000|12|3|3").contains("\"value\":\"0.00\"")
+    assert answer("irr|-1000 2500 -1540").contains("\"rates\":[\"10\",\"40\"]")
+    assert answer("adds_up|10 20 30|61|1").contains("consistent")
+}
+
+test "a wrong request gets a reason and not a crash" {
+    for bad in ["", "emi", "emi|x|9|12", "emi|1000|9|1.5", "emi|1000|9|99999", "nothing|1|2|3", "explain|12000|12|3|9", "irr|", "irr"] {
+        assert answer(bad).starts_with("{\"error\":")
+    }
+}

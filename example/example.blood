@@ -1,0 +1,99 @@
+/// Prints a tour through the library. Run it with `blood run example.main`.
+/// The blocks in the README come from here, and `check/readme.mjs` compares them.
+namespace example
+
+/// Short for a number as people write it.
+priv fn n(text: str) -> decimal.Decimal fails { workings.Trouble } { workings.number(text)? }
+
+/// Several numbers with blanks between them.
+priv fn list(text: str) -> Vec<decimal.Decimal> fails { workings.Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for word in text.split(" ") { out.push(n(word)?) }
+    out
+}
+
+priv fn loans(mut out: str) fails { workings.Trouble } {
+    let emi: workings.Worked = workings.emi(n("10,00,000")?, n("9")?, 12, workings.paise())?
+    emi.cite("rate", "sanction letter, page 2")
+    out.push(emi.text(.Indian))
+    out.push("\n")
+
+    let plan: workings.Plan = workings.plan(n("12,000")?, n("12")?, 3, n("4,080.27")?, workings.paise())?
+    out.push(plan.text(.Indian, 2, 0))
+    out.push("\n")
+    out.push(plan.explain(3)?.text(.Indian))
+    out.push("\n")
+    out.push(workings.prepay(n("10,00,000")?, n("9")?, 240, n("8,997.26")?, n("1,00,000")?, 12, workings.paise())?.text(.Indian))
+    out.push("\n")
+}
+
+/// The example of the Reserve Bank of India for a Key Facts Statement: 20,000 at 15% for 24 months, 400 of charges.
+/// The bank does not round from month to month, only for the print. So its columns miss their totals a little.
+priv fn reserve_bank(mut out: str) fails { workings.Trouble, std.Overflow } {
+    let emi: decimal.Decimal = workings.emi(n("20,000")?, n("15")?, 24, workings.unrounded())?.value
+    let plan: workings.Plan = workings.plan(n("20,000")?, n("15")?, 24, emi, workings.unrounded())?
+    out.push(plan.text(.Indian, 0, 6))
+    out.push("\n")
+    let printed: Vec<decimal.Decimal> = []
+    for row in plan.rows { printed.push(row.principal.round_dp_with(0, .HalfAwayFromZero)?) }
+    out.push(workings.adds_up(printed, n("20,000")?, n("1")?)?.text(.Indian))
+    out.push("\n")
+    out.push(workings.apr(n("19,600")?, Vec.filled(24, emi))?.text(.Indian))
+    out.push("\n")
+}
+
+priv fn returns(mut out: str) fails { workings.Trouble, std.Malformed } {
+    out.push(workings.irr(list("-5 10.5 1 -8 1")?)?.text(.Plain))
+    out.push("\n")
+    let flows: Vec<workings.Dated> = [
+        workings.Dated { on: std.time.date(2024, 1, 1)?, amount: n("-10,000")? },
+        workings.Dated { on: std.time.date(2024, 7, 1)?, amount: n("100")? },
+        workings.Dated { on: std.time.date(2025, 1, 1)?, amount: n("4,000")? },
+    ]
+    out.push(workings.xirr(flows)?.text(.Indian))
+    out.push("\n")
+    out.push(workings.payback(list("-40000 17500 17500 17500")?)?.text(.Indian))
+    out.push("\n")
+}
+
+priv fn others(mut out: str) fails { workings.Trouble, std.Malformed } {
+    let from: std.time.Date = std.time.date(2025, 1, 15)?
+    let to: std.time.Date = std.time.date(2025, 7, 15)?
+    out.push(workings.simple_interest(n("1,00,000")?, n("8")?, from, to, .Actual365, workings.paise())?.text(.Indian))
+    out.push("\n")
+    let rate: workings.Worked = workings.rate_from_life(n("90,000")?, n("4,500")?, 3)?
+    out.push(rate.text(.Indian))
+    out.push("\n")
+    let computer: workings.Schedule = workings.written_down(n("90,000")?, n("4,500")?, rate.value, 3, workings.full_year(), workings.paise())?
+    out.push(computer.text(.Indian, 2))
+    out.push("\n")
+    out.push(workings.adds_up(list("1250 3400 980")?, n("4650")?, n("0")?)?.text(.Indian))
+}
+
+/// The whole tour as one text.
+pub fn tour() -> str fails { workings.Trouble, std.Malformed, std.Overflow } {
+    let out: str = ""
+    loans(mut out)?
+    reserve_bank(mut out)?
+    returns(mut out)?
+    others(mut out)?
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let text: str = try { tour()? } catch {
+        workings.Trouble.TooLarge => return stop("a number is too large"),
+        std.Malformed { .. } => return stop("a date does not exist"),
+        workings.Trouble.DividedByZero => return stop("a division by zero"),
+        workings.Trouble.Input(why) => return stop(why),
+        workings.Trouble.NeverPaid { .. } => return stop("a payment is too small"),
+        std.Overflow {} => return stop("a number is too large"),
+    }
+    try { std.sys.Stdio.write_out(text)? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+priv fn stop(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(why)
+    1
+}

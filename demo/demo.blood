@@ -1,0 +1,61 @@
+/// One function for a web page. A request is a line such as `emi|10,00,000|9|12`, and the reply is JSON.
+namespace demo
+
+/// Works out a request:
+/// - `emi|loan|percent|months`
+/// - `plan|loan|percent|months`, with the EMI rounded to paise
+/// - `explain|loan|percent|months|number` for one payment of that plan
+/// - `irr|amount amount amount`
+/// - `adds_up|part part part|total|rounded to`
+pub fn answer(request: str) -> str {
+    try { work_out(request.split("|"))? } catch {
+        trouble => "{\"error\":${std.json.encode(trouble.words())}}",
+    }
+}
+
+priv fn work_out(words: [str]) -> str fails { workings.Trouble } {
+    let kind: str = words[0].clone()
+    if kind == "irr" { return workings.irr(list(word(words, 1)?)?)?.json() }
+    if kind == "adds_up" { return workings.adds_up(list(word(words, 1)?)?, number(words, 2)?, number(words, 3)?)?.json() }
+    let loan: decimal.Decimal = number(words, 1)?
+    let percent: decimal.Decimal = number(words, 2)?
+    let months: u32 = whole(words, 3)?
+    let emi: workings.Worked = workings.emi(loan, percent, months, workings.paise())?
+    if kind == "emi" { return emi.json() }
+    let plan: workings.Plan = workings.plan(loan, percent, months, emi.value, workings.paise())?
+    if kind == "plan" { return plan.json() }
+    if kind == "explain" { return plan.explain(whole(words, 4)?)?.json() }
+    fail workings.Trouble.Input("I do not know \"$kind\"")
+}
+
+priv fn word(words: [str], at: u64) -> str fails { workings.Trouble } {
+    if at >= words.len() { fail workings.Trouble.Input("something is missing in the request") }
+    words[at].clone()
+}
+
+priv fn number(words: [str], at: u64) -> decimal.Decimal fails { workings.Trouble } { workings.number(word(words, at)?)? }
+
+priv fn whole(words: [str], at: u64) -> u32 fails { workings.Trouble } {
+    let n: decimal.Decimal = number(words, at)?
+    if !n.is_integer() || n.is_negative() || n.gt(decimal.Decimal.from_i64(1200)) {
+        fail workings.Trouble.Input("\"${words[at]}\" is not a whole number from 0 to 1200")
+    }
+    (n.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u32()
+}
+
+priv fn list(text: str) -> Vec<decimal.Decimal> fails { workings.Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for part in text.split(" ") { out.push(workings.number(part)?) }
+    out
+}
+
+/// The way in for JavaScript. The reply is written into `reply` when it fits there. The result is its full length,
+/// so a page can ask again with more room.
+@export("workings_run")
+pub fn run(request: [u8], mut reply: [u8]) -> u32 {
+    let text: str = answer(std.text.from_utf8_lossy(request))
+    if text.len() <= reply.len() {
+        for i in 0..text.len() { reply[i] = text.byte(i) }
+    }
+    text.len().to_u32()
+}
