@@ -93,6 +93,23 @@ It needs no access to files, network or clock. Its only dependency is Blood's ow
 3. **A failure has a name and a reason.** A payment that is not more than the interest gives `NeverPaid`, and not a plan without end.
 4. **Money out is below 0 and money in is above 0** in a list of amounts. A loan and its payments are both above 0.
 
+## What comes next
+
+The goal is a complete pack for finance work. Each part comes with its steps and its proofs, or it does not come yet.
+
+| Version | What comes in |
+|---|---|
+| **0.1** | Loans, interest, days, returns, depreciation, totals. **This is what you get today** |
+| 0.2 Loans and bonds | Other periods and due dates, closing a loan between two dates, late fees, bonds, treasury bills, leases, currencies |
+| 0.3 Reading a company | Margins, returns on equity and capital, debt, liquidity, working capital, DuPont, growth, per-share numbers, multiples |
+| 0.4 What is it worth | Cost of capital, discounted cash flow, dividend model, peer comparison, sensitivity tables, break-even |
+| 0.5 Investing | Monthly savings plans, inflation, goals, volatility, Sharpe, beta, drawdown, portfolios |
+| 0.6 Startups and options | Cap tables, dilution, SAFE and convertible notes, runway, unit economics, options |
+| 0.7 India | GST, income tax, capital gains, provident funds. Only with the official page behind each rate |
+| 1.0 | A checker that reads a company report (XBRL) and says which totals do not add up |
+
+Is something missing that you need? [Tell me](https://github.com/dpraanav558-glitch/blood-finance/issues).
+
 ## If you come from Excel
 
 | Excel | Here |
@@ -131,7 +148,7 @@ The same jobs in four languages, on one GitHub machine (27 December 2026, best o
 
 - Numbers have 28 digits. Sums and products of money are exact as long as they fit. Divisions, powers, roots and rates keep up to 28 digits on the way, and what lies behind their 21st digit counts as noise before the money is rounded.
 - Two rates that lie closer together than about 0.00000001% cannot be told apart. Then the answer is "not certain".
-- Loans have monthly payments. Other periods, broken first months, late fees, bonds and leases come next.
+- Loans have monthly payments. Other periods and broken first months come with 0.2.
 - Your bank may round in another way. Try `whole()` and `whole_up()` if your plan differs by a rupee.
 - [finmath](https://github.com/ZhijieGears/finmath) for Rust had the idea of results with steps too, and it covers more ground.
 - This is a calculator and not advice. Check what matters before you rely on it.
