@@ -1,0 +1,172 @@
+/// Depreciation: equal parts and written down value.
+namespace workings
+
+/// One year of an asset.
+@derive(Copy)
+pub struct Charge {
+    pub year: u32
+    pub opening: decimal.Decimal
+    pub charge: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// The years of an asset. The charges add up to cost less residual exactly.
+pub struct Schedule {
+    pub title: str
+    pub rows: Vec<Charge>
+    pub steps: Vec<Step>
+}
+
+/// The part of the first year in which the asset was there: `days` of `year_days`.
+@derive(Copy)
+pub struct FirstYear {
+    pub days: u32
+    pub year_days: u32
+}
+
+/// The asset was there from the first day of the year.
+pub fn full_year() -> FirstYear { FirstYear { days: 365, year_days: 365 } }
+
+/// Equal charges over the life. After a short first year a last short year follows. The last charge takes the
+/// difference that rounding leaves, so the end is exactly the residual value.
+pub fn straight_line(
+    cost: decimal.Decimal,
+    residual: decimal.Decimal,
+    life: u32,
+    first: FirstYear,
+    round: Rounded,
+) -> Schedule fails { Trouble } {
+    check_asset(cost, residual, life, first)?
+    let w: Worked = start("Straight line: cost ${plain(cost)}, residual ${plain(residual)}, ${life_text(life, first)}")
+    let whole_life: decimal.Decimal = sub(cost, residual)?
+    put(mut w, "to write off", "${plain(cost)} - ${plain(residual)}", whole_life, plain(whole_life))
+    let exact: decimal.Decimal = div(whole_life, int(life.to_i64()))?
+    let yearly: decimal.Decimal = div_to(whole_life, int(life.to_i64()), round)?
+    put(mut w, "charge a year", "${plain(whole_life)} / $life", exact, show(exact, telling_places(exact, yearly, round)))
+    put_rounded(mut w, yearly, round)
+    // One yearly charge more or less at the end is normal. More than that means that the rounding is too coarse.
+    let off: decimal.Decimal = sub(mul(yearly, int(life.to_i64()))?, whole_life)?
+    if life > 1 && off.abs().gt(yearly) { remark(mut w, "rounded like this, the charges do not last evenly over the life; more places would help") }
+    let short: bool = first.days < first.year_days
+    let years: u32 = if short { life + 1 } else { life }
+    let start_charge: decimal.Decimal = yearly
+    if short {
+        let top: decimal.Decimal = mul(whole_life, int(first.days.to_i64()))?
+        let bottom: decimal.Decimal = int(life.to_i64() * first.year_days.to_i64())
+        start_charge = div_to(top, bottom, round)?.min(whole_life)
+        put(mut w, "first year", "${plain(whole_life)} / $life x ${first.days} / ${first.year_days}", start_charge, money(start_charge, round))
+    }
+    let rows: Vec<Charge> = []
+    let value: decimal.Decimal = cost
+    for year in 1..=years {
+        let left: decimal.Decimal = sub(value, residual)?
+        let wanted: decimal.Decimal = if year == 1 { start_charge } else { yearly }
+        let charge: decimal.Decimal = if year == years { left } else { wanted.min(left) }
+        let closing: decimal.Decimal = sub(value, charge)?
+        rows.push(Charge { year, opening: value, charge, closing })
+        value = closing
+    }
+    let last: decimal.Decimal = rows[rows.len() - 1].charge
+    put(mut w, "last year", "what is left above the residual", last, money(last, round))
+    Schedule { title: w.title.clone(), rows, steps: w.steps.clone() }
+}
+
+/// A fixed percentage of the value that is left, year after year. The last charge leads to the residual value exactly.
+/// `rate_from_life` gives the percentage that belongs to a life.
+pub fn written_down(
+    cost: decimal.Decimal,
+    residual: decimal.Decimal,
+    percent: decimal.Decimal,
+    life: u32,
+    first: FirstYear,
+    round: Rounded,
+) -> Schedule fails { Trouble } {
+    check_asset(cost, residual, life, first)?
+    if !percent.is_positive() || !percent.lt(int(100)) { fail Trouble.Input("the rate must lie between 0% and 100%") }
+    let w: Worked = start("Written down value: cost ${plain(cost)}, residual ${plain(residual)}, ${plain(percent)}% a year, ${life_text(life, first)}")
+    let years: u32 = if first.days < first.year_days { life + 1 } else { life }
+    let rows: Vec<Charge> = []
+    let value: decimal.Decimal = cost
+    for year in 1..=years {
+        let left: decimal.Decimal = sub(value, residual)?
+        let top: decimal.Decimal = mul(value, percent)?
+        let formula: str = "${plain(value)} x ${plain(percent)} / 100"
+        let wanted: decimal.Decimal = if year == 1 && first.days < first.year_days {
+            formula.push(" x ${first.days} / ${first.year_days}")
+            div_to(mul(top, int(first.days.to_i64()))?, int(100 * first.year_days.to_i64()), round)?
+        } else {
+            div_to(top, int(100), round)?
+        }
+        let ends: bool = year == years || wanted.gt(left)
+        let charge: decimal.Decimal = if ends { left } else { wanted }
+        if ends { formula = "${plain(value)} - ${plain(residual)}" }
+        put(mut w, "year $year", formula, charge, money(charge, round))
+        if year == 1 && years > 1 { remark(mut w, "each charge is rounded ${round.words()}") }
+        if ends && charge.is_positive() { remark(mut w, "this year leads to the residual value") }
+        let closing: decimal.Decimal = sub(value, charge)?
+        rows.push(Charge { year, opening: value, charge, closing })
+        value = closing
+    }
+    Schedule { title: w.title.clone(), rows, steps: w.steps.clone() }
+}
+
+/// `3 years`, or `3 years, 182 of 365 days in the first one`.
+priv fn life_text(life: u32, first: FirstYear) -> str {
+    let years: str = count_of(life.to_u64(), "year")
+    if first.days == first.year_days { return years }
+    "$years, ${first.days} of ${first.year_days} days in the first one"
+}
+
+priv fn check_asset(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, first: FirstYear) fails { Trouble } {
+    if !cost.is_positive() { fail Trouble.Input("the cost must be above 0") }
+    if residual.is_negative() || residual.gt(cost) { fail Trouble.Input("the residual value must lie between 0 and the cost") }
+    if life == 0 || life > 200 { fail Trouble.Input("the life must be 1 to 200 years") }
+    if first.days == 0 || first.days > first.year_days { fail Trouble.Input("the days of the first year must be 1 to ${first.year_days}") }
+}
+
+/// The yearly percentage that brings `cost` down to `residual` in `life` years, for `written_down`.
+pub fn rate_from_life(cost: decimal.Decimal, residual: decimal.Decimal, life: u32) -> Worked fails { Trouble } {
+    check_asset(cost, residual, life, full_year())?
+    if residual.is_zero() { fail Trouble.Input("no percentage ever leads to 0, so the residual value must be above 0") }
+    let w: Worked = start("Written down rate for ${plain(cost)} down to ${plain(residual)} in ${count_of(life.to_u64(), "year")}")
+    let ratio: decimal.Decimal = div(residual, cost)?
+    if ratio.is_zero() { fail Trouble.TooLarge }
+    put(mut w, "what is left in all", "${plain(residual)} / ${plain(cost)}", ratio, telling(ratio))
+    let yearly: decimal.Decimal = root(ratio, life)?
+    put(mut w, "what is left a year", "${telling(ratio)}^(1/$life)", yearly, show(yearly, 12))
+    let percent: decimal.Decimal = cut(mul(sub(decimal.Decimal.ONE, yearly)?, int(100))?, 15).normalize()
+    put(mut w, "rate", "(1 - ${show(yearly, 12)}) x 100", percent, "${show(percent, 10)}%")
+    w
+}
+
+/// The schedule as JSON, with every number as a string.
+pub fn Schedule.json(s: Schedule) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, s.title)
+    out.push_str(",\"rows\":[")
+    for r in s.rows {
+        if r.year > 1 { out.push_str(",") }
+        out.push_str("{\"year\":${r.year},\"opening\":\"${r.opening.to_str()}\",\"charge\":\"${r.charge.to_str()}\",\"closing\":\"${r.closing.to_str()}\"}")
+    }
+    out.push_str("],\"steps\":")
+    push_steps(mut out, s.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// The schedule as a table with `places` decimals.
+pub fn Schedule.text(s: Schedule, style: Style, places: u8) -> str {
+    let cells: Vec<Vec<str>> = []
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for r in s.rows {
+        total = total.saturating_add(r.charge)
+        cells.push(["${r.year}", cell(r.opening, style, places), cell(r.charge, style, places), cell(r.closing, style, places)])
+    }
+    cells.push(["total", "", cell(total, style, places), ""])
+    let heads: Vec<str> = ["year", "opening", "charge", "closing"]
+    table_text(heads, cells)
+}
+
+/// The workings as text.
+pub fn Schedule.steps_text(s: Schedule, style: Style) -> str { steps_text(s.title, s.steps, style) }

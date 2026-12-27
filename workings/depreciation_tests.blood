@@ -1,0 +1,68 @@
+namespace workings
+
+priv fn charges(s: Schedule) -> str {
+    let out: str = ""
+    for r in s.rows {
+        if r.year > 1 { out.push(" ") }
+        out.push(r.charge.to_str())
+    }
+    out
+}
+
+test "equal parts" {
+    let full: FirstYear = full_year()
+    let ten: Schedule = straight_line(d("30000")?, d("7500")?, 10, full, paise())?
+    assert ten.rows.len() == 10 && ten.rows[4].charge.to_str() == "2250.00"
+    let computer: Schedule = straight_line(d("90000")?, d("4500")?, 3, FirstYear { days: 182, year_days: 365 }, paise())?
+    assert charges(computer) == "14210.96 28500.00 28500.00 14289.04"
+    let plant: Schedule = straight_line(d("1200000")?, d("60000")?, 15, FirstYear { days: 265, year_days: 365 }, paise())?
+    assert plant.rows[0].charge.to_str() == "55178.08" && plant.rows.len() == 16
+    // Thirds do not come out even, so the last year takes one paisa more or less.
+    assert charges(straight_line(d("100")?, d("0")?, 3, full, paise())?) == "33.33 33.33 33.34"
+}
+
+test "every schedule ends at the residual value" (seed: u64) {
+    for k in 0u64..20 {
+        let n: u64 = seed * 20 + k + 1
+        let cost: decimal.Decimal = decimal.Decimal.from_u64_scale(n * n * 12_345 + 99_999, 2)?
+        let residual: decimal.Decimal = round_to(div(cost, int(20))?, paise())?
+        let life: u32 = (1 + n % 30).to_u32()
+        let first: FirstYear = FirstYear { days: (1 + (n * 37) % 365).to_u32(), year_days: 365 }
+        let percent: decimal.Decimal = rate_from_life(cost, residual, life)?.value
+        for s in [straight_line(cost, residual, life, first, paise())?, written_down(cost, residual, percent, life, first, paise())?] {
+            let total: decimal.Decimal = int(0)
+            let value: decimal.Decimal = cost
+            for r in s.rows {
+                assert same(r.opening, value) && !r.charge.is_negative()
+                total = add(total, r.charge)?
+                value = r.closing
+            }
+            assert same(value, residual)
+            assert same(total, sub(cost, residual)?)
+        }
+    }
+}
+
+test "a schedule that is rounded too coarsely says so" {
+    assert straight_line(int(10), int(0), 20, full_year(), whole())?.steps_text(.Plain).contains("more places would help")
+    assert !straight_line(int(30000), int(7500), 10, full_year(), paise())?.steps_text(.Plain).contains("more places would help")
+    let quick: str = written_down(int(90000), int(4500), int(90), 5, full_year(), paise())?.steps_text(.Plain)
+    assert quick.lines()[5].contains("this year leads to the residual value") && !quick.lines()[7].contains("this year")
+    // The rate of rate_from_life, typed as it is printed, gives the printed charge.
+    assert written_down(d("4032675")?, d("252042")?, d("50.000009299041074")?, 4, full_year(), paise())?.steps[0].formula == "4032675 x 50.000009299041074 / 100"
+    assert rate_from_life(d("700000000000")?, int(1), 10)?.steps[1].formula == "0.0000000000014285714285714^(1/10)"
+}
+
+test "the rate that belongs to a life" {
+    let cases: Vec<(u32, str)> = [(3, "63.1596850136"), (5, "45.0719728347"), (6, "39.3037768997"), (8, "31.2343978066"), (10, "25.8865550893"), (15, "18.1036272522"), (30, "9.5033852855"), (60, "4.8702913310")]
+    for c in cases { assert is_about(rate_from_life(d("100")?, d("5")?, c.0)?.value, c.1)? }
+    assert (try rate_from_life(d("100")?, d("0")?, 5)) is .Err(_)
+}
+
+test "written down value" {
+    let full: FirstYear = full_year()
+    assert charges(written_down(d("90000")?, d("4500")?, d("63.16")?, 3, full, paise())?) == "56844.00 20941.33 7714.67"
+    let exact: decimal.Decimal = rate_from_life(d("90000")?, d("4500")?, 3)?.value
+    assert charges(written_down(d("90000")?, d("4500")?, exact, 3, full, paise())?) == "56843.72 20941.40 7714.88"
+    assert (try written_down(d("90000")?, d("4500")?, d("100")?, 3, full, paise())) is .Err(_)
+}
