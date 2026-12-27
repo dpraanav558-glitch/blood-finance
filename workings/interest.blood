@@ -1,0 +1,95 @@
+/// Simple and compound interest, and yearly rates that can be compared.
+namespace workings
+
+/// Simple interest between two dates.
+///
+/// The amount is multiplied first and divided last, so the result is rounded once.
+pub fn simple_interest(
+    amount: decimal.Decimal,
+    percent: decimal.Decimal,
+    from: std.time.Date,
+    to: std.time.Date,
+    rule: DayRule,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    let c: Counted = days(from, to, rule)?
+    let w: Worked = start("Simple interest on ${plain(amount)} at ${plain(percent)}% a year, ${rule.words()}")
+    put_days(mut w, from, to, c, rule)
+    let top: decimal.Decimal = mul(mul(amount, percent)?, int(c.top))?
+    let bottom: decimal.Decimal = mul(int(100), int(c.bottom))?
+    let exact: decimal.Decimal = div(top, bottom)?
+    let formula: str = "${plain(amount)} x ${plain(percent)} / 100 x ${c.fraction()}"
+    if c.bottom == 365 * 366 { formula = "${plain(amount)} x ${plain(percent)} / 100 x (${c.fraction()})" }
+    let rounded: decimal.Decimal = div_to(top, bottom, round)?
+    put(mut w, "interest", formula, exact, show(exact, telling_places(exact, rounded, round)))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+/// What an amount grows to when interest is added `times_a_year`, after `periods` of these periods.
+pub fn compound_interest(
+    amount: decimal.Decimal,
+    percent: decimal.Decimal,
+    times_a_year: u32,
+    periods: u32,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    if times_a_year == 0 { fail Trouble.Input("interest has to be added at least once a year") }
+    let w: Worked = start("${plain(amount)} at ${plain(percent)}% a year, interest added ${times_of(times_a_year)}, ${count_of(periods.to_u64(), "period")}")
+    let rate: decimal.Decimal = div(percent, int(100 * times_a_year.to_i64()))?
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let base: decimal.Decimal = add(one, rate)?
+    if !base.is_positive() { fail Trouble.Input("a rate must be above -100% a period") }
+    let growth: decimal.Decimal = raised(base, periods)?
+    let exact: decimal.Decimal = tidy(mul(amount, growth)?)
+    let rounded: decimal.Decimal = settle(exact, round)?
+    // Print so many digits that a reader who uses them gets the same line and the same money.
+    let shown: u8 = telling_places(exact, rounded, round)
+    let places: u8 = 10
+    while places < 28 {
+        let again: decimal.Decimal = mul(amount, cut(growth, places))?
+        if same(settle(again, round)?, rounded) && same(cut(again, shown), cut(exact, shown)) { break }
+        places += 2
+    }
+    put(mut w, "rate per period", "${plain(percent)} / ${100 * times_a_year.to_i64()}", rate, never_0(rate, 10))
+    put(mut w, "growth", "(1 + ${rate_text(percent, 100 * times_a_year.to_i64(), rate)})^$periods", growth, show(growth, places))
+    put(mut w, "amount", "${plain(amount)} x ${show(growth, places)}", exact, show(exact, shown))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+/// A rate per period as it stands in a formula: `0.0075` when that is all of it, and `8.5/1200` when the decimals do
+/// not end. So nobody has to type a number that was cut.
+priv fn rate_text(percent: decimal.Decimal, by: i64, rate: decimal.Decimal) -> str {
+    if same(cut(rate, 10), rate) { plain(rate) } else { "${plain(percent)}/$by" }
+}
+
+/// The yearly rate that a nominal rate really is, when interest is added `times_a_year`.
+pub fn effective(percent: decimal.Decimal, times_a_year: u32) -> Worked fails { Trouble } {
+    if times_a_year == 0 { fail Trouble.Input("interest has to be added at least once a year") }
+    let w: Worked = start("Effective rate of ${plain(percent)}% a year, interest added ${times_of(times_a_year)}")
+    let rate: decimal.Decimal = div(percent, int(100 * times_a_year.to_i64()))?
+    let base: decimal.Decimal = add(decimal.Decimal.ONE, rate)?
+    if !base.is_positive() { fail Trouble.Input("a rate must be above -100% a period") }
+    let growth: decimal.Decimal = raised(base, times_a_year)?
+    put(mut w, "rate per period", "${plain(percent)} / ${100 * times_a_year.to_i64()}", rate, never_0(rate, 10))
+    put(mut w, "growth in a year", "(1 + ${rate_text(percent, 100 * times_a_year.to_i64(), rate)})^$times_a_year", growth, show(growth, 12))
+    let result: decimal.Decimal = as_percent(growth)?
+    put(mut w, "effective rate", "(${show(growth, 12)} - 1) x 100", result, "${show(result, 10)}%")
+    w
+}
+
+/// The nominal yearly rate that gives this effective rate, when interest is added `times_a_year`.
+pub fn nominal(percent: decimal.Decimal, times_a_year: u32) -> Worked fails { Trouble } {
+    if times_a_year == 0 { fail Trouble.Input("interest has to be added at least once a year") }
+    let w: Worked = start("Nominal rate for ${plain(percent)}% effective, interest added ${times_of(times_a_year)}")
+    let growth: decimal.Decimal = as_growth(percent)?
+    let base: decimal.Decimal = root(growth, times_a_year)?
+    // The rate per period is multiplied again, so it needs a digit more for every digit of `times_a_year`.
+    let places: u8 = ("$times_a_year".len() + 14).to_u8()
+    put(mut w, "growth in a year", "1 + ${plain(percent)} / 100", growth, plain(growth))
+    put(mut w, "growth per period", "${plain(growth)}^(1/$times_a_year)", base, show(base, places))
+    let result: decimal.Decimal = cut(mul(sub(base, decimal.Decimal.ONE)?, int(100 * times_a_year.to_i64()))?, 14).normalize()
+    put(mut w, "nominal rate", "(${show(base, places)} - 1) x 100 x $times_a_year", result, "${show(result, 10)}%")
+    w
+}

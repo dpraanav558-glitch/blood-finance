@@ -1,0 +1,51 @@
+namespace workings
+
+test "simple interest" {
+    let w: Worked = simple_interest(d("1,00,000")?, d("8")?, day("2025-01-15")?, day("2025-07-15")?, .Actual365, paise())?
+    assert w.value.to_str() == "3967.12"
+    assert is_about(w.steps[1].value, "3967.1232876712")?
+    assert is_about(simple_interest(d("100000")?, d("8")?, day("2025-01-15")?, day("2025-07-15")?, .Actual360, unrounded())?.value, "4022.2222222222")?
+    assert is_about(simple_interest(d("250000")?, d("7.25")?, day("2024-01-01")?, day("2025-01-01")?, .Actual365, unrounded())?.value, "18174.6575342466")?
+    assert is_about(simple_interest(d("250000")?, d("7.25")?, day("2024-01-01")?, day("2025-01-01")?, .ActualActual, unrounded())?.value, "18125.0000000000")?
+}
+
+test "compound interest" {
+    let cases: Vec<(str, str, u32, u32, str)> = [
+        ("100000", "8", 1, 5, "146932.8076800000"),
+        ("100000", "8", 4, 20, "148594.7395978354"),
+        ("100000", "8", 12, 60, "148984.5708301611"),
+        ("500000", "7.25", 4, 12, "620273.4957261133"),
+        ("500000", "0", 4, 12, "500000"),
+        ("500000", "7.25", 4, 0, "500000"),
+    ]
+    for c in cases { assert is_about(compound_interest(d(c.0)?, d(c.1)?, c.2, c.3, unrounded())?.value, c.4)? }
+    assert (try compound_interest(d("1")?, d("8")?, 0, 5, paise())) is .Err(_)
+}
+
+test "every place that is asked for is printed, and every digit of the input" {
+    let w: Worked = simple_interest(d("0.12345678")?, d("9")?, day("2025-01-01")?, day("2025-04-01")?, .Actual365, Rounded { places: 8, how: .HalfAwayFromZero })?
+    assert w.steps[2].shown == "0.00273973" && w.title.contains("0.12345678") && w.steps[1].formula.contains("0.12345678")
+    assert emi(d("10000")?, d("9")?, 12, Rounded { places: 8, how: .HalfAwayFromZero })?.steps[3].shown == "874.5147677"
+    let back: Worked = simple_interest(d("-100000")?, d("8")?, day("2025-01-15")?, day("2025-07-15")?, .Actual365, whole_up())?
+    assert back.value.to_str() == "-3968" && back.steps[2].formula == "to whole numbers, always away from 0"
+}
+
+test "the line before the rounding never contradicts it" {
+    let w: Worked = simple_interest(d("1778595.37")?, d("4.25")?, day("2021-02-14")?, day("2021-09-19")?, .Actual360, Rounded { places: 2, how: .HalfEven })?
+    assert w.steps[1].shown == "45564.1549995" && w.value.to_str() == "45564.15"
+}
+
+test "interest that is added every second" {
+    assert is_about(nominal(d("5")?, 31_536_000)?.value, "4.8790164207")?
+    assert is_about(nominal(d("10")?, 525_600)?.value, "9.5310188446")?
+    assert is_about(nominal(d("7")?, 8_760)?.value, "6.76589097583182")?
+}
+
+test "effective and nominal rates" {
+    let effective_cases: Vec<(str, u32, str)> = [("5.25", 4, "5.35426673707581"), ("12", 12, "12.6825030131970"), ("8", 4, "8.243216"), ("10", 365, "10.5155781616264"), ("0", 12, "0")]
+    for c in effective_cases { assert is_about(effective(d(c.0)?, c.1)?.value, c.2)? }
+    let nominal_cases: Vec<(str, u32, str)> = [("5.3543", 4, "5.25003198683559"), ("10.25", 2, "10"), ("10", 12, "9.5689685146845"), ("8", 4, "7.7706187633094")]
+    for c in nominal_cases { assert is_about(nominal(d(c.0)?, c.1)?.value, c.2)? }
+    assert nominal(d("10.25")?, 2)?.value.to_str() == "10"
+    assert (try nominal(d("-100")?, 2)) is .Err(_)
+}
