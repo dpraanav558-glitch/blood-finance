@@ -24,8 +24,12 @@ Everything in detail. For a first look, start with the [README](../README.md).
 | **Worth** | `cost_of_capital`, `dcf`, `sensitivity`, `peers`, `break_even` and more, see [what is it worth](worth.md) |
 | **Saving** | `savings_plan`, `rising_savings`, `savings_needed`, `how_long`, `real_return` and more, see [saving and inflation](saving.md) |
 | **Risk** | `sharpe`, `volatility`, `market_risk`, `drawdown`, `portfolio`, `rebalance` and more, see [risk and portfolios](risk.md) |
+| **Startups** | `cap_table`, `funding_round`, `exit_payout`, `runway`, `lifetime_value` and more, see [startups](startups.md) |
+| **Options** | `option_price`, `option_risks`, `implied_volatility`, `option_tree`, `parity` and more, see [options](options.md) |
+| **India** | `gst_bill`, `epf_month`, `ppf_plan`, see [GST and provident funds](india.md); `income_tax`, `both_regimes`, `land_tax`, see [income tax](income-tax.md) |
+| **Company reports** | `check_report`, `check_report_own`, see [company reports](reports.md) |
 | **Loans with dates, bonds, leases** | see [loans and bonds](loans-and-bonds.md) |
-| **Numbers** | `number` reads `10,00,000` and `1,000,000`; `grouped` writes them; `power`, `root` |
+| **Numbers** | `number` reads `10,00,000` and `1,000,000`; `grouped` writes them; `power`, `root`, `exp`, `ln`, and `normal` for the normal distribution |
 
 - **Text:** `.text(.Indian)`, `.text(.Western)` or `.text(.Plain)`. Tables also need the number of decimals: `plan.text(.Indian, 2, 0)` and `schedule.text(.Indian, 2)`. `schedule.steps_text(.Indian)` shows how a schedule was worked out.
 - **Data:** `.json()` for every result with steps, with amounts and rates as strings, and `plan.csv()` for a spreadsheet.
@@ -55,11 +59,12 @@ Everything in detail. For a first look, start with the [README](../README.md).
 | `CORREL`, `SLOPE` | `correlation`, and the beta of `market_risk` |
 | `EFFECT`, `NOMINAL` | `effective`, `nominal` |
 | `SLN` | `straight_line` |
+| `EXP`, `LN`, `NORM.S.DIST` | `exp`, `ln`, `normal`, right to about 26 digits |
 | `YEARFRAC` 0, 2, 3, 4 | `year_fraction` with `.Us30`, `.Actual360`, `.Actual365`, `.Euro30`. Excel differs from the written rule at the end of February |
 
 ## How it was checked
 
-- **Published examples:** the Reserve Bank's two loan tables (all 24 rows of one, and three rows of the other), Microsoft's help pages, LibreOffice's test file, ISDA's date pairs, ACCA's payback examples, and for saving and risk the OpenStax textbooks, a fund house's page about SIPs and a paper by CME Group. All of them are listed in [`published.csv`](../proof/published.csv) with their addresses.
+- **Published examples:** the Reserve Bank's two loan tables (all 24 rows of one, and three rows of the other), Microsoft's help pages, LibreOffice's test file, ISDA's date pairs, ACCA's payback examples, and for saving and risk the OpenStax textbooks, a fund house's page about SIPs and a paper by CME Group; for startups, options and India examples by Y Combinator and Carta, the tests of QuantLib, and the pages of the income tax department. All of them are listed in [`published.csv`](../proof/published.csv) with their addresses.
 - **A second calculation:** 9,000 random cases are worked out again in [another language](../check/compare.mjs), with 60 decimals: payments, plans, rates, growth, present values, straight-line depreciation and sums. For 2,500 lists of amounts the number of rates is counted with Sturm's theorem on whole numbers. No case differs. In 7 cases the library says that it is not certain. This runs with every change.
 - **Attacks:** before the first release, testers sent more than 700,000 requests to find wrong numbers, false steps and crashes. What they found is repaired, and most of it has a test now.
 - **All proofs in one place:** [`proof`](../proof/README.md) says for every claim how it is proven, and how you can repeat it.
@@ -89,7 +94,7 @@ The same jobs in four languages, on one GitHub machine (27 December 2026, best o
 
 ## In the browser
 
-`demo` builds a part of the library into about 260 KB of WebAssembly (about 100 KB on the way to the browser), and [`demo/finance.js`](../demo/finance.js) loads it. [The page to try it](https://blood-finance.pranavdhabale.workers.dev) is made from that, and an address such as [`/#save`](https://blood-finance.pranavdhabale.workers.dev/#save) leads straight to one question.
+`demo` builds a part of the library into about 570 KB of WebAssembly (about 220 KB on the way to the browser), and [`demo/finance.js`](../demo/finance.js) loads it. [The page to try it](https://blood-finance.pranavdhabale.workers.dev) is made from that, and an address such as [`/#save`](https://blood-finance.pranavdhabale.workers.dev/#save) leads straight to one question.
 
 ```sh
 blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o finance.wasm

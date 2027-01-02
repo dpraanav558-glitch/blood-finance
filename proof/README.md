@@ -6,7 +6,7 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 
 | Claim | Proof | Last result |
 |---|---|---|
-| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | @COUNT@ numbers, @COUNT@ of them from documents, 0 wrong |
+| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | 1,075 numbers, 546 of them from documents, 0 wrong |
 | Each printed step gives what stands behind it | [`steps.mjs`](steps.mjs) types the printed formulas into a calculator of its own, with the printed digits only | 10,999 results with 45,487 lines, 0 wrong; 1,330,890 more results with 121 other sets, 0 wrong |
 | The list of rates of return is right and complete, or the answer is "not certain" | [`rates.mjs`](rates.mjs) counts the rates with Sturm's theorem on whole numbers | 4,252 lists of amounts, 0 wrong; 548 more, most of them absurd on purpose, were "not certain". 1,371,151 more with 322 other sets, 0 wrong |
 | Payments are rounded right, plans end at 0, an early payment never costs more | [`loans.mjs`](loans.mjs) works with exact fractions and whole paise | 9,394 loans and plans, 0 wrong |
@@ -20,15 +20,13 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 2,029,482 more with 441 other sets, 0 wrong |
 | Savings plans, goals, inflation and taking money out are right | [`saving.mjs`](saving.mjs) works with fractions, and walks period by period where time is asked for | 3,798 cases, 0 wrong; 760,787 more with 200 other sets, 0 wrong |
 | Volatility, Sharpe, beta, drawdown, portfolios and rebalancing are right | [`risk.mjs`](risk.mjs) works with exact fractions, and takes only the roots with 80 decimals | 4,692 cases, 0 wrong; 939,084 more with 200 other sets, 0 wrong |
-| Cap tables, rounds with SAFEs and notes, dilution, the money of a sale, runway and the measures of customers are right | [`startups.mjs`](startups.mjs) works with exact fractions, and finds the shares of a round and what a share gets in a sale in its own way | @COUNT@ cases, 0 wrong |
-| e^x, ln, the normal distribution, prices of options, their risks, implied volatility, parity and trees are right | [`options.mjs`](options.mjs) works with whole numbers of 60 decimals, checked against known digits | @COUNT@ cases, 0 wrong |
-| GST, provident funds and the Public Provident Fund of India are right | [`india.mjs`](india.mjs) works with exact fractions, month by month | @COUNT@ |
-| Income tax of India for 2026-27 in both regimes, slabs and gains are right | [`tax.mjs`](tax.mjs) works with exact fractions, and starts from the Finance Act 2026 | @COUNT@ |
-| Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
-
-| A company report in XBRL is read as XBRL 2.1 says, and every sum is judged as Calculations 1.1 does with rounding to the nearest | [`report.mjs`](report.mjs) writes random reports, and knows the right answer before it writes them | @COUNT@ cases, @COUNT@ wrong |
-| On real filings the same sums do not add up as in Arelle, the processor that regulators use | [`../check/reports.py`](../check/reports.py), run every day with the real taxonomies | @COUNT@ filings, @COUNT@ sums, @COUNT@ differences |
-| Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | @COUNT@ requests, 0 crashes |
+| Cap tables, rounds with SAFEs and notes, dilution, the money of a sale, runway and the measures of customers are right | [`startups.mjs`](startups.mjs) works with exact fractions, and finds the shares of a round and what a share gets in a sale in its own way | 5,246 cases, 0 wrong |
+| e^x, ln, the normal distribution, prices of options, their risks, implied volatility, parity and trees are right | [`options.mjs`](options.mjs) works with whole numbers of 60 decimals, checked against known digits | 3,912 cases, 0 wrong |
+| GST, provident funds and the Public Provident Fund of India are right | [`india.mjs`](india.mjs) works with exact fractions, month by month | 3,012 cases, 0 wrong |
+| Income tax of India for 2026-27 in both regimes, slabs and gains are right | [`tax.mjs`](tax.mjs) works with exact fractions, and starts from the Finance Act 2026 | 4,630 cases, 0 wrong |
+| A company report in XBRL is read as XBRL 2.1 says, and every sum is judged as Calculations 1.1 does with rounding to the nearest | [`report.mjs`](report.mjs) writes random reports, and knows the right answer before it writes them | 2,744 cases, 0 wrong |
+| On real filings the same sums do not add up as in Arelle, an open XBRL processor that regulators use too | [`../check/reports.py`](../check/reports.py), run every day with the real taxonomies | 52 filings, 7,148 sums, 0 differences |
+| Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,221 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
 
@@ -106,7 +104,9 @@ Both scripts also type every printed formula into [`calculator.mjs`](calculator.
 
 **Options** ([`options.mjs`](options.mjs)). e^x, ln and the normal distribution are series with 100 decimals in [`calculator.mjs`](calculator.mjs). They are compared with known digits first, and the tails of the normal distribution also with a continued fraction. The risks of an option are compared with the slopes of the price. The volatility is found by halving, and a tree is worked out node by node. Then calls, puts and parity have to fit, the volatility of a price has to come back, and a tree of 500 steps has to come near the formula. The calculator now also reads `ln(...)`, `e^(...)` and `N(...)`.
 
-Both scripts were written from the specification alone, by somebody who had not seen the library.
+**QuantLib.** 20,000 random options were also priced with [QuantLib](https://www.quantlib.org): price, delta, gamma, vega, theta and rho. The largest difference is 4 parts in 10,000,000,000,000 of the share price, which is what its numbers of 16 digits leave.
+
+**What they found.** Both scripts were written from the specification alone, by somebody who had not seen the library. No amount was wrong. In a sale that ends exactly on a border, where an investor gets the same in two ways, the amount was right and its reason was named wrongly: a class exactly at its cap was called "both". And a price of an option with 15 decimals was rounded twice, so its last decimal could be one off, or the price was refused. All of it is repaired.
 
 ## How the proofs of version 0.7 work
 
@@ -120,6 +120,8 @@ More income must not leave less after tax, apart from the cess and the rounding.
 - The surcharge of 25% looks at the income without gains and dividends, but marginal relief looks at the total. With 10,00,000 of gains beside them, 10 rupees more salary above 2,00,00,000 cost more than 5 lakh.
 
 Both scripts were written from the specification and the official pages alone, by somebody who had not seen the library. Later the lines of the working that the library shows beyond the specification were added, each with a value that the script works out itself.
+
+**What they found.** Every tax agreed to the rupee. Two lines on the way, the surcharge and the cost of land with its index, were cut after 6 decimals, so later decimals were not right. They are kept whole now. One fault was in the script and not in the library: it did not take 28% as a rate of GST, and 28% was the law for tobacco until 1 February 2026.
 
 **Which rule was seen on which official page** (2 January 2027):
 
@@ -156,6 +158,8 @@ pip install arelle-release==2.49.0
 python check/reports.py FOLDER...            # stand-in taxonomies
 python check/reports.py --real FOLDER...     # the real ones, from the network
 ```
+
+**What they found.** On the real filings no verdict differs from Arelle. In the random reports everything that differed was a rule of the script that was too strict, such as the order of two sums for the same time. One thing comes from the XML reader of Blood: a broken sign such as `&#x;` is not refused, but left as it is written. In a number it makes the number unreadable, and then the sum is not judged.
 
 **Where the library and Arelle may differ.** These files do not occur among the filings:
 
