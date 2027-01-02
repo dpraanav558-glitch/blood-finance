@@ -252,8 +252,8 @@ All pages were looked up on 2 January 2027.
 | Rounding of income and tax | to the nearest 10 (section 516) | [department's examples](https://www.incometaxindia.gov.in/documents/d/guest/faqs-on-computation-of-tax) |
 | Standard deduction | 75,000 new, 50,000 old, not more than the salary (section 19) | [section 19](https://www.incometaxindia.gov.in/w/section-19-206) |
 | Short-term gains on shares and equity funds | 20% (section 196) | [section 196](https://www.incometaxindia.gov.in/w/section-196-78), [department's table](https://wm.incometaxindia.gov.in/w/determination-of-tax-in-certain-special-cases) |
-| Long-term gains on shares and equity funds | 12.5% above 1,25,000 (section 198) | [section 198](https://wm.incometaxindia.gov.in/w/section-198-78), [full text](https://indiankanoon.org/doc/76321359/) |
-| Rebate and those gains | no rebate against their tax (section 198(7)) | [section 198](https://wm.incometaxindia.gov.in/w/section-198-78), [full text](https://indiankanoon.org/doc/76321359/) |
+| Long-term gains on shares and equity funds | 12.5% above 1,25,000 (section 198) | [section 198](https://www.incometaxindia.gov.in/w/section-198-78) |
+| Rebate and those gains | no rebate against their tax (section 198(7)) | [section 198](https://www.incometaxindia.gov.in/w/section-198-78) |
 | Other long-term gains | 12.5% (section 197) | [department's page](https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1), [full text](https://indiankanoon.org/doc/187337791/) |
 | Land and houses bought before 23 July 2024 | the lower of 12.5% without the index and 20% with it (section 197) | [department's page](https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1), [full text](https://indiankanoon.org/doc/187337791/) |
 | Shares bought before 1 February 2018 | the cost rule above | [long-term gains page, Act of 1961](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1) |

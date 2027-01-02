@@ -147,12 +147,15 @@ function causes(parts, total, difference, weighted) {
 const OWN = "own sums";
 /** Everything that the check of a report has to say about these contexts, units, numbers and arcs. */
 export function judge(model) {
-  const contexts = new Map(model.contexts.map((c, at) => [c.id, { ...c, at }]));
+  // Equal contexts count as one, and it stands where the first of them stands.
+  const firstAt = new Map();
+  model.contexts.forEach((c, at) => { if (!firstAt.has(c.key)) firstAt.set(c.key, at); });
+  const contexts = new Map(model.contexts.map((c) => [c.id, { ...c, at: firstAt.get(c.key) }]));
   const units = new Map(model.units.map((u) => [u.id, u]));
   const notes = { tuple: 0, badRef: 0, twoArcs: 0, badArc: 0, unknownName: 0 };
   const numbers = new Map(); // concept, context, unit -> its facts
   let upper = 0, lower = 0;
-  model.facts.forEach((fact, at) => {
+  model.facts.forEach((fact) => {
     if (fact.inTuple) { notes.tuple += 1; return; }
     const context = contexts.get(fact.context), unit = units.get(fact.unit);
     if (!fact.nil) upper += 1;
@@ -161,7 +164,7 @@ export function judge(model) {
     const bind = `${context.key}\u0001${unit.key}`;
     if (!numbers.has(fact.concept)) numbers.set(fact.concept, new Map());
     const of = numbers.get(fact.concept);
-    if (!of.has(bind)) of.set(bind, { facts: [], context, ofUnit: unit, first: at });
+    if (!of.has(bind)) of.set(bind, { facts: [], context, ofUnit: unit });
     const entry = of.get(bind);
     entry.facts.push(fact);
     if (context.at < entry.context.at) entry.context = context;
@@ -207,7 +210,7 @@ export function judge(model) {
       if (!present.length) continue;
       const { context, ofUnit: unit } = stated, name = role === OWN ? OWN : roleWords(role);
       const about = { role: name, when: context.when, members: context.members, currency: unit.currency, group: groupAt,
-        byContext: context.at, byFact: stated.first, key: `${role}\u0001${total}\u0001${bind}` };
+        byContext: context.at, key: `${role}\u0001${total}\u0001${bind}` };
       const faulty = [{ concept: total, entry: stated }, ...present].filter((x) => x.entry.faults);
       if (faulty.length) {
         skipped.push({ ...about, total: { concept: total, name: plainName(total) },
@@ -285,7 +288,7 @@ const membersFault = (found, right) => {
 };
 const currencyFault = (found, right) => {
   if (!right.includes(" * ")) return versus("currency", found, right);
-  const words = (text) => (String(text).match(/[A-Za-z]+|\//g) ?? []).sort().join(" ");
+  const words = (text) => (String(text).match(/[A-Za-z]+|\//g) ?? []).filter((word) => word !== "x").sort().join(" ");
   return versus("currency", words(found), words(right));
 };
 const LIST = (items) => items.map((x) => x).sort().join("|");
@@ -327,6 +330,7 @@ function sumFault(found, right) {
 
 const numbersIn = (line) => (line.replace(/(\d),(?=\d)/g, "$1").match(/-?\d+(\.\d+)?/g) ?? []).map(dec);
 /** Is there a line that begins with these words and gives this result? */
+const linesOf = (text) => text.replace(/\n\s+= /g, " = ").split("\n"); // a long formula has its result on the next line
 const hasLine = (lines, starts, right) => lines.some((line) => {
   const found = new RegExp(`^\\s*${starts}\\b.*= (-?[\\d.]+)\\s*$`).exec(line);
   return found && right.some((x) => eq(dec(found[1]), x));
@@ -344,7 +348,7 @@ function textFault(reply, right) {
   if (!text.startsWith(words)) return "the text does not begin with the words";
   const blocks = text.split(/does not add up: the difference is /).slice(1);
   if (blocks.length !== wrong.length) return `the text shows ${blocks.length} sums that do not add up, right ${wrong.length}`;
-  const lines = text.split("\n");
+  const lines = linesOf(text);
   // In a very long text only the first and the last sums are looked up.
   const shown = json.sums.filter((s) => s.verdict === "does not add up");
   for (const sum of shown.length > 60 ? [...shown.slice(0, 30), ...shown.slice(-30)] : shown) {
@@ -377,7 +381,7 @@ export function replyFault(reply, right) {
     || versus("number of sums", json.sums.length, right.sums.length);
   if (counts) return counts;
   // Each sum of the reply against one of the truth, and the order of the links.
-  const left = new Set(right.sums), order = [];
+  const left = new Set([...right.sums].sort((a, b) => a.group - b.group || a.byContext - b.byContext)), order = [];
   for (const found of json.sums) {
     let best = "", hit = null;
     for (const sum of left) {
@@ -390,20 +394,28 @@ export function replyFault(reply, right) {
     left.delete(hit);
     order.push(hit);
   }
-  const ordered = (key) => order.every((s, i) => !i || order[i - 1].group < s.group || (order[i - 1].group === s.group && order[i - 1][key] <= s[key]));
-  if (!ordered("byContext") && !ordered("byFact")) return "the sums are not in the order of the links and of the contexts";
+  const ordered = order.every((s, i) => !i || order[i - 1].group < s.group || (order[i - 1].group === s.group && order[i - 1].byContext <= s.byContext));
+  if (!ordered) return "the sums are not in the order of the links and of the contexts";
   // The sums that could not be judged, with their reasons.
   if (json.skipped.length !== right.skipped.length) return versus("number of skipped", json.skipped.length, right.skipped.length);
-  const skips = new Set(right.skipped);
+  // Which skipped sum is which? Two of them can have the same total and time, and the reply names one reason only. So the
+  // pairs are matched: when the one that fits is taken, its partner looks for another.
+  const fits = (found, s) => s.role === found.role && (found.total === s.total.concept || found.total === s.total.name)
+    && (s.when === null ? found.when === "forever" : s.when === found.when)
+    && s.reasons.some((r) => (r.phrase === null ? found.why.length > 10
+      : found.why.includes(r.phrase) && (found.why.includes(r.name) || found.why.includes(r.concept))));
+  const partner = new Map();
+  const place = (found, tried) => right.skipped.some((s) => {
+    if (tried.has(s) || !fits(found, s)) return false;
+    tried.add(s);
+    if (partner.has(s) && !place(partner.get(s), tried)) return false;
+    partner.set(s, found);
+    return true;
+  });
   for (const found of json.skipped) {
     const field = keys("a skipped sum", found, "role total when why");
     if (field) return field;
-    const hit = [...skips].find((s) => s.role === found.role && (found.total === s.total.concept || found.total === s.total.name)
-      && (s.when === null || s.when === found.when)
-      && s.reasons.some((r) => (r.phrase === null ? found.why.length > 10
-        : found.why.includes(r.phrase) && (found.why.includes(r.name) || found.why.includes(r.concept)))));
-    if (!hit) return `skipped: ${JSON.stringify(found)}; right are e.g. ${JSON.stringify([...skips].slice(0, 2).map((s) => [s.total.concept, s.when, s.reasons]))}`;
-    skips.delete(hit);
+    if (!place(found, new Set())) return `skipped: ${JSON.stringify(found)}; right are e.g. ${JSON.stringify(right.skipped.slice(0, 2).map((s) => [s.total.concept, s.when, s.reasons]))}`;
   }
   // Notes: one for tuples, one with the number of lost references, one for arcs; none without a reason.
   const { tuple, badRef, twoArcs, badArc, unknownName } = right.notes, notes = json.notes;
@@ -417,7 +429,7 @@ export function replyFault(reply, right) {
 
 /** What is wrong with the working of one sum, or "". */
 export function workingFault(reply, sum) {
-  const text = reply.text, lines = text?.split("\n") ?? [];
+  const text = reply.text, lines = linesOf(text ?? "");
   if (typeof text !== "string") return "no text";
   for (const part of sum.parts) {
     const fits = lines.some((line) => {
@@ -871,7 +883,8 @@ function broken(report, links) {
   if (kind === "cut") return not(r.slice(0, 20 + below(end - 20)), l, placed);
   if (kind === "unclosed") return not(r.slice(0, end), l, placed);
   if (kind === "crossed") return not(`${r.slice(0, end)}<abc:a><abc:b></abc:a></abc:b>${r.slice(end)}`, l, placed);
-  if (kind === "bad entity") return not(`${r.slice(0, end)}<abc:a>${pick(["&nbsp;", "& ", "&#;", "&#x;", "&unknown;", "&amp "])}</abc:a>${r.slice(end)}`, l, placed);
+  // Text that no number needs: the reader may refuse it, or leave it as it is written. Then the answer stays the same.
+  if (kind === "bad entity") return { ...not(r, l, placed), same: [report, links], report: `${r.slice(0, end)}<abc:a>${pick(["&nbsp;", "& ", "&#;", "&#x;", "&unknown;", "&amp "])}</abc:a>${r.slice(end)}` };
   if (kind === "two attributes") return not(`${r.slice(0, end)}<abc:a b="1" b="2"/>${r.slice(end)}`, l, placed);
   if (kind === "stray <") return not(`${r.slice(0, end)}<abc:a>1 < 2</abc:a>${r.slice(end)}`, l, placed);
   if (kind === "two roots") return not(`${r}<a/>`, l, placed);
@@ -908,7 +921,7 @@ function main() {
     if (reply.trap) return;
     const json = reply.json;
     if (!json) {
-      reply.text = reply.text.replace(/(sum of the parts\b.*= -?[\d.]*)(\d)/, (_, a, d) => a + (Number(d) + 1) % 10);
+      reply.text = reply.text.replace(/(sum of the parts\b[^=]*= -?[\d.]*)(\d)/, (_, a, d) => a + (Number(d) + 1) % 10);
       return;
     }
     const sum = json.sums.length && any(json.sums);
@@ -934,7 +947,7 @@ function main() {
     if (now && !fault) missed += 1;
     if (!fault) return reply;
     wrong += 1;
-    if (wrong <= 5) console.log(`WRONG   ${JSON.stringify(asked.length > 6000 ? `${asked.slice(0, 6000)}...` : asked)}\n        ${fault.slice(0, 900)}`);
+    if (wrong <= (process.env.ALL ? 9999 : 5)) console.log(`WRONG   ${JSON.stringify(asked.length > 6000 ? `${asked.slice(0, 6000)}...` : asked)}\n        ${fault.slice(0, 900)}`);
     return reply;
   }
   const good = (right) => (reply) => (reply.error ? `refused: ${reply.error}` : replyFault(reply, right));
@@ -981,6 +994,7 @@ function main() {
     const bad = broken(writeReport(report, facts), writeLinks(arcs));
     seen.refused += 1;
     test(request("check_report", bad.report, bad.links), (reply) => {
+      if (bad.same && reply.json) return versus("answer", JSON.stringify(reply), JSON.stringify(call(request("check_report", ...bad.same))));
       const fault = refusalFault(reply, bad.says);
       return fault && `${bad.kind}: ${fault}`;
     });

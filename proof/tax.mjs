@@ -80,7 +80,8 @@ function near(text, right) {
 function printedAs(text, right, least = 2) {
   if (!isNumber(text)) return false;
   const places = Math.max(least, (plain(text).split(".")[1] ?? "").length);
-  const off = sub(F(plain(text)), right), noise = mul([abs(right[0]), right[1]], [1n, 10n ** 21n]);
+  // With 12 places the last one may be off by 1: the parts of a sum are printed with 12 places too.
+  const off = sub(F(plain(text)), right), noise = add(mul([abs(right[0]), right[1]], [1n, 10n ** 21n]), places > 11 ? [1n, 10n ** 12n] : [0n, 1n]);
   return cmp([abs(off[0]), off[1]], add([1n, 2n * 10n ** BigInt(places)], noise)) <= 0;
 }
 
