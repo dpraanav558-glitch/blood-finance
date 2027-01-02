@@ -1,0 +1,45 @@
+/// Money that comes in against debts that must be paid: exact matching, protection against moves of rates, gaps and shocks.
+namespace finance
+
+/// A bond that can be bought to pay debts.
+pub struct MatchBond {
+    pub name: str
+    /// For a face value of 100.
+    pub price: decimal.Decimal
+    pub coupon: decimal.Decimal
+    /// After how many periods it is paid back.
+    pub ends: u32
+}
+
+/// Money that comes in. Without an amount it is worked out.
+@derive(Copy)
+pub struct MatchAsset {
+    pub years: decimal.Decimal
+    pub amount: Option<decimal.Decimal>
+}
+
+/// What comes due or gets a new rate in a stretch of time.
+pub struct GapTime {
+    pub name: str
+    pub assets: decimal.Decimal
+    pub debts: decimal.Decimal
+}
+
+/// An asset or a debt with what a move of rates does to it.
+pub struct ShockLine {
+    pub name: str
+    pub asset: bool
+    pub amount: decimal.Decimal
+    pub duration: decimal.Decimal
+    /// After how many months it gets a new rate, or nothing when its rate stays.
+    pub reset_months: Option<decimal.Decimal>
+    pub convexity: decimal.Decimal
+}
+
+pub fn cash_matching(debts: [decimal.Decimal], bonds: [MatchBond], every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn immunise(assets: [MatchAsset], debts: [TimedAmount], percent: decimal.Decimal, compounding: Compounding) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn maturity_gap(times: [GapTime]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn rate_shock(lines: [ShockLine], points: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

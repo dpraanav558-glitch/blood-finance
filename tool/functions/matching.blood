@@ -1,0 +1,56 @@
+/// Matching money and debts: bonds that pay what is owed, and what a move of rates does.
+namespace tool
+
+fn matching_funs() -> Vec<Fun> {
+    [
+        fun("cash_matching", "Which bonds do I buy so that they pay exactly what I owe, year after year (cash matching)?",
+            "what the bonds cost together, rounded. It is worked out from the last debt back to the first one: in each period, what is owed less the coupons of the later bonds is paid by the bond that ends then, and its face value is that need / (1 + coupon / 100 / m), where m is how many periods a year has. Any face value can be bought. A bond whose end nobody needs is not bought. When the coupons of later bonds are more than what is owed, the rest is left over; it is shown, and not used for later debts. It is refused when a period needs money and no bond ends then. The table \"Bonds\" has the columns name, ends after, face value and cost, in the order of bonds, and a last row total. The table \"Periods\" has the columns period, owed, paid by bonds and left over. Only the cost of each bond is rounded, and the total is their sum",
+            [
+                list_in("debts", "what must be paid at the end of each period, in order, 0 or more; from 1 to 200, and the last one above 0"),
+                rows_in("bonds", "the bonds that can be bought; not two that end in the same period", [text_in("name", "what it is; each name once"), num("price", "its price now for a face value of 100, above 0"), pct("coupon", "its interest in percent a year, 0 or more"), count_in("ends", "after how many periods it is paid back, from 1 on")]),
+                pick("every", "how long a period is; the coupons are paid at the end of each", "month: 12 a year|quarter: 4 a year|half-year: 2 a year|year: one a year").or("year"), money_round(),
+            ],
+            "debts=50000 60000 70000|bonds=A=99=5=1;B=98=5.5=2;C=97=6=3", "0",
+            { a => try {
+                let bonds: Vec<finance.MatchBond> = []
+                for r in a.rows("bonds", "name price coupon ends")? { bonds.push(finance.MatchBond { name: r.str_of("name")?, price: r.num("price")?, coupon: r.pct("coupon")?, ends: r.count("ends")? }) }
+                stated(finance.cash_matching(a.numbers("debts")?, bonds, a.every("every")?, a.round("round")?)?, a)
+            } }),
+        fun("immunise", "Is my money protected when rates move (immunisation)?",
+            "what the assets are worth today, not rounded. Every amount is divided by (1 + percent / 100 / n)^(n x years), where n is how often interest is added in a year, or multiplied with e^(-percent / 100 x years) with continuous. When no asset has an amount, there must be exactly two of them, and then both amounts are worked out so that worth and duration fit those of the debts; an amount below 0 is refused. The table \"Sides\" has the rows assets and debts, with the columns side, worth today, duration (Macaulay's, in years) and convexity (the average of years x years, weighted with the worth). The table \"Assets\" has the columns years, amount and worth today. The table \"Tests\" has the columns test and answer (yes or no), with the rows: \"worth fits\", \"duration fits\" (worth x duration of both sides), both yes when they differ by less than a millionth of the debts' number; \"convexity is larger\" (that of the assets, by more than a millionth); \"Redington\" (all three: protected against small moves); \"full\" (protected against a move of any size that is the same for all years: worth and duration fit, all debts come on one day, and not all assets come on that day)",
+            [
+                rows_in("assets", "the money that comes in; 1200 at most", [num("years", "after how many years it comes, 0 or more and 100 at most"), num("amount", "how much it is, above 0; leave it out for both of two assets, and it is worked out").opt()]),
+                rows_in("debts", "what must be paid; 1200 at most", [num("years", "after how many years, 0 or more and 100 at most"), num("amount", "how much it is, above 0")]),
+                pct("percent", "the rate in percent a year, the same for all years"), compounding_in(),
+            ],
+            "assets=2;8|debts=5=1000000|percent=7", "0",
+            { a => try {
+                let assets: Vec<finance.MatchAsset> = []
+                for r in a.rows("assets", "years amount")? { assets.push(finance.MatchAsset { years: r.num("years")?, amount: r.maybe_num("amount")? }) }
+                stated(finance.immunise(assets, a.timed("debts")?, a.pct("percent")?, a.compounding()?)?, a)
+            } }),
+        fun("maturity_gap", "How much more money than debts gets a new rate or comes due in each stretch of time (gap)?",
+            "the gap of all stretches together: all assets less all debts. The table \"Gaps\" has the columns time, assets, debts, gap (assets - debts), gap so far (this gap and all before it), and ratio (assets / debts, empty when there are no debts), and a last row total, where gap so far is empty. The working has \"assets\", \"debts\", \"gap\", and \"lowest gap so far\" and \"highest gap so far\". These are sums only, and nothing is rounded",
+            [rows_in("times", "the stretches of time in order, from 1 to 200", [text_in("name", "the stretch, such as up to 3 months; each name once"), num("assets", "the assets that come due or get a new rate in it, 0 or more"), num("debts", "the debts that come due or get a new rate in it, 0 or more")])],
+            "times=up to 3 months=400=650;3 to 12 months=300=350;1 to 5 years=700=300;later=200=100", "200",
+            { a => try {
+                let times: Vec<finance.GapTime> = []
+                for r in a.rows("times", "name assets debts")? { times.push(finance.GapTime { name: r.str_of("name")?, assets: r.num("assets")?, debts: r.num("debts")? }) }
+                stated(finance.maturity_gap(times)?, a)
+            } }),
+        fun("rate_shock", "What does a sudden move of rates do to my yearly income and to what I own?",
+            "the change of what is owned (assets less debts), rounded. Each line changes its worth by -amount x duration x points / 100 + amount x convexity x points x points / 20000, and the income of the next 12 months by amount x points / 100 x (12 - reset_months) / 12 when it gets a new rate after reset_months, and by 0 when that is 12 or more or is left out. Debts count with the other sign. The table \"Lines\" has the columns name, kind, amount, change of income and change of worth, and a last row total, where the amount is assets less debts. Each cell is rounded, and the totals are their sums. The working has \"change of income\" and \"change of worth\", and when assets less debts is above 0 also \"change of worth in percent\" of it",
+            [
+                rows_in("lines", "the assets and debts, from 1 to 1000", [text_in("name", "what it is"), pick("kind", "what it is", "asset: money that is owned or lent|debt: money that is owed"), num("amount", "what it is worth now, 0 or more"), num("duration", "its modified duration, 0 or more"), num("reset_months", "after how many months it gets a new rate, 0 or more; leave it out for a rate that stays").opt(), num("convexity", "its convexity").or("0")]),
+                num("points", "the move of all rates in percentage points, such as 2 or -2"), money_round(),
+            ],
+            "lines=Loans=asset=8000000=3.2=3;Bonds=asset=2000000=5.5;Deposits=debt=9000000=1.1=1|points=2", "0",
+            { a => try {
+                let lines: Vec<finance.ShockLine> = []
+                for r in a.rows("lines", "name kind amount duration reset_months convexity")? {
+                    lines.push(finance.ShockLine { name: r.str_of("name")?, asset: r.word("kind", "asset debt")? == 0, amount: r.num("amount")?, duration: r.num("duration")?, reset_months: r.maybe_num("reset_months")?, convexity: r.maybe_num("convexity")?.unwrap_or(decimal.Decimal.ZERO) })
+                }
+                stated(finance.rate_shock(lines, a.num("points")?, a.round("round")?)?, a)
+            } }),
+    ]
+}

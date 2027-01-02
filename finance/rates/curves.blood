@@ -1,0 +1,75 @@
+/// Rates for every length of time: spot rates from market prices, and what follows from them.
+namespace finance
+
+/// How often interest is added to a rate.
+@derive(Copy)
+pub enum Compounding {
+    /// So many times a year.
+    Times { a_year: u32 }
+    /// All the time: money grows by e^(rate x years).
+    Continuous
+}
+
+/// How a curve goes between two of its points.
+@derive(Copy)
+pub enum CurveBetween {
+    /// A straight line between the two rates.
+    Rates
+    /// A straight line between the logarithms of the two discount factors.
+    Factors
+}
+
+/// A spot rate: what money earns that is lent today and paid back once.
+@derive(Copy)
+pub struct CurvePoint {
+    pub years: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// Spot rates in the order of their years. `new_curve` makes one.
+pub struct RateCurve {
+    pub points: Vec<CurvePoint>
+    pub compounding: Compounding
+    pub between: CurveBetween
+}
+
+/// An amount after some years.
+@derive(Copy)
+pub struct TimedAmount {
+    pub years: decimal.Decimal
+    pub amount: decimal.Decimal
+}
+
+@derive(Copy)
+pub enum QuoteKind {
+    /// Simple interest, paid back once.
+    Deposit
+    /// With a coupon, on a coupon day.
+    Bond
+    /// A spot rate that is known already.
+    Spot
+}
+
+/// A price or a rate in the market.
+@derive(Copy)
+pub struct CurveQuote {
+    pub kind: QuoteKind
+    pub years: decimal.Decimal
+    pub percent: decimal.Decimal
+    /// For 100. Nothing means 100.
+    pub price: Option<decimal.Decimal>
+}
+
+pub fn new_curve(points: [CurvePoint], compounding: Compounding, between: CurveBetween) -> RateCurve fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, between: CurveBetween) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn forward_rate(c: RateCurve, years_from: decimal.Decimal, years_to: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn par_rate(c: RateCurve, years: decimal.Decimal, every: Every) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn price_on_curve(flows: [TimedAmount], c: RateCurve, spread: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn curve_rate(c: RateCurve, years: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn curve_spread(flows: [TimedAmount], price: decimal.Decimal, c: RateCurve) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

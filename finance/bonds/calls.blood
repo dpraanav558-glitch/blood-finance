@@ -1,0 +1,33 @@
+/// Bonds that can be paid back early, and bonds of our own that are called back.
+namespace finance
+
+/// A day on which a bond may be paid back early.
+@derive(Copy)
+pub struct BondCall {
+    pub on: std.time.Date
+    /// For a face value of 100, without the coupon of that day.
+    pub price: decimal.Decimal
+}
+
+/// An old bond and the new one that would take its place.
+@derive(Copy)
+pub struct Refunding {
+    pub amount: decimal.Decimal
+    pub old_percent: decimal.Decimal
+    pub new_percent: decimal.Decimal
+    pub years: u32
+    pub premium_percent: decimal.Decimal
+    pub new_costs: decimal.Decimal
+    /// The costs of the old bond that the tax has not taken off yet.
+    pub old_costs: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+    pub overlap_months: decimal.Decimal
+}
+
+pub fn yield_to_call(b: Bond, settle: std.time.Date, clean: decimal.Decimal, called: std.time.Date, call_price: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn yield_to_worst(b: Bond, settle: std.time.Date, clean: decimal.Decimal, calls: [BondCall]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn callable_price(b: Bond, settle: std.time.Date, percent: decimal.Decimal, calls: [BondCall], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn refunding(r: Refunding, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
