@@ -52,12 +52,16 @@ fn link_of(site: str, f: Fun, given: Vec<Given>, style: finance.Style) -> Option
     if site == "" { return .None }
     let out: str = "$site#${f.name}"
     let first: bool = true
-    for g in given {
-        let value: str = match g.raw { .Text(s) => s.clone(), .Json(s) => s.clone() }
-        if value.len() > LONGEST { return .None }
-        out.push(if first { "?" } else { "&" })
-        first = false
-        out.push("${address_text(g.name)}=${address_text(value)}")
+    // In the order of the function, so that the same question always has the same address.
+    for input in f.inputs {
+        for g in given {
+            if g.name != input.name { continue }
+            let value: str = match g.raw { .Text(s) => s.clone(), .Json(s) => s.clone() }
+            if value.len() > LONGEST { return .None }
+            out.push(if first { "?" } else { "&" })
+            first = false
+            out.push("${address_text(g.name)}=${address_text(value)}")
+        }
     }
     let named: str = match style { .Indian => "", .Western => "international", .European => "european", .Spaced => "spaced", .Swiss => "swiss", .Plain => "plain" }
     if named != "" { out.push("${if first { "?" } else { "&" }}style=$named") }
