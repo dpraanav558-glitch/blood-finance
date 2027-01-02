@@ -74,3 +74,17 @@ test "a pension now or later" {
     c.second = int(1000)
     assert pension_start(c, int(0), int(0), .Root, paise())?.worked.value.is_zero()
 }
+
+test "no growth where no money is" {
+    let life: LifePlan = LifePlan { age: 55, retire_age: 55, end_age: 66, have: int(5000), save: int(0), save_rise: int(0), spending: number("3276.5")?, inflation: number("4.467")?, percent_before: int(0), percent_after: number("4.696")?, split: .Root }
+    let incomes: Vec<LaterIncome> = [LaterIncome { name: "A", amount: number("10.3")?, from_age: 62, to_age: .None, rises: true }, LaterIncome { name: "B", amount: int(5), from_age: 63, to_age: .None, rises: true }]
+    let s: Statement = retirement_plan(life, incomes, .Quarter, .End, whole_up())?
+    for age in 57..66 { assert has_cell(s, "Years", "$age", "growth", "0")? && has_cell(s, "Years", "$age", "left", "0")? }
+}
+
+test "a value has all the digits that are printed" {
+    let life: RetiredLife = RetiredLife { spending: number("1234.56")?, income: int(0), left: int(5), years_until: 7, years: 9, inflation: number("4.3")?, percent: number("6.1")?, split: .Root }
+    for w in [retirement_need(life, .Month, .End, unrounded())?, recurring_deposit(int(777), int(7), 10, .Quarter, .Compound, .End, unrounded())?] {
+        for s in w.steps { if (try number(s.shown)) is .Ok(x) { assert same(x, s.value) || s.value.scale() >= x.scale() } }
+    }
+}

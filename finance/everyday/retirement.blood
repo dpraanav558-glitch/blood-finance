@@ -120,22 +120,32 @@ pub fn retirement_need(life: RetiredLife, every: Every, when: When, round: Round
 priv struct RetiredYear {
     left: decimal.Decimal
     missing: decimal.Decimal
+    growth: decimal.Decimal
 }
 
-/// One year of retirement, period by period. `take` can be below 0, and then it is put in.
-priv fn retired_year(begin: decimal.Decimal, take: decimal.Decimal, r: SavingRate, when: When) -> RetiredYear fails { Trouble } {
+/// One year of retirement, period by period. `take` can be below 0, and then it is put in. The growth is added up by itself:
+/// where no money is there, it is exactly 0. `largest` is the most that was ever there, and says how large the noise can be.
+priv fn retired_year(begin: decimal.Decimal, largest: decimal.Decimal, take: decimal.Decimal, r: SavingRate, when: When) -> RetiredYear fails { Trouble } {
     let pot: decimal.Decimal = begin
     let missing: decimal.Decimal = decimal.Decimal.ZERO
+    let growth: decimal.Decimal = decimal.Decimal.ZERO
     for _ in 0..r.every.a_year() {
-        if when is .End { pot = mul(pot, r.g)? }
-        let short: decimal.Decimal = home_clean(sub(take, pot)?, std.num.max(pot, take.abs()))
-        if short.is_negative() { pot = sub(pot, take)? } else {
-            missing = add(missing, short)?
+        if when is .End {
+            growth = add(growth, mul(pot, r.i)?)?
+            pot = mul(pot, r.g)?
+        }
+        let short: decimal.Decimal = sub(take, pot)?
+        let sign: decimal.Decimal = home_clean(short, std.num.max(std.num.max(pot, largest), take.abs()))
+        if sign.is_negative() { pot = sub(pot, take)? } else {
+            if sign.is_positive() { missing = add(missing, short)? }
             pot = decimal.Decimal.ZERO
         }
-        if when is .Beginning { pot = mul(pot, r.g)? }
+        if when is .Beginning {
+            growth = add(growth, mul(pot, r.i)?)?
+            pot = mul(pot, r.g)?
+        }
     }
-    RetiredYear { left: pot, missing }
+    RetiredYear { left: pot, missing, growth }
 }
 
 /// Will my money last through retirement, and if not, how much more must I save?
@@ -191,9 +201,10 @@ pub fn retirement_plan(life: LifePlan, incomes: [LaterIncome], every: Every, whe
             let each: decimal.Decimal = mul(life.save, save)?
             let paid: decimal.Decimal = mul(each, times)?
             pot = add(mul(pot, year_before)?, mul(each, pays_before)?)?
+            let growth: decimal.Decimal = add(mul(start_pot, sub(year_before, one)?)?, mul(each, sub(pays_before, times)?)?)?
             of_one = add(mul(of_one, year_before)?, mul(save, pays_before)?)?
             at_retirement = pot
-            t.rows.push([home_number(age), home_cell(paid, round)?, home_cell(zero, round)?, home_cell(zero, round)?, home_cell(home_clean(sub(sub(pot, start_pot)?, paid)?, pot), round)?, home_cell(zero, round)?, home_cell(pot, round)?])
+            t.rows.push([home_number(age), home_cell(paid, round)?, home_cell(zero, round)?, home_cell(zero, round)?, home_cell(tidy(growth), round)?, home_cell(zero, round)?, home_cell(pot, round)?])
         } else {
             let spends: decimal.Decimal = mul(life.spending, level)?
             let gets: decimal.Decimal = zero
@@ -202,7 +213,7 @@ pub fn retirement_plan(life: LifePlan, incomes: [LaterIncome], every: Every, whe
                 if age >= x.from_age && !ended { gets = add(gets, if x.rises { mul(x.amount, level)? } else { x.amount })? }
             }
             let take: decimal.Decimal = sub(spends, gets)?
-            let y: RetiredYear = retired_year(pot, take, after, when)?
+            let y: RetiredYear = retired_year(pot, largest, take, after, when)?
             pot = y.left
             if y.missing.is_positive() && lasts == life.end_age { lasts = age }
             for _ in 0..m {
@@ -210,9 +221,7 @@ pub fn retirement_plan(life: LifePlan, incomes: [LaterIncome], every: Every, whe
                 worth = mul(worth, back)?
                 needed = std.num.max(needed, so_far)
             }
-            let all_take: decimal.Decimal = mul(take, times)?
-            let growth: decimal.Decimal = home_clean(sub(add(sub(pot, start_pot)?, all_take)?, y.missing)?, std.num.max(pot, start_pot))
-            t.rows.push([home_number(age), home_cell(zero, round)?, home_cell(mul(spends, times)?, round)?, home_cell(mul(gets, times)?, round)?, home_cell(growth, round)?, home_cell(y.missing, round)?, home_cell(pot, round)?])
+            t.rows.push([home_number(age), home_cell(zero, round)?, home_cell(mul(spends, times)?, round)?, home_cell(mul(gets, times)?, round)?, home_cell(tidy(y.growth), round)?, home_cell(tidy(y.missing), round)?, home_cell(pot, round)?])
         }
         largest = std.num.max(largest, pot)
     }
@@ -265,7 +274,8 @@ pub fn growing_withdrawal(amount: decimal.Decimal, percent: decimal.Decimal, ris
         all = add(all, taken)?
         let after: decimal.Decimal = if y == years { left } else { sub(mul(pot, yearly)?, mul(each, pays)?)? }
         largest = std.num.max(largest, after)
-        t.rows.push([home_number(y), home_cell(each, round)?, home_cell(taken, round)?, home_cell(home_clean(add(sub(after, pot)?, taken)?, largest), round)?, home_cell(home_clean(after, largest), round)?])
+        let growth: decimal.Decimal = sub(mul(pot, sub(yearly, decimal.Decimal.ONE)?)?, mul(each, sub(pays, int(m.to_i64()))?)?)?
+        t.rows.push([home_number(y), home_cell(each, round)?, home_cell(taken, round)?, home_cell(tidy(growth), round)?, home_cell(home_clean(after, largest), round)?])
         pot = after
     }
     let w: Worked = start("Taking money out of ${plain(amount)} every ${every.words()} for ${count_of(years.to_u64(), "year")}, ${plain(rise_percent)}% more every year")

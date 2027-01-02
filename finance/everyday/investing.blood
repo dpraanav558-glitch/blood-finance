@@ -109,7 +109,7 @@ pub fn transfer_plan(amount: decimal.Decimal, moves: decimal.Decimal, funds: Two
         let percent: decimal.Decimal = mul(c.0.i, decimal.Decimal.ONE_HUNDRED)?
         let text: str = saving_text(percent, 22)
         let formula: str = if c.0.is_root { "(${home_grown(c.1)}^(1/$m) - 1) x 100" } else { "${typed(c.1)} / $m" }
-        put(mut w, c.2, formula, costing_kept(percent), "$text%")
+        put(mut w, c.2, formula, home_value(percent, text), "$text%")
         rates.push("(1 + ${in_brackets(text)} / 100)")
     }
     let x: str = home_line(mut w, "first fund", "period by period, as in the table", first, digits)
@@ -147,7 +147,7 @@ pub fn fee_drag(amount: decimal.Decimal, payment: decimal.Decimal, fees: FundFee
         texts.push(text.clone())
         let grows: str = if fees.split is .Root { "${home_grown(fees.percent)}^(1/$m)" } else { "(1 + ${typed(fees.percent)} / ${100 * m})" }
         let fee: str = if fees.split is .Root { "(1 - ${plain(c.0)} / 100)^(1/$m)" } else { "(1 - ${plain(c.0)} / ${100 * m})" }
-        put(mut w, c.1, "$grows x $fee", costing_kept(g), text)
+        put(mut w, c.1, "$grows x $fee", home_value(g, text), text)
     }
     let pots: Vec<decimal.Decimal> = [amount, amount]
     let yearly: [decimal.Decimal; 2] = [raised(growths[0], m)?, raised(growths[1], m)?]

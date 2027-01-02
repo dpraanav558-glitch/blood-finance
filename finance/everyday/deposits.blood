@@ -97,15 +97,14 @@ priv fn deposit_put(mut w: Worked, amount: decimal.Decimal, g: DepositGrowth, ro
     for part in [(g.periods > 0, "growth", "${g.base}^${g.periods}", g.whole), (g.has_rest, "growth of the rest", g.rest_text.clone(), g.rest)] {
         if !part.0 { continue }
         let (shown, used_text) = saving_power(part.2, part.3, digits, false)
-        put(mut w, part.1, part.2, costing_kept(part.3), shown)
+        put(mut w, part.1, part.2, home_value(part.3, shown), shown)
         formula.push(" x $used_text")
     }
     stock_put(mut w, "with interest", formula, exact, round)?
 }
 
 priv fn deposit_amount(amount: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
-    home_above_0(amount, "the deposit")?
-    stock_round(amount, round)?
+    home_rounded(amount, round, "the deposit")?
 }
 
 /// What do I get back from a fixed deposit?
@@ -168,12 +167,11 @@ priv fn deposit_period(payment: decimal.Decimal, percent: decimal.Decimal, count
 /// Interest is added each quarter in most banks, but the payments come every month. Some banks count simple interest until
 /// it is added; others let every payment grow from its first month on, as the formula of bank associations does.
 pub fn recurring_deposit(payment: decimal.Decimal, percent: decimal.Decimal, months: u32, added: Every, within: WithinAdded, when: When, round: Rounded) -> Worked fails { Trouble } {
-    home_above_0(payment, "the payment")?
     if payment.gt(stat_largest()) { fail Trouble.Input("the payment is too large; 1000000000000 is the most") }
     home_percent(percent, "the interest")?
     home_count(months, 1, 1200, "the number of months")?
     if added.a_year() > 12 { fail Trouble.Input("interest can be added every month, quarter, half-year or year") }
-    let each: decimal.Decimal = stock_round(payment, round)?
+    let each: decimal.Decimal = home_rounded(payment, round, "the payment")?
     let long: u32 = 12 / added.a_year()
     let r: SavingRate = saving_rate(percent, added, .Divided)?
     let w: Worked = start("${plain(each)} at the ${when_word(when)} of each month for ${count_of(months.to_u64(), "month")} at ${plain(percent)}% a year")
@@ -206,7 +204,7 @@ pub fn recurring_deposit(payment: decimal.Decimal, percent: decimal.Decimal, mon
         let exact: decimal.Decimal = mul(each, equal_payments(g, months, when)?)?
         let shown: str = show(g, 24)
         let first: str = "(1 + ${rate_text(percent, 100 * added.a_year().to_i64(), r.i)})"
-        put(mut w, "growth of a month", if long == 1 { first } else { "$first^(1 / $long)" }, costing_kept(g), shown)
+        put(mut w, "growth of a month", if long == 1 { first } else { "$first^(1 / $long)" }, home_value(g, shown), shown)
         let formula: str = if r.i.is_zero() { "${plain(each)} x $months" } else { "${plain(each)} x ($shown^$months - 1) / ($shown - 1)${if when is .End { "" } else { " x $shown" }}" }
         value = stock_put(mut w, "with interest", formula, exact, round)?
     }
@@ -281,7 +279,7 @@ pub fn deposit_ladder(amount: decimal.Decimal, steps: u32, step_months: u32, per
     }
     let all: decimal.Decimal = sum_of(backs)?
     let interest: decimal.Decimal = sub(all, amount)?
-    t.rows.push([words_cell("total"), .Empty, stock_cell(amount, round), .Empty, stock_cell(interest, round), stock_cell(all, round)])
+    t.rows.push([words_cell("total"), .Empty, home_cell(amount, round)?, .Empty, home_cell(interest, round)?, home_cell(all, round)?])
     t.total = true
     let w: Worked = start("${plain(amount)} in ${count_of(steps.to_u64(), "deposit")}, one ending every ${if step_months == 1 { "month" } else { "$step_months months" }}")
     let terms: str = sum_text(steps.to_u64(), { k => "${plain(parts[k])} x ${plain(if percents.len() == 1 { percents[0] } else { percents[k] })}" }, "amount x percent of all steps, added")

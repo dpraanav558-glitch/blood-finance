@@ -23,6 +23,23 @@ priv fn home_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
     if x.is_zero() { fail Trouble.Input("$what must be above 0") }
 }
 
+/// An amount that is rounded and must still be above 0 then.
+priv fn home_rounded(x: decimal.Decimal, round: Rounded, what: str) -> decimal.Decimal fails { Trouble } {
+    home_above_0(x, what)?
+    let rounded: decimal.Decimal = stock_round(x, round)?
+    if rounded.is_zero() { fail Trouble.Input("$what of ${plain(x)} rounds to 0 and must be above 0; round to more places") }
+    rounded
+}
+
+/// The value of a line: with fifteen decimals, or with more when more are printed. Whoever reads the value never has fewer
+/// digits than whoever reads the line.
+priv fn home_value(x: decimal.Decimal, shown: str) -> decimal.Decimal {
+    let few: decimal.Decimal = costing_kept(x)
+    let parts: Vec<str> = shown.replace("%", "").split(".")
+    let places: u64 = if parts.len() > 1 { parts[1].len() } else { 0 }
+    if places > few.scale().to_u64() { cut(x, std.num.min(places, 28).to_u8()).normalize() } else { few }
+}
+
 /// Takes the noise of the last digits away from a number that came out of sums as large as `largest`. So 0 is 0, and
 /// "always up" does not make a cent of it.
 priv fn home_clean(x: decimal.Decimal, largest: decimal.Decimal) -> decimal.Decimal {
@@ -37,7 +54,7 @@ priv fn home_digits(largest: decimal.Decimal, round: Rounded) -> u8 fails { Trou
 /// A line that is not rounded. What it prints is enough for the lines that use it.
 priv fn home_line(mut w: Worked, name: str, formula: str, x: decimal.Decimal, digits: u8) -> str {
     let shown: str = saving_text(tidy(x), digits)
-    put(mut w, name, formula, costing_kept(tidy(x)), shown)
+    put(mut w, name, formula, home_value(tidy(x), shown), shown)
     shown
 }
 

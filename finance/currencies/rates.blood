@@ -77,10 +77,16 @@ priv fn fx_ask(bid: decimal.Decimal, ask: Option<decimal.Decimal>, what: str) ->
 
 /// A rate or a ratio that is not rounded, and how later lines write it.
 priv fn fx_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal) -> str {
-    let shown: str = if x.abs().lt(decimal.Decimal.ONE) { show(x, places_for(x, 20)) } else { show(x, 18) }
-    let long: bool = tidy(x).normalize().scale() > 18
-    put(mut w, name, formula, costing_kept(x), if long { shown.clone() } else { plain(tidy(x)) })
-    if long { shown } else { plain(tidy(x)) }
+    let clean: decimal.Decimal = tidy(x)
+    let shown: str = if clean.scale() <= 18 { plain(clean) } else if x.abs().lt(decimal.Decimal.ONE) { show(x, places_for(x, 20)) } else { show(x, 18) }
+    put(mut w, name, formula, home_value(x, shown), shown)
+    shown
+}
+
+/// The last line of a rate or a ratio: fifteen decimals, printed and as the value.
+priv fn fx_last(mut w: Worked, name: str, formula: str, x: decimal.Decimal) {
+    let value: decimal.Decimal = costing_kept(x)
+    put(mut w, name, formula, value, plain(value))
 }
 
 /// By how many percent did a currency rise or fall?
@@ -125,7 +131,7 @@ pub fn cross_rate(first: CrossLeg, second: CrossLeg, pair: CurrencyPair, middle:
     let bid: decimal.Decimal = mul(a.bid, b.bid)?
     let bid_text: str = "${a.bid_text} x ${b.bid_text}"
     if first.ask is .None && second.ask is .None {
-        let _ = fx_put(mut w, "cross rate", bid_text, bid)
+        fx_last(mut w, "cross rate", bid_text, bid)
         remark(mut w, "1 ${pair.first} is ${a.bid_text} $middle, and 1 $middle is ${b.bid_text} ${pair.second}")
         return w
     }
@@ -134,7 +140,7 @@ pub fn cross_rate(first: CrossLeg, second: CrossLeg, pair: CurrencyPair, middle:
     remark(mut w, "what you get for 1 ${pair.first}")
     let high: str = fx_put(mut w, "ask", "${a.ask_text} x ${b.ask_text}", ask)
     remark(mut w, "what 1 ${pair.first} costs you")
-    let _ = fx_put(mut w, "cross rate", "($low + $high) / 2", div(add(bid, ask)?, decimal.Decimal.TWO)?)
+    fx_last(mut w, "cross rate", "($low + $high) / 2", div(add(bid, ask)?, decimal.Decimal.TWO)?)
     remark(mut w, "the middle of bid and ask")
     w
 }
@@ -227,7 +233,7 @@ pub fn real_exchange_rate(rate: decimal.Decimal, price_first: decimal.Decimal, p
         put_percent(mut w, "real change in percent", "($formula / $old - 1) x 100", change)
         remark(mut w, if change.is_zero() { "prices and the rate moved together" } else { "goods from the country of ${pair.first} have become ${if change.is_negative() { "cheaper" } else { "dearer" }} for the other one" })
     }
-    let _ = fx_put(mut w, "real exchange rate", formula, div(top, price_second)?)
+    fx_last(mut w, "real exchange rate", formula, div(top, price_second)?)
     remark(mut w, "how many baskets in the country of ${pair.second} one basket in the country of ${pair.first} costs")
     w
 }
@@ -294,7 +300,7 @@ pub fn purchasing_power_parity(by: PriceParity, pair: CurrencyPair) -> Worked fa
                 put_percent(mut w, "first currency too dear in percent", "(${plain(s)} / (${plain(second)} / ${plain(first)}) - 1) x 100", dear)
                 remark(mut w, if dear.is_zero() { "the rate fits exactly" } else { "${pair.first} is too ${if dear.is_negative() { "cheap" } else { "dear" }} when it is measured by this basket" })
             }
-            let _ = fx_put(mut w, "rate that fits", "${plain(second)} / ${plain(first)}", div(second, first)?)
+            fx_last(mut w, "rate that fits", "${plain(second)} / ${plain(first)}", div(second, first)?)
             remark(mut w, "with it the basket costs the same in both countries")
         }
         .Inflation { spot, first, second, years } => {
@@ -307,7 +313,7 @@ pub fn purchasing_power_parity(by: PriceParity, pair: CurrencyPair) -> Worked fa
             if !fits.is_positive() { fail too_small() }
             let q: str = "(${home_grown(second)} / ${home_grown(first)})${if years == 1 { "" } else { "^$years" }}"
             put_percent(mut w, "change of the first currency in percent", "($q - 1) x 100", home_clean(mul(sub(growth, decimal.Decimal.ONE)?, hundred)?, hundred))
-            let _ = fx_put(mut w, "rate that fits", "${plain(spot)} x $q", fits)
+            fx_last(mut w, "rate that fits", "${plain(spot)} x $q", fits)
             remark(mut w, "after ${count_of(years.to_u64(), "year")}; the currency with the higher inflation falls")
         }
     }

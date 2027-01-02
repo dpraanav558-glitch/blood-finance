@@ -39,13 +39,12 @@ pub enum CoopRefund { Part { percent: decimal.Decimal }, Pool { amount: decimal.
 ///
 /// A sinking fund. The table shows how it grows, with amounts as they stand in the books.
 pub fn sinking_fund(goal: decimal.Decimal, start_amount: decimal.Decimal, percent: decimal.Decimal, count: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
-    home_above_0(goal, "the goal")?
     accounts_not_below_0(start_amount, "what is in the fund")?
     if goal.gt(stat_largest()) { fail Trouble.Input("the goal is too large; 1000000000000 is the most") }
     home_growth(percent, "the return")?
     home_count(count, 1, 1200, "the number of payments")?
     let zero: decimal.Decimal = decimal.Decimal.ZERO
-    let end: decimal.Decimal = stock_round(goal, round)?
+    let end: decimal.Decimal = home_rounded(goal, round, "the goal")?
     let begin: decimal.Decimal = stock_round(start_amount, round)?
     let plan: Worked = savings_needed(end, begin, percent, every, count, when, split, round)?
     let r: SavingRate = saving_rate(percent, every, split)?
@@ -62,7 +61,7 @@ pub fn sinking_fund(goal: decimal.Decimal, start_amount: decimal.Decimal, percen
         if when is .End {
             interest = stock_round(mul(fund, r.i)?, round)?
             missing = sub(sub(end, fund)?, interest)?
-        } else { missing = stock_round(sub(div(end, r.g)?, fund)?, round)? }
+        } else { missing = stock_round(home_clean(sub(div(end, r.g)?, fund)?, end), round)? }
         missing = std.num.max(missing, zero)
         last = if k == count { missing } else { std.num.min(each, missing) }
         if when is .Beginning {
