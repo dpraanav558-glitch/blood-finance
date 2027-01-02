@@ -34,10 +34,282 @@ pub struct CoopMember {
 @derive(Copy)
 pub enum CoopRefund { Part { percent: decimal.Decimal }, Pool { amount: decimal.Decimal } }
 
-pub fn sinking_fund(goal: decimal.Decimal, start_amount: decimal.Decimal, percent: decimal.Decimal, count: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much must I put away each time to have the money for a large payment?
+///
+/// A sinking fund. The table shows how it grows, with amounts as they stand in the books.
+pub fn sinking_fund(goal: decimal.Decimal, start_amount: decimal.Decimal, percent: decimal.Decimal, count: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(goal, "the goal")?
+    accounts_not_below_0(start_amount, "what is in the fund")?
+    if goal.gt(stat_largest()) { fail Trouble.Input("the goal is too large; 1000000000000 is the most") }
+    home_growth(percent, "the return")?
+    home_count(count, 1, 1200, "the number of payments")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let end: decimal.Decimal = stock_round(goal, round)?
+    let begin: decimal.Decimal = stock_round(start_amount, round)?
+    let plan: Worked = savings_needed(end, begin, percent, every, count, when, split, round)?
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let each: decimal.Decimal = stock_round(plan.value, round)?
+    let fund: decimal.Decimal = begin
+    let all: decimal.Decimal = zero
+    let all_interest: decimal.Decimal = zero
+    let last: decimal.Decimal = zero
+    let t: Table = new_table("Fund", ["number", "interest", "payment", "fund"])
+    for k in 1..=count {
+        let interest: decimal.Decimal = zero
+        // What is still missing when this payment is made.
+        let missing: decimal.Decimal = zero
+        if when is .End {
+            interest = stock_round(mul(fund, r.i)?, round)?
+            missing = sub(sub(end, fund)?, interest)?
+        } else { missing = stock_round(sub(div(end, r.g)?, fund)?, round)? }
+        missing = std.num.max(missing, zero)
+        last = if k == count { missing } else { std.num.min(each, missing) }
+        if when is .Beginning {
+            let earns: decimal.Decimal = add(fund, last)?
+            interest = if k == count && missing.is_positive() { sub(end, earns)? } else { stock_round(mul(earns, r.i)?, round)? }
+        }
+        fund = add(add(fund, interest)?, last)?
+        all = add(all, last)?
+        all_interest = add(all_interest, interest)?
+        t.rows.push([home_number(k), home_cell(interest, round)?, home_cell(last, round)?, home_cell(fund, round)?])
+    }
+    t.rows.push([words_cell("total"), home_cell(all_interest, round)?, home_cell(all, round)?, .Empty])
+    t.total = true
+    let w: Worked = start("Fund of ${plain(end)} in ${count_of(count.to_u64(), "payment")} at ${plain(percent)}% a year")
+    let formula: str = ""
+    let exact: decimal.Decimal = each
+    for s in plan.steps {
+        if s.name == "payment" {
+            formula = s.formula.clone()
+            exact = s.value
+            break
+        }
+        w.steps.push(s.clone())
+    }
+    let interest: decimal.Decimal = stock_round(all_interest, round)?
+    put(mut w, "interest in all", "the column interest of the table, added", interest, money(interest, round))
+    let final_payment: decimal.Decimal = stock_round(last, round)?
+    put(mut w, "last payment", "what is missing then, so that the fund is ${plain(fund)} at the end", final_payment, money(final_payment, round))
+    let _ = stock_put(mut w, "payment", formula, exact, round)?
+    remark(mut w, "every ${every.words()}")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn savings_interest(balance: decimal.Decimal, moves: [Dated], percent: decimal.Decimal, from: std.time.Date, to: std.time.Date, by: BalanceBy, added: InterestAdded, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Days with the same balance, which earn interest together.
+priv struct AccountTime {
+    from: i64
+    days: i64
+    balance: decimal.Decimal
+    /// How many of the days lie in a year of 366 days that counts as one.
+    leap: i64
+}
 
-pub fn tiered_interest(balance: decimal.Decimal, steps: [BalanceStep], whole: bool, days: u32, year_days: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn account_date(day: i64) -> std.time.Date { std.time.civil_from_days(day) }
 
-pub fn cooperative_dividend(members: [CoopMember], percent: decimal.Decimal, refund: CoopRefund, surplus: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Is interest paid in on this day, the last one of a month?
+priv fn account_adds(added: InterestAdded, month: i64) -> bool {
+    match added { .End => false, .Month => true, .Quarter => month % 3 == 0, .HalfYear => month % 6 == 0, .Year => month == 12 }
+}
+
+/// How much interest does my savings account bring?
+///
+/// Most banks count every day now. The lowest balance of a month was usual before, and it is hard on everybody who takes money
+/// out for a few days.
+pub fn savings_interest(balance: decimal.Decimal, moves: [Dated], percent: decimal.Decimal, from: std.time.Date, to: std.time.Date, by: BalanceBy, added: InterestAdded, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(balance, "the balance")?
+    if balance.gt(stat_largest()) { fail Trouble.Input("the balance is too large; 1000000000000 is the most") }
+    home_percent(percent, "the interest")?
+    if moves.len() > 5000 { fail Trouble.Input("there can be 5000 moves at most") }
+    let first: i64 = std.time.days_from_civil(from)
+    let last: i64 = std.time.days_from_civil(to)
+    if last < first { fail Trouble.Input("the end ${date_text(to)} lies before the start ${date_text(from)}") }
+    if last - first + 1 > 36_600 { fail Trouble.Input("there can be 36600 days at most") }
+    let by_month: bool = !(by is .Daily { .. })
+    if by_month && (from.day.to_i64() != 1 || !ends_month(to)) { fail Trouble.Input("whole months are needed here: from must be the first day of a month and to the last one, and they are ${date_text(from)} and ${date_text(to)}") }
+    if by is .Lowest { from_day } { home_count(from_day, 1, 28, "the first day that is looked at")? }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let changes: Vec<decimal.Decimal> = Vec.filled((last - first + 1).to_u64(), zero)
+    let amounts: Vec<decimal.Decimal> = []
+    for m in moves {
+        accounts_check(m.amount, "the move of ${date_text(m.on)}")?
+        let at: i64 = std.time.days_from_civil(m.on) - first
+        if at < 0 || at > last - first { fail Trouble.Input("the move of ${date_text(m.on)} does not lie between ${date_text(from)} and ${date_text(to)}") }
+        let amount: decimal.Decimal = stock_round(m.amount, round)?
+        changes[at.to_u64()] = add(changes[at.to_u64()], amount)?
+        amounts.push(amount)
+    }
+    let begin: decimal.Decimal = stock_round(balance, round)?
+    let now: decimal.Decimal = begin
+    let pending: decimal.Decimal = zero
+    let credits: Vec<decimal.Decimal> = []
+    let t: Table = new_table("Interest", ["from", "to", "balance", "days", "interest"])
+    let paid: Table = new_table("Added", ["date", "interest", "balance"])
+    let time: AccountTime = AccountTime { from: first, days: 0, balance: zero, leap: 0 }
+    let sum: decimal.Decimal = zero
+    let low: Option<decimal.Decimal> = .None
+    for day in first..last + 1 {
+        now = add(now, changes[(day - first).to_u64()])?
+        let d: std.time.Date = account_date(day)
+        if now.is_negative() { fail Trouble.Input("on ${date_text(d)} the account would be ${plain(now.abs())} below 0; more is taken out than is there") }
+        let month_ends: bool = ends_month(d)
+        let adds: bool = day == last || (month_ends && account_adds(added, d.month.to_i64()))
+        // A new stretch begins when the balance is another one.
+        if !by_month && time.days > 0 && !same(time.balance, now) {
+            pending = add(pending, account_row(mut t, time, percent, by)?)?
+            time = AccountTime { from: day, days: 0, balance: now, leap: 0 }
+        }
+        time.balance = now
+        time.days += 1
+        if std.time.is_leap(d.year) { time.leap += 1 }
+        sum = add(sum, now)?
+        let counts: bool = match by { .Lowest(from_day) => d.day.to_i64() >= from_day.to_i64(), _ => true }
+        if counts { low = .Some(match low { .Some(x) => std.num.min(x, now), .None => now }) }
+        if (by_month && month_ends) || (!by_month && adds) {
+            if by is .Lowest { .. } { time.balance = low ?? zero }
+            if by is .Average { time.balance = div(sum, int(time.days))? }
+            pending = add(pending, account_row(mut t, time, percent, by)?)?
+            time = AccountTime { from: day + 1, days: 0, balance: zero, leap: 0 }
+            sum = zero
+            low = .None
+        }
+        if adds {
+            let credit: decimal.Decimal = stock_round(pending, round)?
+            credits.push(credit)
+            now = add(now, credit)?
+            pending = zero
+            paid.rows.push([words_cell(date_text(d)), stock_cell(credit, round), home_cell(now, round)?])
+        }
+    }
+    let w: Worked = start("Interest from ${date_text(from)} to ${date_text(to)} at ${plain(percent)}% a year, on ${match by { .Daily { .. } => "the balance of each day", .Lowest { .. } => "the lowest balance of each month", .Average => "the average balance of each month" }}")
+    let moved: decimal.Decimal = stock_round(sum_of(amounts)?, round)?
+    put(mut w, "paid in and out", accounts_terms(amounts), moved, money(moved, round))
+    let all: decimal.Decimal = stock_round(sum_of(credits)?, round)?
+    let close: decimal.Decimal = stock_round(now, round)?
+    put(mut w, "balance at the end", "${plain(begin)} + ${typed(moved)} + ${plain(all)}", close, money(close, round))
+    remark(mut w, "what was there, the moves, and the interest")
+    put(mut w, "interest", accounts_terms(credits), all, money(all, round))
+    remark(mut w, if credits.len() == 1 { "added on ${date_text(to)}; the table Interest shows where it comes from" } else { "each time it was added; the table Interest shows where it comes from" })
+    Statement { title: w.title.clone(), tables: [t, paid], worked: w }
+}
+
+/// Writes a row of the table and gives its interest, which is not rounded.
+priv fn account_row(mut t: Table, x: AccountTime, percent: decimal.Decimal, by: BalanceBy) -> decimal.Decimal fails { Trouble } {
+    let yearly: decimal.Decimal = mul(x.balance, percent)?
+    let interest: decimal.Decimal = match by {
+        .Daily(year) => match year {
+            .Days365 => div(mul(yearly, int(x.days))?, int(36_500))?,
+            .Days360 => div(mul(yearly, int(x.days))?, int(36_000))?,
+            .Actual => div(mul(yearly, int((x.days - x.leap) * 366 + x.leap * 365))?, int(100 * 365 * 366))?,
+        },
+        _ => div(yearly, int(1200))?,
+    }
+    t.rows.push([words_cell(date_text(account_date(x.from))), words_cell(date_text(account_date(x.from + x.days - 1))), number_cell(kept(x.balance)), number_cell(int(x.days)), number_cell(kept(interest))])
+    interest
+}
+
+/// How much interest do I get when the rate depends on the balance?
+pub fn tiered_interest(balance: decimal.Decimal, steps: [BalanceStep], whole: bool, days: u32, year_days: u32, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(balance, "the balance")?
+    accounts_count(steps.len(), 50, "steps")?
+    home_count(days, 1, 36_600, "the number of days")?
+    if year_days != 360 && year_days != 365 && year_days != 366 { fail Trouble.Input("a year has 360, 365 or 366 days here") }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let before: decimal.Decimal = zero
+    for k in 0..steps.len() {
+        home_percent(steps[k].percent, "the interest of step ${k + 1}")?
+        match steps[k].up_to {
+            .Some(x) => {
+                accounts_check(x, "the limit of step ${k + 1}")?
+                if !x.gt(before) { fail Trouble.Input("step ${k + 1} goes up to ${plain(x)}, and that is not above ${plain(before)}, where it begins") }
+                before = x
+            }
+            .None => if k + 1 < steps.len() { fail Trouble.Input("only the last step can be without a limit, and step ${k + 1} has none") },
+        }
+    }
+    let t: Table = new_table("Steps", ["above", "up to", "part", "percent", "interest"])
+    let low: decimal.Decimal = zero
+    let sum: decimal.Decimal = zero
+    let terms: Vec<str> = []
+    let found: bool = false
+    for s in steps {
+        let top: decimal.Decimal = s.up_to ?? balance
+        let inside: bool = s.up_to is .None || !balance.gt(top)
+        let part: decimal.Decimal = if whole { if inside { balance } else { zero } } else { sub(if inside { balance } else { top }, low)? }
+        if (whole && inside) || (!whole && part.is_positive()) {
+            let product: decimal.Decimal = mul(part, s.percent)?
+            sum = add(sum, product)?
+            terms.push("${plain(part)} x ${plain(s.percent)}")
+            t.rows.push([number_cell(low.normalize()), match s.up_to { .Some(x) => number_cell(x.normalize()), .None => .Empty }, number_cell(part.normalize()), number_cell(s.percent.normalize()), number_cell(kept(div(mul(product, int(days.to_i64()))?, int(100 * year_days.to_i64()))?))])
+        }
+        if inside {
+            found = true
+            break
+        }
+        low = top
+    }
+    if !found { fail Trouble.Input("the balance of ${plain(balance)} lies above the last step, which ends at ${plain(before)}; leave the limit of the last step empty") }
+    let exact: decimal.Decimal = div(mul(sum, int(days.to_i64()))?, int(100 * year_days.to_i64()))?
+    t.rows.push([words_cell("total"), .Empty, number_cell(balance.normalize()), .Empty, number_cell(kept(exact))])
+    t.total = true
+    let w: Worked = start("Interest on ${plain(balance)} for ${count_of(days.to_u64(), "day")}, ${if whole { "all of it at one rate" } else { "each part at its own rate" }}")
+    let added_text: str = if terms.len() == 0 { "0" } else { sum_text(terms.len(), { k => terms[k].clone() }, "part x percent of each step, added") }
+    if terms.len() > 1 { added_text = "($added_text)" }
+    if balance.is_positive() { put_percent(mut w, "rate on the whole in percent", "$added_text / ${plain(balance)}", div(sum, balance)?) }
+    let _ = stock_put(mut w, "interest", "$added_text / 100 x $days / $year_days", exact, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What does a co-operative pay to its members?
+///
+/// A co-operative belongs to those who use it. Shares get a limited dividend, and what is left goes back to the members by how
+/// much they bought or sold (patronage refund).
+pub fn cooperative_dividend(members: [CoopMember], percent: decimal.Decimal, refund: CoopRefund, surplus: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(members.len(), 5000, "members")?
+    home_part(percent, "the dividend")?
+    let names: Vec<str> = []
+    let bought: Vec<decimal.Decimal> = []
+    let dividends: Vec<decimal.Decimal> = []
+    for m in members {
+        accounts_not_below_0(m.shares, "the shares of ${m.name}")?
+        accounts_not_below_0(m.purchases, "the purchases of ${m.name}")?
+        if m.purchases.gt(stat_largest()) { fail Trouble.Input("the purchases of ${m.name} are too large; 1000000000000 is the most") }
+        stock_check(m.months, "the months of ${m.name}")?
+        if m.months.gt(int(12)) { fail Trouble.Input("${m.name} held the shares for ${plain(m.months)} months, and a year has 12") }
+        names.push(m.name.clone())
+        bought.push(m.purchases)
+        dividends.push(stock_round(div(mul(mul(m.shares, percent)?, m.months)?, int(1200))?, round)?)
+    }
+    accounts_once(names, "member")?
+    let refunds: Vec<decimal.Decimal> = []
+    match refund {
+        .Part(part) => {
+            home_part(part, "the refund")?
+            for x in bought { refunds.push(stock_round(costing_hundred(x, part)?, round)?) }
+        }
+        .Pool(amount) => {
+            accounts_not_below_0(amount, "the money for refunds")?
+            if bought.len() > 1000 { fail Trouble.Input("one amount can be shared out among 1000 members at most; take refund_percent for more") }
+            if sum_of(bought)?.is_zero() { fail Trouble.Input("nobody bought anything, so the money for refunds cannot be shared out by purchases") }
+            refunds = accounts_shares(amount, bought, std.num.min(round.places, 10))?
+        }
+    }
+    let t: Table = new_table("Members", ["member", "dividend", "refund", "together"])
+    for i in 0..names.len() { t.rows.push([words_cell(names[i]), home_cell(dividends[i], round)?, home_cell(refunds[i], round)?, home_cell(add(dividends[i], refunds[i])?, round)?]) }
+    let a: decimal.Decimal = stock_round(sum_of(dividends)?, round)?
+    let b: decimal.Decimal = stock_round(sum_of(refunds)?, round)?
+    let all: decimal.Decimal = stock_round(add(a, b)?, round)?
+    t.rows.push([words_cell("total"), stock_cell(a, round), stock_cell(b, round), stock_cell(all, round)])
+    t.total = true
+    let w: Worked = start("${count_of(names.len(), "member")} of a co-operative, with ${plain(percent)}% on shares")
+    put(mut w, "dividend", accounts_terms(dividends), a, money(a, round))
+    remark(mut w, "each one is shares x ${plain(percent)} / 100 x months / 12, rounded")
+    put(mut w, "refund", accounts_terms(refunds), b, money(b, round))
+    if surplus is .Some(s) {
+        accounts_not_below_0(s, "the surplus")?
+        let left: decimal.Decimal = sub(sub(s, a)?, b)?.normalize()
+        if left.is_negative() { fail Trouble.Input("dividend and refund are ${plain(all)} together, and the surplus is only ${plain(s)}; lower one of them") }
+        put(mut w, "left of the surplus", "${plain(s)} - ${plain(a)} - ${plain(b)}", left, plain(left))
+    }
+    put(mut w, "paid to members", "${plain(a)} + ${plain(b)}", all, money(all, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

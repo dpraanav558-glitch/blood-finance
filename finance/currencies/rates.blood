@@ -341,7 +341,7 @@ pub fn fisher_effect(find: FisherFind, a: decimal.Decimal, b: decimal.Decimal, e
         fx_rate_check(s, "the rate today")?
         let then: decimal.Decimal = mul(s, if exact { long } else { add(one, div(result, hundred)?)? })?
         if !then.is_positive() { fail Trouble.Input("with these percentages the short form gives a rate of 0 or below; take the exact form") }
-        let _ = fx_put(mut w, "expected rate", "${plain(s)} x (1 + $text / 100)", then)
+        let _ = fx_put(mut w, "expected rate", "${plain(s)} x (1 + ($text) / 100)", then)
         remark(mut w, "in a year")
     }
     put_percent(mut w, name, text, result)
