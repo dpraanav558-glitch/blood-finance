@@ -1,0 +1,49 @@
+namespace finance
+
+test "the best estimate" {
+    let cases: Vec<Outcome> = [Outcome { value: int(0), percent: int(50) }, Outcome { value: int(100), percent: int(50) }]
+    assert best_estimate(cases, true, paise())?.value.is_zero()
+    assert best_estimate(cases, false, paise())?.value.to_str() == "50.00"
+    let even: Vec<Outcome> = [Outcome { value: int(100), percent: int(40) }, Outcome { value: int(300), percent: int(40) }, Outcome { value: int(0), percent: int(20) }]
+    assert best_estimate(even, true, paise())?.value.to_str() == "300.00"
+    assert (try best_estimate([Outcome { value: int(-1), percent: int(100) }], true, paise())) is .Err(_)
+}
+
+test "a provision grows to what must be paid" {
+    let s: Statement = discounted_provision(int(100_000), int(9), 7, int(3), paise())?
+    // 100000 x 1.03^7 = 122987.39, and / 1.09^7 = 67278.
+    assert same(posted_line(s.worked, "amount to be paid")?, d("122987.39")?)
+    assert same(add(s.worked.value, posted_at(s, "Years", "total", "interest")?)?, d("122987.39")?)
+    assert discounted_provision(int(500), int(0), 3, int(0), paise())?.worked.value.to_str() == "500.00"
+}
+
+test "a contract that loses money" {
+    assert same(onerous_contract(int(500), int(800), .None)?.value, int(300))
+    assert onerous_contract(int(800), int(800), .Some(int(5)))?.value.is_zero()
+    assert onerous_contract(int(500), int(800), .Some(int(0)))?.value.is_zero()
+}
+
+test "clearing a site, as in IFRIC 1" {
+    // The first example of IFRIC 1: a plant of 120000 with a life of 40 years has 10000 for clearing in it, at 5%. After ten years the
+    // provision is 16300 and falls by 8000: the asset goes from 90000 to 82000, and then 2733 a year.
+    let amount: decimal.Decimal = mul(int(10_000), power(d("1.05")?, 40)?)?
+    let later: decimal.Decimal = mul(int(8300), power(d("1.05")?, 30)?)?
+    let s: Statement = site_restoration(int(110_000), amount, int(5), 40, .Some(RestoreChange { after: 10, amount: later, percent: int(5) }), whole())?
+    assert same(posted_line(s.worked, "provision on the first day")?, int(10_000))
+    assert same(s.worked.value, int(8300))
+    assert same(posted_at(s, "Years", "10", "provision at the end")?, int(16_290)) && same(posted_at(s, "Years", "10", "asset at the end")?, int(90_000))
+    assert same(posted_at(s, "Years", "11", "depreciation")?, int(2734))
+    assert same(posted_at(s, "Years", "40", "asset at the end")?, int(0))
+    assert (try site_restoration(int(1), int(10), int(5), 4, .Some(RestoreChange { after: 4, amount: later, percent: int(5) }), whole())) is .Err(_)
+    // A provision that falls by more than the asset stands for is income.
+    let fall: Statement = site_restoration(int(0), int(1000), int(5), 4, .Some(RestoreChange { after: 3, amount: int(10), percent: int(5) }), paise())?
+    assert posted_line(fall.worked, "income")?.is_positive()
+}
+
+test "events after the year" {
+    let end: std.time.Date = day("2026-03-31")?
+    let approved: std.time.Date = day("2026-06-30")?
+    let events: Vec<LateEvent> = [LateEvent { name: "a", on: approved, amount: int(-10), existed: true }, LateEvent { name: "b", on: day("2026-07-01")?, amount: int(-100), existed: true }, LateEvent { name: "c", on: day("2026-04-01")?, amount: int(-1000), existed: false }]
+    assert same(events_after(int(500), end, approved, events)?.worked.value, int(490))
+    assert (try events_after(int(500), end, approved, [LateEvent { name: "x", on: end, amount: int(1), existed: true }])) is .Err(_)
+}

@@ -62,6 +62,16 @@ priv fn posted_year(cost: decimal.Decimal, residual: decimal.Decimal, life: u32,
     (charge, sub(add(residual, left)?, charge)?)
 }
 
+/// How the charge of `posted_year` is written: the equal part, or what is left when that is another amount.
+priv fn posted_year_text(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, year: u32, round: Rounded) -> str fails { Trouble } {
+    if year > life { return "0" }
+    let base: decimal.Decimal = sub(cost, residual)?
+    let yearly: decimal.Decimal = settle(div(base, int(life.to_i64()))?, round)?
+    let (charge, _) = posted_year(cost, residual, life, year, round)?
+    if same(charge, yearly) { return "(${plain(cost)} - ${plain(residual)}) / $life" }
+    "${plain(cost)} - ${plain(residual)} - ${plain(mul(yearly, int(year.to_i64() - 1))?.min(base))}"
+}
+
 /// The rate is from 0% to 1000%, and as a growth factor.
 priv fn posted_growth(percent: decimal.Decimal, what: str) -> decimal.Decimal fails { Trouble } {
     if percent.is_negative() || percent.gt(int(1000)) { fail Trouble.Input("$what must be from 0% to 1000%") }

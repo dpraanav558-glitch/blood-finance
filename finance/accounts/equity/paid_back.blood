@@ -1,21 +1,29 @@
 /// Shares and debentures that a company pays back.
 namespace finance
 
+/// What happens to shares that a company buys back.
+@derive(Copy)
+pub enum BuybackWay {
+    /// They are gone. `reserve` says whether the law asks for a redemption reserve in place of the capital.
+    Cancelled { reserve: bool }
+    /// The company keeps them as treasury shares.
+    Kept
+}
+
 /// What changes in equity when a company buys back its own shares? There is never a gain or a loss in it (IAS 32, paragraph 33). Laws
 /// differ on which reserves may pay for it, so what there is and what is asked for are inputs.
-pub fn share_buyback_books(shares: u32, price: decimal.Decimal, face: decimal.Decimal, costs: decimal.Decimal, premium: decimal.Decimal, reserves: decimal.Decimal, kept_shares: bool, reserve: bool) -> Worked fails { Trouble } {
+pub fn share_buyback_books(shares: u32, price: decimal.Decimal, face: decimal.Decimal, costs: decimal.Decimal, premium: decimal.Decimal, reserves: decimal.Decimal, way: BuybackWay) -> Worked fails { Trouble } {
     if shares == 0 { fail Trouble.Input("the number of shares must be above 0") }
     ratio_above_0(price, "the price")?
     ratio_above_0(face, "the face value")?
     rules_not_below_0(costs, "the costs")?
     rules_not_below_0(premium, "the share premium")?
     rules_not_below_0(reserves, "the other reserves")?
-    if kept_shares && reserve { fail Trouble.Input("a redemption reserve takes the place of capital that is gone, and shares that are kept stay in the capital") }
     let n: decimal.Decimal = int(shares.to_i64())
     let w: Worked = start("${count_of(shares.to_u64(), "share")} bought back at ${plain(price)}")
     let cash: decimal.Decimal = add(mul(n, price)?, costs)?
     let text: str = "$shares x ${plain(price)}${if costs.is_zero() { "" } else { " + ${plain(costs)}" }}"
-    if kept_shares {
+    let .Cancelled(reserve) = way else {
         posted_sum(mut w, "treasury shares", text, cash)
         remark(mut w, "one amount taken off equity; capital and reserves stay as they are")
         posted_sum(mut w, "cash paid", text, cash)

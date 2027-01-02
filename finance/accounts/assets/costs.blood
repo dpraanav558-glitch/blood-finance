@@ -31,7 +31,7 @@ pub fn asset_components(parts: [AssetPart], year: u32, round: Rounded) -> Statem
         posted_asset(p.cost, p.residual)?
         posted_years(p.life, "the life of ${p.name}")?
         let (charge, end) = posted_year(p.cost, p.residual, p.life, year, round)?
-        put(mut w, p.name, if year > p.life { "0" } else { "(${plain(p.cost)} - ${plain(p.residual)}) / ${p.life}" }, charge, money(charge, round))
+        put(mut w, p.name, posted_year_text(p.cost, p.residual, p.life, year, round)?, charge, money(charge, round))
         if year > p.life { remark(mut w, "its life is over") } else if year == p.life { remark(mut w, "the last year takes what is left") }
         t.rows.push([words_cell(p.name), money_cell(p.cost, round), money_cell(p.residual, round), number_cell(int(p.life.to_i64())), money_cell(charge, round), money_cell(end, round)])
         charges.push(charge)
@@ -110,8 +110,10 @@ pub fn changed_estimate(cost: decimal.Decimal, residual: decimal.Decimal, life: 
     let yearly: decimal.Decimal = posted(mut w, "depreciation a year until now", "(${plain(cost)} - ${plain(residual)}) / $life", div(sub(cost, residual)?, int(life.to_i64()))?, round)?
     let book: decimal.Decimal = sub(cost, mul(yearly, int(after.to_i64()))?)?
     // Very coarse rounding could write off more than there is.
-    if book.lt(residual) { book = residual }
-    posted_sum(mut w, "value in the books", "${plain(cost)} - $after x ${plain(yearly)}", book)
+    let used_up: bool = book.lt(residual)
+    if used_up { book = residual }
+    posted_sum(mut w, "value in the books", if used_up { plain(residual) } else { "${plain(cost)} - $after x ${plain(yearly)}" }, book)
+    if used_up { remark(mut w, "rounded like this, the charges reached the old residual value before") }
     if !new_residual.lt(book) {
         put(mut w, "new depreciation a year", "0", decimal.Decimal.ZERO, "0")
         remark(mut w, "the residual value of ${plain(new_residual)} is not below the value in the books, so nothing is written off")
@@ -182,7 +184,7 @@ pub fn government_grant(grant: decimal.Decimal, cost: decimal.Decimal, residual:
         posted_sum(mut w, "cost after the grant", "${plain(cost)} - ${plain(grant)}", less)
         let (charge, end) = posted_year(less, residual, life, year, round)?
         put(mut w, "asset at the end", "${plain(less)} less the depreciation until year $year", end, money(end, round))
-        put(mut w, "cost of the year", "(${plain(less)} - ${plain(residual)}) / $life", charge, money(charge, round))
+        put(mut w, "cost of the year", posted_year_text(less, residual, life, year, round)?, charge, money(charge, round))
         if ends.len() > 0 { remark(mut w, ends) }
         return w
     }
@@ -191,9 +193,9 @@ pub fn government_grant(grant: decimal.Decimal, cost: decimal.Decimal, residual:
     let (income, unused) = posted_year(grant, decimal.Decimal.ZERO, life, year, round)?
     put(mut w, "grant not yet used", "${plain(grant)} less the income until year $year", unused, money(unused, round))
     remark(mut w, "it stands among the debts as income of later years")
-    put(mut w, "depreciation", "(${plain(cost)} - ${plain(residual)}) / $life", charge, money(charge, round))
+    put(mut w, "depreciation", posted_year_text(cost, residual, life, year, round)?, charge, money(charge, round))
     if ends.len() > 0 { remark(mut w, ends) }
-    put(mut w, "income from the grant", "${plain(grant)} / $life", income, money(income, round))
+    put(mut w, "income from the grant", posted_year_text(grant, decimal.Decimal.ZERO, life, year, round)?, income, money(income, round))
     if ends.len() > 0 { remark(mut w, ends) }
     let net: decimal.Decimal = sub(charge, income)?
     put(mut w, "cost of the year", "${money(charge, round)} - ${money(income, round)}", net, money(net, round))

@@ -1,0 +1,35 @@
+namespace finance
+
+test "a right that ends before its use" {
+    let s: Statement = amortisation(int(1_000_000), int(0), .Some(10), .Some(8), 6, 9, paise())?
+    assert s.worked.value.to_str() == "62500.00"
+    assert amortisation(int(1_000_000), int(0), .Some(10), .Some(8), 6, 10, paise())?.worked.value.is_zero()
+    assert amortisation(int(1_000_000), int(0), .None, .None, 12, 1, paise())?.worked.value.is_zero()
+    assert (try amortisation(int(100), int(0), .Some(0), .None, 12, 1, paise())) is .Err(_)
+}
+
+test "development of IAS 38" {
+    // Example of paragraph 65: 1000 spent, 900 of it before 1 December, when the conditions were met.
+    let costs: Vec<DevelopmentCost> = [DevelopmentCost { name: "before", on: day("2025-11-30")?, amount: int(900), kind: .Development }, DevelopmentCost { name: "after", on: day("2025-12-01")?, amount: int(100), kind: .Development }]
+    assert same(development_costs(costs, .Some(day("2025-12-01")?))?.worked.value, int(100))
+    assert development_costs(costs, .None)?.worked.value.is_zero()
+}
+
+test "goodwill of a part" {
+    // Numbers as in illustrative example 7 of IAS 36: 80% owned, goodwill 400, net assets 1350, recoverable 1000: all 400 goes, 350 falls on the rest.
+    let w: Worked = goodwill_impairment(int(400), int(1350), int(1000), int(80), paise())?
+    assert w.value.to_str() == "400.00" && same(posted_line(w, "for the other assets")?, int(350))
+    assert goodwill_impairment(int(400), int(1350), int(1850), int(80), paise())?.value.is_zero()
+    assert (try goodwill_impairment(int(400), int(1350), int(1000), int(0), paise())) is .Err(_)
+}
+
+test "a search and software" {
+    let places: Vec<SearchCost> = [SearchCost { name: "a", cost: int(500), result: .Dry }, SearchCost { name: "b", cost: int(300), result: .Found }]
+    assert exploration_cost(places, true, .None, .None, paise())?.worked.value.to_str() == "800.00"
+    assert exploration_cost(places, false, .Some(int(10)), .Some(int(10)), paise())?.worked.value.is_zero()
+    assert (try exploration_cost(places, false, .Some(int(10)), .None, paise())) is .Err(_)
+    let costs: Vec<SoftwareCost> = [SoftwareCost { name: "a", amount: int(500), kind: .Setup }, SoftwareCost { name: "b", amount: int(300), kind: .Tailoring }, SoftwareCost { name: "c", amount: int(7), kind: .Running }]
+    assert same(software_cost(costs, true, 5, paise())?.worked.value, int(800))
+    let cloud: Statement = software_cost(costs, false, 5, paise())?
+    assert cloud.worked.value.is_zero() && same(posted_line(cloud.worked, "cost of the first year")?, int(567))
+}

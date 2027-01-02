@@ -127,6 +127,8 @@ pub fn variable_declining(cost: decimal.Decimal, residual: decimal.Decimal, life
             let taken: decimal.Decimal = mul(charge, part)?
             total = add(total, taken)?
             if few {
+                // A difference needs brackets before it is multiplied.
+                if !same(part, one) && switched == 0 && charge.ge(left) { formula = "($formula)" }
                 if !same(part, one) { formula = "$formula${if formula.starts_with("as") { "," } else { "" }} x ${plain(part)}" }
                 put(mut w, "period $k", formula, taken, carried(taken))
                 if k == switched { remark(mut w, "from here equal parts are more") }
@@ -189,6 +191,7 @@ pub fn units_of_production(cost: decimal.Decimal, residual: decimal.Decimal, tot
 /// The checks and the charge of period 0 of the French methods: cost x rate x the part of a year.
 priv fn french_first(mut w: Worked, cost: decimal.Decimal, residual: decimal.Decimal, rate_percent: decimal.Decimal, bought: std.time.Date, first_end: std.time.Date, rule: DayRule) -> (decimal.Decimal, str) fails { Trouble } {
     if is_before(first_end, bought) { fail Trouble.Input("the first period ends on ${date_text(first_end)}, before the asset was bought on ${date_text(bought)}") }
+    if is_before(shifted(bought, .Year, 1, .SameDay)?, first_end) { fail Trouble.Input("the first period ends on ${date_text(first_end)}, more than a year after the asset was bought on ${date_text(bought)}; give the last day of the year in which it was bought") }
     let c: Counted = days(bought, first_end, rule)?
     let part: decimal.Decimal = div(int(c.top), int(c.bottom))?
     put(mut w, "part of a year", c.fraction(), part, carried(part))

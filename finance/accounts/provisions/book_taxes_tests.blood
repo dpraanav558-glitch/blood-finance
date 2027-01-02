@@ -1,0 +1,38 @@
+namespace finance
+
+test "the tax of a year" {
+    let loss: Worked = current_tax(int(-500), int(25), [], int(100), int(10), int(7), int(3), paise())?
+    assert same(loss.value, int(7)) && same(posted_line(loss, "losses left")?, int(100)) && same(posted_line(loss, "still to be paid")?, int(-3))
+    let credit: Worked = current_tax(int(1000), int(25), [], int(0), int(400), int(0), int(0), paise())?
+    assert credit.value.is_zero()
+    assert (try current_tax(int(1000), int(101), [], int(0), int(0), int(0), int(0), paise())) is .Err(_)
+}
+
+priv fn tax_item(name: str, debt: bool, book: i64, tax: i64) -> TaxItem { TaxItem { name: name.clone(), debt, book: int(book), tax: int(tax), percent: .None, equity: false, before: int(0) } }
+
+test "deferred tax of IAS 12" {
+    // Paragraph 16: cost 150, book value 100, for tax 60, 25%: a debt of 10. Paragraph 25: a warranty of 100, tax value nil: an asset of 25.
+    assert deferred_tax([tax_item("machine", false, 100, 60)], int(25), paise())?.worked.value.to_str() == "10.00"
+    assert deferred_tax([tax_item("warranty", true, 100, 0)], int(25), paise())?.worked.value.to_str() == "-25.00"
+    let land: TaxItem = TaxItem { percent: .Some(int(10)), equity: true, before: int(3), ..tax_item("land", false, 100, 60) }
+    let s: Statement = deferred_tax([land, tax_item("warranty", true, 100, 0)], int(25), paise())?
+    assert same(s.worked.value, int(-21)) && same(posted_line(s.worked, "into equity")?, int(1)) && same(posted_line(s.worked, "into the profit")?, int(-25))
+}
+
+test "old losses that will be used" {
+    let losses: Vec<OldLoss> = [OldLoss { year: 2024, amount: int(100), last: .None }, OldLoss { year: 2023, amount: int(100), last: .Some(2026) }]
+    let incomes: Vec<IncomeYear> = [IncomeYear { year: 2027, amount: int(300) }, IncomeYear { year: 2026, amount: int(160) }]
+    // Half of 160 is taken from the loss of 2023, whose rest ends; half of 300 is more than the other one needs.
+    let s: Statement = loss_tax_asset(losses, incomes, int(20), int(50), paise())?
+    assert s.worked.value.to_str() == "36.00" && same(posted_at(s, "Losses", "2023", "will not be used")?, int(20))
+    assert (try loss_tax_asset(losses, [incomes[0], incomes[0]], int(20), int(50), paise())) is .Err(_)
+}
+
+test "why the rate differs" {
+    let s: Statement = tax_reconciliation(int(1000), int(25), int(240), [TaxReason { name: "fines", amount: int(40), is_tax: false }, TaxReason { name: "abroad", amount: int(-30), is_tax: true }], paise())?
+    assert same(s.worked.value, int(24)) && same(posted_line(s.worked, "not explained")?, int(10))
+    assert (try tax_reconciliation(int(0), int(25), int(240), [], paise())) is .Err(_)
+    let w: Worked = effective_tax_rate(int(1000), int(240), .Some(int(300)))?
+    assert same(w.value, int(24)) && same(posted_line(w, "difference")?, int(-6))
+    assert effective_tax_rate(int(-1000), int(-240), .None)?.text(.Plain).contains("says little")
+}
