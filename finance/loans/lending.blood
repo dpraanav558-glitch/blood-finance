@@ -1,0 +1,108 @@
+/// Loans with many members or many lenders, loans that are sold or wrapped into a new one, and what large contracts promise.
+namespace finance
+
+/// A member of a group with the loan that it gets.
+pub struct GroupMember {
+    pub name: str
+    pub loan: decimal.Decimal
+}
+
+/// What holds for all loans of a group.
+pub struct GroupTerms {
+    pub percent: decimal.Decimal
+    /// Interest is counted on the whole loan to the end. Otherwise on what is still owed.
+    pub flat: bool
+    pub count: u32
+    pub every: Every
+    /// Kept back from the loan as a fee, in percent of it.
+    pub fee_percent: decimal.Decimal
+    /// Kept back as a deposit that comes back with the last payment, in percent of the loan.
+    pub deposit_percent: decimal.Decimal
+}
+
+/// A lender with its part of a loan and the rate that it gets.
+pub struct CoLender {
+    pub name: str
+    pub share: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// Must a number be at least or at most the limit?
+@derive(Copy, std.Eq)
+pub enum LimitRule { AtLeast, AtMost }
+
+/// A promise to the bank: a number and the limit that it must keep.
+pub struct Covenant {
+    pub name: str
+    pub value: decimal.Decimal
+    pub limit: decimal.Decimal
+    pub rule: LimitRule
+}
+
+/// A loan that runs and is sold.
+pub struct SoldLoan {
+    pub loan: EvenLoan
+    pub payment: Option<decimal.Decimal>
+    /// What the one who collects the money keeps, in percent a year of what is owed.
+    pub service_percent: decimal.Decimal
+    /// The loan is paid off in full with this payment.
+    pub ends: Option<u32>
+}
+
+/// A new loan around an old one: the lender pays the old one on.
+pub struct WrapTerms {
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub count: u32
+}
+
+/// What lenders get for a loan that they share.
+pub struct SyndicateTerms {
+    pub used: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub days: u32
+    pub year_days: u32
+    /// On what is not used, in percent a year.
+    pub commitment_percent: decimal.Decimal
+    /// Once, for each lender, in percent of what it commits.
+    pub upfront_percent: decimal.Decimal
+    /// Once, for the arranger, in percent of the whole loan.
+    pub arranger_percent: decimal.Decimal
+    /// An amount for the agent for the whole time.
+    pub agent_fee: decimal.Decimal
+}
+
+/// One loan with two ranks inside.
+pub struct TwoRanks {
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    /// The part that is paid first, and its rate.
+    pub first: decimal.Decimal
+    pub first_percent: decimal.Decimal
+    /// What the company brings when it is sold in trouble.
+    pub worth: Option<decimal.Decimal>
+    /// The profit of a year before interest, tax and depreciation.
+    pub earnings: Option<decimal.Decimal>
+}
+
+/// A goal that changes the margin of a loan.
+pub struct LoanGoal {
+    pub name: str
+    pub rule: LimitRule
+    pub goal: decimal.Decimal
+    pub result: decimal.Decimal
+    /// How the margin changes when the goal is reached, and when it is missed, in percentage points.
+    pub reached: decimal.Decimal
+    pub missed: decimal.Decimal
+}
+
+pub fn group_loan(members: [GroupMember], x: GroupTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn shared_loan(x: EvenLoan, percent: Option<decimal.Decimal>, lenders: [CoLender], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn write_off(loan: decimal.Decimal, set_aside: decimal.Decimal, on: std.time.Date, back: [Dated], percent: decimal.Decimal, cost_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn covenant_check(promises: [Covenant], close_percent: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn loan_price(x: SoldLoan, yield_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn loan_yield(x: SoldLoan, price: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn wrap_loan(x: EvenLoan, payment: Option<decimal.Decimal>, wrap: WrapTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn syndicated_loan(lenders: [NamedAmount], x: SyndicateTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn unitranche(x: TwoRanks, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn goal_linked_loan(loan: decimal.Decimal, base_percent: decimal.Decimal, margin_percent: decimal.Decimal, goals: [LoanGoal], most: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
