@@ -1,0 +1,132 @@
+namespace tool
+
+fn ask(request: str) -> str { answer(request) }
+
+/// The value of a field of a reply, as text.
+fn got(reply: str, name: str) -> str {
+    let .Some(fields) = members(reply) else { return "(not an object)" }
+    let .Some(json) = field(fields, name) else { return "(none)" }
+    scalar(std.json.Cursor.new(json)) ?? json.clone()
+}
+
+fn object_of(pairs: Vec<(str, str)>) -> str {
+    let all: Vec<str> = []
+    for p in pairs { all.push("${quoted(p.0)}:${quoted(p.1)}") }
+    "{${std.text.join(all, ",")}}"
+}
+
+test "every example works and gives its value" {
+    let seen: u64 = 0
+    for g in catalogue() {
+        for f in g.funs {
+            let reply: str = ask("{\"do\":${quoted(f.name)},\"with\":${object_of(example_of(f))}}")
+            if got(reply, "ok") != "true" { dbg(reply.clone()) }
+            assert got(reply, "ok") == "true"
+            let value: str = got(reply, "value")
+            let wanted: str = if f.example_value == "" { "null" } else { f.example_value.clone() }
+            if value != wanted {
+                dbg(f.name.clone())
+                dbg(value.clone())
+            }
+            assert value == wanted
+            assert got(reply, "text") != ""
+            seen += 1
+        }
+    }
+    assert seen >= 165
+}
+
+test "names are used once, and required inputs stand first" {
+    let names: Vec<str> = []
+    for g in catalogue() {
+        for f in g.funs {
+            assert !names.contains(f.name)
+            names.push(f.name.clone())
+            assert f.asks != "" && f.gives != ""
+            let optional: bool = false
+            let inputs: Vec<str> = []
+            for i in f.inputs {
+                assert !inputs.contains(i.name)
+                inputs.push(i.name.clone())
+                assert i.about != ""
+                if !i.required { optional = true }
+                if i.required && optional { dbg(f.name.clone()) }
+                assert !(i.required && optional)
+                assert !i.required || i.fallback == ""
+            }
+            for p in example_of(f) {
+                if !inputs.contains(p.0) { dbg(f.name.clone()) }
+                assert inputs.contains(p.0)
+            }
+        }
+    }
+}
+
+test "the same by position, by name and as one array" {
+    let want: str = "87451.48"
+    assert got(ask("{\"do\":\"emi\",\"with\":[\"10,00,000\",9,12]}"), "value") == want
+    assert got(ask("{\"do\":\"emi\",\"with\":{\"loan\":1000000,\"percent\":\"9%\",\"months\":12,\"round\":\"2\"}}"), "value") == want
+    assert got(ask("{\"args\":[\"emi\",\"10,00,000\",\"9\",\"12\",\"--value\"]}"), "out") == "87451.48\n"
+    assert got(ask("{\"args\":[\"emi\",\"--months\",\"12\",\"1000000\",\"--percent=9\",\"--value\"]}"), "out") == "87451.48\n"
+    assert got(ask("{\"args\":[\"irr\",\"-1000 1100\",\"--value\"]}"), "out") == "10\n"
+}
+
+test "lists and rows as JSON" {
+    assert got(ask("{\"do\":\"irr\",\"with\":{\"flows\":[-1000,\"1100\"]}}"), "value") == "10"
+    assert got(ask("{\"do\":\"xirr\",\"with\":{\"flows\":[{\"date\":\"2026-04-10\",\"amount\":-50000},[\"2027-04-10\",\"60000\"]]}}"), "value") == "20"
+    assert got(ask("{\"do\":\"cap_table\",\"with\":{\"holders\":[{\"name\":\"Asha\",\"shares\":6000000},[\"Ravi\",\"40,00,000\"]]}}"), "value") == "10000000"
+    assert got(ask("{\"do\":\"portfolio\",\"with\":{\"holdings\":\"A=600000=12=18;B=400000=7=5\",\"correlations\":[[1,0.2],[0.2,1]]}}"), "ok") == "true"
+}
+
+test "a failure is a reason" {
+    let r: str = ask("{\"do\":\"emi\",\"with\":{\"loan\":\"1\",\"percent\":\"9\",\"months\":\"12\",\"rate\":\"1\"}}")
+    assert got(r, "error") == "emi has no input \"rate\"; it has loan, percent, months, round"
+    assert got(r, "input") == "rate"
+    assert got(ask("{\"do\":\"emii\"}"), "error") == "there is no \"emii\"; did you mean emi?"
+    assert got(ask("{\"do\":\"emi\"}"), "input") == "loan"
+    assert got(ask("{\"do\":\"emi\",\"with\":{\"loan\":\"x\",\"percent\":9,\"months\":12}}"), "input") == "loan"
+    assert got(ask("{\"do\":\"emi\",\"with\":{\"loan\":\"1\",\"percent\":9,\"months\":\"1.5\"}}"), "input") == "months"
+    assert got(ask("{\"do\":\"gst_bill\",\"with\":{\"lines\":\"A=x=18\",\"place\":\"same\"}}"), "input") == "lines"
+    assert got(ask("{\"do\":\"emi\",\"with\":{\"loan\":\"1000\",\"percent\":9,\"months\":0}}"), "error") == "a loan needs at least one month"
+    for bad in ["", "x", "[]", "{", "{}", "{\"do\":1}", "{\"do\":\"emi\",\"with\":7}", "{\"args\":\"emi\"}", "{\"args\":[1]}", "{\"do\":\"emi\"} x", "{\"mcp\":5}"] {
+        let reply: str = ask(bad)
+        assert reply.starts_with("{")
+    }
+}
+
+test "exit codes of the command" {
+    assert got(ask("{\"args\":[]}"), "code") == "0"
+    assert got(ask("{\"args\":[\"help\",\"emi\"]}"), "code") == "0"
+    assert got(ask("{\"args\":[\"emii\"]}"), "code") == "2"
+    assert got(ask("{\"args\":[\"emi\",\"1\",\"2\"]}"), "code") == "2"
+    assert got(ask("{\"args\":[\"emi\",\"1\",\"2\",\"3\",\"4\",\"5\"]}"), "code") == "2"
+    assert got(ask("{\"args\":[\"emi\",\"--rate\",\"1\"]}"), "code") == "2"
+    assert got(ask("{\"args\":[\"emi\",\"x\",\"9\",\"12\"]}"), "code") == "1"
+}
+
+test "files are asked for and then read" {
+    assert ask("{\"args\":[\"check_report\",\"a.xml\",\"-\"]}") == "{\"need\":[\"a.xml\",\"-\"],\"args\":[\"check_report\",\"a.xml\",\"-\"]}"
+    let reply: str = ask("{\"args\":[\"emi\",\"@l.txt\",\"9\",\"12\",\"--value\"],\"files\":{\"l.txt\":\"10,00,000\\n\"}}")
+    assert got(reply, "out") == "87451.48\n"
+}
+
+test "every help page has a command and every list finds it" {
+    let groups: Vec<Group> = catalogue()
+    for g in groups {
+        for f in g.funs {
+            assert help_text(g.name, f, true).contains("\n  blood-finance ${f.name}")
+            assert list_text([f.name.clone()]).contains("  ${f.name} ")
+        }
+    }
+}
+
+test "mcp answers at any time" {
+    let listed: str = ask("{\"mcp\":{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}}")
+    assert listed.contains("finance_calculate") && listed.contains("\"readOnlyHint\":true")
+    assert ask("{\"mcp\":{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}}") == "null"
+    let done: str = ask("{\"mcp\":{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"finance_calculate\",\"arguments\":{\"function\":\"emi\",\"inputs\":{\"loan\":1000000,\"percent\":9,\"months\":12}}}}}")
+    assert done.contains("87451.48") && done.contains("structuredContent")
+    let found: str = ask("{\"mcp\":{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"finance_find\",\"arguments\":{\"words\":\"return on dates\"}}}}")
+    assert found.contains("xirr")
+    assert ask("{\"mcp\":\"{oops\"}").contains("-32700")
+}
