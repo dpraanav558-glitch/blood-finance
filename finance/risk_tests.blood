@@ -183,3 +183,13 @@ test "a loss of almost everything is not a loss of everything" {
     assert tracking_error([int(3)], [int(1)], 12, .Population)?.value.is_zero()
     assert (try tracking_error([int(3)], [int(1)], 12, .Sample)) is .Err(_)
 }
+
+test "the last digits make no gain, no loss and no beta" {
+    // 127/144 x 144/127 is 1, and each of the two has no end.
+    let back: Worked = time_weighted([Stretch { start: int(144), end: int(127) }, Stretch { start: int(127), end: int(144) }])?
+    assert back.value.is_zero() && back.text(.Plain).contains("= 0%")
+    let flat: MarketRisk = market_risk(list("3.0000005 3.0000002 3.0000003 3.0000008 3.0000008 3.0000007")?, list("7.0000001 7.0000003 7.0000004 7 7.0000003 7.0000009")?, int(12), 155, .Root)?
+    assert flat.beta.is_zero() && flat.correlation.is_zero()
+    // The average is a hair above the rate without risk.
+    assert sharpe(list("1.0000007 1.0000004 1.0000002")?, int(12), 12, .Divided, .Population)?.text(.Plain).contains("1.0000004333333333333 - 1 ")
+}

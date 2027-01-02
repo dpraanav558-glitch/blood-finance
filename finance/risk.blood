@@ -105,6 +105,13 @@ priv fn together(a: [decimal.Decimal], mean_a: decimal.Decimal, b: [decimal.Deci
     total
 }
 
+/// `together` for two lists, and exactly 0 when only the last digits of 28 say that it is something else.
+priv fn cross_of(a: [decimal.Decimal], x: Scatter, b: [decimal.Decimal], y: Scatter) -> decimal.Decimal fails { Trouble } {
+    let cross: decimal.Decimal = together(a, x.mean, b, y.mean)?
+    let noise: decimal.Decimal = mul(mul(add(mul(x.widest, y.widest)?, decimal.Decimal.ONE)?, int(a.len().to_i64()))?, one_at(27))?
+    if cross.abs().gt(noise) { cross } else { decimal.Decimal.ZERO }
+}
+
 /// The average of a list, and the sum of the squared differences from it.
 @derive(Copy)
 priv struct Scatter {
@@ -166,8 +173,13 @@ priv fn sum_text(n: u64, term: (u64) -> str, words: str) -> str {
 }
 
 priv fn put_average(mut w: Worked, name: str, xs: [decimal.Decimal], s: Scatter, digits: u8) fails { Trouble } {
+    put_average_as(mut w, name, xs, s, mean_text(s, digits))?
+}
+
+/// The same, with the average printed as `shown`.
+priv fn put_average_as(mut w: Worked, name: str, xs: [decimal.Decimal], s: Scatter, shown: str) fails { Trouble } {
     let top: str = if xs.len() > MOST_TERMS { plain(sum_of(xs)?) } else if xs.len() == 1 { plain(xs[0]) } else { "(${added(xs)})" }
-    put(mut w, name, "$top / ${xs.len()}", s.mean, "${mean_text(s, digits)}%")
+    put(mut w, name, "$top / ${xs.len()}", s.mean, "$shown%")
 }
 
 /// Adds the last line: a percentage.
@@ -224,6 +236,12 @@ priv fn grown(so_far: decimal.Decimal, factor: decimal.Decimal) -> decimal.Decim
     next
 }
 
+/// A growth as a return in percent. What only the last digits make of a growth of 1 is no gain and no loss.
+priv fn gained(growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let off: decimal.Decimal = mul(sub(growth, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    if off.abs().lt(one_at(20)) { decimal.Decimal.ZERO } else { off }
+}
+
 /// A growth that is larger than this cannot be printed to 6 places of a percentage, and says nothing anyway.
 priv fn check_growth_size(growth: decimal.Decimal) fails { Trouble } {
     if growth.gt(int(1_000_000_000_000)) { fail Trouble.TooLarge }
@@ -246,7 +264,9 @@ pub fn yearly_return(returns: [decimal.Decimal], a_year: u32) -> Worked fails { 
     }
     let year: decimal.Decimal = power(root(growth, n.to_u32())?, a_year)?
     check_growth_size(year)?
-    let value: decimal.Decimal = mul(sub(year, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    // So little is left that its digits are not safe.
+    if year.is_positive() && year.lt(one_at(20)) { fail Trouble.TooLarge }
+    let value: decimal.Decimal = gained(year)?
     let g: str = sharp(held_for_sure(growth), digits_for(value))
     let w: Worked = start("Return a year from ${count_of(n, "return")}, $a_year a year")
     put(mut w, "growth in all", multiplied(factors, n), growth, g)
@@ -392,9 +412,11 @@ priv fn put_reward(
     let risk: decimal.Decimal = tidy(root(div(squares, int(by.to_i64()))?, 2)?)
     let ratio: decimal.Decimal = mul(div(excess, risk)?, root(int(a_year.to_i64()), 2)?)?
     let digits: u8 = digits_for(ratio)
-    let mean: str = mean_text(s, digits)
-    let without: str = sharp(free.percent, std.num.max(digits, digits_for(s.widest) - 1))
-    put_average(mut w, "average", returns, s, digits)?
+    // Two numbers that are almost the same need more places, so that what lies between them comes out.
+    let apart: u8 = if excess.is_zero() { 0 } else { std.num.min(places_for(excess, 13), 26u8) }
+    let mean: str = show(s.mean, std.num.max(apart, places_for(s.mean, std.num.max(digits, digits_for(s.widest) - 1))))
+    let without: str = show(free.percent, std.num.max(apart, places_for(free.percent, std.num.max(digits, digits_for(s.widest) - 1))))
+    put_average_as(mut w, "average", returns, s, mean.clone())?
     put(mut w, "without risk", free.formula, free.percent, "$without%")
     put(mut w, "more than without risk", "$mean - ${in_brackets(without)}", excess, "${sharp(excess, digits)}%")
     put(mut w, risk_name, "(${used(squares, digits)} / $by)^(1/2)", risk, "${sharp(risk, digits)}%")
@@ -462,7 +484,7 @@ pub fn correlation(a: [decimal.Decimal], b: [decimal.Decimal]) -> Worked fails {
     let x: Scatter = scatter(a)?
     let y: Scatter = scatter(b)?
     if x.widest.is_zero() || y.widest.is_zero() { fail Trouble.Input("one of the lists never changes, so the two cannot move together") }
-    let cross: decimal.Decimal = together(a, x.mean, b, y.mean)?
+    let cross: decimal.Decimal = cross_of(a, x, b, y)?
     let w: Worked = start("Correlation of two lists of ${a.len()} returns")
     put_together(mut w, a, b, x, y, cross, ["average of the first", "average of the second"], 16)?
     put_alone(mut w, "first alone", a, x, 16)
@@ -479,7 +501,7 @@ pub fn market_risk(returns: [decimal.Decimal], market: [decimal.Decimal], risk_f
     let x: Scatter = scatter(returns)?
     let y: Scatter = scatter(market)?
     if y.widest.is_zero() { fail Trouble.Input("the market never changes, so there is nothing to measure against") }
-    let cross: decimal.Decimal = together(returns, x.mean, market, y.mean)?
+    let cross: decimal.Decimal = cross_of(returns, x, market, y)?
     let beta: decimal.Decimal = div(cross, y.squares)?
     let expected: decimal.Decimal = add(free.percent, mul(beta, sub(y.mean, free.percent)?)?)?
     let period: decimal.Decimal = sub(x.mean, expected)?
@@ -530,7 +552,7 @@ pub fn time_weighted(stretches: [Stretch]) -> Worked fails { Trouble } {
         factors.push(factor)
     }
     check_growth_size(growth)?
-    let value: decimal.Decimal = mul(sub(growth, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    let value: decimal.Decimal = gained(growth)?
     let digits: u8 = digits_for(value)
     let w: Worked = start("Time-weighted return over ${if n == 1 { "1 stretch" } else { "$n stretches" }}")
     let printed: Vec<str> = []
