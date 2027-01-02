@@ -35,10 +35,10 @@ jobs:
       - name: All proofs, and once more with faults on purpose
         run: |
           blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
-          printf '%s\n' published steps rates loans days sums plans bonds leases late broken | xargs -P 4 -I {} sh -c 'node proof/{}.mjs > {}.txt || touch red'
-          for s in published steps rates loans days sums plans bonds leases late broken; do echo "== $s"; tail -4 $s.txt; done
+          printf '%s\n' published steps rates loans days sums plans bonds leases late company worth broken | xargs -P 4 -I {} sh -c 'node proof/{}.mjs > {}.txt || touch red'
+          for s in published steps rates loans days sums plans bonds leases late company worth broken; do echo "== $s"; tail -4 $s.txt; done
           test ! -e red
-          printf '%s\n' published steps rates loans days sums plans bonds leases late broken | xargs -P 4 -I {} sh -c 'if node proof/{}.mjs --spoil > {}-spoil.txt; then touch blind; fi'
+          printf '%s\n' published steps rates loans days sums plans bonds leases late company worth broken | xargs -P 4 -I {} sh -c 'if node proof/{}.mjs --spoil > {}-spoil.txt; then touch blind; fi'
           tail -n 2 ./*-spoil.txt
           test ! -e blind
       - name: The browser build

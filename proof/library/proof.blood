@@ -350,6 +350,9 @@ priv fn work_out(all: [str]) -> str fails { finance.Trouble } {
     if kind == "rounded_for" { let r: finance.Rounded = finance.rounded_for(w(a, 0))?; return "{\"places\":${r.places},\"words\":\"${r.words()}\"}" }
     if kind == "amount" { return "{\"value\":${std.json.encode(finance.amount(n(a, 0)?, w(a, 1), style)?)}}" }
     if kind == "rounded_amount" { return "{\"value\":${std.json.encode(finance.rounded_amount(n(a, 0)?, w(a, 1), style)?)}}" }
+    // Companies, and what they are worth.
+    if company_request(kind, a, style)? is .Some(text) { return text }
+    if worth_request(kind, a, style)? is .Some(text) { return text }
     fail finance.Trouble.Input("this kind of request does not exist")
 }
 
