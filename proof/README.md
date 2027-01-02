@@ -102,7 +102,7 @@ More income must not leave less after tax, apart from the cess and the rounding.
 - In the old regime the rebate ends at 5,00,000, with no relief above it.
 - The surcharge of 25% looks at the income without gains and dividends, but marginal relief looks at the total. With 10,00,000 of gains beside them, 10 rupees more salary above 2,00,00,000 cost more than 5 lakh.
 
-Both scripts were written from the specification and the official pages alone, by somebody who had not seen the library.
+Both scripts were written from the specification and the official pages alone, by somebody who had not seen the library. Later the lines of the working that the library shows beyond the specification were added, each with a value that the script works out itself.
 
 **Which rule was seen on which official page** (2 January 2027):
 
