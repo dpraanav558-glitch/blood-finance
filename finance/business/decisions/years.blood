@@ -237,7 +237,7 @@ pub fn just_in_time(stock_now: decimal.Decimal, stock_later: decimal.Decimal, pe
     remark(mut w, if all.is_negative() { "below 0: it costs more than now" } else { "before any cost of changing over" })
     t.rows.push([words_cell("total"), number_cell(sums[0].normalize()), number_cell(sums[1].normalize()), number_cell(all.normalize())])
     t.total = true
-    w.value = round_to(all, round)?
+    w.value = stock_round(all, round)?
     Statement { title: w.title.clone(), tables: [t], worked: w }
 }
 

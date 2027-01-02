@@ -14,7 +14,6 @@ pub enum ProfitOn { Cost, Price }
 pub enum JobGroup { Material, Wages, Direct }
 
 /// How overheads and profit are added to a job.
-@derive(Copy)
 pub struct JobTerms {
     pub wages_percent: decimal.Decimal
     pub hours: decimal.Decimal
@@ -58,7 +57,6 @@ pub struct BookGap {
 pub enum ContractRule { Fractions, Stage }
 
 /// How far a contract is.
-@derive(Copy)
 pub struct ContractWork {
     pub price: decimal.Decimal
     pub left: decimal.Decimal
@@ -194,7 +192,7 @@ pub fn cost_sheet(lines: [AccountLine<CostGroup>], sales: Option<decimal.Decimal
         if all.is_positive() { put_percent(mut w, "profit in percent of sales", "${typed(profit)} / ${plain(all)} x 100", div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, all)?) }
     }
     if units is .Some(n) { let _ = stock_put(mut w, "cost of one unit made", "${typed(made)} / ${plain(n)}", div(made, n)?, round)? }
-    w.value = round_to(cost, round)?
+    w.value = stock_round(cost, round)?
     Statement { title: "Cost sheet", tables: [s.table], worked: w }
 }
 
@@ -243,7 +241,7 @@ pub fn job_cost(lines: [AccountLine<JobGroup>], terms: JobTerms, round: Rounded)
     }
     let _ = costing_put(mut w, "cost of one", "${plain(cost)} / ${plain(terms.units)}", div(cost, terms.units)?)
     let _ = costing_put(mut w, "price of one", "${plain(price)} / ${plain(terms.units)}", div(price, terms.units)?)
-    w.value = round_to(cost, round)?
+    w.value = stock_round(cost, round)?
     Statement { title: "Cost of a job", tables: [s.table], worked: w }
 }
 
@@ -410,6 +408,6 @@ pub fn contract_cost_account(costs: [NamedAmount], work: ContractWork, rule: Con
     let progress: decimal.Decimal = accounts_total(mut s, mut w, "work in progress", [value, minus(back)])?
     let open: decimal.Decimal = accounts_total(mut s, mut w, "still to get", [progress, minus(work.cash)])?
     if open.is_negative() { remark(mut w, "below 0: more was paid than the work is worth until now") }
-    w.value = round_to(taken, round)?
+    w.value = stock_round(taken, round)?
     Statement { title: w.title.clone(), tables: [s.table], worked: w }
 }

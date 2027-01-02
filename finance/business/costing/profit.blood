@@ -10,7 +10,6 @@ pub struct MixProduct {
 }
 
 /// What was made and sold in a period, with its costs.
-@derive(Copy)
 pub struct MadeAndSold {
     pub opening: decimal.Decimal
     pub made: decimal.Decimal
@@ -294,7 +293,7 @@ priv fn stock_profit(m: MadeAndSold, absorbed: bool, round: Rounded) -> Statemen
     let _ = stock_put(mut w, "fixed costs in the stock at the start", "${plain(m.opening)} x ${carried(p.opening_rate)}", p.fixed_at_start, round)?
     let other: decimal.Decimal = sub(if absorbed { b } else { a }, value)?
     remark(mut w, if other.is_zero() { "the other way gives the same profit" } else { "the other way gives a profit that is ${if other.is_negative() { "lower" } else { "higher" }} by ${plain(other.abs())}" })
-    w.value = value
+    w.value = stock_round(value, round)?
     Statement { title: w.title.clone(), tables: [if absorbed { move t } else { move u }, r], worked: w }
 }
 
