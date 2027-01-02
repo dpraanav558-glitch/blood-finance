@@ -6,7 +6,7 @@
 
 ## regression
 
-**Which straight line lies closest to the points (linear regression)?** It gives the slope of the line y = intercept + slope x x, by least squares. The working has "slope", "intercept" and "R2" (the part of the movement of y that the line explains, from 0 to 1; 0 when y never changes). With 3 points or more it also has "standard error" (of the line: the root of the squared distances of the points from it, divided by n - 2), "standard error of the slope", "standard error of the intercept", and when the points do not all lie on the line, "t of the slope", "t of the intercept" (each number divided by its standard error), "p of the slope" and "p of the intercept" (the chance, as a number from 0 to 1, that a t with n - 2 degrees of freedom is at least as far from 0 on either side). Also known as `slope`, `linest`.
+**Which straight line lies closest to the points (linear regression)?** It gives the slope of the line y = intercept + slope x x, by least squares. The working has "slope", "intercept" and "R2" (the part of the movement of y that the line explains, from 0 to 1; 0 when y never changes). With 3 points or more it also has "standard error" (of the line: the root of the squared distances of the points from it, divided by n - 2), "standard error of the slope", "standard error of the intercept", and when the points do not all lie on the line, "t of the slope", "t of the intercept" (each number divided by its standard error), "p of the slope" and "p of the intercept" (the chance, as a number from 0 to 1, that a t with n - 2 degrees of freedom is at least as far from 0 on either side). From 2 to 10000 points. Also known as `slope`, `linest`.
 
 | Input | |
 |---|---|
@@ -89,7 +89,7 @@ How 2 causes explain a number, from 6 rows
 
 ## anova
 
-**Do groups really differ, or how good is the fit of a line (analysis of variance)?** It gives F: the mean square between groups (or of the line) divided by the mean square within groups (or of the rest). The table "ANOVA" has the rows "between groups", "within groups" and "total", or "line", "rest" and "total", with sum of squares, degrees of freedom, mean square, F and p (the chance that an F is at least this large when there is no difference). The working also has "R2", the first sum of squares divided by the total.
+**Do groups really differ, or how good is the fit of a line (analysis of variance)?** It gives F: the mean square between groups (or of the line) divided by the mean square within groups (or of the rest). The table "ANOVA" has the rows "between groups", "within groups" and "total", or "line", "rest" and "total", with sum of squares, degrees of freedom, mean square, F and p (the chance that an F is at least this large when there is no difference). The working also has "R2", the first sum of squares divided by the total. It is refused when nothing is left within the groups or beside the line, because F would have no end. 1000 rows at most; a line needs at least 2 rows more than causes, and 10 causes at most; of groups, at least one must have 2 numbers.
 
 | Input | |
 |---|---|
@@ -123,7 +123,7 @@ Do 3 groups differ?
 
 ## prediction_range
 
-**In which range will y lie for a new x?** It gives the forecast, the y of the straight line at this x. The working has "low" and "high", the two ends of the range: forecast - t x error and forecast + t x error. t is the value of Student's t with n - 2 degrees of freedom that leaves half of (100 - confidence) percent on each side. error is s x (1 + 1/n + (at - average of x)^2 / sum of squares of x)^(1/2) for one new y, and the same without the first 1 for the average; s is the standard error of the line.
+**In which range will y lie for a new x?** It gives the forecast, the y of the straight line at this x. The working has "low" and "high", the two ends of the range: forecast - t x error and forecast + t x error. t is the value of Student's t with n - 2 degrees of freedom that leaves half of (100 - confidence) percent on each side. error is s x (1 + 1/n + (at - average of x)^2 / sum of squares of x)^(1/2) for one new y, and the same without the first 1 for the average; s is the standard error of the line. From 3 to 10000 points.
 
 | Input | |
 |---|---|
@@ -162,7 +162,7 @@ Range of y at x = 6, 95% sure, from 5 points
 
 ## curve_fit
 
-**Which curved line lies closest to the points?** It gives b, the number that says how the curve bends. The working also has "a", "b" and "R2", and "y at ..." when `at` is given. The curve is a straight line by least squares through the logarithms, as a trendline in Excel, so R2 is that of the line through the logarithms (and not of the values themselves).
+**Which curved line lies closest to the points?** It gives b, the number that says how the curve bends. The working also has "a", "b" and "R2", and "y at ..." when `at` is given. When `a` needs more than 28 digits, as with years as x, a note stands in its place, and a note also says how small an `a` close to 0 is. From 2 to 10000 points. The curve is a straight line by least squares through the logarithms, as a trendline in Excel, so R2 is that of the line through the logarithms (and not of the values themselves).
 
 | Input | |
 |---|---|
@@ -236,7 +236,7 @@ Straight trend through 5 periods
 
 ## growth_trend
 
-**How do numbers go on that grow by about the same percentage each time (growing trend)?** It gives the forecast for the last period that is asked for. The straight line by least squares runs through (period, ln(value)), and its numbers become values again with e^. The working has "growth", the growth in percent each period, and "start", the curve at period 0. The table "Forecast" has the columns period and forecast. Also known as `logest`.
+**How do numbers go on that grow by about the same percentage each time (growing trend)?** It gives the forecast for the last period that is asked for. The straight line by least squares runs through (period, ln(value)), and its numbers become values again with e^. The working has "growth", the growth in percent each period, and "start", the curve at period 0. The table "Forecast" has the columns period and forecast.
 
 | Input | |
 |---|---|
@@ -312,7 +312,7 @@ Moving average of 3 periods, from 5
 
 ## smoothing
 
-**What comes next when new numbers count more than old ones (exponential smoothing)?** It gives the forecast for the last period that is asked for. The table "Past" has the columns period, value, forecast (made one period before), error (value - forecast), level, trend and season; the table "Forecast" has period and forecast. Nothing is rounded on the way.
+**What comes next when new numbers count more than old ones (exponential smoothing)?** It gives the forecast for the last period that is asked for. The table "Past" has the columns period, value, forecast (made one period before), error (value - forecast), level, trend and season; the table "Forecast" has period and forecast. Nothing is rounded on the way. The kind multiplicative is refused when a level falls to 0 or below.
 
 | Input | |
 |---|---|
@@ -357,7 +357,7 @@ Smoothing of 5 periods, simple
 
 ## seasonal_index
 
-**How strong is each season against the average (seasonal index)?** It gives no single value; the table "Index" with the columns season, average (of the ratios in percent, or of the values) and index. An index of 110 is a season that lies 10% above the average. All averages are multiplied with one number so that the indices have 100 as their average.
+**How strong is each season against the average (seasonal index)?** It gives no single value; the table "Index" with the columns season, average (of the ratios in percent, or of the values) and index. An index of 110 is a season that lies 10% above the average. All averages are multiplied with one number so that the indices have 100 as their average. It is refused when all averages together are 0 or below.
 
 | Input | |
 |---|---|
@@ -442,7 +442,7 @@ Forecast with 4 seasons from 8 periods
 
 ## autoregression
 
-**What comes next when each number depends on the ones before it (autoregression, AR)?** It gives the forecast for the last period that is asked for. The equation is y(t) = constant + b1 x y(t-1) + b2 x y(t-2) + ..., by least squares over all periods that have enough periods before them. Later forecasts are made from earlier ones. The table "Equation" has the rows constant, lag 1, lag 2, ... with the column coefficient, and the table "Forecast" has period and forecast.
+**What comes next when each number depends on the ones before it (autoregression, AR)?** It gives the forecast for the last period that is asked for. The equation is y(t) = constant + b1 x y(t-1) + b2 x y(t-2) + ..., by least squares over all periods that have enough periods before them. Later forecasts are made from earlier ones. The table "Equation" has the columns part (constant, lag 1, lag 2, ...) and coefficient, and the table "Forecast" has period and forecast.
 
 | Input | |
 |---|---|

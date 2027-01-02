@@ -1,0 +1,72 @@
+namespace finance
+
+/// Has a working a line with this value?
+priv fn budget_step(w: Worked, name: str, text: str) -> bool fails { Trouble } {
+    let .Some(s) = w.find(name) else { return false }
+    same(s.value, d(text)?)
+}
+
+priv fn a_flex(name: str, income: bool, fixed: i64, for_one: i64, real: i64) -> FlexLine { FlexLine { name: name.clone(), income, fixed: int(fixed), for_one: int(for_one), real: .Some(int(real)) } }
+
+test "a flexible budget against the real costs" {
+    let all: Vec<FlexLine> = [a_flex("Sales", true, 0, 50, 445000), a_flex("Material", false, 0, 20, 182000), a_flex("Power", false, 10000, 2, 27500), a_flex("Rent", false, 60000, 0, 61000)]
+    let s: Statement = flexible_budget(all, [int(10000), int(9000)], paise())?
+    assert is_value(s, "182000")? && has_cell(s, "Budgets", "profit", "at 10000", "210000")? && has_step(s, "activity difference", "-28000")? && has_step(s, "spending difference", "-7500")?
+    assert has_cell(s, "Differences", "Material", "spending", "-2000")? && has_cell(s, "Differences", "Material", "activity", "20000")? && has_cell(s, "Differences", "profit", "together", "-35500")?
+    all[1].real = .None
+    assert why_not(try flexible_budget(all, [int(1)], paise())).contains("of every line") && why_not(try flexible_budget(all, [int(1), int(1)], paise())).contains("twice")
+}
+
+test "sales, making, buying and wages" {
+    let table: BudgetProduct = BudgetProduct { name: "Table", quantity: int(1000), price: int(900), opening: int(100), closing: int(150), hours: int(2), rate: int(50) }
+    let chair: BudgetProduct = BudgetProduct { name: "Chair", quantity: int(4000), price: int(300), opening: int(500), closing: int(300), hours: d("0.5")?, rate: int(50) }
+    let stuff: Vec<BudgetMaterial> = [BudgetMaterial { name: "Wood", price: int(40), opening: int(2000), closing: int(1500) }, BudgetMaterial { name: "Screws", price: d("0.5")?, opening: int(10000), closing: int(12000) }]
+    let uses: Vec<BudgetUse> = []
+    for u in [("Table", "Wood", 5i64), ("Chair", "Wood", 2i64), ("Table", "Screws", 16i64), ("Chair", "Screws", 8i64)] { uses.push(BudgetUse { product: u.0.clone(), material: u.1.clone(), quantity: int(u.2) }) }
+    let s: Statement = functional_budgets([table.clone(), chair], stuff, uses, paise())?
+    assert is_value(s, "518600")? && has_step(s, "wages", "200000")? && has_step(s, "sales", "2100000")? && has_cell(s, "Materials", "Wood", "buying", "12350")? && has_cell(s, "Making", "Chair", "making", "3800")?
+    table.opening = int(2000)
+    assert why_not(try functional_budgets([table.clone()], [], [], paise())).contains("lower the opening stock") && why_not(try functional_budgets([table], stuff, uses, paise())).contains("no product Chair")
+}
+
+test "cash that comes in later, and a loan for the gap" {
+    let sales: CashLine = CashLine { name: "Sales", comes_in: true, amounts: list("100000 120000 90000")?, shares: list("40 60")? }
+    let old: CashLine = CashLine { name: "Old bills", comes_in: true, amounts: list("50000 0 0")?, shares: [] }
+    let bought: CashLine = CashLine { name: "Purchases", comes_in: false, amounts: list("70000 60000 50000")?, shares: list("0 100")? }
+    let wages: CashLine = CashLine { name: "Wages", comes_in: false, amounts: list("30000 72000 30000")?, shares: [] }
+    let terms: CashTerms = CashTerms { opening: int(20000), minimum: .None, loan: int(0), percent_period: int(1), step: int(3000) }
+    let all: Vec<CashLine> = [sales, old, bought, wages]
+    let s: Statement = cash_budget(all, terms, paise())?
+    assert is_value(s, "64000")? && has_step(s, "period 2", "46000")? && has_step(s, "still to come", "54000")? && has_step(s, "still to pay", "50000")? && has_step(s, "lowest cash", "46000")?
+    terms.minimum = .Some(int(50000))
+    let t: Statement = cash_budget(all, terms, paise())?
+    // 4000 are missing, so 6000 are borrowed: 52000. Then 52000 + 18000 - 60, and all 6000 go back.
+    assert has_step(t, "period 2", "52000")? && is_value(t, "63940")? && has_cell(t, "Cash", "loan owed", "period 2", "6000")? && has_cell(t, "Cash", "interest", "period 3", "-60")?
+    // Three parts of 100 that are rounded to whole numbers still add up.
+    assert is_value(cash_budget([CashLine { name: "A", comes_in: true, amounts: list("100 0 0")?, shares: list("33.33 33.33 33.34")? }], CashTerms { opening: int(0), minimum: .None, loan: int(0), percent_period: int(0), step: int(0) }, whole())?, "100")?
+}
+
+test "a budget that moves on, and ratios of activity" {
+    let sales: RollingLine = RollingLine { name: "Sales", income: true, amounts: list("100 110 120 130")?, real: list("104")?, percent: .Some(int(5)), next: [] }
+    let wages: RollingLine = RollingLine { name: "Wages", income: false, amounts: list("40 40 42 42")?, real: list("41")?, percent: .Some(int(3)), next: [] }
+    let adverts: RollingLine = RollingLine { name: "Adverts", income: false, amounts: list("10 10 10 10")?, real: [], percent: .None, next: [] }
+    let s: Statement = rolling_budget([sales.clone(), wages, adverts], 1, paise())?
+    assert is_value(s, "272.97")? && has_cell(s, "New budget", "Sales", "period 5", "109.2")? && has_cell(s, "New budget", "Adverts", "period 5", "0")? && has_cell(s, "Done", "Wages", "difference", "-1")?
+    assert why_not(try rolling_budget([sales], 2, paise())).contains("real amount for each")
+    let r: Worked = activity_ratios(ActivityHours { standard_hours: int(9600), hours: int(9000), budget_hours: int(10000), days: .None, budget_days: .None, most_hours: .Some(int(12000)) })?
+    assert same(r.value, int(96)) && budget_step(r, "capacity ratio", "90")?
+}
+
+test "a year over its months, and cash from open bills" {
+    let rent: YearLine = YearLine { name: "Rent", amount: int(1000), weights: list("1 1 1")? }
+    let sales: YearLine = YearLine { name: "Sales", amount: int(-100), weights: [] }
+    let s: Statement = spread_budget([rent.clone(), sales], list("1 2 1")?, .None, 2)?
+    assert is_value(s, "900")? && has_cell(s, "Months", "Rent", "period 1", "333.34")? && has_cell(s, "Months", "total", "period 2", "283.33")?
+    assert why_not(try spread_budget([rent], list("1 2 1")?, .Some(4), 2)).contains("12 weights")
+    let bill: OpenItem = OpenItem { name: "Bill", comes_in: true, due: day("2026-04-28")?, amount: int(50000), late: 7, chance: int(100) }
+    let order: OpenItem = OpenItem { name: "Order", comes_in: true, due: day("2026-05-15")?, amount: int(80000), late: 0, chance: int(60) }
+    let rent_due: OpenItem = OpenItem { name: "Rent", comes_in: false, due: day("2026-05-06")?, amount: int(20000), late: 0, chance: int(100) }
+    let p: Statement = cash_projection([bill, order, rent_due], int(25000), day("2026-04-06")?, .Month, 1, paise())?
+    // 28 April and 7 days is 5 May, the last day of the period. What comes from 6 May on is later.
+    assert is_value(p, "75000")? && has_step(p, "later", "28000")?
+}

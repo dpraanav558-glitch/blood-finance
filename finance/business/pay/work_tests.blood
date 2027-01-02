@@ -1,0 +1,57 @@
+namespace finance
+
+priv fn some_steps(text: str) -> Vec<RateStep> fails { Trouble } {
+    let out: Vec<RateStep> = []
+    for one in text.split(" ") {
+        let two: Vec<str> = one.split("=")
+        out.push(RateStep { from: number(two[0])?, percent: number(two[1])? })
+    }
+    out
+}
+
+test "commission in steps" {
+    let steps: Vec<RateStep> = some_steps("0=2 300000=3 600000=5")?
+    let w: Worked = commission(int(750000), steps, .Parts, .None, .None, paise())?
+    assert same(w.value, int(22500)) && budget_step(w, "rate on all sales", "3")?
+    assert same(commission(int(750000), steps, .All, .None, .None, paise())?.value, int(37500)) && same(commission(int(600000), steps, .All, .None, .None, paise())?.value, int(30000))
+    assert same(commission(int(750000), steps, .All, .None, .Some(int(25000)), paise())?.value, int(25000)) && same(commission(int(0), steps, .Parts, .Some(int(500)), .None, paise())?.value, int(500))
+    assert why_not(try commission(int(1), some_steps("10=2 10=3")?, .All, .None, .None, paise())).contains("above the one before")
+}
+
+test "pay for pieces" {
+    let x: Pieces = Pieces { pieces: int(83), rate: int(5), standard: .Some(int(100)), low_percent: int(80), high_percent: int(120), least: int(0) }
+    assert same(piece_rate(x, .Straight, [], paise())?.value, int(415)) && same(piece_rate(x, .Taylor, [], paise())?.value, int(332)) && same(piece_rate(x, .Merrick, [], paise())?.value, int(415))
+    x.pieces = int(100)
+    assert same(piece_rate(x, .Taylor, [], paise())?.value, int(600)) && same(piece_rate(x, .Merrick, [], paise())?.value, int(550))
+    x.pieces = int(110)
+    assert same(piece_rate(x, .Merrick, [], paise())?.value, int(660)) && same(piece_rate(x, .Steps, some_steps("50=100 110=130")?, paise())?.value, int(715))
+    x.least = int(700)
+    assert same(piece_rate(x, .Merrick, [], paise())?.value, int(700))
+}
+
+test "a time sheet" {
+    let days: Vec<WorkedDay> = []
+    // 6 April 2026 is a Monday.
+    for y in [("2026-04-06", 9i64, false), ("2026-04-07", 8i64, false), ("2026-04-08", 8i64, false), ("2026-04-09", 10i64, false), ("2026-04-10", 8i64, false), ("2026-04-11", 8i64, false), ("2026-04-12", 4i64, true), ("2026-04-13", 8i64, false)] { days.push(WorkedDay { on: day(y.0)?, hours: int(y.1), free_day: y.2 }) }
+    let x: HourTerms = HourTerms { rate: int(150), day_hours: int(8), week_hours: int(44), overtime_percent: int(200), free_percent: int(200), week_start: 1 }
+    let s: Statement = pay_by_hours(days, x, paise())?
+    // 3 hours above the day and 4 above the week, 4 on the free day, and 44 + 8 normal ones.
+    assert is_value(s, "11100")? && has_cell(s, "Pay", "overtime", "hours", "7")? && has_cell(s, "Days", "2026-04-11", "overtime", "4")? && has_step(s, "normal", "7800")?
+    x.week_start = 6
+    // Saturday begins a week, so 40 normal hours are in the first one.
+    assert has_cell(pay_by_hours(days, x, paise())?, "Pay", "overtime", "hours", "3")?
+}
+
+test "what people cost" {
+    let fund: PayExtra = PayExtra { name: "Fund", amount: int(0), percent: int(12), most: .Some(int(21600)) }
+    let desk: PayExtra = PayExtra { name: "Desk", amount: int(75000), percent: int(0), most: .None }
+    let s: Statement = employee_cost(int(600000), [fund, desk], WorkTime { days: int(260), days_off: int(35), hours: int(8), useful_percent: int(80) }, paise())?
+    assert is_value(s, "696600")? && has_step(s, "hours at work", "1800")? && has_step(s, "cost of an hour at work", "387")? && has_step(s, "cost of a useful hour", "483.75")?
+    let maker: Hire = Hire { name: "Maker", count: int(2), from: 1, pay: int(1000), to: .None }
+    let helper: Hire = Hire { name: "Helper", count: int(1), from: 2, pay: int(500), to: .Some(3) }
+    let p: Statement = hiring_plan([maker, helper.clone()], HireTerms { months: 13, extra_percent: int(10), start_cost: int(300), rise_percent: int(5) }, paise())?
+    // 2200 x 12 + 2310 + 600, and 550 x 2 + 300.
+    assert is_value(p, "30710")? && has_cell(p, "Jobs", "Helper", "cost", "1400")? && has_cell(p, "Months", "13", "pay", "2310")? && has_step(p, "most people", "3")?
+    helper.to = .Some(1)
+    assert why_not(try hiring_plan([helper], HireTerms { months: 13, extra_percent: int(0), start_cost: int(0), rise_percent: int(0) }, paise())).contains("last month of Helper")
+}

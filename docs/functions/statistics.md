@@ -391,7 +391,7 @@ Distance of 42 from an average of 40, in standard deviations of 1.5
 
 ## outliers
 
-**Which numbers do not fit in with the others?** It gives how many outliers there are. The working has both limits, and a line "outlier" for each one, in the order of the list. A number that lies exactly on a limit is no outlier.
+**Which numbers do not fit in with the others?** It gives how many outliers there are. The working has the lines "low limit" and "high limit", and a line "outlier" for each one, in the order of the list. A number that lies exactly on a limit is no outlier.
 
 | Input | |
 |---|---|

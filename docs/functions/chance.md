@@ -24,7 +24,7 @@ N(1.959963984540054) = 0.975
 
 ## lognormal
 
-**How likely is a number whose logarithm is normal, such as a price?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely is a number whose logarithm is normal, such as a price?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -52,7 +52,7 @@ Chance below 1.5, lognormal; the logarithm has the average 0 and the standard de
 
 ## student_t
 
-**How likely is a number of the Student t distribution?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely is a number of the Student t distribution?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -78,7 +78,7 @@ Number with 97.5% below it, Student t with 9 degrees of freedom
 
 ## chi_square
 
-**How likely is a number of the chi-square distribution?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely is a number of the chi-square distribution?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -104,7 +104,7 @@ Chance above 11.07, chi-square with 5 degrees of freedom
 
 ## f_distribution
 
-**How likely is a number of the F distribution?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely is a number of the F distribution?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -131,7 +131,7 @@ Number with 95% below it, F with 3 and 20 degrees of freedom
 
 ## binomial
 
-**How likely are so many successes in a number of trials?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.
+**How likely are so many successes in a number of trials?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution. A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -158,7 +158,7 @@ Chance of exactly 3 successes in 10 trials, each with a chance of 20%
 
 ## poisson
 
-**How likely are so many events, when only their average number is known?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.
+**How likely are so many events, when only their average number is known?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution. A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -190,7 +190,7 @@ Chance of at most 4 events when there are 2.5 on average
 
 ## negative_binomial
 
-**How long does it take until there are so many successes?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.
+**How long does it take until there are so many successes?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution. A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -218,7 +218,7 @@ Chance of exactly 4 failures until success number 3, each trial with a chance of
 
 ## geometric
 
-**How long does it take until the first success?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.
+**How long does it take until the first success?** It gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution. A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -244,7 +244,7 @@ Chance of at most 3 trials until the first success, each trial with a chance of 
 
 ## exponential
 
-**How likely is such a wait until the next event?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely is such a wait until the next event?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -269,7 +269,7 @@ Chance below 5, exponential with the average 10
 
 ## gamma_distribution
 
-**How likely is a number of the gamma distribution, such as the wait for several events?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely is a number of the gamma distribution, such as the wait for several events?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -296,7 +296,7 @@ Chance below 5, gamma with the shape 3 and the scale 2
 
 ## pareto
 
-**How likely is a very large number, such as a large loss or income (Pareto)?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely is a very large number, such as a large loss or income (Pareto)?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -322,7 +322,7 @@ Chance above 5,000, Pareto with the shape 2 and the smallest number 1,000
 
 ## weibull
 
-**How likely does something last for less than this time (Weibull)?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none.
+**How likely does something last for less than this time (Weibull)?** It gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most.
 
 | Input | |
 |---|---|
@@ -403,7 +403,7 @@ Chance after the news: 1% before, news in 90% of the cases when true and in 5% w
 
 ## chance_tree
 
-**How likely is each end of a chain of chances?** It gives the expected value when every end has a value, and otherwise no single value. The table has the chance of every end in percent: all chances on its way multiplied.
+**How likely is each end of a chain of chances?** It gives the expected value when every end has a value, and otherwise no single value. The table lists every end with its chance in percent: all chances on its way multiplied. In the working each end is a line of its own, named with its path, such as `up > down`, and the last line is `expected value` when there is one.
 
 | Input | |
 |---|---|
@@ -438,7 +438,7 @@ Tree with 4 ends
 
 ## permutations
 
-**In how many orders can things be taken?** It gives the number of ways, exact; the order counts, so first A and then B is another way than first B and then A. Also known as `npr`.
+**In how many orders can things be taken?** It gives the number of ways, exact; the order counts, so first A and then B is another way than first B and then A. To take nothing is 1 way, also from 0 things. More than there are is refused, unless the same thing can be taken again. A number of ways with more than 24 digits is refused. Also known as `npr`.
 
 | Input | |
 |---|---|
@@ -461,7 +461,7 @@ Orders of 3 out of 10 things
 
 ## combinations
 
-**In how many ways can things be chosen, whatever the order?** It gives the number of ways, exact; the order does not count. Also known as `ncr`.
+**In how many ways can things be chosen, whatever the order?** It gives the number of ways, exact; the order does not count. To take nothing is 1 way, also from 0 things. More than there are is refused, unless the same thing can be taken again. A number of ways with more than 24 digits is refused. Also known as `ncr`.
 
 | Input | |
 |---|---|
@@ -489,9 +489,9 @@ Choices of 3 out of 10 things
 | Input | |
 |---|---|
 | `of` | What the sample should tell. `mean` (the average of a number), `share` (how large a part of all is, such as the customers who pay late) |
-| `margin` | How far the answer may be off on each side: in the unit of the number for an average, and in percentage points for a share, such as 5 |
+| `margin` | How far the answer may be off on each side: in the unit of the number for an average, and in percentage points for a share, such as 5; above 0, and for a share below 100 |
 | `deviation` | Only for a mean: the standard deviation of the number. May be left out |
-| `share` | Only for a share: what the share is likely to be, in percent; 50 is the careful choice, because it gives the largest sample. May be left out |
+| `share` | Only for a share: what the share is likely to be, in percent, above 0 and below 100; 50 is the careful choice, because it gives the largest sample. May be left out |
 | `confidence` | How sure the answer should be, in percent: from 1 to 99.999999. Left out: `95` |
 | `population` | How many there are in all, when they are few; left out, there are very many. May be left out |
 

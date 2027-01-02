@@ -1,0 +1,68 @@
+/// Divisions of a company, and the value that a company adds.
+namespace tool
+
+priv fn divisions_in(more: Input) -> Input { rows_in("divisions", "the divisions, each name once; 200 at most. $MONEY_LIMIT", [text_in("name", "the division"), num("profit", "its operating profit for a year; below 0 for a loss"), num("assets", "the money that it works with, above 0: assets less short debts, or what the company's rule says; for an average, give the average"), more.clone()]) }
+
+priv fn Args.divisions(a: Args, last: str) -> Vec<finance.Division> fails { finance.Trouble } {
+    let out: Vec<finance.Division> = []
+    for r in a.rows("divisions", "name profit assets $last")? { out.push(finance.Division { name: r.str_of("name")?, profit: r.num("profit")?, assets: r.num("assets")?, sales: if r.has("sales") { .Some(r.num("sales")?) } else { .None }, percent: if r.has("percent") { .Some(r.pct("percent")?) } else { .None } }) }
+    out
+}
+
+fn division_funs() -> Vec<Fun> {
+    [
+        fun("division_return", "What return does each division make on the money that it works with (ROI)?",
+            "the return of all divisions together in percent: all profits / all assets x 100. The table \"Divisions\" has the columns division, profit, assets, return (profit / assets x 100), margin (profit / sales x 100), turnover (sales / assets) and, with target, above target (return - target, in points of percent), and a last row total, which takes the sums. Margin x turnover = return. Margin and turnover are empty without sales or with sales of 0; in the row total they are there only when all divisions have sales. Nothing is rounded; the data has 15 decimals, and the table shows two for percents and four for the turnover. The working has the return of each division and \"return of all\"",
+            [divisions_in(num("sales", "its sales of the year, 0 or more").opt()), pct("target", "the return that is wanted, in percent").opt()],
+            "divisions=North=120000=800000=1500000;South=90000=450000=900000|target=16", "16.8",
+            { a => try { stated(finance.division_return(a.divisions("sales")?, a.may_pct("target")?)?, a) } }),
+        fun("residual_income_division", "What does each division earn above the cost of the money that it works with (residual income)?",
+            "the residual income of all divisions together. For each one: profit - assets x percent / 100, where the charge is rounded. The table \"Divisions\" has the columns division, profit, assets, percent, charge, residual income and return (profit / assets x 100, 15 decimals in the data), and a last row total without percent. The working has the residual income of each division and \"residual income\"",
+            [divisions_in(pct("percent", "its own rate, when its risk is different; from 0 to 1000").opt()), pct("percent", "what the money costs, in percent a year, from 0 to 1000"), money_round()],
+            "divisions=North=120000=800000;South=90000=450000=14|percent=12", "51000",
+            { a => try { stated(finance.residual_income_division(a.divisions("percent")?, a.pct("percent")?, a.round("round")?)?, a) } }),
+        fun("economic_value_added", "Did the company earn more than its capital costs (economic value added)?",
+            "profit after tax - capital charge. The working has \"profit before tax\" (operating_profit + all before_tax), \"tax\" (tax_percent of it, rounded; below 0 for a loss, because a loss saves tax elsewhere), \"profit after tax\" (the profit before tax - tax + all after_tax), \"capital\" (capital + all capital of the corrections), \"capital charge\" (capital x percent / 100, rounded), \"economic value added\" and \"return on capital\" (profit after tax / capital x 100, not rounded). The first and the capital line stand there only when there are corrections",
+            [
+                num("operating_profit", "the operating profit before interest and tax. $MONEY_LIMIT"), num("capital", "the money in the business at the start of the year or on average: equity and loans; above 0 after the corrections"), pct("tax_percent", "the tax on the profit, from 0 to 100"), pct("percent", "what the capital costs, in percent a year (WACC), from 0 to 1000"),
+                rows_in("corrections", "changes of the books, such as research that is taken as an asset; 100 at most", [text_in("name", "what it is"), num("before_tax", "added to the profit before tax; below 0 to take off").or("0"), num("after_tax", "added to the profit after tax").or("0"), num("capital", "added to the capital").or("0")]).opt(), money_round(),
+            ],
+            "operating_profit=500000|capital=2000000|tax_percent=25|percent=12|corrections=Research=80000==200000", "171000",
+            { a => try {
+                let fixes: Vec<finance.ValueFix> = []
+                for r in a.or_rows("corrections", "name before_tax after_tax capital")? { fixes.push(finance.ValueFix { name: r.str_of("name")?, before_tax: r.or_num("before_tax", 0)?, after_tax: r.or_num("after_tax", 0)?, capital: r.or_num("capital", 0)? }) }
+                worked(finance.economic_value_added(a.num("operating_profit")?, a.num("capital")?, a.pct("tax_percent")?, a.pct("percent")?, fixes, a.round("round")?)?, a)
+            } }).known_as("eva"),
+        fun("market_value_added", "How much more is the company worth on the market than was put into it (market value added)?",
+            "market value - capital, where market value = shares x price, rounded, + other_value. The working has \"value of the shares\", \"market value\", \"market value added\" and \"market value to capital\" (market value / capital, not rounded)",
+            [num("shares", "the number of shares, above 0"), num("price", "the price of one share, 0 or more"), num("capital", "what was put in, by the books: equity, and loans when other_value has them; above 0"), num("other_value", "the market value of loans and preference shares, when capital has them; 0 or more").or("0"), money_round()],
+            "shares=100000|price=85|capital=6000000|other_value=1500000", "4000000",
+            { a => try { worked(finance.market_value_added(a.num("shares")?, a.num("price")?, a.num("capital")?, a.num("other_value")?, a.round("round")?)?, a) } }).known_as("mva"),
+        fun("scorecard", "How well did we do over all, when many measures count with different weights?",
+            "the score of all measures: the sum of weight x score / the sum of the weights. The score of a measure is (real - from) / (target - from) x 100, but not below 0 and not above most. So from gives 0 and target gives 100, also where less is better: with target=2, from=10 and real=4 the score is 75. The table \"Measures\" has the columns measure, group, weight, target, real, score and part (weight x score / all weights, so that the parts add up to the value), and a last row total. The table \"Groups\", when there are groups, has the columns group, weight and score (weighted inside the group), in the order in which they first appear. A group whose weights are all 0 has no score. Nothing is rounded; the data has 15 decimals, and the table shows two",
+            [
+                rows_in("measures", "the measures, each name once; 200 at most", [text_in("name", "the measure"), num("weight", "how much it counts, 0 or more, and not 0 for all"), num("target", "the number that gives 100"), num("real", "what was reached"), num("from", "the number that gives 0; it must differ from target").or("0"), text_in("group", "the group, such as customers").opt()]),
+                num("most", "the highest score that one measure can have, such as 100 or 120; from 1 to 1000").or("100"),
+            ],
+            "measures=Sales growth=30=10=8==Money;Happy customers=30=90=92=50=Customers;Faults=20=2=4=10=Work;Training days=20=5=5==People", "89",
+            { a => try {
+                let all: Vec<finance.ScoreMeasure> = []
+                for r in a.rows("measures", "name weight target real from group")? { all.push(finance.ScoreMeasure { name: r.str_of("name")?, group: if r.has("group") { r.str_of("group")? } else { "" }, weight: r.num("weight")?, target: r.num("target")?, real: r.num("real")?, from: r.or_num("from", 0)? }) }
+                stated(finance.scorecard(all, a.num("most")?)?, a)
+            } }),
+        fun("responsibility_report", "How far was each manager from the budget, for what that manager can change?",
+            "the difference of all controlled lines together, above 0 when it is good for the profit: real - budget for income, and budget - real for costs. The table \"Lines\" has the columns centre, line, budget, real, difference and word (favourable or adverse), for controlled lines. The table \"Centres\" has one row for each centre, in the order in which they first appear in lines and then in above, with the columns centre, own (the difference of its own controlled lines), below (that of all centres under it) and together. Lines that are not controlled stand in the table \"Not controlled\", with the same columns as \"Lines\", and count nowhere else. The working has the difference of each centre with own lines, \"controlled\" and, when there are any, \"not controlled\". Nothing is rounded",
+            [
+                rows_in("lines", "the lines; 1000 at most. $MONEY_LIMIT", [text_in("centre", "the centre, or its manager"), text_in("name", "the line"), pick("kind", "what it is", "income: money that is earned|cost: money that is spent"), num("budget", "the plan"), num("real", "what it was"), yes_in("controlled", "can the manager change it?").or("yes")]),
+                rows_in("above", "who stands above whom; each centre once, and no circle", [text_in("centre", "the centre"), text_in("above", "the centre above it")]).opt(),
+            ],
+            "lines=Cutting=Wages=cost=50000=52000;Cutting=Rent=cost=10000=12000=no;Sewing=Wages=cost=70000=66500;Works=Repairs=cost=8000=9000|above=Cutting=Works;Sewing=Works", "500",
+            { a => try {
+                let all: Vec<finance.CentreLine> = []
+                for r in a.rows("lines", "centre name kind budget real controlled")? { all.push(finance.CentreLine { centre: r.str_of("centre")?, name: r.str_of("name")?, income: r.word("kind", "income cost")? == 0, budget: r.num("budget")?, real: r.num("real")?, controlled: if r.has("controlled") { r.yes("controlled")? } else { true } }) }
+                let tree: Vec<finance.CentreAbove> = []
+                for r in a.or_rows("above", "centre above")? { tree.push(finance.CentreAbove { centre: r.str_of("centre")?, above: r.str_of("above")? }) }
+                stated(finance.responsibility_report(all, tree)?, a)
+            } }),
+    ]
+}

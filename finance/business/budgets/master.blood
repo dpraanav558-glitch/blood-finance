@@ -1,0 +1,327 @@
+/// The master budget: sales, making, materials, wages, overheads, cash, profit and balance sheet, all tied together.
+namespace finance
+
+/// A product of the master budget. All numbers are for one piece, or in pieces.
+pub struct MasterProduct {
+    pub name: str
+    pub price: decimal.Decimal
+    pub sales: Vec<decimal.Decimal>
+    pub hours: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub opening_cost: decimal.Decimal
+    pub stock_percent: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// A material of the master budget.
+pub struct MasterMaterial {
+    pub name: str
+    pub price: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub stock_percent: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// An overhead of the master budget, for each period.
+pub struct MasterOverhead {
+    pub name: str
+    pub making: bool
+    pub fixed: decimal.Decimal
+    pub for_one: decimal.Decimal
+    pub for_hour: decimal.Decimal
+    pub depreciation: decimal.Decimal
+}
+
+/// What other money moves for.
+@derive(Copy, std.Eq)
+pub enum MasterCashGroup { Asset, Loan, Capital, Dividend, Tax }
+
+/// Other money, period by period: above 0 it comes in, below 0 it goes out.
+pub struct MasterCash {
+    pub name: str
+    pub group: MasterCashGroup
+    pub amounts: Vec<decimal.Decimal>
+}
+
+/// What is there at the start, and how fast money moves.
+pub struct MasterStart {
+    pub collected: Vec<decimal.Decimal>
+    pub paid: Vec<decimal.Decimal>
+    pub receivables: Vec<decimal.Decimal>
+    pub payables: Vec<decimal.Decimal>
+    pub fixed_assets: decimal.Decimal
+    pub tax_owed: decimal.Decimal
+    pub capital: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+}
+
+/// Numbers of each period in a row, with their sum behind them.
+priv fn master_row(name: str, xs: [decimal.Decimal], round: Rounded) -> Vec<Cell> fails { Trouble } {
+    let row: Vec<Cell> = cash_row(name, xs, false, round)
+    row.push(budget_cell(sum_of(xs)?, round))
+    row
+}
+
+priv fn master_counts(name: str, xs: [decimal.Decimal]) -> Vec<Cell> fails { Trouble } {
+    let row: Vec<Cell> = [words_cell(name)]
+    for x in xs { row.push(number_cell(x.normalize())) }
+    row.push(number_cell(sum_of(xs)?.normalize()))
+    row
+}
+
+priv fn master_zeros(periods: u64) -> Vec<decimal.Decimal> { Vec.filled(periods, decimal.Decimal.ZERO) }
+
+/// How many must come in each period, so that what goes out is there and the stock at the end is as it should be.
+/// Stock that is there and not needed stays, so it can be above what was wanted.
+priv struct MasterFlow {
+    coming: Vec<decimal.Decimal>
+    left: decimal.Decimal
+}
+
+priv fn master_flow(going: [decimal.Decimal], opening: decimal.Decimal, percent: decimal.Decimal, closing: decimal.Decimal) -> MasterFlow fails { Trouble } {
+    let coming: Vec<decimal.Decimal> = []
+    let stock: decimal.Decimal = opening
+    for i in 0..going.len() {
+        let wanted: decimal.Decimal = if i + 1 < going.len() { budget_of(going[i + 1], percent)? } else { closing }
+        let more: decimal.Decimal = sub(add(going[i], wanted)?, stock)?
+        if more.is_negative() { more = decimal.Decimal.ZERO }
+        coming.push(more)
+        stock = sub(add(stock, more)?, going[i])?
+    }
+    MasterFlow { coming, left: stock }
+}
+
+/// What is paid of old bills in each period. All of it must be paid within the budget.
+priv fn master_old(xs: [decimal.Decimal], periods: u64, what: str) -> Vec<decimal.Decimal> fails { Trouble } {
+    if xs.len() > periods { fail Trouble.Input("$what has ${xs.len()} amounts, and there are only $periods periods") }
+    let out: Vec<decimal.Decimal> = master_zeros(periods)
+    for i in 0..xs.len() {
+        accounts_not_below_0(xs[i], "an amount of $what")?
+        out[i] = xs[i]
+    }
+    out
+}
+
+/// A line of the balance sheet at both ends. What is 0 at both of them is left out.
+priv fn master_balance(mut t: Table, name: str, before: decimal.Decimal, after: decimal.Decimal, round: Rounded) {
+    if before.is_zero() && after.is_zero() { return }
+    t.rows.push([words_cell(name), budget_cell(before, round), budget_cell(after, round)])
+}
+
+priv fn master_line(mut t: Table, name: str, x: decimal.Decimal, round: Rounded) { t.rows.push([words_cell(name), budget_cell(x, round)]) }
+
+/// What will a whole business look like in one plan?
+///
+/// Every budget takes its numbers from the one before it, and the balance sheet at the end must balance by itself: cash
+/// comes from the cash budget, profit from the income statement, and stock from what was made and bought. Goods stand at
+/// full cost, with their part of the fixed making overheads (IAS 2).
+pub fn master_budget(products: [MasterProduct], materials: [MasterMaterial], uses: [BudgetUse], overheads: [MasterOverhead], others: [MasterCash], begin: MasterStart, cash: CashTerms, round: Rounded) -> Statement fails { Trouble } {
+    let names: Vec<str> = budget_names(products, { p => p.name.clone() }, 30, "product")?
+    let stuff: Vec<str> = if materials.len() == 0 { [] } else { budget_names(materials, { m => m.name.clone() }, 50, "material")? }
+    if overheads.len() > 0 { let _ = budget_names(overheads, { o => o.name.clone() }, 100, "overhead")? }
+    if others.len() > 0 { let _ = budget_names(others, { o => o.name.clone() }, 50, "line of other money")? }
+    let places: Vec<(u64, u64)> = budget_places(uses, names, stuff)?
+    let n: u64 = products[0].sales.len()
+    if n == 0 || n > 24 { fail Trouble.Input("there must be from 1 to 24 periods") }
+    cash_terms_check(cash)?
+    cash_shares_check(begin.collected, "collected", true)?
+    cash_shares_check(begin.paid, "paid", true)?
+    for x in [(begin.fixed_assets, "the fixed assets"), (begin.tax_owed, "the tax owed"), (begin.capital, "the capital")] { accounts_not_below_0(x.0, x.1)? }
+    accounts_percent_range(begin.tax_percent)?
+    let old_sales: Vec<decimal.Decimal> = master_old(begin.receivables, n, "receivables")?
+    let old_bills: Vec<decimal.Decimal> = master_old(begin.payables, n, "payables")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let title: str = "Master budget for ${count_of(n, "period")}"
+    let w: Worked = start(title)
+    let heads: Vec<str> = cash_heads("line", n)
+    heads.push("total")
+
+    // Sales and making.
+    let sales: Table = new_table("Sales", heads)
+    let made: Table = new_table("Making", heads)
+    let revenue: Vec<decimal.Decimal> = master_zeros(n)
+    let wages: Vec<decimal.Decimal> = master_zeros(n)
+    let hours: Vec<decimal.Decimal> = master_zeros(n)
+    let pieces_made: Vec<decimal.Decimal> = master_zeros(n)
+    let pieces_sold: Vec<decimal.Decimal> = master_zeros(n)
+    let making: Vec<MasterFlow> = []
+    for p in products {
+        if p.sales.len() != n { fail Trouble.Input("${p.name} has sales for ${count_of(p.sales.len(), "period")}, and ${products[0].name} for $n; give one number for each period") }
+        for x in [(p.price, "price"), (p.hours, "hours"), (p.rate, "rate"), (p.opening, "opening stock"), (p.opening_cost, "cost of the opening stock"), (p.closing, "closing stock")] { stock_check(x.0, "the ${x.1} of ${p.name}")? }
+        budget_percent(p.stock_percent, 1000, "the stock of ${p.name}")?
+        for x in p.sales { stock_check(x, "the sales of ${p.name}")? }
+        let f: MasterFlow = master_flow(p.sales, p.opening, p.stock_percent, p.closing)?
+        let money_of: Vec<decimal.Decimal> = []
+        for i in 0..n {
+            money_of.push(stock_round(mul(p.sales[i], p.price)?, round)?)
+            revenue[i] = add(revenue[i], money_of[i])?
+            let time: decimal.Decimal = mul(f.coming[i], p.hours)?
+            hours[i] = add(hours[i], time)?
+            wages[i] = add(wages[i], stock_round(mul(time, p.rate)?, round)?)?
+            pieces_made[i] = add(pieces_made[i], f.coming[i])?
+            pieces_sold[i] = add(pieces_sold[i], p.sales[i])?
+        }
+        sales.rows.push(master_row(p.name, money_of, round)?)
+        made.rows.push(master_counts(p.name, f.coming)?)
+        making.push(f)
+    }
+    sales.rows.push(master_row("total", revenue, round)?)
+    sales.total = true
+
+    // Materials.
+    let bought_table: Table = new_table("Buying", heads)
+    let purchases: Vec<decimal.Decimal> = master_zeros(n)
+    let materials_before: decimal.Decimal = zero
+    let materials_after: decimal.Decimal = zero
+    for m in 0..materials.len() {
+        let x: MasterMaterial = materials[m].clone()
+        for c in [(x.price, "price"), (x.opening, "opening stock"), (x.closing, "closing stock")] { stock_check(c.0, "the ${c.1} of ${x.name}")? }
+        budget_percent(x.stock_percent, 1000, "the stock of ${x.name}")?
+        let need: Vec<decimal.Decimal> = master_zeros(n)
+        for k in 0..uses.len() {
+            if places[k].1 != m { continue }
+            for i in 0..n { need[i] = add(need[i], mul(making[places[k].0].coming[i], uses[k].quantity)?)? }
+        }
+        let f: MasterFlow = master_flow(need, x.opening, x.stock_percent, x.closing)?
+        for i in 0..n { purchases[i] = add(purchases[i], stock_round(mul(f.coming[i], x.price)?, round)?)? }
+        bought_table.rows.push(master_counts(x.name, f.coming)?)
+        materials_before = add(materials_before, stock_round(mul(x.opening, x.price)?, round)?)?
+        materials_after = add(materials_after, stock_round(mul(f.left, x.price)?, round)?)?
+    }
+
+    // Overheads.
+    let factory: Vec<decimal.Decimal> = master_zeros(n)
+    let office: Vec<decimal.Decimal> = master_zeros(n)
+    let factory_worn: Vec<decimal.Decimal> = master_zeros(n)
+    let office_worn: Vec<decimal.Decimal> = master_zeros(n)
+    for o in overheads {
+        for x in [(o.fixed, "fixed part"), (o.depreciation, "depreciation")] { accounts_not_below_0(x.0, "the ${x.1} of ${o.name}")? }
+        for x in [(o.for_one, "part for one piece"), (o.for_hour, "part for one hour")] { stock_check(x.0, "the ${x.1} of ${o.name}")? }
+        for i in 0..n {
+            let pieces: decimal.Decimal = if o.making { pieces_made[i] } else { pieces_sold[i] }
+            let paid: decimal.Decimal = stock_round(add(add(o.fixed, mul(o.for_one, pieces)?)?, mul(o.for_hour, hours[i])?)?, round)?
+            if o.making {
+                factory[i] = add(factory[i], paid)?
+                factory_worn[i] = add(factory_worn[i], o.depreciation)?
+            } else {
+                office[i] = add(office[i], paid)?
+                office_worn[i] = add(office_worn[i], o.depreciation)?
+            }
+        }
+    }
+    let costs: Table = new_table("Costs", heads)
+    for x in [("purchases", purchases.clone()), ("wages", wages.clone()), ("making overheads", factory.clone()), ("depreciation in making", factory_worn.clone()), ("selling overheads", office.clone()), ("depreciation in selling", office_worn.clone())] { costs.rows.push(master_row(x.0, x.1, round)?) }
+
+    // The cost of one, and the stock of goods at the end.
+    let burden: decimal.Decimal = accounts_put(mut w, "making overheads", [sum_of(factory)?, sum_of(factory_worn)?])?
+    let all_hours: decimal.Decimal = sum_of(hours)?
+    let all_made: decimal.Decimal = sum_of(pieces_made)?
+    let by_hours: bool = all_hours.is_positive()
+    let keys: decimal.Decimal = if by_hours { all_hours } else { all_made }
+    if keys.is_positive() && !burden.is_zero() { let _ = budget_exact(mut w, "making overheads for ${if by_hours { "an hour" } else { "a piece" }}", "${plain(burden)} / ${plain(keys)}", div(burden, keys)?) }
+    let ones: Table = new_table("Cost of one", ["product", "materials", "wages", "overheads", "cost"])
+    let goods_before: Vec<decimal.Decimal> = []
+    let goods_after: Vec<decimal.Decimal> = []
+    for p in 0..products.len() {
+        let x: MasterProduct = products[p].clone()
+        let stuff_cost: decimal.Decimal = zero
+        for k in 0..uses.len() { if places[k].0 == p { stuff_cost = add(stuff_cost, mul(uses[k].quantity, materials[places[k].1].price)?)? } }
+        let work: decimal.Decimal = mul(x.hours, x.rate)?
+        let key: decimal.Decimal = if by_hours { x.hours } else { decimal.Decimal.ONE }
+        let share: decimal.Decimal = if keys.is_positive() { div(mul(burden, key)?, keys)? } else { zero }
+        let one: decimal.Decimal = kept(add(add(stuff_cost, work)?, share)?)
+        ones.rows.push([words_cell(x.name), .Number { value: kept(stuff_cost), places: .Some(4) }, .Number { value: kept(work), places: .Some(4) }, .Number { value: kept(share), places: .Some(4) }, .Number { value: one, places: .Some(4) }])
+        goods_before.push(stock_round(mul(x.opening, x.opening_cost)?, round)?)
+        let new_ones: decimal.Decimal = making[p].left.min(sum_of(making[p].coming)?)
+        let old_ones: decimal.Decimal = sub(making[p].left, new_ones)?
+        goods_after.push(stock_put(mut w, "${x.name} at the end", "${plain(new_ones)} x ${carried(one)}${if old_ones.is_zero() { "" } else { " + ${plain(old_ones)} x ${plain(x.opening_cost)}" }}", add(mul(new_ones, one)?, mul(old_ones, x.opening_cost)?)?, round)?)
+        if !old_ones.is_zero() { remark(mut w, "some of the goods that were there at the start are left") }
+    }
+
+    // Cash.
+    let collected: Moved = cash_moved(revenue, begin.collected, round)?
+    let paid: Moved = cash_moved(purchases, begin.paid, round)?
+    let changes: Vec<decimal.Decimal> = master_zeros(n)
+    let rows: Vec<Vec<Cell>> = []
+    for x in [("from the sales", collected.in_period.clone(), false), ("from old bills", old_sales.clone(), false), ("purchases", paid.in_period.clone(), true), ("old bills of suppliers", old_bills.clone(), true), ("wages", wages.clone(), true), ("making overheads", factory.clone(), true), ("selling overheads", office.clone(), true)] {
+        if x.0.contains("old bills") && sum_of(x.1)?.is_zero() { continue }
+        rows.push(cash_row(x.0, x.1, x.2, round))
+        for i in 0..n { changes[i] = add(changes[i], if x.2 { minus(x.1[i]) } else { x.1[i] })? }
+    }
+    // Assets bought, loans of their own, capital, dividends and tax paid, all as they move the cash.
+    let moved: Vec<decimal.Decimal> = master_zeros(5)
+    for o in others {
+        if o.amounts.len() != n { fail Trouble.Input("${o.name} has ${count_of(o.amounts.len(), "amount")}, and there are $n periods; give one for each, 0 where there is none") }
+        let at: u64 = match o.group { .Asset => 0, .Loan => 1, .Capital => 2, .Dividend => 3, .Tax => 4 }
+        for i in 0..n {
+            accounts_check(o.amounts[i], o.name)?
+            changes[i] = add(changes[i], o.amounts[i])?
+            moved[at] = add(moved[at], o.amounts[i])?
+        }
+        rows.push(cash_row(o.name, o.amounts, false, round))
+    }
+    let run: CashRun = cash_run(cash, changes, round)?
+    let cash_table: Table = new_table("Cash", cash_heads("line", n))
+    cash_table.rows.push(cash_row("at the start", run.start_of, false, round))
+    for row in rows { cash_table.rows.push(row.clone()) }
+    cash_finish(mut cash_table, mut w, cash, run, changes, round)?
+    let cash_end: decimal.Decimal = run.end_of[n - 1]
+
+    // Profit.
+    let profit_table: Table = new_table("Profit", ["line", "amount"])
+    let all_sales: decimal.Decimal = accounts_put(mut w, "sales", revenue)?
+    let used: decimal.Decimal = accounts_put(mut w, "materials used", [materials_before, sum_of(purchases)?, minus(materials_after)])?
+    let opening_goods: decimal.Decimal = sum_of(goods_before)?
+    let closing_goods: decimal.Decimal = accounts_put(mut w, "goods at the end", goods_after)?
+    let all_wages: decimal.Decimal = sum_of(wages)?
+    let sold_cost: decimal.Decimal = accounts_put(mut w, "cost of sales", [opening_goods, used, all_wages, burden, minus(closing_goods)])?
+    let gross: decimal.Decimal = accounts_put(mut w, "gross profit", [all_sales, minus(sold_cost)])?
+    let selling: decimal.Decimal = accounts_put(mut w, "selling overheads", [sum_of(office)?, sum_of(office_worn)?])?
+    let interest: decimal.Decimal = accounts_put(mut w, "interest", run.interest)?
+    let before: decimal.Decimal = accounts_put(mut w, "profit before tax", [gross, minus(selling), minus(interest)])?
+    let tax: decimal.Decimal = if before.is_positive() { accounts_tax(mut w, "tax", before, begin.tax_percent, round)? } else { accounts_put(mut w, "tax", [])? }
+    let after: decimal.Decimal = accounts_put(mut w, "profit after tax", [before, minus(tax)])?
+    for x in [("sales", all_sales), ("goods at the start", minus(opening_goods)), ("materials used", minus(used)), ("wages", minus(all_wages)), ("making overheads", minus(burden)), ("goods at the end", closing_goods), ("gross profit", gross), ("selling overheads", minus(selling)), ("interest", minus(interest)), ("profit before tax", before), ("tax", minus(tax)), ("profit after tax", after)] { master_line(mut profit_table, x.0, x.1, round) }
+    profit_table.total = true
+
+    // Balance sheet.
+    let t: Table = new_table("Balance sheet", ["line", "at the start", "at the end"])
+    let customers: decimal.Decimal = sum_of(begin.receivables)?
+    let suppliers: decimal.Decimal = sum_of(begin.payables)?
+    let fixed_after: decimal.Decimal = sub(sub(sub(begin.fixed_assets, moved[0])?, sum_of(factory_worn)?)?, sum_of(office_worn)?)?
+    let assets_before: decimal.Decimal = sum_of([cash.opening, customers, materials_before, opening_goods, begin.fixed_assets])?
+    let assets_after: decimal.Decimal = accounts_put(mut w, "all assets", [cash_end, collected.later, materials_after, closing_goods, fixed_after])?
+    if fixed_after.is_negative() { remark(mut w, "strange: there is more depreciation than fixed assets") }
+    master_balance(mut t, "cash", cash.opening, cash_end, round)
+    master_balance(mut t, "customers", customers, collected.later, round)
+    master_balance(mut t, "materials", materials_before, materials_after, round)
+    master_balance(mut t, "goods", opening_goods, closing_goods, round)
+    master_balance(mut t, "fixed assets", begin.fixed_assets, fixed_after, round)
+    t.rows.push([words_cell("all assets"), budget_cell(assets_before, round), budget_cell(assets_after, round)])
+    let loans_after: decimal.Decimal = add(run.loan[n - 1], moved[1])?
+    let tax_after: decimal.Decimal = add(add(begin.tax_owed, tax)?, moved[4])?
+    let capital_after: decimal.Decimal = add(begin.capital, moved[2])?
+    let kept_before: decimal.Decimal = sub(sub(sub(sub(assets_before, suppliers)?, cash.loan)?, begin.tax_owed)?, begin.capital)?
+    let kept_after: decimal.Decimal = accounts_put(mut w, "profits kept", [kept_before, after, moved[3]])?
+    remark(mut w, "those at the start are what the assets were above debts and capital")
+    let other_side: decimal.Decimal = accounts_put(mut w, "all debts and capital", [paid.later, loans_after, tax_after, capital_after, kept_after])?
+    master_balance(mut t, "suppliers", suppliers, paid.later, round)
+    master_balance(mut t, "loans", cash.loan, loans_after, round)
+    master_balance(mut t, "tax owed", begin.tax_owed, tax_after, round)
+    master_balance(mut t, "capital", begin.capital, capital_after, round)
+    master_balance(mut t, "profits kept", kept_before, kept_after, round)
+    t.rows.push([words_cell("all debts and capital"), budget_cell(assets_before, round), budget_cell(other_side, round)])
+    t.total = true
+    if !same(assets_after, other_side) { fail Trouble.TooLarge }
+    put(mut w, "cash at the end", "at the end of period $n", cash_end.normalize(), plain(cash_end))
+    w.value = after
+    let tables: Vec<Table> = [sales, made]
+    if materials.len() > 0 { tables.push(bought_table) }
+    tables.push(ones)
+    tables.push(costs)
+    tables.push(cash_table)
+    tables.push(profit_table)
+    tables.push(t)
+    Statement { title, tables, worked: w }
+}

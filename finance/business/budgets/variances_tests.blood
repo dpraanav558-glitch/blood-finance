@@ -1,0 +1,58 @@
+namespace finance
+
+priv fn a_use(name: str, standard: str, standard_price: str, used: str, price: str, idle: str) -> StandardUse fails { Trouble } {
+    StandardUse { name: name.clone(), standard: d(standard)?, standard_price: d(standard_price)?, used: d(used)?, price: d(price)?, bought: .Some(d("1000")?), idle: d(idle)? }
+}
+
+test "material: price, usage, mix and yield" {
+    // 800 kg of A at 6 and 200 kg of B at 4 were the standard; 900 at 7 and 250 at 5 were used.
+    let all: Vec<StandardUse> = [a_use("A", "800", "6", "900", "7", "0")?, a_use("B", "200", "4", "250", "5", "0")?]
+    let s: Statement = material_variance(all, false, paise())?
+    assert has_step(s, "standard cost", "5600")? && has_step(s, "real cost", "7550")? && is_value(s, "-1950")?
+    assert has_step(s, "price variance", "-1150")? && has_step(s, "usage variance", "-800")? && has_step(s, "mix variance", "40")? && has_step(s, "yield variance", "-840")?
+    assert has_cell(s, "Materials", "A", "mix", "120")? && has_cell(s, "Materials", "total", "total", "-1950")?
+    assert is_value(material_variance(all, true, paise())?, "-2800")?
+    all[1].bought = .None
+    assert why_not(try material_variance(all, true, paise())).contains("needs bought") && why_not(try material_variance([a_use("A", "0", "1", "1", "1", "0")?], false, paise())).contains("standard is 0")
+}
+
+test "wages with idle time" {
+    let s: Statement = labour_variance([a_use("Skilled", "500", "20", "520", "21", "10")?, a_use("Unskilled", "300", "12", "280", "11", "0")?], paise())?
+    assert is_value(s, "-400")? && has_step(s, "rate variance", "-240")? && has_step(s, "idle variance", "-200")? && has_step(s, "efficiency variance", "40")?
+    assert has_step(s, "mix variance", "-130")? && has_step(s, "yield variance", "170")?
+    assert why_not(try labour_variance([a_use("A", "1", "1", "1", "1", "2")?], paise())).contains("idle hours")
+}
+
+test "overheads" {
+    let v: Statement = variable_overhead_variance(int(4800), int(5), int(5000), int(26000), paise())?
+    assert is_value(v, "-2000")? && has_cell(v, "Variances", "expenditure", "amount", "-1000")? && has_cell(v, "Variances", "efficiency", "amount", "-1000")?
+    let x: FixedOverhead = FixedOverhead { budget: int(50000), budget_hours: int(10000), standard_hours: int(9800), hours: int(10200), overhead: int(52000), budget_days: .Some(int(25)), days: .Some(int(26)) }
+    let f: Statement = fixed_overhead_variance(x, paise())?
+    assert is_value(f, "-3000")? && has_cell(f, "Variances", "calendar", "amount", "2000")? && has_cell(f, "Variances", "capacity", "amount", "-1000")? && has_cell(f, "Variances", "efficiency", "amount", "-2000")? && has_cell(f, "Variances", "volume", "amount", "-1000")?
+    x.days = .None
+    assert why_not(try fixed_overhead_variance(x, paise())).contains("belong together")
+}
+
+test "sales, plan and bridge" {
+    let x: SoldProduct = SoldProduct { name: "X", budget_quantity: int(1000), budget_price: int(50), quantity: int(1100), price: int(48), cost: .Some(int(30)) }
+    let y: SoldProduct = SoldProduct { name: "Y", budget_quantity: int(500), budget_price: int(80), quantity: int(450), price: int(82), cost: .Some(int(60)) }
+    let s: Statement = sales_variance([x.clone(), y.clone()], true, paise())?
+    assert is_value(s, "-300")? && has_step(s, "price variance", "-1300")? && has_step(s, "volume variance", "1000")? && has_step(s, "mix variance", "0")? && has_step(s, "quantity variance", "1000")?
+    assert is_value(sales_variance([x, y], false, paise())?, "-300")?
+    let p: PlannedUse = PlannedUse { quantity: int(1000), price: int(10), right_quantity: int(1100), right_price: int(12), used: int(1150), paid: d("11.5")? }
+    let right: Statement = planning_variance(p, false, paise())?
+    assert is_value(right, "-3200")? && has_step(right, "running", "-25")? && has_step(right, "total", "-3225")?
+    let first: Statement = planning_variance(p, true, paise())?
+    assert is_value(first, "-3300")? && has_step(first, "running usage", "-500")? && has_step(first, "total", "-3225")?
+    let b: Statement = profit_bridge(int(100), [NamedAmount { name: "Price", amount: int(-5) }, NamedAmount { name: "Volume", amount: int(12) }], .Some(int(105)))?
+    assert is_value(b, "105")? && has_step(b, "not explained", "-2")? && has_cell(b, "Bridge", "Volume", "profit so far", "107")?
+}
+
+test "what is worth a look" {
+    let c: WatchedCost = WatchedCost { name: "Steel", standard: int(50000), real: int(53500), deviation: .Some(int(1500)), chance: .Some(int(40)), loss: .Some(int(9000)) }
+    let limits: WatchLimits = WatchLimits { amount: .Some(int(3500)), percent: .Some(int(7)), times: .Some(int(2)), look_cost: .Some(int(1000)), correct_cost: int(2000) }
+    // 3500 is 7% and 2.33 deviations; 1000 + 0.4 x 2000 = 1800 is below 0.4 x 9000 = 3600.
+    assert is_value(variance_control([c.clone()], limits, true)?, "1")?
+    limits.times = .Some(int(3))
+    assert is_value(variance_control([c.clone()], limits, true)?, "0")? && is_value(variance_control([c], limits, false)?, "1")?
+}

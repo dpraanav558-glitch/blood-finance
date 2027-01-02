@@ -6,7 +6,7 @@
 
 ## time_value
 
-**Which one of payment, value now, value later, rate and number of periods belongs to the other four?** It gives the one that is left out. Money that you get is above 0 and money that you pay is below 0, so with g = 1 + percent_period / 100 this is 0: value_now x g^count + payment x (g^count - 1) / (g - 1) + value_later; with when=beginning the part with the payment is multiplied by g once more, and at a rate of 0 it is payment x count. A rate is in percent for one period, and there is no value when several rates fit or none does. A number of periods can have a part, such as 22.57. Rates and numbers of periods have up to 15 decimals and are not rounded with round. Also known as `tvm`, `pv`, `nper`.
+**Which one of payment, value now, value later, rate and number of periods belongs to the other four?** It gives the one that is left out. Money that you get is above 0 and money that you pay is below 0, so with g = 1 + percent_period / 100 this is 0: value_now x g^count + payment x (g^count - 1) / (g - 1) + value_later; with when=beginning the part with the payment is multiplied by g once more, and at a rate of 0 it is payment x count. A rate is in percent for one period, and there is no value when several rates fit or none does; when every rate fits, because the amounts cancel each other, it is refused. A number of periods can have a part, such as 22.57. Rates and numbers of periods have up to 15 decimals and are not rounded with round. Also known as `tvm`, `pv`, `nper`.
 
 | Input | |
 |---|---|
@@ -36,7 +36,7 @@ Payment at 1% a period, 12 periods, payments at the end of each period
 
 ## rate_of_payments
 
-**Which rate is behind the payments of a loan or of a saving plan?** It gives the rate in percent for one period, up to 15 decimals; no value when several rates fit or none does. The working also has the rate for a year in two ways: the rate of a period times the number of periods in a year, and with interest on interest. Also known as `rate`.
+**Which rate is behind the payments of a loan or of a saving plan?** It gives the rate in percent for one period, up to 15 decimals; no value when several rates fit or none does, and a refusal when every rate fits, because the amounts cancel each other. The working also has the rate for a year in two ways: the rate of a period times the number of periods in a year, and with interest on interest. Also known as `rate`.
 
 | Input | |
 |---|---|
@@ -310,11 +310,11 @@ blood-finance continuous_annuity --payment 100000 --percent 8 --years 10 --rate 
 ```
 Worth of 1,00,000 a year that comes in evenly for 10 years, at 8% a year
 
-  continuous rate          ln(1 + 8 / 100)                                                        = 0.076961041136128325
-  worth on the first day   1,00,000 x (1 - e^(-0.076961041136128325 x 10)) / 0.076961041136128325 = 6,97,504.2229
-  rounded                  to 2 places, half up                                                   = 6,97,504.22
-  paid in all              1,00,000 x 10                                                          = 10,00,000
-  worth at the end         1,00,000 x (e^(0.076961041136128325 x 10) - 1) / 0.076961041136128325  = 15,05,859.3025
+  continuous rate          ln(1 + 8 / 100)                                                            = 0.07696104113612832498
+  worth on the first day   1,00,000 x (1 - e^(-0.07696104113612832498 x 10)) / 0.07696104113612832498 = 6,97,504.2229
+  rounded                  to 2 places, half up                                                       = 6,97,504.22
+  paid in all              1,00,000 x 10                                                              = 10,00,000
+  worth at the end         1,00,000 x (e^(0.07696104113612832498 x 10) - 1) / 0.07696104113612832498  = 15,05,859.3025
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#continuous_annuity?payment=100000&percent=8&years=10&rate=yearly)

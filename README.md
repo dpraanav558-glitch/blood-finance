@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/banner.svg" width="100%" alt="blood-finance: finance that shows its work. A loan of 10,00,000 at 9% for 12 months costs 87,451.48 a month, and the line above shows how."></p>
 
-A finance library for the language [Blood](https://github.com/anomalyco/blood), and for every other language too. <!-- count --><!-- /count --> functions for loans, bonds, savings, companies, accounts, costs, taxes, startups and statistics. Every result comes with its working, exact in decimals, and every function is proven by a second calculation.
+A finance library for the language [Blood](https://github.com/anomalyco/blood), and for every other language too. <!-- count -->576<!-- /count --> functions for loans, bonds, savings, companies, accounts, costs, taxes, startups and statistics. Every result comes with its working, exact in decimals, and every function is proven by a second calculation.
 
 > **This is the branch `next`, on the way to version 2.0.** The website and the packages still have version 1.1 with 170 functions. Everything up to 2.0 is published together. [What is built and what is still to come](docs/make/list.csv). [How to carry on with the work](docs/make/README.md).
 
@@ -82,6 +82,57 @@ That's all. It needs no internet, no files and no account while it runs.
 Each area has a page with every function, its inputs, an example and the working.
 
 <!-- areas -->
+| Area | Functions | For example |
+|---|---|---|
+| [Loans](docs/functions/loans.md) | 7 | `emi`, `payment`, `plan` |
+| [Loans with real dates](docs/functions/loans-with-real-dates.md) | 8 | `due_dates`, `broken_interest`, `plan_dates` |
+| [Interest and days](docs/functions/interest-and-days.md) | 6 | `simple_interest`, `compound_interest`, `effective` |
+| [Returns](docs/functions/returns.md) | 18 | `npv`, `npv_excel`, `xnpv` |
+| [Saving and inflation](docs/functions/saving-and-inflation.md) | 9 | `savings_plan`, `rising_savings`, `savings_needed` |
+| [Time value of money](docs/functions/time-value-of-money.md) | 14 | `time_value`, `rate_of_payments`, `time_to_reach` |
+| [Prices over time](docs/functions/prices-over-time.md) | 6 | `price_index`, `rebase_index`, `basket_index` |
+| [Working days and coupon dates](docs/functions/working-days-and-coupon-dates.md) | 10 | `working_days`, `add_working_days`, `business_day` |
+| [Taxes without any country](docs/functions/taxes-without-any-country.md) | 13 | `marginal_relief`, `surcharge`, `tax_credit` |
+| [Bonds and bills](docs/functions/bonds-and-bills.md) | 9 | `accrued_interest`, `bond_price`, `bond_yield` |
+| [More about bonds](docs/functions/more-about-bonds.md) | 31 | `interest_at_maturity`, `price_at_maturity`, `yield_at_maturity` |
+| [Rates over time](docs/functions/rates-over-time.md) | 11 | `rate_curve`, `forward_rate`, `par_rate` |
+| [Matching money and debts](docs/functions/matching-money-and-debts.md) | 4 | `cash_matching`, `immunise`, `maturity_gap` |
+| [Leases and depreciation](docs/functions/leases-and-depreciation.md) | 5 | `lease`, `lease_change`, `straight_line` |
+| [Books](docs/functions/books.md) | 9 | `account_list`, `journal_entry`, `ledger` |
+| [The end of a year in the books](docs/functions/the-end-of-a-year-in-the-books.md) | 13 | `adjusting_entries`, `closing_entries`, `correct_errors` |
+| [Customers, suppliers and bills](docs/functions/customers-suppliers-and-bills.md) | 7 | `party_balances`, `match_payments`, `days_to_pay` |
+| [Partners, branches and special sales](docs/functions/partners-branches-and-special-sales.md) | 12 | `partnership`, `partner_death`, `piecemeal_payments` |
+| [Fixed assets](docs/functions/fixed-assets.md) | 24 | `fixed_declining`, `double_declining`, `variable_declining` |
+| [Intangible assets](docs/functions/intangible-assets.md) | 5 | `amortisation`, `development_costs`, `goodwill_impairment` |
+| [Revenue from contracts](docs/functions/revenue-from-contracts.md) | 11 | `contract_revenue`, `allocate_price`, `variable_price` |
+| [Tax in the books](docs/functions/tax-in-the-books.md) | 5 | `current_tax`, `deferred_tax`, `loss_tax_asset` |
+| [Provisions](docs/functions/provisions.md) | 5 | `best_estimate`, `discounted_provision`, `onerous_contract` |
+| [Shares in the books](docs/functions/shares-in-the-books.md) | 10 | `restated_earnings_per_share`, `share_issue`, `share_buyback_books` |
+| [Groups of companies](docs/functions/groups-of-companies.md) | 20 | `purchase_price`, `fair_value_allocation`, `goodwill` |
+| [Foreign money in the books](docs/functions/foreign-money-in-the-books.md) | 5 | `foreign_deal`, `restate_balances`, `translate_statements` |
+| [Leases: owners, changes and special cases](docs/functions/leases-owners-changes-and-special-cases.md) | 7 | `lease_reduction`, `lessor_finance_lease`, `lessor_lease` |
+| [Financial instruments](docs/functions/financial-instruments.md) | 12 | `effective_interest`, `spread_fees`, `fair_value_changes` |
+| [Company numbers](docs/functions/company-numbers.md) | 2 | `read_company`, `explain_company` |
+| [Statements](docs/functions/statements.md) | 20 | `income_statement`, `balance_sheet`, `cash_flow_indirect` |
+| [Stock of goods](docs/functions/stock-of-goods.md) | 18 | `stock_fifo`, `stock_average`, `stock_lifo` |
+| [Cost of a product](docs/functions/cost-of-a-product.md) | 21 | `cost_sheet`, `material_loss`, `wage_cost` |
+| [Costs and profit](docs/functions/costs-and-profit.md) | 11 | `break_even_mix`, `financial_leverage`, `total_leverage` |
+| [Decisions](docs/functions/decisions.md) | 15 | `make_or_buy`, `special_order`, `drop_product` |
+| [Ratios](docs/functions/ratios.md) | 39 | `gross_margin`, `ebitda_margin`, `operating_margin` |
+| [Worth of a company](docs/functions/worth-of-a-company.md) | 15 | `cost_of_equity`, `unlevered_beta`, `relevered_beta` |
+| [Risk and portfolios](docs/functions/risk-and-portfolios.md) | 16 | `returns_of`, `average_return`, `yearly_return` |
+| [Chance](docs/functions/chance.md) | 19 | `normal_inverse`, `lognormal`, `student_t` |
+| [Tests](docs/functions/tests.md) | 10 | `confidence_interval`, `test_mean`, `test_two_means` |
+| [Startups](docs/functions/startups.md) | 13 | `cap_table`, `funding_round`, `diluted_share` |
+| [Options](docs/functions/options.md) | 11 | `option_price`, `option_risks`, `option_tree` |
+| [GST](docs/functions/gst.md) | 3 | `gst`, `gst_inside`, `gst_bill` |
+| [Income tax of India](docs/functions/income-tax-of-india.md) | 6 | `income_tax`, `both_regimes`, `salary_after_standard` |
+| [Provident funds of India](docs/functions/provident-funds-of-india.md) | 5 | `epf_limit`, `epf_month`, `epf_year` |
+| [Sums and reports](docs/functions/sums-and-reports.md) | 5 | `adds_up`, `adds_up_named`, `check_report` |
+| [Statistics](docs/functions/statistics.md) | 18 | `harmonic_mean`, `weighted_mean`, `median` |
+| [Lines and forecasts](docs/functions/lines-and-forecasts.md) | 13 | `regression`, `multiple_regression`, `anova` |
+| [Tools underneath](docs/functions/tools-underneath.md) | 12 | `random_numbers`, `simulate`, `bootstrap` |
+| [Numbers and currencies](docs/functions/numbers-and-currencies.md) | 8 | `number`, `amount`, `rounded_amount` |
 <!-- /areas -->
 
 [All functions on one page](docs/functions/README.md). If you come from Excel, `pmt`, `xirr`, `npv`, `vdb` and many other names work as you know them, with rates in percent: [the names](docs/guide.md#if-you-come-from-excel).
@@ -227,6 +278,17 @@ The goal is a complete pack for finance work. Each part comes with its steps and
 The parts on the way to 2.0. They are published together:
 
 <!-- parts -->
+| Part | What is in it | Built |
+|---|---|---|
+| 1.2 | Base maths: time value, returns, statistics, chance, forecasts, working days, taxes without a country | all of it |
+| 1.3 | The accounts of one company: books, statements, stock, fixed assets, revenue, provisions, shares | all of it |
+| 1.4 | Groups of companies, foreign money, leases, financial instruments, bonds, interest rates over time | all of it |
+| 1.5 | Running a business: costs, prices, decisions, budgets, orders, working capital, pay | 49 of 140 |
+| 1.6 | Projects, more kinds of loans, credit cards, deposits, rent or buy, retirement | 17 of 144 |
+| 1.7 | Forecasts, more ways to value a company, more for startups | 24 of 131 |
+| 1.8 | Mergers, buyouts, going public, project finance, property, one report for one company | 32 of 167 |
+| 1.9 | Life tables, premiums, reserves, pensions, ratios for banks | 10 of 118 |
+| 2.0 | A page for every function on the website, a search in everyday words, English and Hindi | not yet |
 <!-- /parts -->
 
 Packs with the rules of a country stand on top of this, one country at a time. India is the first: [`packs/india`](packs/india). Its rates stand in [files that anybody can read](packs/india/rules/income-tax/2026-27.csv), one for each law and year, each rate with its official page.

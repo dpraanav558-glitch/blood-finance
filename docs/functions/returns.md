@@ -352,7 +352,7 @@ Return on an investment of 80,000 that brought 1,00,000
 
 | Input | |
 |---|---|
-| `percent` | The return of the whole time, in percent |
+| `percent` | The return of the whole time, in percent, above -100 |
 | `count` | How many days the time has, 36600 at most; or months, with year_days=12 |
 | `by` | How the short time is repeated. `compound` (with interest on interest), `simple` (without interest on interest) |
 | `year_days` | How many of these days a year has: 365, 360, or 252 trading days; 366 at most. Left out: `365` |

@@ -1,0 +1,30 @@
+namespace finance
+
+/// One product, two periods, no stock: 100 and 200 pieces at 10, 1 kg of steel at 2 and half an hour at 6 for each.
+priv fn small_master(closing: i64, minimum: Option<decimal.Decimal>, tax: i64) -> Statement fails { Trouble } {
+    let lamp: MasterProduct = MasterProduct { name: "Lamp", price: int(10), sales: list("100 200")?, hours: d("0.5")?, rate: int(6), opening: int(0), opening_cost: int(0), stock_percent: int(0), closing: int(closing) }
+    let steel: MasterMaterial = MasterMaterial { name: "Steel", price: int(2), opening: int(0), stock_percent: int(0), closing: int(0) }
+    let factory: MasterOverhead = MasterOverhead { name: "Factory", making: true, fixed: int(100), for_one: int(0), for_hour: int(0), depreciation: int(50) }
+    let office: MasterOverhead = MasterOverhead { name: "Office", making: false, fixed: int(40), for_one: int(1), for_hour: int(0), depreciation: int(0) }
+    let machine: MasterCash = MasterCash { name: "Machine", group: .Asset, amounts: list("0 -500")? }
+    let begin: MasterStart = MasterStart { collected: list("50 50")?, paid: list("100")?, receivables: [], payables: [], fixed_assets: int(1000), tax_owed: int(0), capital: int(900), tax_percent: int(tax) }
+    master_budget([lamp], [steel], [BudgetUse { product: "Lamp", material: "Steel", quantity: int(1) }], [factory, office], [machine], begin, CashTerms { opening: int(100), minimum, loan: int(0), percent_period: int(1), step: int(0) }, paise())?
+}
+
+test "a master budget ties together" {
+    let s: Statement = small_master(0, .None, 25)?
+    // 3000 - (600 materials + 900 wages + 300 overheads) = 1200; less 380 for selling = 820; less 205 of tax.
+    assert is_value(s, "615")? && has_step(s, "cost of sales", "1800")? && has_step(s, "gross profit", "1200")?
+    // 100 + 500 - 200 - 300 - 100 - 140 = -140; then + 500 + 1000 - 400 - 600 - 100 - 240 - 500.
+    assert has_step(s, "period 1", "-140")? && has_step(s, "cash at the end", "-480")?
+    // -480 + 1000 owed by customers + 1400 fixed assets = 1920 = 205 tax + 900 capital + 815 profits kept.
+    assert has_cell(s, "Balance sheet", "all assets", "at the end", "1920")? && has_cell(s, "Balance sheet", "profits kept", "at the end", "815")? && has_cell(s, "Balance sheet", "profits kept", "at the start", "200")?
+}
+
+test "goods that are left carry their part of the overheads, and a gap is borrowed" {
+    let s: Statement = small_master(100, .Some(int(50)), 0)?
+    // 400 pieces share 300, so one costs 2 + 3 + 0.75.
+    assert has_cell(s, "Cost of one", "Lamp", "cost", "5.75")? && has_step(s, "goods at the end", "575")? && has_step(s, "cost of sales", "1725")?
+    assert has_cell(s, "Cash", "new loan", "period 1", "190")? && has_cell(s, "Cash", "interest", "period 2", "-1.9")? && has_step(s, "cash at the end", "50")?
+    assert has_cell(s, "Balance sheet", "goods", "at the end", "575")? && is_value(s, "893.1")?
+}

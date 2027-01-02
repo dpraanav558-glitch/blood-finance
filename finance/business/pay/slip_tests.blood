@@ -1,0 +1,53 @@
+namespace finance
+
+priv fn a_pay(name: str, group: PayGroup, amount: str, percent: str, of: str) -> PayLine fails { Trouble } {
+    PayLine { name: name.clone(), group, amount: d(amount)?, percent: d(percent)?, of: of.clone(), base_most: .None, most: .None, from: .None, to: .None, by_days: true }
+}
+
+priv fn a_slip() -> Vec<PayLine> fails { Trouble } {
+    let all: Vec<PayLine> = [a_pay("Basic", .Earning, "30000", "0", "")?, a_pay("House", .Earning, "0", "40", "Basic")?, a_pay("Other", .Rest, "0", "0", "")?, a_pay("Fund", .Deduction, "0", "12", "Basic")?, a_pay("Insurance", .Deduction, "0", "0.75", "gross")?, a_pay("Local tax", .Deduction, "200", "0", "gross")?, a_pay("Employer fund", .Employer, "0", "12", "Basic")?]
+    all[3].base_most = .Some(int(15000))
+    all[4].to = .Some(int(21000))
+    all[5].from = .Some(int(15000))
+    all
+}
+
+test "a salary slip with limits and unpaid days" {
+    let m: PayMonth = PayMonth { days: int(30), paid_days: int(28), gross: .Some(int(50000)), net: .None, find: "" }
+    let s: Statement = salary_slip(a_slip()?, m, paise(), paise())?
+    // 28000 + 11200 + 7466.67, less 1800 and 200.
+    assert is_value(s, "44666.67")? && has_cell(s, "Earnings", "Other", "full month", "8000")? && has_cell(s, "Deductions", "Insurance", "amount", "0")? && has_cell(s, "Totals", "cost of the employer", "amount", "50026.67")?
+    m.gross = .Some(int(20000))
+    assert why_not(try salary_slip(a_slip()?, m, paise(), paise())).contains("more than the gross pay")
+    let bad: Vec<PayLine> = [a_pay("A", .Earning, "0", "10", "B")?, a_pay("B", .Earning, "100", "0", "")?]
+    assert why_not(try salary_slip(bad, m, paise(), paise())).contains("must stand above") && why_not(try salary_slip([a_pay("A", .Earning, "0", "10", "gross")?], m, paise(), paise())).contains("cannot be a part of gross")
+}
+
+test "from the net pay back to the gross pay" {
+    let m: PayMonth = PayMonth { days: int(30), paid_days: int(30), gross: .None, net: .Some(int(60000)), find: "gross" }
+    let s: Statement = salary_slip(a_slip()?, m, paise(), paise())?
+    assert is_value(s, "60000")? && has_step(s, "searched amount", "62000")?
+    m.find = "Basic"
+    let one: Vec<PayLine> = [a_pay("Basic", .Earning, "0", "0", "")?, a_pay("House", .Earning, "0", "40", "Basic")?, a_pay("Fund", .Deduction, "0", "10", "Basic + House")?]
+    // 1.4 x 0.9 = 1.26 of the basic pay.
+    assert has_step(salary_slip(one, m, paise(), paise())?, "searched amount", "47619.05")?
+    // A tax of 200 from 1000 on: no pay leaves between 800 and 1000.
+    one = [a_pay("Basic", .Earning, "0", "0", "")?, a_pay("Tax", .Deduction, "200", "0", "gross")?]
+    one[1].from = .Some(int(1000))
+    m.net = .Some(int(1000))
+    assert is_value(salary_slip(one, m, paise(), paise())?, "1000")?
+    one[0].most = .Some(int(500))
+    assert why_not(try salary_slip(one, m, paise(), paise())).contains("no amount of Basic")
+}
+
+test "a yearly offer in its parts" {
+    let basic: OfferPart = OfferPart { name: "Basic", group: .Monthly, amount: int(0), percent: int(40), of: "cost", most: .None }
+    let house: OfferPart = OfferPart { name: "House", group: .Monthly, amount: int(0), percent: int(50), of: "Basic", most: .None }
+    let bonus: OfferPart = OfferPart { name: "Bonus", group: .Yearly, amount: int(60000), percent: int(0), of: "cost", most: .None }
+    let fund: OfferPart = OfferPart { name: "Fund", group: .Employer, amount: int(0), percent: int(12), of: "Basic", most: .Some(int(21600)) }
+    let s: Statement = salary_breakup(int(1200000), [basic.clone(), house, bonus, fund], "Special", paise())?
+    // 1200000 - 480000 - 240000 - 60000 - 21600 = 398400 is the rest, and 1118400 / 12 is paid in a month.
+    assert is_value(s, "93200")? && has_step(s, "Special", "398400")? && has_step(s, "paid in a year", "1178400")? && has_cell(s, "Parts", "Fund", "a month", "1800")?
+    basic.percent = int(101)
+    assert why_not(try salary_breakup(int(100), [basic], "Special", paise())).contains("more than the cost")
+}

@@ -68,7 +68,7 @@ Lease with 5 payments, one at the beginning of each year, at 9% a year
 | `asset_periods` | Over how many periods the asset is written off, most of the time the length of the lease |
 | `after` | The change is at the end of this period |
 | `new_payments` | All payments from then on |
-| `change` | What changes; it decides which rate is right. `longer` (the lease gets longer; give new_percent), `index` (the payments change with a price index or a rent review; the old rate stays), `payment` (only the amount of the payments changes, by agreement; give new_percent), `less` (less space or a shorter time, which is refused because it is not worked out yet) |
+| `change` | What changes; it decides which rate is right. `longer` (the lease gets longer; give new_percent), `index` (the payments change with a price index or a rent review; the old rate stays), `payment` (only the amount of the payments changes, by agreement; give new_percent), `less` (less space or a shorter time, which is refused here; lease_reduction works it out) |
 | `new_asset_periods` | Over how many periods the asset is still written off |
 | `new_percent` | The new rate in percent a year, for longer and payment. May be left out |
 | `every` | How often a payment is made. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); left out: `month` |
