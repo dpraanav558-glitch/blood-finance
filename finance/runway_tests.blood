@@ -87,3 +87,10 @@ test "odd input to runway and customers gives a reason and never a crash" (seed:
     }
     assert results > 0 && reasons > 0
 }
+
+test "a business that earns early and runs out later is shown to the end" {
+    // Month 1 earns 100. Then the costs grow by half every month: 1500, 2250, 3375 against 1000.
+    let x: Runway = runway(int(500), int(1100), int(1000), int(0), int(50), paise())?
+    assert x.pays_for_itself is .Some(p) && p == 1 && x.months is .Some(m) && m == 2
+    assert x.rows.len() == 3 && x.rows[2].cash.to_str() == "-950.00" && x.lowest.to_str() == "-950.00" && x.lowest_month == 3
+}
