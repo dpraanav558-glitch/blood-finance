@@ -1,0 +1,38 @@
+/// How good a project is: the average return, a return with its own rate for what comes in, all rates of return, and how
+/// long the money is tied up.
+///
+/// The first amount of a project is today, and all others are one period apart. What is paid out is below 0.
+namespace finance
+
+/// Which money an average return is counted on.
+@derive(Copy, std.Eq)
+pub enum AverageOn { Average, Start }
+
+/// What counts as invested in a profitability index.
+@derive(Copy, std.Eq)
+pub enum IndexOn { First, All }
+
+/// What counts in the duration of a project.
+@derive(Copy, std.Eq)
+pub enum DurationOn { Inflows, AllLater }
+
+/// What does a project bring a year on average, in percent of the money in it?
+pub fn average_accounting_return(profits: [decimal.Decimal], cost: decimal.Decimal, end_value: decimal.Decimal, working: decimal.Decimal, by: AverageOn) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What is the rate of return when what comes in is invested at a rate of its own?
+pub fn modified_return(flows: [decimal.Decimal], finance_percent: decimal.Decimal, reinvest_percent: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Which rates of return are there, and between which of them does the project pay?
+pub fn all_returns(flows: [decimal.Decimal]) -> AllReturns fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// All rates of return. `sure` says whether the list is right and complete.
+pub struct AllReturns {
+    pub sure: bool
+    pub statement: Statement
+}
+
+/// What does each unit of invested money bring back, in money of today?
+pub fn profitability_index(flows: [decimal.Decimal], percent: decimal.Decimal, by: IndexOn) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How long does a project tie up money on average?
+pub fn project_duration(flows: [decimal.Decimal], percent: decimal.Decimal, by: DurationOn) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

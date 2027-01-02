@@ -1,0 +1,27 @@
+/// Real options: what it is worth to be able to wait, to grow or to stop.
+///
+/// A project is seen as a share here: its worth moves, and one has the right and not the duty to do something at a cost
+/// that is known. The prices of `options/options.blood` are used.
+namespace finance
+
+/// A right that belongs to a project.
+@derive(Copy)
+pub struct ProjectRight {
+    /// What the later amounts are worth today.
+    pub worth: decimal.Decimal
+    /// What it costs to use the right, or what it brings when the project is stopped.
+    pub cost: decimal.Decimal
+    pub years: decimal.Decimal
+    pub market: Market
+    /// The steps of a tree in which the right can be used at any step. Without it, only on the last day.
+    pub steps: Option<u32>
+}
+
+/// What is it worth that I can begin a project later?
+pub fn option_to_wait(r: ProjectRight, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What is it worth that a project opens the way to a second one?
+pub fn option_to_grow(r: ProjectRight, npv: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What is it worth that I can stop a project and sell what is left?
+pub fn option_to_stop(r: ProjectRight, npv: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

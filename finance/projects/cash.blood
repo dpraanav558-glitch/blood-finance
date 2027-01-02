@@ -1,0 +1,46 @@
+/// The money of a project year by year: tax, writing off, working capital and rising prices.
+namespace finance
+
+/// How the cost of a thing is written off for tax.
+pub enum WriteOffBy {
+    Straight { life: u32, residual: decimal.Decimal }
+    Declining { life: u32, residual: decimal.Decimal, percent: decimal.Decimal }
+    Nothing
+    Own { amounts: Vec<decimal.Decimal> }
+}
+
+/// What a loss does to the tax.
+@derive(Copy, std.Eq)
+pub enum LossRule { Saves, Carried, Lost }
+
+/// How much working capital a project needs.
+pub enum ProjectWorking {
+    /// This percentage of the sales of the next year.
+    OfSales { percent: decimal.Decimal }
+    /// The level at the end of year 0, 1, 2 ...; at the end of the last year it is 0.
+    Levels { amounts: Vec<decimal.Decimal> }
+}
+
+/// A project with all its numbers.
+pub struct ProjectCase {
+    pub investment: decimal.Decimal
+    pub sales: Vec<decimal.Decimal>
+    pub variable_percent: decimal.Decimal
+    pub fixed: Vec<decimal.Decimal>
+    pub write_off: WriteOffBy
+    pub working: ProjectWorking
+    pub tax_percent: decimal.Decimal
+    pub loss: LossRule
+    pub end_value: decimal.Decimal
+    pub sales_rise: decimal.Decimal
+    pub cost_rise: decimal.Decimal
+}
+
+/// What does a project bring each year after tax, and is it worth it?
+pub fn project_cash_flow(c: ProjectCase, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What is a project worth when prices rise?
+///
+/// `real` says that `percent` is a rate without inflation. `in_money_of_the_year` says that the amounts have the rise of
+/// prices in them already.
+pub fn project_inflation(flows: [decimal.Decimal], percent: decimal.Decimal, real: bool, inflation: decimal.Decimal, flow_rise: decimal.Decimal, in_money_of_the_year: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

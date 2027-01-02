@@ -1,0 +1,46 @@
+/// Leasing against buying, seen with the cash after tax. How a lease stands in the books is in `accounts/leases.blood`.
+namespace finance
+
+/// When the tax is saved that a payment or writing off brings.
+@derive(Copy, std.Eq)
+pub enum TaxWhen { Payment, YearEnd, YearLater }
+
+/// A thing that could be bought or leased.
+pub struct LeaseAsset {
+    pub price: decimal.Decimal
+    pub years: u32
+    /// The rate of a loan before tax.
+    pub percent: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+    pub write_off: WriteOffBy
+    pub end_value: decimal.Decimal
+    /// What the owner pays for upkeep each year, and one who leases does not.
+    pub upkeep: Vec<decimal.Decimal>
+    pub when: When
+    pub tax_when: TaxWhen
+}
+
+/// Is it better to lease a thing or to buy it?
+pub fn lease_or_buy(x: LeaseAsset, payments: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// At what yearly rent are leasing and buying equally good?
+pub fn lease_break_even(x: LeaseAsset, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Which rate of interest is hidden in a lease?
+pub fn lease_rate(price: decimal.Decimal, payments: [decimal.Decimal], count: u32, end_value: decimal.Decimal, costs: decimal.Decimal, every: Every, when: When, split: RateSplit) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What one unit of foreign money costs in own money, now and later.
+pub struct Exchange {
+    pub now: decimal.Decimal
+    pub later: ExchangeBy
+}
+
+/// Where the rates of later years come from.
+pub enum ExchangeBy {
+    Given { rates: Vec<decimal.Decimal> }
+    /// Both are inflation, or both are interest: now x ((1 + home / 100) / (1 + foreign / 100))^year.
+    Parity { home: decimal.Decimal, foreign: decimal.Decimal }
+}
+
+/// What does a lease in foreign money cost me?
+pub fn foreign_lease(payments: [decimal.Decimal], years: u32, exchange: Exchange, percent: decimal.Decimal, tax_percent: decimal.Decimal, withheld_percent: decimal.Decimal, when: When, tax_when: TaxWhen, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

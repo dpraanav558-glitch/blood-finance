@@ -1,0 +1,61 @@
+/// Risk in a project: surer amounts, a higher rate, expected values with their spread, and trees of decisions.
+namespace finance
+
+/// How uncertain amounts are made certain.
+pub enum SureBy {
+    /// What a certain 1 is worth against an expected 1, for each amount.
+    Factors { factors: Vec<decimal.Decimal> }
+    /// The factors that belong to a rate with a premium for risk.
+    Rate { percent: decimal.Decimal }
+}
+
+/// What is a project worth when uncertain amounts are turned into certain ones?
+pub fn certainty_equivalent(flows: [decimal.Decimal], sure: SureBy, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Another company whose risk is known, and the own debts.
+@derive(Copy)
+pub struct ProjectRisk {
+    pub risk_free: decimal.Decimal
+    pub beta: decimal.Decimal
+    pub premium: decimal.Decimal
+    /// Debt in percent of equity where the beta comes from, and in the project.
+    pub debt_there: decimal.Decimal
+    pub debt_here: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+    pub extra: decimal.Decimal
+}
+
+/// What must a project earn for its own risk?
+pub fn risk_adjusted_rate(r: ProjectRisk) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// One amount that could come in a year.
+@derive(Copy)
+pub struct PossibleFlow {
+    pub year: u32
+    pub amount: decimal.Decimal
+    pub chance: decimal.Decimal
+}
+
+/// What does a project bring on average, and how far off can it be?
+///
+/// `linked` says that a good year is followed by good years. Otherwise no year says anything about the next one.
+pub fn expected_project_value(flows: [PossibleFlow], percent: decimal.Decimal, linked: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What happens at a place of a decision tree.
+@derive(Copy, std.Eq)
+pub enum NodeKind { Decision, Chance, End }
+
+/// A place in a decision tree.
+pub struct TreeNode {
+    pub name: str
+    /// The place before it, or empty for the first one.
+    pub parent: str
+    pub kind: NodeKind
+    pub chance: Option<decimal.Decimal>
+    pub money: decimal.Decimal
+    /// When the money comes. Without it, in the year of the place before.
+    pub year: Option<u32>
+}
+
+/// What should I decide, step by step, when chance decides too?
+pub fn decision_tree(nodes: [TreeNode], percent: decimal.Decimal, lowest: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

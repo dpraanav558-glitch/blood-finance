@@ -1,0 +1,37 @@
+/// Choosing between projects: different lives, when to replace, when to stop, and when money is short.
+namespace finance
+
+/// A machine that could be bought again and again.
+pub struct LastingMachine {
+    pub name: str
+    pub price: decimal.Decimal
+    pub years: u32
+    pub cost: decimal.Decimal
+    pub end_value: decimal.Decimal
+}
+
+/// A project that could be done.
+pub struct RationProject {
+    pub name: str
+    pub cost: decimal.Decimal
+    /// Its net present value.
+    pub worth: decimal.Decimal
+    /// Of the projects with the same word here only one can be done. Empty when it stands alone.
+    pub one_of: str
+}
+
+/// Are projects done as a whole, or also in part?
+@derive(Copy, std.Eq)
+pub enum RationBy { Whole, Parts }
+
+/// Which machine costs least a year, when they last for different times?
+pub fn equivalent_yearly_cost(machines: [LastingMachine], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// After how many years is it best to replace a machine with a new one of the same kind?
+pub fn replacement_time(price: decimal.Decimal, costs: [decimal.Decimal], values: [decimal.Decimal], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// After how many years is it best to stop a project?
+pub fn abandonment(flows: [decimal.Decimal], values: [decimal.Decimal], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Which projects bring the most when there is not money for all of them?
+pub fn capital_rationing(projects: [RationProject], budget: decimal.Decimal, by: RationBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
