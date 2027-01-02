@@ -206,8 +206,12 @@ pub fn linear_plan(things: [PlanThing], limits: [PlanLimit], goal: PlanGoal) -> 
     }
     let w: Worked = start("The best plan for ${count_of(n, "thing")} under ${count_of(m, "limit")}, where the ${if highest { "highest" } else { "lowest" }} result is best")
     let parts: Vec<u64> = []
+    // Large parts can cancel each other, so the amounts have as many decimals as the result and what they are multiplied with need.
+    let largest: decimal.Decimal = decimal.Decimal.ONE
+    for g in gives { largest = largest.max(g.abs()) }
+    let fine: u8 = project_places(value) + plain(largest.trunc()).len().to_u8()
     for k in 0..n { if !amounts[k].is_zero() { parts.push(k) } }
-    let formula: str = if parts.len() == 0 { "0" } else { sum_text(parts.len(), { i => "${project_factor(amounts[parts[i]], value)} x ${typed(gives[parts[i]])}" }, "amount x gives of all ${parts.len()} things in the plan, added") }
+    let formula: str = if parts.len() == 0 { "0" } else { sum_text(parts.len(), { i => "${project_part(amounts[parts[i]], fine)} x ${typed(gives[parts[i]])}" }, "amount x gives of all ${parts.len()} things in the plan, added") }
     let _ = costing_put(mut w, "best result", formula, value)
     remark(mut w, if some_whole { "the best one with whole numbers; whether another plan is just as good was not looked for" } else if other { "another plan is just as good; this is one of them" } else { "no other plan is as good" })
     Statement { title: w.title.clone(), tables: [plan, list], worked: w }

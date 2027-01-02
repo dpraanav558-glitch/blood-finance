@@ -500,15 +500,16 @@ pub struct PaidBack {
 
 /// How long it takes until the money is back. The first amount is today, the others are one year apart.
 pub fn payback(flows: [decimal.Decimal]) -> PaidBack fails { Trouble } {
-    paid_back("Payback of ${count_of(flows.len(), "yearly amount")}", flows, decimal.Decimal.ONE)?
+    paid_back("Payback of ${count_of(flows.len(), "yearly amount")}", flows, decimal.Decimal.ONE, false)?
 }
 
 /// The same with every amount discounted, so that money tomorrow counts less than money today.
 pub fn payback_discounted(percent: decimal.Decimal, flows: [decimal.Decimal]) -> PaidBack fails { Trouble } {
-    paid_back("Payback of ${count_of(flows.len(), "yearly amount")}, discounted at ${plain(percent)}% a year", flows, as_growth(percent)?)?
+    paid_back("Payback of ${count_of(flows.len(), "yearly amount")}, discounted at ${plain(percent)}% a year", flows, as_growth(percent)?, false)?
 }
 
-priv fn paid_back(title: str, flows: [decimal.Decimal], growth: decimal.Decimal) -> PaidBack fails { Trouble } {
+/// `worked_out` says that the amounts come out of divisions, so that they have a little noise themselves.
+priv fn paid_back(title: str, flows: [decimal.Decimal], growth: decimal.Decimal, worked_out: bool) -> PaidBack fails { Trouble } {
     if flows.len() == 0 { fail Trouble.Input("there are no amounts") }
     let w: Worked = start(title)
     let same_worth: bool = same(growth, decimal.Decimal.ONE)
@@ -524,7 +525,7 @@ priv fn paid_back(title: str, flows: [decimal.Decimal], growth: decimal.Decimal)
         // A discounted amount has a little noise in its last digits. A total that is only this noise is 0, and it matters
         // here whether the money is back or a hair is missing.
         largest = largest.max(worth.abs())
-        if !same_worth && total.abs().lt(mul(largest, hair_of_all())?) { total = decimal.Decimal.ZERO }
+        if (!same_worth || worked_out) && total.abs().lt(mul(largest, hair_of_all())?) { total = decimal.Decimal.ZERO }
         // Without discounting nothing is rounded, so all digits stand there.
         let owed: str = if same_worth { plain(before) } else { never_0(before, 8) }
         let came: str = if same_worth { plain(worth) } else { never_0(worth, 8) }

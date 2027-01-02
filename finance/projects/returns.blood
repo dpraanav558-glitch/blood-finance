@@ -173,7 +173,8 @@ pub fn profitability_index(flows: [decimal.Decimal], percent: decimal.Decimal, b
     put(mut w, "brought back", project_text(ins, percent)?, costing_kept(back), b)
     put(mut w, "invested", project_text(outs, percent)?, costing_kept(paid), p)
     if by == IndexOn.First { remark(mut w, "only the amount of today") }
-    let _ = costing_put(mut w, "net present value", "${in_brackets(b)} - $p", tidy(sub(back, paid)?))
+    let gain: decimal.Decimal = project_sum([back, minus(paid)])?
+    let _ = costing_put(mut w, "net present value", "${project_part(back, project_places(gain))} - ${project_part(paid, project_places(gain))}", gain)
     let _ = costing_put(mut w, "profitability index", "${in_brackets(b)} / $p", index)
     remark(mut w, if back.gt(paid) { "above 1: worth it" } else if same(back, paid) { "exactly 1: neither good nor bad" } else { "below 1: not worth it" })
     w

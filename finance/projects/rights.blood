@@ -55,7 +55,7 @@ pub fn option_to_wait(r: ProjectRight, round: Rounded) -> Worked fails { Trouble
     let today: decimal.Decimal = sub(r.worth, r.cost)?
     let _ = accounts_put(mut w, "beginning today", [r.worth, minus(r.cost)])?
     if today.is_negative() { remark(mut w, "below 0, so nobody would begin today, and it counts as 0") }
-    let value: decimal.Decimal = stock_put(mut w, "worth of waiting", "$shown - ${plain(today.max(decimal.Decimal.ZERO))}", tidy(sub(price, today.max(decimal.Decimal.ZERO))?), round)?
+    let value: decimal.Decimal = stock_put(mut w, "worth of waiting", "$shown - ${plain(today.max(decimal.Decimal.ZERO))}", project_sum([price, minus(today.max(decimal.Decimal.ZERO))])?, round)?
     remark(mut w, if value.is_positive() { "it is better to wait than to begin today" } else if value.is_zero() { "waiting adds nothing" } else { "below 0: more is lost by waiting than gained" })
     w
 }
@@ -74,7 +74,7 @@ pub fn option_to_stop(r: ProjectRight, npv: decimal.Decimal, round: Rounded) -> 
 priv fn right_beside(r: ProjectRight, kind: OptionKind, npv: decimal.Decimal, title: str, both: str, name: str, round: Rounded) -> Worked fails { Trouble } {
     accounts_check(npv, "the net present value")?
     let (w, price, shown) = right_priced(r, kind, title, "worth of the right")?
-    let _ = stock_put(mut w, both, "${plain(npv)} + $shown", tidy(add(npv, price)?), round)?
+    let _ = stock_put(mut w, both, "${plain(npv)} + $shown", project_sum([npv, price])?, round)?
     let _ = stock_put(mut w, name, shown, price, round)?
     w
 }

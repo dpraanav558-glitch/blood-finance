@@ -32,9 +32,56 @@ priv fn project_spread(xs: [decimal.Decimal], years: u64, what: str) -> Vec<deci
 /// Everything in money of today, when 1 that comes a period later is worth `v`. It goes from the last amount to the first
 /// one, so that no small power is needed.
 priv fn project_worth(flows: [decimal.Decimal], v: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    project_clean(project_raw(flows, v)?, project_size(flows, v)?)
+}
+
+/// The same with the noise of its last digits.
+priv fn project_raw(flows: [decimal.Decimal], v: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     let sum: decimal.Decimal = decimal.Decimal.ZERO
     for k in 0..flows.len() { sum = add(mul(sum, v)?, flows[flows.len() - 1 - k])? }
-    tidy(sum)
+    sum
+}
+
+/// The same amount in every period that is worth as much as all of these, with its annuity factor. The noise goes only
+/// once and at the end, so that two ways that cost the same are equal.
+priv fn project_evenly(flows: [decimal.Decimal], v: decimal.Decimal, factor: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    project_clean(div(project_raw(flows, v)?, factor)?, div(project_size(flows, v)?, factor)?)
+}
+
+/// All amounts in money of today without their signs: how large the numbers are that a sum is made of.
+priv fn project_size(flows: [decimal.Decimal], v: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let size: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..flows.len() { size = add(mul(size, v)?, flows[flows.len() - 1 - k].abs())? }
+    size
+}
+
+/// A result without the noise of divisions. The noise is as large as the numbers that it was made of, and not as the
+/// result: of 28 digits of the largest one 24 are safe. So a sum that should be 0 is 0, and equal costs are equal.
+priv fn project_clean(x: decimal.Decimal, size: decimal.Decimal) -> decimal.Decimal {
+    if size.abs().lt(decimal.Decimal.ONE) { return cut(x, 26).normalize() }
+    let whole: u64 = size.abs().trunc().normalize().to_str().len()
+    cut(x, (24 - std.num.min(whole, 24u64)).to_u8()).normalize()
+}
+
+/// All numbers added, without the noise of divisions.
+priv fn project_sum(xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let size: decimal.Decimal = decimal.Decimal.ZERO
+    for x in xs { size = add(size, x.abs())? }
+    project_clean(sum_of(xs)?, size)
+}
+
+/// How many decimals `carried` prints of a result.
+priv fn project_places(result: decimal.Decimal) -> u8 { if result.is_zero() || !result.abs().lt(decimal.Decimal.ONE) { 12 } else { places_for(result, 16) } }
+
+/// A part of a sum, with so many decimals that a result with `places` decimals comes out of it.
+priv fn project_part(x: decimal.Decimal, places: u8) -> str { in_brackets(show(x, std.num.max(project_places(x), std.num.min(places + 2, 27u8)))) }
+
+/// The line `a - b`, rounded. Gives the result with all its digits.
+priv fn project_gap(mut w: Worked, name: str, a: decimal.Decimal, b: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let exact: decimal.Decimal = project_sum([a, minus(b)])?
+    let places: u8 = stock_round(exact, round)?.scale()
+    let _ = stock_put(mut w, name, "${project_part(a, places)} - ${project_part(b, places)}", exact, round)?
+    exact
 }
 
 /// The annuity factor: 1 in each of `n` periods, in money of today.

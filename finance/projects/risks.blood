@@ -74,13 +74,13 @@ pub fn certainty_equivalent(flows: [decimal.Decimal], sure: SureBy, percent: dec
         let x: decimal.Decimal = mul(flows[i], factors[i])?
         let back: decimal.Decimal = raised(v, i.to_u32())?
         certain.push(x)
-        t.rows.push([number_cell(int(i.to_i64())), number_cell(flows[i].normalize()), project_number(factors[i]), project_cell(x, round)?, project_number(back), project_cell(mul(x, back)?, round)?])
+        t.rows.push([number_cell(int(i.to_i64())), project_cell(flows[i], round)?, project_number(factors[i]), project_cell(x, round)?, project_number(back), project_cell(mul(x, back)?, round)?])
     }
     let all: decimal.Decimal = project_worth(flows, v)?
     let worth: decimal.Decimal = project_worth(certain, v)?
     let w: Worked = start("A project with certain amounts, at ${plain(percent)}% without risk")
     let _ = stock_put(mut w, "without any doubt", project_text(flows, percent)?, all, round)?
-    let _ = stock_put(mut w, "taken off for risk", "${project_typed(all)} - ${project_typed(worth)}", tidy(sub(all, worth)?), round)?
+    let _ = project_gap(mut w, "taken off for risk", all, worth, round)?
     let value: decimal.Decimal = stock_put(mut w, "net present value", project_text(certain, percent)?, worth, round)?
     remark(mut w, "each amount x its factor comes first")
     t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, stock_cell(value, round)])
@@ -150,18 +150,18 @@ pub fn expected_project_value(flows: [PossibleFlow], percent: decimal.Decimal, l
         }
         let sum: decimal.Decimal = sum_of(chances)?
         if !same(sum, decimal.Decimal.ONE_HUNDRED) { fail not_100("the chances of year $y", sum) }
-        let mean: decimal.Decimal = decimal.Decimal.ZERO
-        for i in 0..values.len() { mean = add(mean, costing_hundred(values[i], chances[i])?)? }
-        mean = tidy(mean)
+        let weighed: Vec<decimal.Decimal> = []
+        for i in 0..values.len() { weighed.push(costing_hundred(values[i], chances[i])?) }
+        let mean: decimal.Decimal = project_sum(weighed)?
         let spread: decimal.Decimal = project_spread_of(values, chances, mean)?
         let factor: decimal.Decimal = raised(v, y.to_u32())?
-        let today: decimal.Decimal = tidy(mul(spread, factor)?)
+        let today: decimal.Decimal = mul(spread, factor)?
         means.push(mean)
         spreads.push(today)
         t.rows.push([number_cell(int(y.to_i64())), project_cell(mean, round)?, project_cell(spread, round)?, project_number(factor), project_cell(mul(mean, factor)?, round)?, project_cell(today, round)?])
     }
     let worth: decimal.Decimal = project_worth(means, v)?
-    let all: decimal.Decimal = if linked { tidy(sum_of(spreads)?) } else { project_length(spreads, Vec.filled(spreads.len(), decimal.Decimal.ONE))? }
+    let all: decimal.Decimal = if linked { project_sum(spreads)? } else { project_length(spreads, Vec.filled(spreads.len(), decimal.Decimal.ONE))? }
     let w: Worked = start("A project with uncertain amounts, at ${plain(percent)}%, ${if linked { "where all years go the same way" } else { "where no year says anything about the next" }}")
     let parts: Vec<decimal.Decimal> = []
     for s in spreads { if !s.is_zero() { parts.push(s) } }
@@ -245,7 +245,7 @@ pub fn decision_tree(nodes: [TreeNode], percent: decimal.Decimal, lowest: bool, 
     let w: Worked = start("A tree of ${count_of(n, "place")}, ${if lowest { "where the lowest is best" } else { "where the highest is best" }}")
     let growth: str = plain(as_growth(percent)?)
     let own: Vec<decimal.Decimal> = []
-    for i in 0..n { own.push(tidy(mul(nodes[i].money, raised(v, years[i])?)?)) }
+    for i in 0..n { own.push(mul(nodes[i].money, raised(v, years[i])?)?) }
     let worth: Vec<decimal.Decimal> = own.clone()
     let choice: Vec<Option<u64>> = Vec.filled(n, Option.None)
     for back in 0..n {
@@ -254,15 +254,15 @@ pub fn decision_tree(nodes: [TreeNode], percent: decimal.Decimal, lowest: bool, 
         let terms: str = ""
         let note: str = ""
         if nodes[i].kind == NodeKind.Chance {
-            let sum: decimal.Decimal = decimal.Decimal.ZERO
-            for k in after[i] { sum = add(sum, mul(worth[k], nodes[k].chance ?? decimal.Decimal.ZERO)?)? }
-            worth[i] = tidy(add(own[i], div(sum, decimal.Decimal.ONE_HUNDRED)?)?)
+            let parts: Vec<decimal.Decimal> = [own[i]]
+            for k in after[i] { parts.push(costing_hundred(worth[k], nodes[k].chance ?? decimal.Decimal.ZERO)?) }
+            worth[i] = project_sum(parts)?
             terms = sum_text(after[i].len(), { j => "${plain(nodes[after[i][j]].chance ?? decimal.Decimal.ZERO)} / 100 x ${project_typed(worth[after[i][j]])}" }, "each chance / 100 x the worth of its branch, added")
         } else {
             let best: u64 = after[i][0]
             for k in after[i] { if if lowest { worth[k].lt(worth[best]) } else { worth[k].gt(worth[best]) } { best = k } }
             choice[i] = .Some(best)
-            worth[i] = tidy(add(own[i], worth[best])?)
+            worth[i] = project_sum([own[i], worth[best]])?
             terms = project_typed(worth[best])
             note = "choose ${names[best]}"
         }
@@ -283,7 +283,7 @@ pub fn decision_tree(nodes: [TreeNode], percent: decimal.Decimal, lowest: bool, 
     let below: decimal.Decimal = decimal.Decimal.ZERO
     for i in order {
         for k in after[i] {
-            total[k] = add(total[i], own[k])?
+            total[k] = project_sum([total[i], own[k]])?
             if !gone[i] { continue }
             if choice[i] is .Some(best) {
                 if best == k { gone[k] = true; reached[k] = reached[i] }
@@ -292,7 +292,7 @@ pub fn decision_tree(nodes: [TreeNode], percent: decimal.Decimal, lowest: bool, 
                 reached[k] = costing_hundred(reached[i], nodes[k].chance ?? decimal.Decimal.ZERO)?
             }
         }
-        if nodes[i].kind == NodeKind.End && gone[i] && tidy(total[i]).is_negative() { below = add(below, reached[i])? }
+        if nodes[i].kind == NodeKind.End && gone[i] && total[i].is_negative() { below = add(below, reached[i])? }
     }
     let way: str = names[root_at].clone()
     let here: u64 = root_at

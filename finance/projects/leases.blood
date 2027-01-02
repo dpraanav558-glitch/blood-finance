@@ -76,7 +76,7 @@ priv fn owner_cost(x: LeaseAsset, round: Rounded) -> OwnerCost fails { Trouble }
     project_above_0(x.price, "the price")?
     accounts_not_below_0(x.end_value, "the value at the end")?
     let upkeep: Vec<decimal.Decimal> = project_spread(x.upkeep, n, "the upkeep")?
-    let off: Vec<decimal.Decimal> = write_off_years(x.price, x.write_off, n)?
+    let written: WrittenOff = write_off_years(x.price, x.write_off, n)?
     let zero: decimal.Decimal = decimal.Decimal.ZERO
     let paid: Vec<decimal.Decimal> = Vec.filled(end + 1, zero)
     let saved: Vec<decimal.Decimal> = Vec.filled(end + 1, zero)
@@ -84,16 +84,16 @@ priv fn owner_cost(x: LeaseAsset, round: Rounded) -> OwnerCost fails { Trouble }
     let later: u64 = end - n
     for t in 1..n + 1 {
         paid[t] = upkeep[t - 1]
-        saved[t + later] = add(saved[t + later], costing_hundred(add(upkeep[t - 1], off[t - 1])?, x.tax_percent)?)?
+        saved[t + later] = add(saved[t + later], costing_hundred(add(upkeep[t - 1], written.amounts[t - 1])?, x.tax_percent)?)?
     }
-    let gain: decimal.Decimal = tidy(sub(x.end_value, sub(x.price, sum_of(off)?)?)?)
-    saved[end] = sub(saved[end], costing_hundred(gain, x.tax_percent)?)?
+    let gain: decimal.Decimal = project_sum([x.end_value, minus(written.book)])?
+    saved[end] = project_sum([saved[end], minus(costing_hundred(gain, x.tax_percent)?)])?
     let cost: Vec<decimal.Decimal> = []
     let t: Table = new_table("Buying", ["year", "price and upkeep", "written off", "tax saved", "end value", "cost"])
     for y in 0..end + 1 {
         let back: decimal.Decimal = if y == n { x.end_value } else { zero }
-        cost.push(tidy(sub(sub(paid[y], saved[y])?, back)?))
-        t.rows.push([number_cell(int(y.to_i64())), project_cell(paid[y], round)?, project_cell(if y > 0 && y <= n { off[y - 1] } else { zero }, round)?, project_cell(saved[y], round)?, project_cell(back, round)?, project_cell(cost[y], round)?])
+        cost.push(project_sum([paid[y], minus(saved[y]), minus(back)])?)
+        t.rows.push([number_cell(int(y.to_i64())), project_cell(paid[y], round)?, project_cell(if y > 0 && y <= n { written.amounts[y - 1] } else { zero }, round)?, project_cell(saved[y], round)?, project_cell(back, round)?, project_cell(cost[y], round)?])
     }
     let worth: decimal.Decimal = project_worth(cost, owner_back(rate)?)?
     OwnerCost { rate, cost, worth, table: t }
@@ -121,10 +121,10 @@ pub fn lease_or_buy(x: LeaseAsset, payments: [decimal.Decimal], round: Rounded) 
     let both: Table = new_table("Compared", ["year", "buying", "leasing", "leasing saves", "factor", "today"])
     for y in 0..own.cost.len() {
         let year: Cell = number_cell(int(y.to_i64()))
-        costs.push(tidy(sub(paid[y], saved[y])?))
+        costs.push(project_sum([paid[y], minus(saved[y])])?)
         leasing.rows.push([number_cell(int(y.to_i64())), project_cell(paid[y], round)?, project_cell(saved[y], round)?, project_cell(costs[y], round)?])
         let factor: decimal.Decimal = raised(v, y.to_u32())?
-        let less: decimal.Decimal = sub(own.cost[y], costs[y])?
+        let less: decimal.Decimal = project_sum([own.cost[y], minus(costs[y])])?
         both.rows.push([year, project_cell(own.cost[y], round)?, project_cell(costs[y], round)?, project_cell(less, round)?, project_number(factor), project_cell(mul(less, factor)?, round)?])
     }
     let worth: decimal.Decimal = project_worth(costs, v)?
@@ -132,7 +132,7 @@ pub fn lease_or_buy(x: LeaseAsset, payments: [decimal.Decimal], round: Rounded) 
     owner_put_rate(mut w, x.percent, x.tax_percent, own.rate)
     let _ = stock_put(mut w, "cost of buying", project_text(own.cost, own.rate)?, own.worth, round)?
     let _ = stock_put(mut w, "cost of leasing", project_text(costs, own.rate)?, worth, round)?
-    let value: decimal.Decimal = stock_put(mut w, "leasing saves", "${project_typed(own.worth)} - ${project_typed(worth)}", tidy(sub(own.worth, worth)?), round)?
+    let value: decimal.Decimal = stock_round(project_gap(mut w, "leasing saves", own.worth, worth, round)?, round)?
     remark(mut w, if value.is_negative() { "below 0: buying is better" } else if value.is_zero() { "both are equally good" } else { "leasing is better" })
     both.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, stock_cell(value, round)])
     both.total = true
@@ -188,15 +188,28 @@ pub fn lease_rate(price: decimal.Decimal, payments: [decimal.Decimal], count: u3
     let back: bool = for x in flows[1..n + 1] { if x.is_positive() { break true } } else { false }
     if !back { fail Trouble.Input("nothing is paid after the start, so there is no rate") }
     let r: Rates = irr(flows)?
-    let rate: decimal.Decimal = r.only()?
+    let rate: decimal.Decimal = lease_finer(flows, r.only()?)?
     let w: Worked = start("Rate in a lease of ${count_of(n, every.words())}, paid at the ${when_word(when)} of each ${every.words()}")
     for s in r.steps { w.steps.push(s.clone()) }
     let times: u32 = every.a_year()
-    let p: str = project_factor(rate, int(1_000_000))
     let yearly: decimal.Decimal = if times == 1 || split is .Divided { mul(rate, int(times.to_i64()))? } else { as_percent(raised(as_growth(rate)?, times)?)? }
+    let p: str = project_factor(rate, yearly.abs().max(int(1000)))
     put_percent(mut w, "rate of a year", if times == 1 { p } else if split is .Divided { "${in_brackets(p)} x $times" } else { "((1 + ${in_brackets(p)} / 100)^$times - 1) x 100" }, yearly)
     remark(mut w, if rate.is_negative() { "below 0: less comes back than was paid" } else { "before tax" })
     w
+}
+
+/// The rate with more digits: one step of Newton from the one that was found. A rate for a short time is raised to a high
+/// power, and then every digit counts.
+priv fn lease_finer(flows: [decimal.Decimal], rate: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !rate.gt(int(1)) { return rate }
+    let v: decimal.Decimal = div(decimal.Decimal.ONE, as_growth(rate)?)?
+    let slopes: Vec<decimal.Decimal> = []
+    for t in 1..flows.len() { slopes.push(mul(flows[t], int(t.to_i64()))?) }
+    let better: decimal.Decimal = sub(v, div(project_raw(flows, v)?, project_raw(slopes, v)?)?)?
+    let found: decimal.Decimal = mul(sub(div(decimal.Decimal.ONE, better)?, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    // A rate such as 10 was found exactly, and then it stays.
+    if same(cut(found, 12), rate) { rate } else { found }
 }
 
 /// The rates of year 0 to `years`.
@@ -243,7 +256,7 @@ pub fn foreign_lease(payments: [decimal.Decimal], years: u32, exchange: Exchange
     let t: Table = new_table("Years", ["year", "rent", "tax abroad", "rate", "own money", "tax saved", "cost", "factor", "today"])
     for y in 0..end + 1 {
         let factor: decimal.Decimal = raised(v, y.to_u32())?
-        let cost: decimal.Decimal = sub(paid[y], saved[y])?
+        let cost: decimal.Decimal = project_sum([paid[y], minus(saved[y])])?
         let row: Vec<Cell> = [number_cell(int(y.to_i64()))]
         if rent_at[y] is .Some(rent) {
             row.push(project_cell(rent, round)?)
@@ -264,7 +277,7 @@ pub fn foreign_lease(payments: [decimal.Decimal], years: u32, exchange: Exchange
     let _ = stock_put(mut w, "rents today", project_text(paid, rate)?, all, round)?
     remark(mut w, if withheld_percent.is_zero() { "in own money" } else { "in own money, with the tax abroad on top" })
     let _ = stock_put(mut w, "tax saved today", project_text(saved, rate)?, less, round)?
-    let value: decimal.Decimal = stock_put(mut w, "cost today", "${carried(all)} - ${carried(less)}", tidy(sub(all, less)?), round)?
+    let value: decimal.Decimal = stock_round(project_gap(mut w, "cost today", all, less, round)?, round)?
     t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, .Empty, .Empty, .Empty, stock_cell(value, round)])
     t.total = true
     Statement { title: w.title.clone(), tables: [t], worked: w }
