@@ -70,6 +70,9 @@ priv fn project_sum(xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } 
     project_clean(sum_of(xs)?, size)
 }
 
+/// The same with all digits, and 0 when nothing but noise is left.
+priv fn project_rest(xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } { if project_sum(xs)?.is_zero() { decimal.Decimal.ZERO } else { sum_of(xs)? } }
+
 /// How many decimals `carried` prints of a result.
 priv fn project_places(result: decimal.Decimal) -> u8 { if result.is_zero() || !result.abs().lt(decimal.Decimal.ONE) { 12 } else { places_for(result, 16) } }
 

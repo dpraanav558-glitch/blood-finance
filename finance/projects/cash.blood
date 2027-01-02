@@ -132,21 +132,29 @@ pub fn project_cash_flow(c: ProjectCase, percent: decimal.Decimal, round: Rounde
         let fixed_now: decimal.Decimal = mul(fixed[t - 1], raised(cost_up, t.to_u32())?)?
         let gain: decimal.Decimal = if last { sub(c.end_value, book)? } else { zero }
         let off: decimal.Decimal = written.amounts[t - 1]
-        let profit: decimal.Decimal = project_sum([sales[t - 1], minus(variable), minus(fixed_now), minus(off), if last { c.end_value } else { zero }, if last { minus(book) } else { zero }])?
+        let sum: Vec<decimal.Decimal> = [sales[t - 1], minus(variable), minus(fixed_now), minus(off), if last { c.end_value } else { zero }, if last { minus(book) } else { zero }]
+        let profit: decimal.Decimal = project_sum(sum)?
+        // The tax is worked out from the profit with all its digits, and no cleaning on the way adds up over the years.
+        let whole_profit: decimal.Decimal = project_rest(sum)?
         let used_loss: decimal.Decimal = zero
-        let taxed: decimal.Decimal = profit
+        let taxed: decimal.Decimal = whole_profit
         if profit.is_negative() {
             if c.loss != LossRule.Saves { taxed = zero }
-            if c.loss == LossRule.Carried { open = add(open, profit.abs())? }
+            if c.loss == LossRule.Carried { open = add(open, whole_profit.abs())? }
         } else if c.loss == LossRule.Carried {
-            used_loss = open.min(profit)
-            open = project_sum([open, minus(used_loss)])?
-            taxed = project_sum([profit, minus(used_loss)])?
+            used_loss = open.min(whole_profit)
+            open = project_rest([open, minus(used_loss)])?
+            taxed = project_rest([whole_profit, minus(used_loss)])?
         }
-        let tax: decimal.Decimal = costing_hundred(taxed, c.tax_percent)?
+        let whole_tax: decimal.Decimal = costing_hundred(taxed, c.tax_percent)?
+        // The noise of both is as large as the numbers that the profit is made of.
+        let size: decimal.Decimal = decimal.Decimal.ZERO
+        for x in sum { size = add(size, x.abs())? }
+        let tax: decimal.Decimal = project_clean(whole_tax, size)
+        let loss_cell: decimal.Decimal = project_clean(used_loss, size)
         let rise: decimal.Decimal = project_sum([level[t], minus(level[t - 1])])?
         let sale: decimal.Decimal = if last { c.end_value } else { zero }
-        let parts: Vec<decimal.Decimal> = [sales[t - 1], minus(variable), minus(fixed_now), minus(tax), minus(level[t]), level[t - 1], sale]
+        let parts: Vec<decimal.Decimal> = [sales[t - 1], minus(variable), minus(fixed_now), minus(whole_tax), minus(level[t]), level[t - 1], sale]
         let flow: decimal.Decimal = project_sum(parts)?
         raw.push(sum_of(parts)?)
         let fine: u8 = project_places(flow)
@@ -157,10 +165,10 @@ pub fn project_cash_flow(c: ProjectCase, percent: decimal.Decimal, round: Rounde
         if t == 1 { remark(mut w, "sales, variable costs, fixed costs, tax, and what goes into the working capital") }
         let year: decimal.Decimal = int(t.to_i64())
         let factor: decimal.Decimal = raised(v, t.to_u32())?
-        profits.rows.push([number_cell(year), project_cell(sales[t - 1], round)?, project_cell(variable, round)?, project_cell(fixed_now, round)?, project_cell(off, round)?, project_cell(gain, round)?, project_cell(profit, round)?, if c.loss == LossRule.Carried { project_cell(used_loss, round)? } else { .Empty }, project_cell(tax, round)?])
+        profits.rows.push([number_cell(year), project_cell(sales[t - 1], round)?, project_cell(variable, round)?, project_cell(fixed_now, round)?, project_cell(off, round)?, project_cell(gain, round)?, project_cell(profit, round)?, if c.loss == LossRule.Carried { project_cell(loss_cell, round)? } else { .Empty }, project_cell(tax, round)?])
         cash.rows.push([number_cell(year), project_cell(level[t], round)?, project_cell(rise, round)?, project_cell(sale, round)?, project_cell(flow, round)?, project_number(factor), project_cell(mul(flow, factor)?, round)?])
     }
-    if open.is_positive() { remark(mut w, "losses of ${carried(open)} are never used") }
+    if open.is_positive() { remark(mut w, "losses of ${carried(tidy(open))} are never used") }
     let worth: decimal.Decimal = project_worth(flows, v)?
     let results: Table = new_table("Results", ["measure", "value"])
     results.rows.push([words_cell("net present value"), project_cell(worth, round)?])
