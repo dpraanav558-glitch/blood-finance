@@ -1,0 +1,119 @@
+namespace finance
+
+test "a bill that is kept, and one that is dishonoured at the bank" {
+    let x: ExchangeBill = ExchangeBill { amount: int(1000), drawn: day("2026-01-31")?, count: 1, in_months: true, grace: 3, discount_percent: .None, discount_on: .None, dishonoured: false, noting: int(0) }
+    let kept_one: Statement = bill_of_exchange(x, .Actual365, paise())?
+    assert kept_one.worked.value.to_str() == "1000.00" && kept_one.title.contains("2026-03-03")
+    x.dishonoured = true
+    x.noting = int(10)
+    x.discount_percent = .Some(int(12))
+    let back: Statement = bill_of_exchange(x, .Actual365, paise())?
+    assert back.worked.value.to_str() == "1010.00" && back.worked.find("the bank pays") is .Some(p) && p.value.to_str() == "989.81"
+    x.dishonoured = false
+    assert why_not(try bill_of_exchange(x, .Actual365, paise())).contains("dishonoured=yes")
+}
+
+test "one day for several bills, whatever the base day" {
+    let all: Vec<Dated> = [Dated { on: day("2026-04-10")?, amount: int(100) }, Dated { on: day("2026-04-11")?, amount: int(100) }]
+    assert date_text(average_due_date(all, .None)?.on) == "2026-04-11" && date_text(average_due_date(all, .Some(day("2026-12-31")?))?.on) == "2026-04-11"
+    all[1].amount = int(-100)
+    assert why_not(try average_due_date(all, .None)).contains("0 together")
+}
+
+test "a running account with interest" {
+    let lines: Vec<BookEntry> = entries_of("2026-01-01 x 1000 0; 2026-04-11 x 0 400; 2026-08-08 x 100 0")?
+    // 1000 x 200 - 400 x 100 - 100 x 19 = 158100 days to 20 July.
+    let s: Statement = account_current(lines, day("2026-07-20")?, int(10), .Actual365, paise())?
+    assert s.worked.value.to_str() == "743.32" && same(account_current(lines, day("2026-07-20")?, int(0), .Actual365, paise())?.worked.value, int(700))
+    // With actual/actual the time is cut at the new year: 1000 x (92/366 + 90/365) x 10%.
+    assert account_current(entries_of("2024-10-01 x 1000 0")?, day("2025-04-01")?, int(10), .ActualActual, paise())?.worked.value.to_str() == "1049.79"
+}
+
+test "payments and bills" {
+    let bills: Vec<OpenBill> = [OpenBill { name: "new", on: day("2026-05-01")?, amount: int(50) }, OpenBill { name: "old", on: day("2026-04-01")?, amount: int(100) }]
+    let paid: Vec<BillPayment> = [BillPayment { name: "p1", on: day("2026-05-02")?, amount: int(30), bill: "" }, BillPayment { name: "p2", on: day("2026-05-09")?, amount: int(70), bill: "new" }]
+    let on: Statement = match_payments(bills, paid, true)?
+    assert same(on.worked.value, int(50)) && cell_is(on, "bills", "old", "paid", "50")?
+    let keep: Statement = match_payments(bills, paid, false)?
+    assert same(keep.worked.value, int(70)) && cell_is(keep, "payments", "p2", "left", "20")?
+    paid[1].bill = "other"
+    assert why_not(try match_payments(bills, paid, true)).contains("not in the list")
+    let s: Statement = party_balances(entries_of("2026-04-01 Asha 100 0; 2026-04-01 Ravi 0 30; 2026-04-02 Asha 0 40")?)?
+    assert same(s.worked.value, int(30)) && cell_is(s, "parties", "Asha", "owes_me", "60")? && cell_is(s, "parties", "Ravi", "i_owe", "30")?
+}
+
+test "days to pay and advances" {
+    let bills: Vec<PaidBill> = [PaidBill { name: "a", on: day("2026-04-01")?, amount: int(100), paid: .Some(day("2026-04-21")?), due: .Some(day("2026-04-11")?) }, PaidBill { name: "b", on: day("2026-04-01")?, amount: int(300), paid: .Some(day("2026-04-05")?), due: .Some(day("2026-04-11")?) }, PaidBill { name: "c", on: day("2026-04-01")?, amount: int(9), paid: .None, due: .None }]
+    let s: Statement = days_to_pay(bills, .Some(day("2026-05-01")?))?
+    assert same(s.worked.value, int(8)) && s.worked.find("days late") is .Some(l) && same(l.value, d("2.5")?) && cell_is(s, "bills", "c", "days", "30")?
+    assert why_not(try days_to_pay([bills[2].clone()], .None)).contains("none of the bills is paid")
+    let advance: Statement = apply_advance(int(15), [("a", int(100)), ("b", int(100))], int(10), paise())?
+    assert advance.worked.value.to_str() == "0.00" && cell_is(advance, "bills", "b", "from the advance", "5")?
+    assert apply_advance(int(150), [("a", int(100))], int(100), paise())?.worked.value.to_str() == "50.00"
+}
+
+priv fn branch_line(kind: BranchKind, amount: i64) -> BranchItem { BranchItem { name: "line", kind, amount: int(amount) } }
+
+test "a branch at cost and with a loading" {
+    let items: Vec<BranchItem> = [branch_line(.StockStart, 125), branch_line(.LiabilityStart, 10), branch_line(.GoodsSent, 500), branch_line(.MoneySent, 40), branch_line(.GoodsBack, 25), branch_line(.Received, 700), branch_line(.StockEnd, 250), branch_line(.LiabilityEnd, 30)]
+    assert branch_accounts(items, int(0), paise())?.worked.value.to_str() == "290.00"
+    // Loadings of 25% of cost: + 25 + 100 - 5 - 50.
+    assert branch_accounts(items, int(25), paise())?.worked.value.to_str() == "360.00"
+}
+
+test "departments share costs to the last paisa" {
+    let one: Department = Department { name: "A", sales: int(100), stock_start: int(0), purchases: int(40), stock_end: int(10), expenses: int(5) }
+    let all: Vec<Department> = [one.clone(), Department { name: "B", ..one.clone() }, Department { name: "C", ..one.clone() }]
+    let s: Statement = department_accounts(all, [SharedCost { name: "Rent", amount: int(100), by: .Equal }], paise())?
+    assert s.worked.value.to_str() == "95.00" && cell_is(s, "departments", "C", "Rent", "33.34")? && cell_is(s, "departments", "A", "gross profit", "70")?
+    assert why_not(try department_accounts(all, [SharedCost { name: "Rent", amount: int(100), by: .Ratio(list("1 2")?) }], paise())).contains("3 departments")
+}
+
+test "a branch in another currency" {
+    let bank: ForeignAccount = ForeignAccount { name: "Bank", kind: .Asset, debit: int(100), credit: int(0), rate: .None, home: .None }
+    let office: ForeignAccount = ForeignAccount { name: "Office", kind: .Equity, debit: int(0), credit: int(100), rate: .Some(int(90)), home: .None }
+    assert foreign_branch([bank.clone(), office.clone()], int(80), int(85), paise())?.worked.value.to_str() == "-1000.00"
+    office.rate = .None
+    assert why_not(try foreign_branch([bank, office], int(80), int(85), paise())).contains("needs its own rate")
+}
+
+priv fn sent(lost: i64, normal: i64) -> ConsignmentDeal {
+    ConsignmentDeal { quantity: int(1000), cost: int(10), sent_costs: int(1000), sold: int(700), sales: int(14000), commission_percent: int(5), del_credere_percent: int(0), agent_costs: int(900), selling_costs: int(200), lost: int(lost), normal_loss: int(normal), insurance: int(0), bad_debts: int(100), advance: int(0) }
+}
+
+test "goods lost by accident and goods that are always lost" {
+    // 100 lost at 11 each; 200 left of 900 that cost 9900 + 900.
+    let s: Statement = consignment(sent(100, 0), paise())?
+    assert cell_is(s, "consignment account", "goods lost", "credit", "1100")? && cell_is(s, "consignment account", "goods left", "credit", "2400")?
+    assert s.worked.value.to_str() == "4600.00" && cell_is(s, "agent's account", "the agent owes", "credit", "12100")?
+    // A normal loss of 100: 200 left of 900 that cost 11900.
+    assert cell_is(consignment(sent(0, 100), paise())?, "consignment account", "goods left", "credit", "2644.44")?
+    let x: ConsignmentDeal = sent(0, 0)
+    x.del_credere_percent = int(1)
+    // With del credere the agent bears the bad debts of 100 for 140.
+    assert cell_is(consignment(x, paise())?, "agent's account", "the agent owes", "credit", "12060")?
+    assert why_not(try consignment(sent(300, 100), paise())).contains("more than the 1000")
+}
+
+test "ventures, goods on approval and cost centres" {
+    let people: Vec<Venturer> = [Venturer { name: "A", share: int(1), paid: int(100), received: int(0), taken: int(0), earned: int(7) }, Venturer { name: "B", share: int(2), paid: int(0), received: int(130), taken: int(10), earned: int(0) }]
+    let s: Statement = venture_account(people, paise())?
+    assert same(s.worked.value, int(33)) && cell_is(s, "settlement", "A", "gets", "118")? && cell_is(s, "settlement", "total", "gets", "0")?
+    let goods: Statement = goods_on_approval([ApprovalItem { customer: "A", price: int(100), state: .Open }, ApprovalItem { customer: "B", price: int(60), state: .Kept }], d("33.3333333333")?, paise())?
+    assert same(goods.worked.value, int(60)) && cell_is(goods, "goods", "A", "cost", "75")?
+    let centres: Vec<CostCentre> = [CostCentre { name: "A", share: int(1), fixed: int(10) }, CostCentre { name: "B", share: int(2), fixed: int(0) }]
+    let split: Statement = split_cost_centres(int(110), centres, 2)?
+    assert same(split.worked.value, int(100)) && cell_is(split, "cost centres", "A", "total", "43.33")? && cell_is(split, "cost centres", "B", "total", "66.67")?
+    assert why_not(try split_cost_centres(int(9), centres, 2)).contains("more than the cost")
+}
+
+test "interest in the instalments of hire purchase" {
+    let three: Vec<decimal.Decimal> = list("400 400 400")?
+    // Without a rate: the sum of the digits, 3, 2 and 1 sixths of 180.
+    let digits: Statement = hire_purchase(int(0), three, .Some(int(1020)), .None, .Year, paise())?
+    assert digits.worked.value.to_str() == "180.00" && cell_is(digits, "instalments", "1", "interest", "90")? && cell_is(digits, "instalments", "3", "interest", "30")?
+    // 400 / 1.1 + 400 / 1.21 + 400 / 1.331 = 994.74.
+    let rate: Statement = hire_purchase(int(100), three, .None, .Some(int(10)), .Year, paise())?
+    assert rate.worked.value.to_str() == "205.26" && cell_is(rate, "instalments", "3", "owed after", "0")? && cell_is(rate, "instalments", "1", "interest", "99.47")?
+    assert why_not(try hire_purchase(int(0), three, .None, .None, .Year, paise())).contains("cash price") && why_not(try hire_purchase(int(0), three, .Some(int(1300)), .None, .Year, paise())).contains("less than the cash price")
+}

@@ -1,0 +1,111 @@
+namespace finance
+
+test "adjusting and closing entries" {
+    let first: Vec<BookAccount> = accounts_of("Cash asset 150 0; Goods expense 600 0; Capital equity 0 250; Sales income 0 800; Rent expense 120 0; Customers asset 180 0")?
+    let all: Vec<Adjustment> = [
+        Adjustment { kind: .AccruedExpense, account: "Rent", amount: int(10) }, Adjustment { kind: .PrepaidExpense, account: "Rent", amount: int(20) },
+        Adjustment { kind: .AccruedIncome, account: "Sales", amount: int(5) }, Adjustment { kind: .IncomeInAdvance, account: "Sales", amount: int(50) },
+        Adjustment { kind: .BadDebt, account: "Customers", amount: int(30) }, Adjustment { kind: .StockLeft, account: "Goods", amount: int(100) }, Adjustment { kind: .GoodsTaken, account: "Goods", amount: int(40) },
+    ]
+    // 800 + 5 - 50 = 755, and 120 + 10 - 20 + 30 + 600 - 100 - 40 = 600.
+    let s: Statement = adjusting_entries(first, all)?
+    assert same(s.worked.value, int(155)) && cell_is(s, "adjusted trial balance", "Goods", "debit", "460")? && cell_is(s, "adjusted trial balance", "Drawings", "debit", "40")?
+    assert why_not(try adjusting_entries(first, [Adjustment { kind: .Depreciation, account: "Rent", amount: int(1) }])).contains("of the kind asset")
+    let c: Statement = closing_entries(first, "Capital", .None)?
+    assert same(c.worked.value, int(80)) && cell_is(c, "trial balance after closing", "Capital", "credit", "330")?
+    let loss: Statement = closing_entries(accounts_of("Cash asset 60 0; Capital equity 0 100; Own equity 10 0; Rent expense 30 0")?, "Capital", .Some("Own"))?
+    assert same(loss.worked.value, int(-30)) && cell_is(loss, "trial balance after closing", "Capital", "credit", "60")?
+    assert why_not(try closing_entries(first, "Cash", .None)).contains("kind equity")
+}
+
+priv fn error_row(name: str, right: bool, account: str, debit: i64, credit: i64) -> ErrorRow {
+    ErrorRow { name: name.clone(), right, account: account.clone(), debit: int(debit), credit: int(credit), kind: if account == "Cash" { .Some(.Asset) } else { .Some(.Expense) } }
+}
+
+test "errors with and without the suspense account" {
+    // Repairs booked as a machine: the trial balance does not show it. A debit that was never booked: it does.
+    let rows: Vec<ErrorRow> = [error_row("a", false, "Machine", 70, 0), error_row("a", false, "Cash", 0, 70), error_row("a", true, "Repairs", 70, 0), error_row("a", true, "Cash", 0, 70), error_row("b", false, "Cash", 0, 25), error_row("b", true, "Rent", 25, 0), error_row("b", true, "Cash", 0, 25)]
+    rows[0].kind = .Some(.Asset)
+    let s: Statement = correct_errors(rows)?
+    assert same(s.worked.value, int(25)) && s.worked.find("change of the profit") is .Some(p) && same(p.value, int(-95))
+    assert cell_is(s, "suspense account", "difference in the trial balance", "debit", "25")?
+    assert why_not(try correct_errors([error_row("a", true, "Rent", 5, 0)])).contains("does not balance")
+}
+
+test "the bank and the cash book" {
+    let items: Vec<BankItem> = [
+        BankItem { name: "cheque", kind: .ChequeNotPaid, amount: int(300) }, BankItem { name: "deposit", kind: .DepositNotSeen, amount: int(200) }, BankItem { name: "interest", kind: .BankAdded, amount: int(40) },
+        BankItem { name: "charges", kind: .BankTook, amount: int(15) }, BankItem { name: "wrong sum", kind: .BookError, amount: int(-90) }, BankItem { name: "other customer", kind: .BankError, amount: int(60) },
+    ]
+    // -100 + 300 - 200 + 40 - 15 - 90 - 60 = -125, and both are right at -165.
+    let s: Statement = bank_reconciliation(int(-100), int(-125), items)?
+    assert s.worked.value.is_zero() && cell_is(s, "right balance", "right balance", "cash book", "-165")? && cell_is(s, "right balance", "right balance", "bank", "-165")?
+    assert same(bank_reconciliation(int(-100), int(-116), items)?.worked.value, int(9)) && bank_reconciliation(int(-100), int(-116), items)?.worked.text(.Plain).contains("divided by 9")
+    items[0].amount = int(-300)
+    assert why_not(try bank_reconciliation(int(0), int(0), items)).contains("cheque must be above 0")
+}
+
+test "profit without full books, and from cash to accrual" {
+    let both: Vec<TwoDays> = [TwoDays { name: "Cash", asset: true, before: int(10), after: int(5) }, TwoDays { name: "Loan", asset: false, before: int(30), after: int(40) }]
+    // Capital of -20 and of -35.
+    assert same(incomplete_records(both, int(6), int(2))?.worked.value, int(-11))
+    // 100 - 60 - 5 - 10 - 3.
+    assert same(accrual_from_cash(int(100), int(60), both, int(3))?.worked.value, int(22))
+}
+
+priv fn club(name: str, kind: NonProfitKind, amount: i64) -> NonProfitItem { NonProfitItem { name: name.clone(), kind, amount: int(amount) } }
+
+test "a club with a fund that is used up" {
+    let items: Vec<NonProfitItem> = [club("Subscriptions", .Income, 500), club("Salaries", .Expense, 300), club("Prizes", .Fund, 50), club("Prizes", .FundExpense, 70), club("Bank", .Asset, 900), club("Legacy", .ToGeneralFund, 100), club("Start", .GeneralFund, 620)]
+    let s: Statement = non_profit_accounts(items)?
+    // 20 are missing in the fund. 620 + 100 + 180 = 900.
+    assert same(s.worked.value, int(180)) && cell_is(s, "balance sheet", "General fund", "credit", "900")? && s.worked.find("does not balance") is .None
+    items[6].amount = int(600)
+    assert non_profit_accounts(items)?.worked.find("does not balance") is .Some(x) && same(x.value, int(20))
+}
+
+test "income of the year from receipts" {
+    let heads: Vec<ReceiptHead> = [ReceiptHead { name: "Subscriptions", income: true, cash: int(520), due_start: int(30), due_end: int(40), advance_start: int(10), advance_end: int(20) }, ReceiptHead { name: "Rent", income: false, cash: int(120), due_start: int(5), due_end: int(10), advance_start: int(0), advance_end: int(7) }]
+    let s: Statement = income_from_receipts(heads)?
+    assert same(s.worked.value, int(520 - 118)) && s.worked.find("assets for the balance sheet") is .Some(a) && same(a.value, int(47)) && s.worked.find("liabilities for the balance sheet") is .Some(l) && same(l.value, int(30))
+}
+
+priv fn moves() -> Vec<Movement> { [Movement { name: "sales", amount: .None }, Movement { name: "money", amount: .Some(int(-90)) }] }
+
+test "a roll forward finds the missing number" {
+    assert same(roll_forward(.Some(int(25)), moves(), .Some(int(31)))?.worked.value, int(96))
+    let known: Vec<Movement> = [Movement { name: "sales", amount: .Some(int(96)) }, Movement { name: "money", amount: .Some(int(-90)) }]
+    assert same(roll_forward(.None, known, .Some(int(31)))?.worked.value, int(25)) && same(roll_forward(.Some(int(25)), known, .None)?.worked.value, int(31))
+    assert roll_forward(.Some(int(25)), known, .Some(int(31)))?.worked.value.is_zero() && same(roll_forward(.Some(int(25)), known, .Some(int(30)))?.worked.value, int(-1))
+    assert why_not(try roll_forward(.None, moves(), .Some(int(31)))).contains("only one")
+}
+
+test "doubtful debts" {
+    let zero: decimal.Decimal = int(0)
+    let x: Debts = Debts { debtors: int(1000), write_off: zero, doubtful_percent: int(2), discount_percent: zero, written_off: zero, old_doubtful: int(50), old_discount: zero, recovered: int(5) }
+    assert doubtful_debts(x, paise())?.worked.value.to_str() == "-35.00"
+    x.write_off = int(1001)
+    assert why_not(try doubtful_debts(x, paise())).contains("cannot be written off")
+}
+
+test "amounts over months and repeating bills" {
+    let s: Statement = spread_over_months(int(365), day("2026-01-01")?, day("2026-12-31")?, day("2026-02-10")?, true, paise())?
+    assert s.worked.value.to_str() == "41.00" && s.tables[0].rows.len() == 13
+    assert spread_over_months(int(100), day("2026-01-01")?, day("2026-03-31")?, day("2026-01-31")?, false, paise())?.worked.value.to_str() == "33.33"
+    assert spread_over_months(int(100), day("2026-01-01")?, day("2026-03-31")?, day("2025-12-31")?, false, paise())?.worked.value.is_zero() && same(spread_over_months(int(100), day("2026-01-01")?, day("2026-03-31")?, day("2026-03-31")?, false, paise())?.worked.value, int(100))
+    // 20 January to 19 February, and to 19 March; the third one has 12 of 31 days.
+    let own: Statement = recurring_bill(int(310), day("2026-01-20")?, day("2026-03-31")?, .Month, false, .Days, paise())?
+    assert own.worked.value.to_str() == "740.00"
+    assert recurring_bill(int(310), day("2026-01-20")?, day("2026-03-31")?, .Month, true, .Free, paise())?.worked.value.to_str() == "620.00"
+    // A quarter of 90 days, from 1 February: 59 days.
+    assert recurring_bill(int(90), day("2026-02-01")?, day("2026-03-31")?, .Quarter, true, .Days, paise())?.worked.value.to_str() == "59.00"
+    assert recurring_bill(int(90), day("2026-02-01")?, day("2026-03-31")?, .Year, true, .Full, paise())?.worked.value.to_str() == "90.00"
+}
+
+test "gains on another currency" {
+    let b: CurrencyBill = CurrencyBill { name: "A", receivable: false, amount: int(100), rate: int(80), settled: int(40), settled_rate: .Some(int(82)) }
+    let s: Statement = currency_gain([b.clone()], int(79), paise())?
+    assert s.worked.value.to_str() == "-20.00" && cell_is(s, "currency gains", "A", "settled", "-80")? && cell_is(s, "currency gains", "A", "not settled", "60")?
+    b.settled_rate = .None
+    assert why_not(try currency_gain([b], int(79), paise())).contains("needs the rate")
+}

@@ -1,0 +1,103 @@
+namespace finance
+
+/// `Cash asset 100 0; Capital equity 0 100`: the accounts of a test.
+priv fn accounts_of(text: str) -> Vec<BookAccount> fails { Trouble } {
+    let out: Vec<BookAccount> = []
+    for line in text.split("; ") {
+        let w: Vec<str> = line.split(" ")
+        let kind: BookKind = match w[1] { "asset" => .Asset, "liability" => .Liability, "equity" => .Equity, "income" => .Income, _ => .Expense }
+        out.push(BookAccount { name: w[0].clone(), kind, debit: d(w[2])?, credit: d(w[3])? })
+    }
+    out
+}
+
+/// `2026-04-02 Cash 100 0 7`: date, account, debit, credit, and the number of the entry or `-`.
+priv fn entries_of(text: str) -> Vec<BookEntry> fails { Trouble, std.Malformed } {
+    let out: Vec<BookEntry> = []
+    for line in text.split("; ") {
+        let w: Vec<str> = line.split(" ")
+        out.push(BookEntry { on: day(w[0])?, account: w[1].clone(), debit: d(w[2])?, credit: d(w[3])?, text: "", entry: if w.len() > 4 { w[4].clone() } else { "" } })
+    }
+    out
+}
+
+test "a chart of accounts has numbers by kind" {
+    let s: Statement = account_list(accounts_of("Rent expense 0 0; Cash asset 0 0; Loan liability 0 0; Bank asset 0 0")?)?
+    assert same(s.worked.value, int(4)) && s.text(.Plain).contains("1002    Bank") && s.text(.Plain).contains("5001    Rent     expense    debit     profit and loss")
+    assert why_not(try account_list(accounts_of("Cash asset 0 0; Cash asset 0 0")?)).contains("twice")
+}
+
+test "an entry that balances, and ideas when it does not" {
+    assert journal_entry(entries_of("2026-04-01 Cash 50 0; 2026-04-01 Bank 50 0; 2026-04-01 Capital 0 100")?)?.worked.value.is_zero()
+    // Two entries that are wrong by the same amount to both sides are still both wrong.
+    let two: Statement = journal_entry(entries_of("2026-04-01 Cash 105 0 1; 2026-04-01 Sales 0 100 1; 2026-04-01 Cash 95 0 2; 2026-04-01 Sales 0 100 2")?)?
+    assert same(two.worked.value, int(10)) && cell_is(two, "entries", "2", "difference", "-5")?
+    // 540 and not 450: the difference of 90 can be divided by 9.
+    assert journal_entry(entries_of("2026-04-01 Rent 540 0; 2026-04-01 Cash 0 450")?)?.worked.text(.Plain).contains("changed places")
+    assert journal_entry(entries_of("2026-04-01 Rent 70 0; 2026-04-01 Cash 70 0")?)?.worked.text(.Plain).contains("wrong side")
+    assert why_not(try journal_entry(entries_of("2026-04-01 Rent 5 5")?)).contains("two rows")
+    assert why_not(try journal_entry(entries_of("2026-04-01 Rent 0 0")?)).contains("neither")
+}
+
+test "a ledger keeps the order of the dates and balances" {
+    let first: Vec<BookAccount> = accounts_of("Cash asset 20000 0; Capital equity 0 20000; Sales income 0 0; Rent expense 0 0")?
+    let s: Statement = ledger(first, entries_of("2026-04-05 Rent 4000 0; 2026-04-05 Cash 0 4000; 2026-04-02 Cash 9000 0; 2026-04-02 Sales 0 9000")?)?
+    assert same(s.worked.value, int(29000)) && cell_is(s, "trial balance", "Cash", "debit", "25000")? && cell_is(s, "account Cash", "2026-04-02", "balance", "29000")?
+    assert cell_is(s, "account Sales", "2026-04-02", "balance", "9000")? && s.worked.find("profit so far") is .Some(p) && same(p.value, int(5000))
+    assert why_not(try ledger(first, entries_of("2026-04-02 Cash 9000 0; 2026-04-02 Sales 0 8000")?)).contains("does not balance")
+    assert why_not(try ledger(first, entries_of("2026-04-02 Cash 9 0; 2026-04-02 Sale 0 9")?)).contains("Sale is not in the list")
+    assert why_not(try ledger(accounts_of("Cash asset 5 0")?, entries_of("2026-04-02 Cash 9 0; 2026-04-02 Cash 0 9")?)).contains("opening balances do not balance")
+}
+
+test "a trial balance that does not agree" {
+    let s: Statement = trial_balance(accounts_of("Cash asset 300 100; Sales income 0 110; Rent expense 0 0")?)?
+    assert same(s.worked.value, int(90)) && cell_is(s, "trial balance", "Cash", "debit", "200")? && s.worked.find("half of the difference") is .Some(h) && same(h.value, int(45))
+    assert trial_balance(accounts_of("Cash asset 0 10; Loan liability 10 0")?)?.worked.text(.Plain).contains("unusual side")
+}
+
+test "day books post both sides" {
+    let rows: Vec<DayBookRow> = [
+        DayBookRow { on: day("2026-04-09")?, kind: .Sale, party: "Asha", amount: int(1000), tax: int(180) },
+        DayBookRow { on: day("2026-04-02")?, kind: .Sale, party: "Ravi", amount: int(500), tax: int(0) },
+        DayBookRow { on: day("2026-04-12")?, kind: .SaleReturn, party: "Asha", amount: int(100), tax: int(18) },
+        DayBookRow { on: day("2026-04-15")?, kind: .Payment, party: "Meera", amount: int(50), tax: int(0) },
+    ]
+    let s: Statement = day_book(rows)?
+    assert same(s.worked.value, int(1680 + 118 + 50)) && cell_is(s, "sales", "total", "tax", "180")? && s.tables.len() == 4
+    rows[3].tax = int(1)
+    assert why_not(try day_book(rows)).contains("no tax of its own")
+}
+
+test "running and average balances" {
+    let lines: Vec<BookEntry> = entries_of("2026-04-05 x 0 700; 2026-04-02 x 500 0")?
+    let s: Statement = running_balance(int(100), lines, true)?
+    assert same(s.worked.value, int(-100)) && cell_is(s, "balance", "2026-04-02", "balance", "600")? && s.worked.find("highest balance") is .Some(h) && same(h.value, int(600))
+    assert same(running_balance(int(100), lines, false)?.worked.value, int(300)) && same(running_balance(int(7), [], true)?.worked.value, int(7))
+    // 15 days at 100 and 16 days at 200, and then 28 days at 200.
+    let more: Vec<Dated> = [Dated { on: day("2026-01-16")?, amount: int(100) }]
+    assert average_balance(int(100), more, day("2026-01-01")?, day("2026-01-31")?, .Days, paise())?.worked.value.to_str() == "151.61"
+    assert average_balance(int(100), more, day("2026-01-01")?, day("2026-02-10")?, .MonthEnds, paise())?.worked.value.to_str() == "200.00"
+    assert average_balance(int(100), more, day("2026-01-01")?, day("2026-02-10")?, .Ends, paise())?.worked.value.to_str() == "150.00"
+    assert average_balance(int(100), [], day("2026-01-01")?, day("2026-01-01")?, .Days, paise())?.worked.value.to_str() == "100.00"
+    assert why_not(try average_balance(int(100), more, day("2026-02-01")?, day("2026-02-28")?, .Days, paise())).contains("does not lie")
+}
+
+test "opening balances and petty cash" {
+    let s: Statement = opening_balance(accounts_of("Cash asset 50 0; Asha asset 30 0; Asha asset 45 0; Bank liability 0 200")?, "Capital")?
+    assert same(s.worked.value, int(-75)) && cell_is(s, "opening entry", "Asha", "debit", "75")? && cell_is(s, "opening entry", "Capital", "debit", "75")?
+    assert why_not(try opening_balance(accounts_of("Rent expense 50 0")?, "Capital")).contains("starts every year at 0")
+    let paid: Vec<PettyPayment> = [PettyPayment { on: day("2026-04-02")?, head: "Tea", amount: int(40), text: "" }]
+    assert same(petty_cash(int(100), paid, .None)?.worked.value, int(40))
+    let more: Statement = petty_cash(int(100), paid, .Some(int(65)))?
+    assert same(more.worked.value, int(35)) && cell_is(more, "entry", "Cash short or over", "credit", "5")?
+    assert why_not(try petty_cash(int(30), paid, .None)).contains("more than")
+}
+
+test "what is refused everywhere" {
+    assert why_not(try trial_balance(accounts_of("Cash asset -5 0")?)).contains("must not be below 0")
+    assert why_not(try trial_balance(accounts_of("Cash asset 1000000000000001 0")?)).contains("must not be larger")
+    assert why_not(try trial_balance(accounts_of("Cash asset 0.00000000001 0")?)).contains("10 decimals")
+    // Shares that are rounded add up, and a share of 0 never takes the rest.
+    let parts: Vec<decimal.Decimal> = book_shares(int(100), list("1 1 1 0")?, paise(), "x")?
+    assert parts[2].to_str() == "33.34" && parts[3].is_zero() && why_not(try book_shares(int(1), list("0 0")?, paise(), "x")).contains("above 0")
+}

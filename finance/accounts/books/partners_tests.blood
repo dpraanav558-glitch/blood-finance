@@ -1,0 +1,92 @@
+namespace finance
+
+/// `Asha 1000 3`: a partner with a capital and a share.
+priv fn firm(text: str) -> Vec<Partner> fails { Trouble } {
+    let out: Vec<Partner> = []
+    for line in text.split("; ") {
+        let w: Vec<str> = line.split(" ")
+        out.push(Partner { name: w[0].clone(), capital: d(w[1])?, share: d(w[2])?, new_share: if w.len() > 3 { .Some(d(w[3])?) } else { .None }, drawings: int(0), salary: int(0), brings: int(0), can_pay: .None })
+    }
+    out
+}
+
+priv fn no_terms() -> FirmTerms {
+    let zero: decimal.Decimal = int(0)
+    FirmTerms { profit: zero, capital_percent: zero, drawings_percent: zero, drawings_months: int(6), full_charge: false, goodwill: zero, revaluation: zero, reserves: zero, cash: zero, assets: zero, realised: zero, liabilities: zero, expenses: zero, shortfall: .Ratio }
+}
+
+test "a year with too little profit for interest and salaries" {
+    let two: Vec<Partner> = firm("A 1000 1; B 500 1")?
+    two[1].salary = int(150)
+    let x: FirmTerms = FirmTerms { profit: int(200), capital_percent: int(10), ..no_terms() }
+    // 100, 50 and 150 are cut to two thirds.
+    let cut_down: Statement = partnership(.Share, two, x, paise())?
+    assert cut_down.worked.value.is_zero() && cell_is(cut_down, "capital accounts", "A", "capital after", "1066.67")? && cell_is(cut_down, "capital accounts", "B", "capital after", "633.33")?
+    let full: Statement = partnership(.Share, two, FirmTerms { full_charge: true, ..x.clone() }, paise())?
+    assert full.worked.value.to_str() == "-100.00" && cell_is(full, "capital accounts", "A", "capital after", "1050")?
+    let loss: Statement = partnership(.Share, two, FirmTerms { profit: int(-60), ..x.clone() }, paise())?
+    assert cell_is(loss, "capital accounts", "B", "capital after", "470")?
+    assert why_not(try partnership(.Share, two, FirmTerms { goodwill: int(5), ..x.clone() }, paise())).contains("only used with the event join")
+}
+
+test "somebody joins, somebody leaves, and the goodwill goes round" {
+    // 3:2 becomes 3:2:1. Both give up a sixth of what they had: 1/10 and 1/15.
+    let three: Vec<Partner> = firm("A 100 3; B 100 2; C 0 0 1")?
+    three[2].brings = int(90)
+    let s: Statement = partnership(.Join, three, FirmTerms { goodwill: int(180), reserves: int(50), ..no_terms() }, paise())?
+    assert s.worked.value.to_str() == "30.00" && cell_is(s, "capital accounts", "A", "capital after", "148")? && cell_is(s, "capital accounts", "C", "capital after", "60")?
+    assert s.text(.Plain).contains("1/10") && s.text(.Plain).contains("-1/6")
+    let gone: Statement = partnership(.Leave, firm("A 100 3; B 100 2 0; C 100 1")?, FirmTerms { goodwill: int(120), revaluation: int(-60), ..no_terms() }, paise())?
+    assert gone.worked.value.to_str() == "120.00" && cell_is(gone, "capital accounts", "A", "goodwill", "-30")? && cell_is(gone, "capital accounts", "C", "goodwill", "-10")?
+    assert partnership(.Change, firm("A 0 1 3; B 0 1 2")?, FirmTerms { goodwill: int(100), ..no_terms() }, paise())?.worked.value.to_str() == "10.00"
+    assert why_not(try partnership(.Join, firm("A 100 3; B 100 2")?, no_terms(), paise())).contains("nobody joins")
+    assert why_not(try partnership(.Change, firm("A 100 3; B 100 2 0")?, no_terms(), paise())).contains("the event is leave")
+}
+
+test "a closing by the rule of Garner v Murray" {
+    // The numbers as the case of 1904 is usually told: equal shares, and a loss of 635.
+    let three: Vec<Partner> = firm("Garner 2500 1; Murray 314 1; Wilkins -263 1")?
+    three[2].can_pay = .Some(int(0))
+    let x: FirmTerms = FirmTerms { assets: int(2551), realised: int(1916), shortfall: .GarnerMurray, ..no_terms() }
+    let s: Statement = partnership(.Close, three, x, paise())?
+    assert s.worked.value.to_str() == "-635.00" && cell_is(s, "capital accounts", "Garner", "gets", "1866.63")? && cell_is(s, "capital accounts", "Murray", "gets", "49.37")? && cell_is(s, "capital accounts", "Wilkins", "gets", "0")?
+    let even: Statement = partnership(.Close, three, FirmTerms { shortfall: .Ratio, ..x.clone() }, paise())?
+    assert cell_is(even, "capital accounts", "total", "gets", "1916")? && cell_is(even, "capital accounts", "Murray", "gets", "-135.00")?
+    assert why_not(try partnership(.Close, three, FirmTerms { assets: int(2500), ..x.clone() }, paise())).contains("51 less")
+}
+
+test "a partner dies" {
+    let three: Vec<Partner> = firm("A 400 2; B 300 1; C 200 1")?
+    let zero: decimal.Decimal = int(0)
+    let x: DeathTerms = DeathTerms { who: "B", months: int(6), profit_year: int(80), sales_year: .None, sales_until: .None, capital_percent: int(10), goodwill: int(120), revaluation: zero, reserves: int(-40), policy: int(100), policy_in_books: int(20) }
+    // 300 - 10 + 20 + 30 + 15 + 10. The others pay the goodwill 2:1.
+    let s: Statement = partner_death(three, x, paise())?
+    assert s.worked.value.to_str() == "365.00" && cell_is(s, "capital accounts", "A", "goodwill", "-20")?
+    // By sales: 80 / 1000 x 300 x 1/4 = 6, and not 10.
+    assert partner_death(three, DeathTerms { sales_year: .Some(int(1000)), sales_until: .Some(int(300)), ..x.clone() }, paise())?.worked.value.to_str() == "361.00"
+    assert why_not(try partner_death(three, DeathTerms { who: "D", ..x.clone() }, paise())).contains("not in the list")
+}
+
+test "money that comes in bit by bit" {
+    // For each share A has 20, B 10 and C 5. A comes down first, then A and B. C has too little for that share.
+    let three: Vec<Partner> = firm("A 40 2; B 20 2; C 5 1")?
+    let s: Statement = piecemeal_payments(three, int(10), list("15 21 12")?, .SurplusCapital, paise())?
+    assert cell_is(s, "payments", "1", "A", "5")? && cell_is(s, "payments", "2", "A", "18")? && cell_is(s, "payments", "2", "B", "3")? && cell_is(s, "partners", "C", "paid", "0")?
+    assert s.worked.value.to_str() == "27.00" && cell_is(s, "partners", "A", "loss", "11")? && cell_is(s, "partners", "C", "loss", "5")?
+    // As if the other 60 of 65 were lost: 24, 24 and 12. B lacks 4 and C lacks 7, and A bears both: 16 - 11 = 5.
+    assert cell_is(piecemeal_payments(three, int(0), list("5")?, .MaximumLoss, paise())?, "payments", "1", "A", "5")?
+    // 18 of 65 are lost at most: 7.2, 7.2 and 3.6, and nobody falls below 0.
+    assert cell_is(piecemeal_payments(three, int(0), list("47")?, .MaximumLoss, paise())?, "payments", "1", "C", "1.4")?
+    assert why_not(try piecemeal_payments(three, int(0), list("66")?, .SurplusCapital, paise())).contains("more than")
+}
+
+test "a firm becomes a company" {
+    let items: Vec<TakenOver> = [TakenOver { name: "Machine", asset: true, book: int(100), agreed: int(130) }, TakenOver { name: "Loan", asset: false, book: int(40), agreed: int(40) }]
+    let two: Vec<Partner> = firm("A 50 1; B 10 1")?
+    let s: Statement = firm_to_company(items, two, TakeoverTerms { price: .None, in_shares: .None, expenses: int(4), by_capital: true }, paise())?
+    // A gain of 90 - 60 - 4. The capitals of 63 and 23 share the 90, and the costs are paid by the partners.
+    assert s.worked.value.to_str() == "90" && cell_is(s, "partners", "A", "shares", "65.93")? && cell_is(s, "partners", "total", "cash", "-4")?
+    let low: Statement = firm_to_company(items, two, TakeoverTerms { price: .Some(int(80)), in_shares: .Some(int(0)), expenses: int(0), by_capital: false }, paise())?
+    assert cell_is(low, "books of the company", "Capital reserve", "credit", "10")? && cell_is(low, "partners", "B", "cash", "20")?
+    assert why_not(try firm_to_company(items, firm("A 50 1")?, TakeoverTerms { price: .None, in_shares: .None, expenses: int(0), by_capital: false }, paise())).contains("must be the same")
+}
