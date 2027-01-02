@@ -1,0 +1,38 @@
+name: record
+
+# GitHub deletes the logs of its runs after some time. This writes what they found into proof/records.
+# It starts when the daily run, or one started by hand, has ended, and adds every run since the last time.
+
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency: record
+
+jobs:
+  record:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.head_branch == 'main' && contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event.workflow_run.event))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: node proof/record.mjs
+      - run: |
+          git add proof/records
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Records: what the last runs found"
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main

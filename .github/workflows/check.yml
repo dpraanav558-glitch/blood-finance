@@ -173,10 +173,8 @@ jobs:
           blood pkg fetch
           blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
           for s in steps rates loans days sums plans bonds leases late company worth saving risk startups options india tax report broken; do
-            seq $((GITHUB_RUN_NUMBER * 20)) $((GITHUB_RUN_NUMBER * 20 + 19)) | xargs -P 4 -I {} sh -c 'node proof/'$s'.mjs {} > '$s'-{}.txt || touch red'
-            echo "$s: $(cat $s-*.txt | awk '/ cases, .* wrong$/ { cases += $1; wrong += $3 } END { print cases " cases, " wrong " wrong" }')"
+            node proof/again.mjs "$s" $((GITHUB_RUN_NUMBER * 20)) $((GITHUB_RUN_NUMBER * 20 + 19)) || touch red
           done
-          grep -h -A 2 '^WRONG\|^wrong:' ./*-*.txt | head -40 || true
           test ! -e red
 
   # The check of company reports against Arelle, with real filings to the SEC and the real taxonomies.

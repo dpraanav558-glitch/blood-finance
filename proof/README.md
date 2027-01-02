@@ -31,7 +31,7 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Every way in gives the answer of the library: the command, JavaScript, Python, the spreadsheets, the web | [`../tool/compare.mjs`](../tool/compare.mjs) gives the same random inputs to the library and to the core of all of them. Each package then runs the example of every function in [its own test](../docs/connect.md) | 169 functions, 16,900 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
 
-The [runs on GitHub](https://github.com/dpraanav558-glitch/blood-finance/actions) repeat all of this with every change.
+The [runs on GitHub](https://github.com/dpraanav558-glitch/blood-finance/actions) repeat all of this with every change. GitHub deletes its logs after some time, so **[what every run found](records/README.md) is kept here**, also when it was a fault.
 
 **Can these tests see a fault at all?** Add `--spoil`, and a script changes every 50th reply of the library a little before it compares. It must then find all of these, and it does. GitHub checks that too.
 
