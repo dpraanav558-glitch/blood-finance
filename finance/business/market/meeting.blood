@@ -1,0 +1,172 @@
+/// The price where buyers and sellers meet, the cost of one more, and the price of one seller against that of many.
+namespace finance
+
+/// Straight lines for what is bought and what is offered at a price.
+@derive(Copy)
+pub struct BuyersSellers {
+    /// How much would be bought at a price of 0.
+    pub wanted: decimal.Decimal
+    /// How much less is bought when the price is higher by 1.
+    pub falls: decimal.Decimal
+    /// How much would be offered at a price of 0.
+    pub offered: decimal.Decimal
+    /// How much more is offered when the price is higher by 1.
+    pub rises: decimal.Decimal
+}
+
+/// A number of workers, or of anything else that goes in, and what comes out.
+@derive(Copy)
+pub struct InAndOut {
+    pub used: decimal.Decimal
+    pub made: decimal.Decimal
+}
+
+/// At which price do buyers and sellers meet?
+///
+/// With two straight lines. A tax on each piece moves what sellers keep below what buyers pay; who bears more of it
+/// depends on who reacts less.
+pub fn market_price(x: BuyersSellers, tax: decimal.Decimal, fixed_price: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    costing_above_0(x.wanted, "what is wanted at a price of 0")?
+    costing_above_0(x.falls, "how much demand falls")?
+    stock_check(x.offered.abs(), "what is offered at a price of 0, without its sign,")?
+    stock_check(x.rises, "how much the supply rises")?
+    stock_check(tax.abs(), "the tax, without its sign,")?
+    let both: decimal.Decimal = add(x.falls, x.rises)?
+    let top: decimal.Decimal = add(sub(x.wanted, x.offered)?, mul(x.rises, tax)?)?
+    let price: decimal.Decimal = div(top, both)?
+    let keep: decimal.Decimal = sub(price, tax)?
+    let quantity: decimal.Decimal = tidy(div(add(mul(x.wanted, x.rises)?, sub(mul(x.offered, x.falls)?, mul(mul(x.falls, x.rises)?, tax)?)?)?, both)?)
+    if !quantity.is_positive() { fail Trouble.Input("buyers and sellers do not meet: at the lowest price that sellers take, nobody buys") }
+    if price.is_negative() { fail Trouble.Input("buyers would have to get money with the goods: more is offered at a price of 0 than is wanted") }
+    if tidy(keep).is_negative() { fail Trouble.Input("sellers would keep less than 0; the tax is too high for this market") }
+    let two: decimal.Decimal = decimal.Decimal.TWO
+    let w: Worked = start("Where buyers and sellers meet")
+    let formula: str = "(${plain(x.wanted)} - ${typed(x.offered)}${if tax.is_zero() { "" } else { " + ${plain(x.rises)} x ${typed(tax)}" }}) / (${plain(x.falls)} + ${plain(x.rises)})"
+    let _ = costing_put(mut w, "quantity", "${plain(x.wanted)} - ${plain(x.falls)} x $formula", quantity)
+    let n: str = carried(quantity)
+    if !tax.is_zero() {
+        let _ = costing_put(mut w, "sellers keep", "$formula - ${typed(tax)}", tidy(keep))
+        let _ = costing_put(mut w, "tax in all", "${plain(tax)} x $n", mul(tax, quantity)?)
+        if tax.is_negative() { remark(mut w, "below 0: this is what the subsidy costs") }
+        put_percent(mut w, "buyers bear in percent", "${plain(x.rises)} / (${plain(x.falls)} + ${plain(x.rises)}) x 100", div(mul(x.rises, decimal.Decimal.ONE_HUNDRED)?, both)?)
+    }
+    let _ = costing_put(mut w, "gain of the buyers", "$n^2 / (2 x ${plain(x.falls)})", div(mul(quantity, quantity)?, mul(two, x.falls)?)?)
+    remark(mut w, "what they would have paid more, all together")
+    if x.offered.is_negative() {
+        let _ = costing_put(mut w, "gain of the sellers", "$n^2 / (2 x ${plain(x.rises)})", div(mul(quantity, quantity)?, mul(two, x.rises)?)?)
+    } else {
+        let _ = costing_put(mut w, "gain of the sellers", "(${plain(x.offered)} + $n) / 2 x ${carried(tidy(keep))}", mul(div(add(x.offered, quantity)?, two)?, tidy(keep))?)
+    }
+    remark(mut w, "what they get above the lowest price that they would have taken, all together")
+    if fixed_price is .Some(p) {
+        stock_check(p, "the fixed price")?
+        let wanted: decimal.Decimal = sub(x.wanted, mul(x.falls, p)?)?
+        let offered: decimal.Decimal = add(x.offered, mul(x.rises, sub(p, tax)?)?)?
+        put(mut w, "wanted at the fixed price", if wanted.is_negative() { "nobody buys at ${plain(p)}" } else { "${plain(x.wanted)} - ${plain(x.falls)} x ${plain(p)}" }, wanted.max(decimal.Decimal.ZERO).normalize(), plain(wanted.max(decimal.Decimal.ZERO)))
+        put(mut w, "offered at the fixed price", if offered.is_negative() { "nobody sells at ${plain(p)}" } else { "${plain(x.offered)} + ${plain(x.rises)} x (${plain(p)} - ${typed(tax)})" }, offered.max(decimal.Decimal.ZERO).normalize(), plain(offered.max(decimal.Decimal.ZERO)))
+        let short: decimal.Decimal = accounts_put(mut w, "short at the fixed price", [wanted.max(decimal.Decimal.ZERO), minus(offered.max(decimal.Decimal.ZERO))])?
+        remark(mut w, if short.is_positive() { "so much is wanted and not there" } else if short.is_negative() { "below 0: so much is left over" } else { "this is where they meet" })
+    }
+    let _ = costing_put(mut w, "price", formula, price)
+    w
+}
+
+/// What does one more unit cost, and from where on does it get dearer?
+///
+/// The law of diminishing returns: each worker more brings more at first, and then less, because all share the machines.
+pub fn marginal_cost(levels: [InAndOut], cost: decimal.Decimal, fixed: decimal.Decimal, price: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    if levels.len() < 2 || levels.len() > 1000 { fail Trouble.Input("there must be from 2 to 1000 rows with used and made") }
+    costing_above_0(cost, "what one more of used costs")?
+    stock_check(fixed, "the fixed costs")?
+    if price is .Some(p) { costing_above_0(p, "the price")? }
+    let t: Table = new_table("Levels", ["used", "made", "one more used gives", "made by one", "cost in all", "cost of one", "cost of one more"])
+    if price is .Some(_) { t.columns.push("profit") }
+    let lowest: Option<(u64, decimal.Decimal)> = .None
+    let best: Option<(u64, decimal.Decimal)> = .None
+    for i in 0..levels.len() {
+        let l: InAndOut = levels[i]
+        stock_check(l.used, "used in row ${i + 1}")?
+        stock_check(l.made, "made in row ${i + 1}")?
+        let all: decimal.Decimal = add(fixed, mul(cost, l.used)?)?
+        let gives: Cell = .Empty
+        let more_cost: Cell = .Empty
+        if i > 0 {
+            let p: InAndOut = levels[i - 1]
+            if !l.used.gt(p.used) { fail Trouble.Input("used must rise from row to row, and ${plain(l.used)} comes after ${plain(p.used)}") }
+            let width: decimal.Decimal = sub(l.used, p.used)?
+            let more: decimal.Decimal = sub(l.made, p.made)?
+            gives = costing_one(div(more, width)?)
+            if more.is_positive() {
+                let one: decimal.Decimal = kept(div(mul(cost, width)?, more)?)
+                more_cost = costing_one(one)
+                if match lowest { .None => true, .Some(x) => one.lt(x.1) } { lowest = .Some((i, one)) }
+            }
+        }
+        let row: Vec<Cell> = [number_cell(l.used.normalize()), number_cell(l.made.normalize()), gives, if l.used.is_zero() { .Empty } else { costing_one(div(l.made, l.used)?) }, number_cell(all.normalize()), if l.made.is_zero() { .Empty } else { costing_one(div(all, l.made)?) }, more_cost]
+        if price is .Some(p) {
+            let profit: decimal.Decimal = sub(mul(p, l.made)?, all)?.normalize()
+            row.push(number_cell(profit))
+            if match best { .None => true, .Some(x) => profit.gt(x.1) } { best = .Some((i, profit)) }
+        }
+        t.rows.push(move row)
+    }
+    let .Some(low) = lowest else { fail Trouble.Input("no row has more made than the one before it, so one more unit has no cost") }
+    let w: Worked = start("Cost of one more unit")
+    let here: InAndOut = levels[low.0]
+    let before: InAndOut = levels[low.0 - 1]
+    put(mut w, "gets dearer after", "used in the row with the lowest cost of one more", here.used.normalize(), plain(here.used))
+    if low.0 + 1 == levels.len() { remark(mut w, "this is the last row, so it may get cheaper still") }
+    if best is .Some(b) {
+        let at: InAndOut = levels[b.0]
+        put(mut w, "best used", "used in the row with the highest profit", at.used.normalize(), plain(at.used))
+        put(mut w, "best profit", "${plain(price.unwrap_or(decimal.Decimal.ZERO))} x ${plain(at.made)} - (${plain(fixed)} + ${plain(cost)} x ${plain(at.used)})", b.1, plain(b.1))
+        if b.1.is_negative() { remark(mut w, "a loss in every row; this one is the smallest") }
+    }
+    let _ = costing_put(mut w, "lowest cost of one more", "${plain(cost)} x (${plain(here.used)} - ${plain(before.used)}) / (${plain(here.made)} - ${plain(before.made)})", low.1)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Which price and which quantity come out when one sells alone, when a few sell, and when many sell?
+///
+/// Monopoly, the model of Cournot for a few sellers, and perfect competition, with a straight demand line and the same
+/// cost for every piece.
+pub fn market_output(highest: decimal.Decimal, falls: decimal.Decimal, cost: decimal.Decimal, fixed: decimal.Decimal, sellers: Option<u32>) -> Statement fails { Trouble } {
+    costing_above_0(highest, "the highest price")?
+    costing_above_0(falls, "how much the price falls")?
+    stock_check(cost, "the cost of one more piece")?
+    stock_check(fixed, "the fixed costs")?
+    if !highest.gt(cost) { fail Trouble.Input("the highest price must be above the cost of a piece, because nothing can be sold otherwise") }
+    let m: decimal.Decimal = sub(highest, cost)?
+    let t: Table = new_table("Markets", ["market", "quantity", "price", "profit", "gain of the buyers", "lost"])
+    let w: Worked = start("One seller, and many")
+    let two: decimal.Decimal = decimal.Decimal.TWO
+    let squared: decimal.Decimal = mul(m, m)?
+    let gap: str = "(${plain(highest)} - ${plain(cost)})"
+    // With n sellers everything is a part of m: n / (n + 1) of the quantity of many, and m / (n + 1) above the cost.
+    for s in [("alone", 1u32), ("few", sellers.unwrap_or(0)), ("many", 0)] {
+        if s.0 == "few" && sellers is .None { continue }
+        if s.0 == "many" {
+            let whole: decimal.Decimal = div(m, falls)?
+            t.rows.push([words_cell(s.0), costing_one(whole), costing_one(cost), costing_one(decimal.Decimal.ZERO), costing_one(div(squared, mul(two, falls)?)?), costing_one(decimal.Decimal.ZERO)])
+            continue
+        }
+        if s.1 > 1000 || (s.0 == "few" && s.1 < 2) { fail Trouble.Input("there must be from 2 to 1000 sellers in the market of few") }
+        let n: decimal.Decimal = int(s.1.to_i64())
+        let more: decimal.Decimal = add(n, decimal.Decimal.ONE)?
+        let under: decimal.Decimal = mul(mul(more, more)?, falls)?
+        let price: decimal.Decimal = div(add(highest, mul(n, cost)?)?, more)?
+        t.rows.push([words_cell(s.0), costing_one(div(mul(n, m)?, mul(more, falls)?)?), costing_one(price), costing_one(div(mul(n, squared)?, under)?), costing_one(div(mul(mul(n, n)?, squared)?, mul(two, under)?)?), costing_one(div(squared, mul(two, under)?)?)])
+        if s.0 == "alone" {
+            let _ = costing_put(mut w, "quantity alone", "$gap / (2 x ${plain(falls)})", div(m, mul(two, falls)?)?)
+            let _ = costing_put(mut w, "profit alone", "$gap^2 / (4 x ${plain(falls)}) - ${plain(fixed)}", tidy(sub(div(squared, under)?, fixed)?))
+            let _ = costing_put(mut w, "quantity of many", "$gap / ${plain(falls)}", div(m, falls)?)
+            let _ = costing_put(mut w, "lost when alone", "$gap^2 / (8 x ${plain(falls)})", div(squared, mul(two, under)?)?)
+            remark(mut w, "what buyers and the seller miss together, against many sellers")
+        } else {
+            let _ = costing_put(mut w, "price of few", "(${plain(highest)} + ${s.1} x ${plain(cost)}) / (${s.1} + 1)", price)
+            let _ = costing_put(mut w, "profit of each of the few", "$gap^2 / ((${s.1} + 1)^2 x ${plain(falls)}) - ${plain(fixed)}", tidy(sub(div(squared, under)?, fixed)?))
+        }
+    }
+    let _ = costing_put(mut w, "price alone", "(${plain(highest)} + ${plain(cost)}) / 2", div(add(highest, cost)?, two)?)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

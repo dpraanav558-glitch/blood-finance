@@ -1,0 +1,102 @@
+/// Markets: how buyers react, who has which part, and where the price settles.
+namespace tool
+
+priv const ONE_COUNT: str = "with 10 decimals at most and not above 10000000000"
+priv const EXACT: str = "not rounded (15 decimals)"
+
+priv fn elasticity_by_in() -> Input { pick("by", "what a change is measured against; the two ways give different results", "arc: the average of before and after (midpoint), so that the way back gives the same|point: the value before") }
+priv fn Args.two_points(a: Args, before: str, after: str) -> finance.TwoPoints fails { finance.Trouble } {
+    finance.TwoPoints { before: a.num(before)?, after: a.num(after)?, quantity_before: a.num("quantity_before")?, quantity_after: a.num("quantity_after")? }
+}
+priv fn Args.elasticity_by(a: Args) -> finance.ElasticityBy fails { finance.Trouble } { if a.word("by", "arc point")? == 0 { .Arc } else { .Point } }
+priv fn elasticity_inputs(name: str, what: str, quantity: str) -> Vec<Input> {
+    [num("${name}_before", "$what before, above 0, $ONE_COUNT"), num("${name}_after", "$what after, above 0 and not the same as before"), num("quantity_before", "$quantity before, 0 or more, and above 0 with point"), num("quantity_after", "$quantity after, 0 or more; before and after must not both be 0"), elasticity_by_in()]
+}
+priv const ELASTIC: str = "$EXACT: change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: \"change of quantity in percent\" first,"
+
+/// The names of a list with blanks between them. Nothing when the input is not there.
+fn Args.name_list(a: Args, name: str) -> Vec<str> fails { finance.Trouble } {
+    let out: Vec<str> = []
+    if !a.has(name) { return out }
+    for n in a.str_of(name)?.split(" ") { if n.trim() != "" { out.push(n.trim().clone()) } }
+    out
+}
+
+fn market_funs() -> Vec<Fun> {
+    [
+        fun("market_share", "How large is the market, and which part of it do I have?",
+            "my sales in percent of the market, $EXACT. The market is given, or counted as customers x each x price, rounded (give one of the two ways and not both). Steps: \"market\" (only when it is counted), \"still open\" = market - sales, \"against the largest rival\" = sales / rival (relative market share, not rounded; only with rival), and last \"market share\". Sales above the market are refused, and so are sales and rival together above it",
+            [num("sales", "my own sales, $COST_LIMIT"), num("market", "the sales of the whole market, mine included, above 0").opt(), num("customers", "how many customers there are, above 0, $ONE_COUNT").opt(), num("each", "how many pieces one customer buys in the time that is looked at, above 0, $ONE_COUNT").opt(), num("price", "the price of one piece, above 0, $ONE_COUNT").opt(), num("rival", "the sales of the largest rival, above 0").opt(), money_round()],
+            "sales=1800000|customers=50000|each=12|price=20|rival=3000000", "15",
+            { a => try {
+                let counted: bool = a.has("customers") || a.has("each") || a.has("price")
+                if a.has("market") && counted { fail bad("market", "give the market, or customers, each and price, and not both") }
+                let size: finance.MarketSize = if counted { .Customers { count: a.num("customers")?, each: a.num("each")?, price: a.num("price")? } } else { .Sales(a.num("market")?) }
+                worked(finance.market_share(a.num("sales")?, size, a.maybe_num("rival")?, a.round("round")?)?, a)
+            } }),
+        fun("market_concentration", "Is a market in the hands of a few (HHI)?",
+            "the Herfindahl-Hirschman index, $EXACT: each share in percent, squared, and all added, so that one firm alone gives 10000. A share is sales / all x 100, where all = the sales of all firms + others. others counts in all, but adds nothing to the index, as if those firms were very many and very small. Steps: \"all sales\"; \"four largest in percent\" (CR4, the shares of the four largest firms, or of all when there are fewer; others is no firm); \"as many equal firms\" = 10000 / index; \"HHI\". With merging, all of this is before the merger, and then come \"HHI after the merger\" (the firms count as one) and \"change by the merger\" = after - before; the value is then the HHI after the merger. The table \"Firms\" has the columns firm, sales, share in percent and squared, in the order that is given, with a row others when it is above 0 (squared is empty) and a last row total. Which numbers are too high is set by the law of each country, so it is not judged",
+            [rows_in("firms", "the firms, 1000 at most", [text_in("name", "each name once; no blanks when it stands in merging"), num("sales", "its sales, or its share in any unit, $COST_LIMIT. Not all 0")]), num("others", "the sales of all firms that are not in the list, $COST_LIMIT").or("0"), text_in("merging", "the names of two or more firms that want to become one, with blanks between them, such as B C").opt()],
+            "firms=A=40;B=30;C=20;D=10|merging=C D", "3400",
+            { a => try {
+                let firms: Vec<finance.NamedAmount> = []
+                for r in a.rows("firms", "name sales")? { firms.push(finance.NamedAmount { name: r.str_of("name")?, amount: r.num("sales")? }) }
+                stated(finance.market_concentration(firms, a.num("others")?, a.name_list("merging")?)?, a)
+            } }).known_as("hhi herfindahl"),
+        fun("price_elasticity", "How strongly do my customers react to a price (price elasticity of demand)?",
+            "the elasticity, $ELASTIC then \"change of price in percent\", \"sales before\" and \"sales after\" (price x quantity, exact), and last \"elasticity\". It is below 0 when less is bought at a higher price. A note says what it means: below -1 elastic (the quantity moves more than the price), exactly -1 in step, from above -1 to below 0 inelastic, 0 no reaction, above 0 unusual",
+            elasticity_inputs("price", "the price", "how many were bought"),
+            "price_before=100|price_after=110|quantity_before=1000|quantity_after=850|by=arc", "-1.702702702702703",
+            { a => try { worked(finance.price_elasticity(a.two_points("price_before", "price_after")?, a.elasticity_by()?)?, a) } }),
+        fun("income_elasticity", "How does demand change with the income of the buyers?",
+            "the elasticity, $ELASTIC then \"change of income in percent\", and last \"elasticity\". A note says what it means: below 0 an inferior good, 0 no reaction, from above 0 to 1 a necessity, above 1 a luxury",
+            elasticity_inputs("income", "the income of the buyers", "how many were bought"),
+            "income_before=40000|income_after=44000|quantity_before=200|quantity_after=230|by=point", "1.5",
+            { a => try { worked(finance.income_elasticity(a.two_points("income_before", "income_after")?, a.elasticity_by()?)?, a) } }),
+        fun("cross_elasticity", "Does the price of another product change my sales?",
+            "the elasticity, $ELASTIC then \"change of the other price in percent\", and last \"elasticity\". A note says what it means: above 0 the two replace each other (substitutes), below 0 they are used together (complements), 0 they have nothing to do with each other",
+            elasticity_inputs("price", "the price of the other product", "how many of my product were bought"),
+            "price_before=50|price_after=60|quantity_before=400|quantity_after=480|by=point", "1",
+            { a => try { worked(finance.cross_elasticity(a.two_points("price_before", "price_after")?, a.elasticity_by()?)?, a) } }),
+        fun("supply_elasticity", "How much more is offered when the price rises?",
+            "the elasticity, $ELASTIC then \"change of price in percent\", and last \"elasticity\". A note says what it means: above 1 elastic, exactly 1 in step, from above 0 to below 1 inelastic, 0 no reaction, below 0 unusual",
+            elasticity_inputs("price", "the price", "how many were offered"),
+            "price_before=20|price_after=25|quantity_before=900|quantity_after=1200|by=arc", "1.285714285714286",
+            { a => try { worked(finance.supply_elasticity(a.two_points("price_before", "price_after")?, a.elasticity_by()?)?, a) } }),
+        fun("price_change_break_even", "How much more must I sell after a lower price, or how much may I lose after a higher one?",
+            "the change of the units in percent at which the profit stays the same, $EXACT: (units needed / units - 1) x 100, where units needed = (units x old margin + extra) / new margin. Without units it is (old margin / new margin - 1) x 100. Above 0: so much more must be sold; below 0: so much may be lost. Steps: \"new price\" = price x (1 + change / 100), \"old margin\" = price - cost, \"new margin\" = new price - cost, \"units needed\" (only with units, not rounded), \"elasticity at which it is equal\" = the value / change (customers must react more strongly than this for a lower price to pay, and less strongly for a higher one), and last \"change of units in percent\". Nothing is rounded. Refused when the old or the new margin is not above 0, or when units x old margin + extra is below 0",
+            [num("price", "the price of one now, above 0, $ONE_COUNT"), num("cost", "the variable cost of one, 0 or more, $ONE_COUNT"), pct("change", "the change of the price in percent, above -100 and 1000 at most, not 0: -10 is 10% cheaper"), num("units", "how many are sold now, above 0, $ONE_COUNT; needed with extra").opt(), num("extra", "how much more the fixed costs are after the change, such as for advertising; below 0 when they are less").or("0")],
+            "price=200|cost=120|change=-10|units=1000|extra=6000", "43.333333333333333",
+            { a => try { worked(finance.price_change_break_even(a.num("price")?, a.num("cost")?, a.pct("change")?, a.maybe_num("units")?, a.num("extra")?)?, a) } }),
+        fun("market_price", "At which price do buyers and sellers meet (equilibrium)?",
+            "the price that buyers pay, $EXACT: (wanted - offered + rises x tax) / (falls + rises). Demand is wanted - falls x price, and supply is offered + rises x (price - tax), both straight lines. Nothing is rounded. Steps: \"quantity\" = wanted - falls x price; \"sellers keep\" = price - tax, \"tax in all\" = tax x quantity and \"buyers bear in percent\" = rises / (falls + rises) x 100 (these three only when tax is not 0); \"gain of the buyers\" (consumer surplus) = quantity^2 / (2 x falls); \"gain of the sellers\" (producer surplus, with k = what sellers keep) = quantity^2 / (2 x rises) when offered is below 0, and otherwise (offered + quantity) / 2 x k; \"price\". With fixed_price there are also \"wanted at the fixed price\", \"offered at the fixed price\" (each at least 0) and \"short at the fixed price\" = wanted - offered (below 0: more is offered than bought). Refused when no quantity above 0 comes out, or when the price or what sellers keep would be below 0",
+            [num("wanted", "how much would be bought if the price were 0, above 0, $ONE_COUNT"), num("falls", "how much less is bought for each 1 that the price is higher, above 0, $ONE_COUNT"), num("offered", "how much would be offered if the price were 0; usually 0 or below 0, and not below -10000000000"), num("rises", "how much more is offered for each 1 that the price is higher, 0 or more"), num("tax", "a tax on each piece, which sellers pay out of the price; below 0 it is a subsidy").or("0"), num("fixed_price", "a price that is set by law, 0 or more, to see what is missing or left over").opt()],
+            "wanted=1000|falls=20|offered=-200|rises=40|tax=3", "22",
+            { a => try { worked(finance.market_price(finance.BuyersSellers { wanted: a.num("wanted")?, falls: a.num("falls")?, offered: a.num("offered")?, rises: a.num("rises")? }, a.num("tax")?, a.maybe_num("fixed_price")?)?, a) } }),
+        fun("marginal_cost", "What does one more unit cost, and from where on does it get dearer?",
+            "the lowest cost of one more unit in all rows, $EXACT. Between a row and the one before it, more = the units that came on top, and the cost of one more = cost x (used - used before) / more. It is empty where nothing or less came on top. The table \"Levels\" has the columns used, made, \"one more used gives\" (marginal product: more / (used - used before)), \"made by one\" (made / used; empty when used is 0), cost in all (fixed + cost x used), cost of one (cost in all / made; empty when made is 0), \"cost of one more\", and, only with price, profit (price x made - cost in all). The first row has no one more. Steps: \"gets dearer after\" = used in the row with the lowest cost of one more (the first one when several are equal); only with price: \"best used\" = used in the row with the highest profit (the first one when equal) and \"best profit\"; last \"lowest cost of one more\". Nothing is rounded",
+            [rows_in("levels", "from 2 to 1000 rows, in rising order of used", [num("used", "how much goes in, such as workers or hours, 0 or more, $ONE_COUNT, and more than in the row before"), num("made", "how many units come out, 0 or more, $ONE_COUNT; at least one row must have more than the one before")]), num("cost", "what one more of used costs, such as the pay of a worker, above 0, $ONE_COUNT"), num("fixed", "the costs that are there in any case, 0 or more, $ONE_COUNT").or("0"), num("price", "the price of one unit, above 0, $ONE_COUNT").opt()],
+            "levels=0=0;1=10;2=25;3=37;4=45;5=50|cost=300|fixed=200|price=40", "20",
+            { a => try {
+                let levels: Vec<finance.InAndOut> = []
+                for r in a.rows("levels", "used made")? { levels.push(finance.InAndOut { used: r.num("used")?, made: r.num("made")? }) }
+                stated(finance.marginal_cost(levels, a.num("cost")?, a.num("fixed")?, a.maybe_num("price")?)?, a)
+            } }),
+        fun("market_output", "What price comes out when I sell alone, and when many sell (monopoly and competition)?",
+            "the price that gives the highest profit when one sells alone, $EXACT: (highest + cost) / 2. The price is highest - falls x quantity of all, and one piece costs the same however many are made. With m = highest - cost: alone, quantity = m / (2 x falls) and price = highest - falls x quantity. Few (only with sellers, n of them, who each choose their quantity at the same time; Cournot): quantity of all = n x m / ((n + 1) x falls), price = (highest + n x cost) / (n + 1). Many: quantity = m / falls and price = cost. The table \"Markets\" has the rows alone, few and many with the columns market, quantity, price, profit (of all sellers, (price - cost) x quantity, before fixed), \"gain of the buyers\" (falls x quantity^2 / 2) and lost (what nobody gets, against many: falls x (quantity of many - quantity)^2 / 2). Steps: \"quantity alone\", \"profit alone\" = profit - fixed, \"quantity of many\", \"lost when alone\", with sellers \"price of few\" and \"profit of each of the few\" = profit / n - fixed, and last \"price alone\". Nothing is rounded",
+            [num("highest", "the price at which nobody buys any more, above cost, $ONE_COUNT"), num("falls", "how much the price falls for each piece more that is sold, above 0, $ONE_COUNT"), num("cost", "what one more piece costs, 0 or more, $ONE_COUNT"), num("fixed", "the fixed costs of each seller, 0 or more, $ONE_COUNT").or("0"), count_in("sellers", "how many sellers there are in the market of few, from 2 to 1000").opt()],
+            "highest=100|falls=2|cost=20|fixed=300|sellers=2", "60",
+            { a => try { stated(finance.market_output(a.num("highest")?, a.num("falls")?, a.num("cost")?, a.num("fixed")?, a.maybe_count("sellers")?)?, a) } }).known_as("monopoly_price"),
+        fun("customer_profit", "Which customers earn me money, and which ones cost me money?",
+            "the profit of all customers together. For each customer: served = the sum of uses x amount over all activities, rounded once for each customer; profit = sales - goods - served. The table \"Customers\" has the customers from the highest profit to the lowest (in the given order when equal), with the columns customer, sales, goods, served, profit, in percent of sales (empty when there are no sales), and running (the profit of this one and all above it), and a last row total with running empty. Steps: \"earned\" (all profits above 0), \"lost\" (all below 0), \"customers that cost money\" (how many), and last \"profit\". Nothing but served is rounded",
+            [rows_in("activities", "what customers need besides the goods; 50 at most", [text_in("name", "what is done, such as a visit; each name once"), num("amount", "what it costs once, $COST_LIMIT")]), rows_in("customers", "the customers; 1000 at most", [text_in("name", "each name once"), num("sales", "the sales after discounts, $COST_LIMIT"), num("goods", "what the goods cost, $COST_LIMIT"), list_in("uses", "how often each activity was needed, in the order of the activities, with blanks between them: 12 3. 0 or more, $ONE_COUNT")]), money_round()],
+            "activities=Order=150;Visit=800;Express delivery=300|customers=Anand=200000=140000=20 4 2;Bose=80000=60000=90 10 25;Chand=150000=110000=30 6 0", "74900.00",
+            { a => try {
+                let activities: Vec<finance.NamedAmount> = []
+                for r in a.rows("activities", "name amount")? { activities.push(finance.NamedAmount { name: r.str_of("name")?, amount: r.num("amount")? }) }
+                let customers: Vec<finance.CustomerServed> = []
+                for r in a.rows("customers", "name sales goods uses")? { customers.push(finance.CustomerServed { name: r.str_of("name")?, sales: r.num("sales")?, goods: r.num("goods")?, uses: r.numbers("uses")? }) }
+                stated(finance.customer_profit(activities, customers, a.round("round")?)?, a)
+            } }),
+    ]
+}

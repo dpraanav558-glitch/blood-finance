@@ -88,7 +88,7 @@ priv fn costing_margin(x: decimal.Decimal, on: ProfitOn, what: str) fails { Trou
 
 /// A result that is not rounded: fifteen decimals are kept.
 priv fn costing_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal) -> decimal.Decimal {
-    put(mut w, name, formula, kept(x), carried(x))
+    put(mut w, name, formula, kept(x), carried(kept(x)))
     kept(x)
 }
 

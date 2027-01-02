@@ -1,0 +1,261 @@
+/// Prices that depend on the quantity, goods that are free, points and coupons, and freight.
+namespace finance
+
+/// What a step of a price list changes.
+@derive(Copy, std.Eq)
+pub enum PriceStepOf { Percent, Price, Off }
+
+/// From this quantity on, this percentage, price or amount holds.
+@derive(Copy)
+pub struct PriceStep {
+    pub from: decimal.Decimal
+    pub value: decimal.Decimal
+}
+
+/// What a customer may take off once.
+@derive(Copy)
+pub enum Coupon { None, Amount { off: decimal.Decimal }, Percent { percent: decimal.Decimal, most: Option<decimal.Decimal> } }
+
+/// Points for what is bought.
+@derive(Copy)
+pub struct PointRules {
+    /// This much money gives `points` once.
+    pub every: decimal.Decimal
+    pub points: decimal.Decimal
+    pub value: decimal.Decimal
+    pub used_percent: decimal.Decimal
+}
+
+/// What is sent: its weight, its room, and what it is worth.
+pub struct Freight {
+    pub weight: decimal.Decimal
+    pub volume: decimal.Decimal
+    pub divisor: decimal.Decimal
+    pub unit: decimal.Decimal
+    pub goods: decimal.Decimal
+}
+
+/// What a carrier asks.
+pub struct FreightTerms {
+    pub rates: Vec<PriceStep>
+    pub next_step: bool
+    pub value_percent: decimal.Decimal
+    pub least: decimal.Decimal
+    pub on_top_percent: decimal.Decimal
+}
+
+/// What the freight is counted on.
+@derive(Copy, std.Eq)
+pub enum FreightBy { Weight, Value, Higher, Both }
+
+/// The price of one in a step.
+priv fn trade_step_price(price: decimal.Decimal, s: PriceStep, what: PriceStepOf) -> decimal.Decimal fails { Trouble } {
+    match what {
+        .Percent => div(mul(price, sub(decimal.Decimal.ONE_HUNDRED, s.value)?)?, decimal.Decimal.ONE_HUNDRED)?.normalize(),
+        .Price => s.value.normalize(),
+        .Off => sub(price, s.value)?.normalize(),
+    }
+}
+
+/// Steps with rising quantities, 100 at most.
+priv fn trade_steps_check(steps: [PriceStep], what: str) fails { Trouble } {
+    if steps.len() > 100 { fail Trouble.Input("there must be 100 steps at most in $what") }
+    for i in 0..steps.len() {
+        stock_check(steps[i].from, "from in row ${i + 1} of $what")?
+        stock_check(steps[i].value, "value in row ${i + 1} of $what")?
+        if i > 0 && !steps[i].from.gt(steps[i - 1].from) { fail Trouble.Input("from must rise from step to step in $what, and ${plain(steps[i].from)} comes after ${plain(steps[i - 1].from)}") }
+    }
+}
+
+/// What do I pay for a quantity, with the price list and all discounts?
+///
+/// Discounts one after the other are each taken from what is left, so 10% and 5% are 14.5% and not 15%.
+pub fn price_rule(quantity: decimal.Decimal, price: decimal.Decimal, steps: [PriceStep], what: PriceStepOf, in_parts: bool, discounts: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } {
+    costing_above_0(quantity, "the quantity")?
+    stock_check(price, "the price")?
+    trade_steps_check(steps, "steps")?
+    for s in steps {
+        if what == PriceStepOf.Percent { costing_percent(s.value, 100, "the discount of a step")? }
+        if what == PriceStepOf.Off && s.value.gt(price) { fail Trouble.Input("${plain(s.value)} off is more than the price of ${plain(price)}") }
+    }
+    if discounts.len() > 20 { fail Trouble.Input("there must be 20 discounts at most") }
+    for d in discounts { costing_percent(d, 100, "a discount")? }
+    let w: Worked = start("Price of ${plain(quantity)}")
+    let goods: decimal.Decimal = decimal.Decimal.ZERO
+    if in_parts {
+        let terms: Vec<str> = []
+        for i in 0..steps.len() + 1 {
+            let from: decimal.Decimal = if i == 0 { decimal.Decimal.ZERO } else { steps[i - 1].from }
+            let to: decimal.Decimal = if i < steps.len() { quantity.min(steps[i].from) } else { quantity }
+            if !to.gt(from) { continue }
+            let one: decimal.Decimal = if i == 0 { price } else { trade_step_price(price, steps[i - 1], what)? }
+            goods = add(goods, mul(sub(to, from)?, one)?)?
+            terms.push("${plain(sub(to, from)?)} x ${plain(one)}")
+        }
+        put(mut w, "goods", if terms.len() > TIME_MOST_WRITTEN { "pieces x price of all ${terms.len()} steps, added" } else { std.text.join(terms, " + ") }, goods.normalize(), plain(goods))
+    } else {
+        let one: decimal.Decimal = price.normalize()
+        let held: str = "the price of the list"
+        for s in steps { if !s.from.gt(quantity) { one = trade_step_price(price, s, what)?; held = match what { .Percent => "${plain(price)} x (1 - ${plain(s.value)} / 100)", .Price => "the price from ${plain(s.from)} on", .Off => "${plain(price)} - ${plain(s.value)}" } } }
+        put(mut w, "price that holds", held, one, plain(one))
+        goods = mul(quantity, one)?
+        put(mut w, "goods", "${plain(quantity)} x ${plain(one)}", goods.normalize(), plain(goods))
+        for s in steps {
+            if s.from.gt(quantity) {
+                let other: decimal.Decimal = mul(s.from, trade_step_price(price, s, what)?)?
+                if other.lt(goods) { remark(mut w, "${plain(s.from)} pieces would cost less: ${plain(other)}"); break }
+            }
+        }
+    }
+    let left: decimal.Decimal = goods
+    for i in 0..discounts.len() {
+        let before: decimal.Decimal = left
+        left = div(mul(left, sub(decimal.Decimal.ONE_HUNDRED, discounts[i])?)?, decimal.Decimal.ONE_HUNDRED)?
+        let _ = costing_put(mut w, "after discount ${i + 1}", "${carried(kept(before))} x (1 - ${plain(discounts[i])} / 100)", left)
+    }
+    let pay: decimal.Decimal = stock_round(left, round)?
+    let _ = costing_put(mut w, "price of one", "${plain(pay)} / ${plain(quantity)}", div(pay, quantity)?)
+    let list: decimal.Decimal = mul(quantity, price)?
+    if list.is_positive() { put_percent(mut w, "less than the list in percent", "(1 - ${plain(pay)} / (${plain(quantity)} x ${plain(price)})) x 100", tidy(div(mul(sub(list, pay)?, decimal.Decimal.ONE_HUNDRED)?, list)?)) }
+    let _ = stock_put(mut w, "to pay", carried(kept(left)), left, round)?
+    w
+}
+
+/// What does one piece really cost when some are free?
+pub fn free_goods(quantity: u32, price: decimal.Decimal, buy: u32, free: u32, on_top: bool, most: Option<u32>, round: Rounded) -> Worked fails { Trouble } {
+    if quantity == 0 || buy == 0 || free == 0 { fail Trouble.Input("quantity, buy and free must be above 0") }
+    costing_above_0(price, "the price")?
+    let w: Worked = start("$free free for $buy that are paid")
+    let n: u64 = quantity.to_u64()
+    let group: u64 = if on_top { buy.to_u64() } else { buy.to_u64() + free.to_u64() }
+    let rest: u64 = n % group
+    let gifts: u64 = n / group * free.to_u64()
+    if !on_top && rest > buy.to_u64() { gifts += rest - buy.to_u64() }
+    let limited: bool = false
+    if most is .Some(m) { if gifts > m.to_u64() { gifts = m.to_u64(); limited = true } }
+    let gift: decimal.Decimal = int(gifts.to_i64())
+    put(mut w, "free pieces", "$free for every $buy that are paid", gift, plain(gift))
+    remark(mut w, if limited { "not more than that are free" } else { "${n / group} times all of it, and $rest more" })
+    let paid: decimal.Decimal = if on_top { int(n.to_i64()) } else { int((n - gifts).to_i64()) }
+    let all: decimal.Decimal = add(paid, gift)?
+    put(mut w, "all pieces", "${plain(paid)} + ${plain(gift)}", all, plain(all))
+    let pay: decimal.Decimal = stock_put(mut w, "to pay", "${plain(paid)} x ${plain(price)}", mul(paid, price)?, round)?
+    put_percent(mut w, "like a discount in percent", "${plain(gift)} / ${plain(all)} x 100", div(mul(gift, decimal.Decimal.ONE_HUNDRED)?, all)?)
+    let _ = costing_put(mut w, "price of one", "${plain(pay)} / ${plain(all)}", div(pay, all)?)
+    w
+}
+
+/// What are my points and my coupon worth?
+///
+/// Seen from the customer. Points that are never used are worth nothing, and many are never used.
+pub fn loyalty_value(spend: decimal.Decimal, points: PointRules, coupon: Coupon, coupon_from: decimal.Decimal, fee: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    accounts_not_below_0(spend, "what is bought")?
+    if spend.is_zero() { fail Trouble.Input("what is bought must be above 0") }
+    costing_above_0(points.every, "every")?
+    stock_check(points.points, "the number of points")?
+    stock_check(points.value, "the value of a point")?
+    costing_percent(points.used_percent, 100, "the points that are used")?
+    accounts_not_below_0(coupon_from, "coupon_from")?
+    accounts_not_below_0(fee, "the fee")?
+    let w: Worked = start("Points and coupon for ${plain(spend)}")
+    let off: decimal.Decimal = decimal.Decimal.ZERO
+    if coupon is .None {
+        put(mut w, "coupon", "0", off, "0")
+    } else if spend.lt(coupon_from) {
+        put(mut w, "coupon", "0", off, "0")
+        remark(mut w, "${plain(coupon_from)} must be bought before it holds")
+    } else if coupon is .Amount(x) {
+        accounts_not_below_0(x, "the coupon")?
+        if x.is_zero() { fail Trouble.Input("coupon_off must be above 0") }
+        off = stock_put(mut w, "coupon", plain(x.min(spend)), x.min(spend), round)?
+        if x.gt(spend) { remark(mut w, "not more than what is bought") }
+    } else if coupon is .Percent { percent, most } {
+        making_part(percent, 100, "the coupon")?
+        let exact: decimal.Decimal = div(mul(spend, percent)?, decimal.Decimal.ONE_HUNDRED)?
+        if most is .Some(m) {
+            accounts_not_below_0(m, "coupon_most")?
+            if exact.gt(m) { off = stock_put(mut w, "coupon", plain(m), m, round)?; remark(mut w, "the highest amount off, because ${plain(percent)}% would be ${plain(exact)}") } else { off = stock_put(mut w, "coupon", "${plain(spend)} x ${plain(percent)} / 100", exact, round)? }
+        } else { off = stock_put(mut w, "coupon", "${plain(spend)} x ${plain(percent)} / 100", exact, round)? }
+    }
+    let pay: decimal.Decimal = accounts_put(mut w, "to pay", [spend, minus(off)])?
+    let times: decimal.Decimal = decimal.Decimal.ZERO
+    if pay.is_positive() {
+        // The whole part, checked with a product, so that the rounding of a division cannot add one.
+        times = div(pay, points.every)?.trunc().normalize()
+        if mul(times, points.every)?.gt(pay) { times = sub(times, decimal.Decimal.ONE)? }
+    }
+    let got: decimal.Decimal = mul(points.points, times)?.normalize()
+    put(mut w, "points", "${plain(points.points)} x ${plain(times)}", got, plain(got))
+    remark(mut w, "${plain(points.every)} is in ${typed(pay)} ${plain(times)} times")
+    let worth: decimal.Decimal = stock_put(mut w, "worth of the points", "${plain(got)} x ${plain(points.value)} x ${plain(points.used_percent)} / 100", costing_hundred(mul(got, points.value)?, points.used_percent)?, round)?
+    let all: decimal.Decimal = sub(add(off, worth)?, fee)?
+    put_percent(mut w, "like a discount in percent", "(${plain(off)} + ${plain(worth)} - ${plain(fee)}) / ${plain(spend)} x 100", div(mul(all, decimal.Decimal.ONE_HUNDRED)?, spend)?)
+    let parts: Vec<decimal.Decimal> = [off, worth]
+    if !fee.is_zero() { parts.push(minus(fee)) }
+    let _ = accounts_put(mut w, "worth", parts)?
+    if all.is_negative() { remark(mut w, "below 0: the fee is more than all of it") }
+    w.value = stock_round(all, round)?
+    w
+}
+
+/// What does it cost to send goods?
+///
+/// Light goods that need much room are charged as if they were heavier, and the carrier's contract says from when on.
+pub fn freight_charge(x: Freight, terms: FreightTerms, by: FreightBy, round: Rounded) -> Worked fails { Trouble } {
+    stock_check(x.weight, "the weight")?
+    stock_check(x.volume, "the volume")?
+    costing_above_0(x.divisor, "the divisor")?
+    stock_check(x.unit, "the unit")?
+    accounts_not_below_0(x.goods, "the worth of the goods")?
+    trade_steps_check(terms.rates, "rates")?
+    costing_percent(terms.value_percent, 100, "the freight on the worth")?
+    accounts_not_below_0(terms.least, "the lowest freight")?
+    costing_percent(terms.on_top_percent, 1000, "what comes on top")?
+    let w: Worked = start("Freight")
+    let parts: Vec<decimal.Decimal> = []
+    if by != FreightBy.Value {
+        if terms.rates.len() == 0 { fail Trouble.Input("freight by weight needs rates, such as 0=60;45=50") }
+        let weight: decimal.Decimal = x.weight
+        let why: str = "the weight"
+        if x.volume.is_positive() {
+            let room: decimal.Decimal = costing_put(mut w, "weight of the room", "${plain(x.volume)} / ${plain(x.divisor)}", div(x.volume, x.divisor)?)
+            why = "the higher one of ${plain(x.weight)} and ${carried(room)}"
+            if room.gt(weight) { weight = room }
+        }
+        if weight.is_zero() { fail Trouble.Input("freight by weight needs a weight or a volume above 0") }
+        if x.unit.is_positive() {
+            weight = mul(making_steps(weight, x.unit)?, x.unit)?
+            why = "$why, raised to a multiple of ${plain(x.unit)}"
+        }
+        weight = weight.normalize()
+        put(mut w, "weight that counts", why, weight, carried(weight))
+        let at: u64 = 0
+        for i in 0..terms.rates.len() { if !terms.rates[i].from.gt(weight) { at = i } }
+        let cost: decimal.Decimal = mul(weight, terms.rates[at].value)?
+        let formula: str = "${carried(weight)} x ${plain(terms.rates[at].value)}"
+        let note: str = ""
+        if terms.next_step {
+            for i in at + 1..terms.rates.len() {
+                let other: decimal.Decimal = mul(terms.rates[i].from, terms.rates[i].value)?
+                if other.lt(cost) {
+                    cost = other
+                    formula = "${plain(terms.rates[i].from)} x ${plain(terms.rates[i].value)}"
+                    note = "as if it were ${plain(terms.rates[i].from)}, because that is cheaper"
+                }
+            }
+        }
+        parts.push(costing_put(mut w, "by weight", formula, cost))
+        if note != "" { remark(mut w, note) }
+    }
+    if by != FreightBy.Weight {
+        if x.goods.is_zero() || terms.value_percent.is_zero() { fail Trouble.Input("freight by value needs goods and value_percent above 0") }
+        parts.push(costing_put(mut w, "by value", "${plain(x.goods)} x ${plain(terms.value_percent)} / 100", costing_hundred(x.goods, terms.value_percent)?))
+    }
+    let exact: decimal.Decimal = if by == FreightBy.Both { add(parts[0], parts[1])? } else if parts.len() == 2 { parts[0].max(parts[1]) } else { parts[0] }
+    let freight: decimal.Decimal = stock_put(mut w, "freight", if terms.least.gt(exact) { plain(terms.least) } else if by == FreightBy.Both { "${carried(parts[0])} + ${carried(parts[1])}" } else { carried(exact) }, exact.max(terms.least), round)?
+    if terms.least.gt(exact) { remark(mut w, "the lowest freight that is asked") } else if by == FreightBy.Higher { remark(mut w, "the higher one of the two") }
+    let top: decimal.Decimal = costing_part(mut w, "on top", freight, terms.on_top_percent, round)?
+    let _ = accounts_put(mut w, "to pay", [freight, top])?
+    w.value = stock_round(w.value, round)?
+    w
+}
