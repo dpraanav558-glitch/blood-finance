@@ -1,0 +1,63 @@
+namespace finance
+
+test "cost of equity by hand" {
+    // 1.2 x 6 = 7.2, and 7 + 7.2 = 14.2.
+    let w: Worked = cost_of_equity(int(7), d("1.2")?, int(6), int(0))?
+    assert w.value.to_str() == "14.2" && shown_in_percent(w, "for the risk")? == "7.2%"
+    assert w.text(.Plain).contains("cost of equity   7 + 7.2 = 14.2%")
+    assert cost_of_equity(int(7), d("1.2")?, int(6), int(2))?.text(.Plain).contains("7 + 7.2 + 2")
+    // 7 + (-0.5) x 6 = 4.
+    let below: Worked = cost_of_equity(int(7), d("-0.5")?, int(6), int(0))?
+    assert below.value.to_str() == "4" && below.text(.Plain).contains("7 + (-3)")
+    assert why_not(try cost_of_equity(int(7), int(1), int(-1), int(0))).contains("premium")
+    assert why_not(try cost_of_equity(int(7), int(1), int(6), int(-1))).contains("extra")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "beta without debt and back again" {
+    // 400 / 600 = 0.666666666667, the factor is 1 + 0.75 x that = 1.5, and 1.2 / 1.5 = 0.8.
+    let w: Worked = unlevered_beta(d("1.2")?, int(400), int(600), int(25))?
+    assert w.value.to_str() == "0.8" && w.find("factor") is .Some(_)
+    let back: Worked = relevered_beta(w.value, int(400), int(600), int(25))?
+    assert back.value.to_str() == "1.2" && back.find("beta") is .Some(_)
+    assert why_not(try unlevered_beta(int(1), int(-1), int(1), int(0))).contains("debt")
+    assert why_not(try relevered_beta(int(1), int(1), int(0), int(0))).contains("equity")
+    assert why_not(try relevered_beta(int(1), int(1), int(1), int(101))).contains("tax")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "cost of capital by hand" {
+    // (600 x 14.2 + 400 x 9 x 0.75) / 1000 = (8520 + 2700) / 1000 = 11.22.
+    let w: Worked = cost_of_capital(int(600), d("14.2")?, int(400), int(9), int(25))?
+    assert w.value.to_str() == "11.22" && w.text(.Plain).contains("60 x 14.2 / 100 + 40 x 6.75 / 100 = 11.22%")
+    assert w.text(.Plain).contains("in the market")
+    assert why_not(try cost_of_capital(int(-1), int(1), int(1), int(1), int(0))).contains("equity")
+    assert why_not(try cost_of_capital(int(1), int(-1), int(1), int(1), int(0))).contains("cost")
+    assert why_not(try cost_of_capital(int(0), int(1), int(0), int(1), int(0))).contains("together")
+    assert why_not(try cost_of_capital(int(1), int(1), int(1), int(1), int(-1))).contains("tax")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "free cash flow by hand" {
+    // 500 x 0.75 = 375, and 375 + 80 - 120 - 30 = 305.
+    let w: Worked = free_cash_flow(int(500), int(25), int(80), int(120), int(30))?
+    assert w.value.to_str() == "305"
+    // No tax back on a loss: -50 + 80 - 120 + 30 = -60.
+    let loss: Worked = free_cash_flow(int(-50), int(25), int(80), int(120), int(-30))?
+    assert loss.value.to_str() == "-60" && loss.text(.Plain).contains("no profit")
+    assert loss.text(.Plain).contains("-50 + 80 - 120 - (-30)")
+    assert why_not(try free_cash_flow(int(1), int(101), int(0), int(0), int(0))).contains("tax")
+    assert why_not(try free_cash_flow(int(1), int(1), int(-1), int(0), int(0))).contains("depreciation")
+    assert why_not(try free_cash_flow(int(1), int(1), int(0), int(-1), int(0))).contains("spending")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+priv fn shown_in_percent(w: Worked, name: str) -> str fails { Trouble } {
+    let .Some(s) = w.find(name) else { fail Trouble.Input("there is no step $name") }
+    s.shown.clone()
+}
+
+/// The reason in words when there is no result, or "" when there is one, whatever kind of result it is.
+priv fn why_not<T>(r: Result<T, Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}

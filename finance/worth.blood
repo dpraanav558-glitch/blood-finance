@@ -1,0 +1,404 @@
+/// What a company or a share is worth: the money that it will bring, taken back to today.
+///
+/// The forecast is the caller's. Nothing here guesses a cash flow, a growth or a rate.
+namespace finance
+
+/// What comes after the last year of the forecast.
+@derive(Copy)
+pub enum Ending {
+    /// The last cash flow goes on and grows by this percentage every year, without end.
+    Growth { percent: decimal.Decimal }
+    /// The company is sold at the end of the last year for this many times an amount, such as its EBITDA.
+    Multiple { times: decimal.Decimal, of: decimal.Decimal }
+    /// Nothing comes after the last year.
+    Nothing
+}
+
+/// When the cash of a year comes in.
+@derive(Copy)
+pub enum Timing {
+    /// Each cash flow comes at the end of its year.
+    YearEnd
+    /// Each cash flow comes in the middle of its year.
+    MidYear
+}
+
+/// What others get before the shareholders, and how many shares there are.
+@derive(Copy)
+pub struct Claims {
+    pub debt: decimal.Decimal
+    pub cash: decimal.Decimal
+    pub others: decimal.Decimal
+    pub shares: decimal.Decimal
+}
+
+/// A discounted cash flow.
+pub struct Worth {
+    /// What the whole business is worth today, for owners and lenders together.
+    pub enterprise: decimal.Decimal
+    /// The part of it that comes after the last year.
+    pub ending_today: decimal.Decimal
+    /// That part in percent of the enterprise value.
+    pub ending_share: decimal.Decimal
+    /// What is left for the shareholders.
+    pub equity: decimal.Decimal
+    pub per_share: decimal.Decimal
+    /// Its value is the worth of one share.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Worth.text(x: Worth, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn Worth.json(x: Worth) -> str { x.worked.json() }
+
+/// The longest forecast.
+priv const MOST_FLOWS: u64 = 100
+
+/// The yearly amounts, taken back to today.
+priv struct Forecast {
+    /// In percent a year.
+    percent: decimal.Decimal
+    /// Money grows by this in a year.
+    growth: decimal.Decimal
+    /// It grows by this in one part of a year: the year itself, or half a year when cash comes in the middle of it.
+    part: decimal.Decimal
+    parts: u32
+    /// What each year is worth today, and all of them together.
+    years: Vec<decimal.Decimal>
+    first: decimal.Decimal
+}
+
+/// How many parts of a year lie between today and the cash of year `t`.
+priv fn parts_until(f: Forecast, t: u64) -> u32 { f.parts * t.to_u32() - (f.parts - 1) }
+
+/// `1.1^3`, or `1.1^(5/2)`.
+priv fn grown_text(f: Forecast, parts: u32) -> str {
+    let g: str = plain(f.growth)
+    if f.parts == 1 { return "$g^$parts" }
+    if parts % 2 == 0 { "$g^${parts / 2}" } else { "$g^($parts/2)" }
+}
+
+priv fn forecast(flows: [decimal.Decimal], percent: decimal.Decimal, timing: Timing) -> Forecast fails { Trouble } {
+    if flows.len() == 0 { fail Trouble.Input("there are no cash flows") }
+    if flows.len() > MOST_FLOWS { fail Trouble.Input("a forecast can have $MOST_FLOWS years at most") }
+    if !percent.is_positive() { fail Trouble.Input("the discount rate must be above 0") }
+    let growth: decimal.Decimal = as_growth(percent)?
+    let parts: u32 = if timing is .MidYear { 2 } else { 1 }
+    let f: Forecast = Forecast { percent, growth, part: root(growth, parts)?, parts, years: [], first: decimal.Decimal.ZERO }
+    for i in 0..flows.len() {
+        let today: decimal.Decimal = discounted(flows[i], f.part, parts_until(f, i + 1))?
+        f.years.push(today)
+        f.first = add(f.first, today)?
+    }
+    f
+}
+
+/// Adds one line for each year.
+priv fn put_years(mut w: Worked, flows: [decimal.Decimal], f: Forecast) {
+    for i in 0..flows.len() {
+        put(mut w, "year ${i + 1}", "${plain(flows[i])} / ${grown_text(f, parts_until(f, i + 1))}", f.years[i], worth_digits(f.years[i]))
+    }
+}
+
+/// What all that follows `last` is worth at that time, when it grows by `growth` percent a year without end.
+priv fn kept_growing(last: decimal.Decimal, percent: decimal.Decimal, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    div(mul(last, add(decimal.Decimal.ONE_HUNDRED, growth)?)?, sub(percent, growth)?)?
+}
+
+priv fn growing_formula(last: decimal.Decimal, percent: decimal.Decimal, growth: str) -> str {
+    "${plain(last)} x (1 + $growth / 100) / (${plain(percent)} / 100 - $growth / 100)"
+}
+
+priv fn check_growth(growth: decimal.Decimal) fails { Trouble } {
+    if !growth.gt(int(-100)) { fail Trouble.Input("a growth must be above -100%") }
+}
+
+/// The numbers of a discounted cash flow, without the words.
+priv struct Appraisal {
+    at_end: decimal.Decimal
+    /// How many parts of a year lie between today and `at_end`.
+    end_parts: u32
+    ending_today: decimal.Decimal
+    enterprise: decimal.Decimal
+    equity: decimal.Decimal
+    per_share: decimal.Decimal
+    rounded: decimal.Decimal
+}
+
+/// Nothing when the growth after the last year is not below the discount rate. Every other trouble is a failure.
+priv fn appraise(f: Forecast, last: decimal.Decimal, ending: Ending, claims: Claims, round: Rounded) -> Option<Appraisal> fails { Trouble } {
+    let n: u64 = f.years.len()
+    if claims.debt.is_negative() || claims.cash.is_negative() || claims.others.is_negative() { fail Trouble.Input("debt, cash and what others get must not be below 0") }
+    if !claims.shares.is_positive() { fail Trouble.Input("there must be more than 0 shares") }
+    let at_end: decimal.Decimal = decimal.Decimal.ZERO
+    let end_parts: u32 = f.parts * n.to_u32()
+    match ending {
+        .Growth(percent) => {
+            if !last.is_positive() { fail Trouble.Input("the last cash flow must be above 0 to grow without end") }
+            check_growth(percent)?
+            if !percent.lt(f.percent) { return .None }
+            at_end = kept_growing(last, f.percent, percent)?
+            // The flows that follow come at the same time of their year as the ones before.
+            end_parts = parts_until(f, n)
+        },
+        .Multiple { times, of } => {
+            if times.is_negative() || of.is_negative() { fail Trouble.Input("the times of a sale and its amount must not be below 0") }
+            at_end = mul(times, of)?
+        },
+        .Nothing => {},
+    }
+    let ending_today: decimal.Decimal = discounted(at_end, f.part, end_parts)?
+    let enterprise: decimal.Decimal = add(f.first, ending_today)?
+    if !enterprise.is_positive() { fail Trouble.Input("these cash flows are worth less than nothing today") }
+    let equity: decimal.Decimal = add(sub(sub(enterprise, claims.debt)?, claims.others)?, claims.cash)?
+    let per_share: decimal.Decimal = div(equity, claims.shares)?
+    .Some(Appraisal { at_end, end_parts, ending_today, enterprise, equity, per_share, rounded: settle(per_share, round)? })
+}
+
+priv fn too_fast() -> Trouble { Trouble.Input("a company that grows as fast as the discount rate would be worth more than any number") }
+
+/// Discounted cash flow (DCF): what a company and one of its shares are worth. `flows` are the free cash flows of the
+/// coming years, and `percent` is the discount rate a year, such as the cost of capital. `round` is for one share.
+pub fn dcf(flows: [decimal.Decimal], percent: decimal.Decimal, ending: Ending, timing: Timing, claims: Claims, round: Rounded) -> Worth fails { Trouble } {
+    let f: Forecast = forecast(flows, percent, timing)?
+    let n: u64 = flows.len()
+    let last: decimal.Decimal = flows[n - 1]
+    let .Some(a) = appraise(f, last, ending, claims, round)? else { fail too_fast() }
+    let w: Worked = start("Discounted cash flow: ${count_of(n, "year")} at ${plain(percent)}% a year, ${ending_words(ending)}, cash at the ${if timing is .MidYear { "middle" } else { "end" }} of each year")
+    put_years(mut w, flows, f)
+    put(mut w, "first ${count_of(n, "year")}", all_of(n), f.first, worth_digits(f.first))
+    let sum: str = worth_digits(f.first)
+    if !(ending is .Nothing) {
+        let formula: str = match ending {
+            .Growth(growth) => growing_formula(last, percent, in_brackets(plain(growth))),
+            .Multiple { times, of } => "${plain(times)} x ${plain(of)}",
+            .Nothing => "",
+        }
+        put(mut w, "value at the end", formula, a.at_end, worth_digits(a.at_end))
+        remark(mut w, if ending is .Growth(_) { "what all later years are worth at that time" } else { "what the company is sold for" })
+        put(mut w, "ending today", "${worth_digits(a.at_end)} / ${grown_text(f, a.end_parts)}", a.ending_today, worth_digits(a.ending_today))
+        sum.push(" + ${worth_digits(a.ending_today)}")
+    }
+    put(mut w, "enterprise value", sum, a.enterprise, worth_digits(a.enterprise))
+    let share: decimal.Decimal = div(mul(a.ending_today, decimal.Decimal.ONE_HUNDRED)?, a.enterprise)?
+    remark(mut w, "${fixed(share, 2)}% of it lies behind the last year${if share.gt(int(75)) { ", so this is mostly a guess about the far future" } else { "" }}")
+    put(mut w, "equity value", "${worth_digits(a.enterprise)} - ${plain(claims.debt)} - ${plain(claims.others)} + ${plain(claims.cash)}", a.equity, worth_digits(a.equity))
+    remark(mut w, "what is left for the shareholders: less the debt and what others get, plus the cash")
+    let exact: decimal.Decimal = tidy(a.per_share)
+    put(mut w, "per share", "${worth_digits(a.equity)} / ${plain(claims.shares)}", exact, never_0(exact, std.num.max(6, telling_places(exact, a.rounded, round))))
+    if a.equity.is_negative() { remark(mut w, "the debt is larger than the worth, so the shares are worth nothing") }
+    put_rounded(mut w, a.rounded, round)
+    Worth {
+        enterprise: cut(a.enterprise, 15).normalize(),
+        ending_today: cut(a.ending_today, 15).normalize(),
+        ending_share: cut(share, 15).normalize(),
+        equity: cut(a.equity, 15).normalize(),
+        per_share: a.rounded,
+        worked: w,
+    }
+}
+
+priv fn ending_words(ending: Ending) -> str {
+    match ending {
+        .Growth(percent) => "then ${plain(percent)}% growth without end",
+        .Multiple { times, of } => "then a sale for ${plain(times)} times ${plain(of)}",
+        .Nothing => "then nothing",
+    }
+}
+
+/// The growth after the last year that a price expects: the one at which `dcf` gives exactly this enterprise value.
+pub fn implied_growth(flows: [decimal.Decimal], percent: decimal.Decimal, enterprise: decimal.Decimal, timing: Timing) -> Worked fails { Trouble } {
+    let f: Forecast = forecast(flows, percent, timing)?
+    let n: u64 = flows.len()
+    let last: decimal.Decimal = flows[n - 1]
+    if !last.is_positive() { fail Trouble.Input("the last cash flow must be above 0 to grow without end") }
+    if !enterprise.is_positive() { fail Trouble.Input("an enterprise value must be above 0") }
+    let left: decimal.Decimal = sub(enterprise, f.first)?
+    if !left.is_positive() { fail Trouble.Input(if n == 1 { "the first year alone is worth more than that" } else { "the first $n years alone are worth more than that" }) }
+    let w: Worked = start("What an enterprise value of ${plain(enterprise)} expects after ${count_of(n, "year")}, at ${plain(percent)}% a year")
+    put(mut w, "first ${count_of(n, "year")}", all_of(n), f.first, worth_digits(f.first))
+    put(mut w, "left for later", "${plain(enterprise)} - ${in_brackets(worth_digits(f.first))}", left, worth_digits(left))
+    let parts: u32 = parts_until(f, n)
+    let at_end: decimal.Decimal = mul(left, raised(f.part, parts)?)?
+    put(mut w, "at the end", "${worth_digits(left)} x ${grown_text(f, parts)}", at_end, worth_digits(at_end))
+    remark(mut w, "what all later years must be worth at that time")
+    let top: decimal.Decimal = sub(mul(at_end, percent)?, mul(last, decimal.Decimal.ONE_HUNDRED)?)?
+    let found: decimal.Decimal = div(top, add(at_end, last)?)?
+    let growth: decimal.Decimal = cut(found, 15).normalize()
+    // Just below the rate a tiny change of the growth moves the value a lot. Then all its digits stand there.
+    let g: str = if sub(percent, growth)?.lt(decimal.Decimal.ONE) { plain(found) } else { worth_digits(growth) }
+    put(mut w, "implied growth", "(${worth_digits(at_end)} x ${plain(percent)} / 100 - ${plain(last)}) / (${worth_digits(at_end)} + ${plain(last)}) x 100", growth, "$g%")
+    remark(mut w, "a year, without end")
+    if !growth.lt(percent) { fail too_fast() }
+    check_growth(growth)?
+    let again: decimal.Decimal = add(f.first, discounted(kept_growing(last, percent, growth)?, f.part, parts)?)?
+    put_check(mut w, "${worth_digits(f.first)} + ${growing_formula(last, percent, in_brackets(g))} / ${grown_text(f, parts)}", enterprise, again)?
+    w.value = growth
+    w
+}
+
+// Dividends ---------------------------------------------------------------------------------------------------------
+
+priv fn check_dividend_rates(cost_percent: decimal.Decimal, growth_percent: decimal.Decimal) fails { Trouble } {
+    if !cost_percent.is_positive() { fail Trouble.Input("the cost of equity must be above 0") }
+    check_growth(growth_percent)?
+    if !cost_percent.gt(growth_percent) { fail Trouble.Input("the growth must be below the cost of equity, or the share would be worth more than any number") }
+}
+
+/// What a share is worth when its dividend grows for ever at the same rate, after Gordon. `next_dividend` is the one
+/// that comes a year from now.
+pub fn dividend_value(next_dividend: decimal.Decimal, cost_percent: decimal.Decimal, growth_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    if !next_dividend.is_positive() { fail Trouble.Input("the next dividend must be above 0") }
+    check_dividend_rates(cost_percent, growth_percent)?
+    let w: Worked = start("Worth of a share with a next dividend of ${plain(next_dividend)} that grows by ${plain(growth_percent)}% a year")
+    let less: decimal.Decimal = sub(cost_percent, growth_percent)?
+    put(mut w, "cost less growth", "${plain(cost_percent)} - ${in_brackets(plain(growth_percent))}", less, "${worth_digits(less)}%")
+    let value: decimal.Decimal = div(mul(next_dividend, decimal.Decimal.ONE_HUNDRED)?, less)?
+    let rounded: decimal.Decimal = settle(value, round)?
+    let exact: decimal.Decimal = tidy(value)
+    put(mut w, "value", "${plain(next_dividend)} / (${worth_digits(less)} / 100)", exact, never_0(exact, std.num.max(6, telling_places(exact, rounded, round))))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+/// What a share is worth from the dividends of the coming years, and a steady growth after the last one.
+pub fn dividend_stages(dividends: [decimal.Decimal], cost_percent: decimal.Decimal, growth_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    let n: u64 = dividends.len()
+    if n == 0 || n > MOST_FLOWS { fail Trouble.Input("there must be from 1 to $MOST_FLOWS dividends") }
+    for x in dividends { if x.is_negative() { fail Trouble.Input("a dividend must not be below 0") } }
+    if !dividends[n - 1].is_positive() { fail Trouble.Input("the last dividend must be above 0 to grow without end") }
+    check_dividend_rates(cost_percent, growth_percent)?
+    let f: Forecast = forecast(dividends, cost_percent, .YearEnd)?
+    let w: Worked = start("Worth of a share from ${count_of(n, "year")} of dividends, then ${plain(growth_percent)}% growth without end, at ${plain(cost_percent)}% a year")
+    put_years(mut w, dividends, f)
+    let at_end: decimal.Decimal = kept_growing(dividends[n - 1], cost_percent, growth_percent)?
+    put(mut w, "value at the end", growing_formula(dividends[n - 1], cost_percent, in_brackets(plain(growth_percent))), at_end, worth_digits(at_end))
+    remark(mut w, "what all later dividends are worth at that time")
+    let today: decimal.Decimal = discounted(at_end, f.part, n.to_u32())?
+    put(mut w, "ending today", "${worth_digits(at_end)} / ${grown_text(f, n.to_u32())}", today, worth_digits(today))
+    let value: decimal.Decimal = add(f.first, today)?
+    let rounded: decimal.Decimal = settle(value, round)?
+    let exact: decimal.Decimal = tidy(value)
+    let sum: str = ""
+    for year in f.years { sum.push("${worth_digits(year)} + ") }
+    sum.push(worth_digits(today))
+    put(mut w, "value", sum, exact, never_0(exact, std.num.max(6, telling_places(exact, rounded, round))))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+/// The yearly return that a buyer can expect at this price: the dividend yield plus the growth of the dividend.
+pub fn return_in_price(price: decimal.Decimal, next_dividend: decimal.Decimal, growth_percent: decimal.Decimal) -> Worked fails { Trouble } {
+    if !price.is_positive() { fail Trouble.Input("a price must be above 0") }
+    if next_dividend.is_negative() { fail Trouble.Input("a dividend must not be below 0") }
+    let w: Worked = start("Return in a price of ${plain(price)}, with a next dividend of ${plain(next_dividend)} that grows by ${plain(growth_percent)}% a year")
+    let paid: decimal.Decimal = mul(next_dividend, decimal.Decimal.ONE_HUNDRED)?
+    let part: decimal.Decimal = div(paid, price)?
+    put(mut w, "dividend yield", "${plain(next_dividend)} / ${plain(price)} x 100", part, "${worth_digits(part)}%")
+    let exact: decimal.Decimal = cut(div(add(paid, mul(growth_percent, price)?)?, price)?, 15).normalize()
+    put(mut w, "return in the price", "${worth_digits(part)} + ${in_brackets(plain(growth_percent))}", exact, "${never_0(exact, 6)}%")
+    w
+}
+
+// Sensitivity -------------------------------------------------------------------------------------------------------
+
+/// The worth of one share for several discount rates and several endings.
+pub struct Sensitivity {
+    pub title: str
+    pub rates: Vec<decimal.Decimal>
+    /// Growth percentages, or times of a sale.
+    pub endings: Vec<decimal.Decimal>
+    /// `cells[i][j]` belongs to `rates[i]` and `endings[j]`. It is `.None` where the growth is not below the rate.
+    pub cells: Vec<Vec<Option<decimal.Decimal>>>
+    /// Are the endings growth percentages?
+    priv growth: bool
+}
+
+/// The most rates and the most endings.
+priv const MOST_CHOICES: u64 = 15
+
+/// How one share's worth moves with the discount rate and with the ending. `endings` take the place of the percentage of
+/// a `.Growth`, or of the `times` of a `.Multiple`. Each cell is what `dcf` gives, rounded.
+pub fn sensitivity(flows: [decimal.Decimal], rates: [decimal.Decimal], ending: Ending, endings: [decimal.Decimal], timing: Timing, claims: Claims, round: Rounded) -> Sensitivity fails { Trouble } {
+    if ending is .Nothing { fail Trouble.Input("with nothing after the last year there is no ending to change") }
+    if rates.len() == 0 || rates.len() > MOST_CHOICES || endings.len() == 0 || endings.len() > MOST_CHOICES { fail Trouble.Input("a table needs from 1 to $MOST_CHOICES rates and from 1 to $MOST_CHOICES endings") }
+    let growth: bool = ending is .Growth(_)
+    let cells: Vec<Vec<Option<decimal.Decimal>>> = []
+    for percent in rates {
+        let f: Forecast = forecast(flows, percent, timing)?
+        let row: Vec<Option<decimal.Decimal>> = []
+        for x in endings {
+            let one: Ending = match ending {
+                .Growth(_) => .Growth(x),
+                .Multiple { of, .. } => .Multiple { times: x, of },
+                .Nothing => .Nothing,
+            }
+            let found: Option<Appraisal> = appraise(f, flows[flows.len() - 1], one, claims, round)?
+            if found is .Some(a) { row.push(.Some(a.rounded)) } else { row.push(.None) }
+        }
+        cells.push(row)
+    }
+    let title: str = "Worth of one share: discount rates down, ${if growth { "growth after the last year" } else { "times of the sale" }} across"
+    Sensitivity { title, rates: owned(rates), endings: owned(endings), cells, growth }
+}
+
+/// The table as text.
+pub fn Sensitivity.text(s: Sensitivity, style: Style) -> str {
+    let lines: Vec<Vec<str>> = []
+    let heads: Vec<str> = ["rate"]
+    let unit: str = if s.growth { "%" } else { "" }
+    for x in s.endings { heads.push("${group_text(plain(x), style)}$unit") }
+    lines.push(heads)
+    let gaps: bool = false
+    for i in 0..s.rates.len() {
+        let line: Vec<str> = ["${group_text(plain(s.rates[i]), style)}%"]
+        for j in 0..s.endings.len() {
+            if s.cells[i][j] is .Some(x) {
+                line.push(group_text(x.to_str(), style))
+            } else {
+                line.push("-")
+                gaps = true
+            }
+        }
+        lines.push(line)
+    }
+    let widths: Vec<u64> = Vec.filled(s.endings.len() + 1, 0u64)
+    for line in lines { for c in 0..line.len() { widths[c] = std.num.max(widths[c], line[c].len()) } }
+    let out: str = "${s.title}\n\n"
+    for line in lines { push_line(mut out, line, widths) }
+    if gaps { out.push("\n  - means that the growth is not below the discount rate, so there is no number\n") }
+    out
+}
+
+/// The table as JSON. Numbers are strings, and a cell without a value is `null`.
+pub fn Sensitivity.json(s: Sensitivity) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, s.title)
+    out.push_str(",\"rates\":")
+    push_numbers(mut out, s.rates)
+    out.push_str(",\"endings\":")
+    push_numbers(mut out, s.endings)
+    out.push_str(",\"cells\":[")
+    for i in 0..s.cells.len() {
+        out.push_str(if i > 0 { ",[" } else { "[" })
+        for j in 0..s.cells[i].len() {
+            if j > 0 { out.push_str(",") }
+            if s.cells[i][j] is .Some(x) { quote(mut out, x.to_str()) } else { out.push_str("null") }
+        }
+        out.push_str("]")
+    }
+    out.push_str("]}")
+    finished(out)
+}
+
+priv fn push_numbers(mut out: std.bytes.Bytes, xs: [decimal.Decimal]) {
+    out.push_str("[")
+    for i in 0..xs.len() {
+        if i > 0 { out.push_str(",") }
+        quote(mut out, xs[i].to_str())
+    }
+    out.push_str("]")
+}

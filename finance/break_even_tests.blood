@@ -1,0 +1,33 @@
+namespace finance
+
+test "break-even by hand" {
+    // 50000 / (25 - 10) = 3333.33, so 3334 units, which bring in 83350.
+    let b: BreakEven = break_even(int(50000), int(25), int(10), int(0))?
+    assert is_about(b.units, "3333.333333")? && b.whole_units.to_str() == "3334" && b.sales.to_str() == "83350"
+    assert b.worked.value.to_str() == "3334" && b.text(.Plain).contains("50000 / 15 = 3333.333333333333")
+    // With a profit of 10000 on top: 60000 / 15 = 4000, and nothing to round up.
+    let more: BreakEven = break_even(int(50000), int(25), int(10), int(10000))?
+    assert more.whole_units.to_str() == "4000" && more.text(.Plain).contains("(50000 + 10000) / 15")
+    assert why_not(try break_even(int(-1), int(2), int(1), int(0))).contains("fixed")
+    assert why_not(try break_even(int(1), int(0), int(0), int(0))).contains("price")
+    assert why_not(try break_even(int(1), int(2), int(-1), int(0))).contains("costs of a unit")
+    assert why_not(try break_even(int(1), int(2), int(2), int(0))).contains("loses money")
+    let _ = std.json.format_pretty(b.json())?
+}
+
+test "safety margin and operating leverage by hand" {
+    // (100000 - 83350) / 100000 = 16.65%.
+    let margin: Worked = safety_margin(int(100000), int(83350))?
+    assert margin.value.to_str() == "16.65"
+    assert safety_margin(int(100), int(150))?.text(.Plain).contains("there is a loss")
+    // 5000 x 15 = 75000, less 50000 is 25000, and 75000 / 25000 = 3.
+    let lever: Worked = operating_leverage(int(5000), int(25), int(10), int(50000))?
+    assert lever.value.to_str() == "3" && lever.text(.Plain).contains("75000 / 25000    = 3")
+    assert why_not(try safety_margin(int(0), int(1))).contains("sales")
+    assert why_not(try safety_margin(int(1), int(-1))).contains("below 0")
+    assert why_not(try operating_leverage(int(0), int(2), int(1), int(0))).contains("units")
+    assert why_not(try operating_leverage(int(1), int(1), int(1), int(0))).contains("loses money")
+    assert why_not(try operating_leverage(int(1), int(2), int(1), int(-1))).contains("fixed")
+    assert why_not(try operating_leverage(int(1), int(2), int(1), int(1))).contains("no operating profit")
+    for w in [margin, lever] { let _ = std.json.format_pretty(w.json())? }
+}

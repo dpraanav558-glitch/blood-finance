@@ -1,4 +1,17 @@
 namespace example
 
 priv fn worth(mut out: str) fails { finance.Trouble } {
+    let money: finance.Worked = finance.cost_of_capital(n("600")?, n("14.2")?, n("400")?, n("9")?, n("25")?)?
+    out.push(money.text(.Indian))
+    out.push("\n")
+
+    let flows: Vec<decimal.Decimal> = list("100 112 125 138 150")?
+    let claims: finance.Claims = finance.Claims { debt: n("300")?, cash: n("80")?, others: n("0")?, shares: n("50")? }
+    let company: finance.Worth = finance.dcf(flows, money.value, .Growth(n("4")?), .YearEnd, claims, finance.paise())?
+    out.push(company.text(.Indian))
+    out.push("\n")
+    out.push(finance.sensitivity(flows, list("10 11 12 13")?, .Growth(n("4")?), list("3 4 5")?, .YearEnd, claims, finance.paise())?.text(.Indian))
+    out.push("\n")
+    out.push(finance.break_even(n("5,00,000")?, n("250")?, n("160")?, n("0")?)?.text(.Indian))
+    out.push("\n")
 }
