@@ -1,7 +1,7 @@
 namespace finance
 
 /// `Rent 500; Power 300` as amounts with names.
-priv fn amounts_of(text: str) -> Vec<NamedAmount> fails { Trouble } {
+priv fn sheet_amounts(text: str) -> Vec<NamedAmount> fails { Trouble } {
     let out: Vec<NamedAmount> = []
     for one in text.split("; ") {
         let two: Vec<str> = one.split(" ")
@@ -65,7 +65,7 @@ test "from the cost books to the financial books and back" {
 }
 
 test "the profit of a contract that is not finished" {
-    let costs: Vec<NamedAmount> = amounts_of("Material 400000; Wages 300000; Plant 200000; Overheads 50000")?
+    let costs: Vec<NamedAmount> = sheet_amounts("Material 400000; Wages 300000; Plant 200000; Overheads 50000")?
     let work: ContractWork = ContractWork { price: int(2000000), left: int(170000), certified: int(1000000), uncertified: int(20000), cash: int(800000), to_complete: .None }
     let s: Statement = contract_cost_account(costs, work, .Fractions, paise())?
     assert is_value(s, "128000")? && has_step(s, "profit so far", "240000")? && has_step(s, "kept back", "112000")? && has_step(s, "still to get", "108000")?

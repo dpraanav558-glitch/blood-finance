@@ -64,7 +64,7 @@ priv fn a_level(name: str, group: str, sales: i64, variable: i64, fixed: i64) ->
 
 test "contribution in several steps" {
     let products: Vec<LevelProduct> = [a_level("Milk", "Dairy", 500000, 300000, 50000), a_level("Cheese", "Dairy", 400000, 220000, 70000), a_level("Juice", "Drinks", 300000, 210000, 60000)]
-    let s: Statement = margin_levels(products, amounts_of("Dairy 90000; Drinks 40000")?, int(100000))?
+    let s: Statement = margin_levels(products, sheet_amounts("Dairy 90000; Drinks 40000")?, int(100000))?
     assert is_value(s, "60000")? && has_step(s, "contribution 1", "470000")? && has_step(s, "contribution 2", "290000")? && has_cell(s, "Groups", "Drinks", "contribution 3", "-10000")?
-    assert why_not(try margin_levels(products, amounts_of("Toys 5")?, int(0))).contains("no product belongs")
+    assert why_not(try margin_levels(products, sheet_amounts("Toys 5")?, int(0))).contains("no product belongs")
 }

@@ -8,7 +8,7 @@ test "overheads shared out over departments" {
 }
 
 test "four ways for departments that serve each other" {
-    let made: Vec<NamedAmount> = amounts_of("Machines 60000; Assembly 40000")?
+    let made: Vec<NamedAmount> = sheet_amounts("Machines 60000; Assembly 40000")?
     let serve: Vec<WeightedCost> = weighted_of("Power 20000 50 30 0 20; Repairs 10000 40 50 10 0")?
     let e: Statement = service_departments(made, serve, .Equations, 2)?
     assert is_value(e, "130000")? && has_cell(e, "Result", "Machines", "total", "76428.57")? && has_cell(e, "Result", "Assembly", "total", "53571.43")? && has_cell(e, "Distribution", "Power", "Power", "-21428.57")?
@@ -27,7 +27,7 @@ test "four ways for departments that serve each other" {
 test "a rate, and what was charged too little" {
     let w: Worked = overhead_rate(int(450000), int(30000), false, .Some(int(12)), paise())?
     assert same(w.value, int(15)) && w.find("charged") is .Some(_) && same(overhead_rate(int(60), int(40), true, .None, paise())?.value, int(150))
-    let s: Statement = overhead_difference(int(500000), int(25000), int(530000), int(26000), amounts_of("Sold 18000; Finished 5000; Half 3000")?, 2)?
+    let s: Statement = overhead_difference(int(500000), int(25000), int(530000), int(26000), sheet_amounts("Sold 18000; Finished 5000; Half 3000")?, 2)?
     assert is_value(s, "-10000")? && has_step(s, "because of the costs", "-30000")? && has_step(s, "because of the work", "20000")?
     assert has_cell(s, "Parts", "Sold", "correction", "6923.08")? && has_cell(s, "Parts", "Half", "correction", "1153.84")? && has_cell(s, "Parts", "total", "correction", "10000")?
     assert why_not(try overhead_rate(int(5), int(0), false, .None, paise())).contains("above 0")

@@ -1,7 +1,7 @@
 /// Shares in the books: issues, buybacks, bonus, rights, shares and debentures paid back, underwriting, and shares for work.
 namespace tool
 
-priv fn face_in() -> Input { num("face", "the face value of one share, above 0") }
+priv fn share_face_in() -> Input { num("face", "the face value of one share, above 0") }
 
 fn equity_funs() -> Vec<Fun> {
     [
@@ -20,7 +20,7 @@ fn equity_funs() -> Vec<Fun> {
             } }),
         fun("share_issue", "What goes into share capital and what into the premium when shares are issued, also when they are paid in steps?",
             "the cash that came in, less the costs of the issue. Without steps the whole price is paid at once. With steps each one asks for an amount per share; the part named premium goes into the share premium, and the rest into the share capital. Shares that did not pay a step leave arrears. The costs are taken off the share premium (IAS 32). The working has capital, premium, arrears and equity; the table has each step. Nothing is rounded",
-            [count_in("shares", "how many shares are issued, above 0"), face_in(), num("price", "the issue price of one share, at least the face value"), rows_in("steps", "how the price is paid; 20 at most. All steps together must not be more than the price, and the capital in them not more than the face value", [text_in("name", "the step, such as Application, Allotment or First call"), num("amount", "what is asked for one share, above 0"), num("premium", "how much of it is premium; left out, it is 0").opt(), count_in("unpaid", "how many shares did not pay this step; left out, it is 0").opt()]).opt(), num("costs", "the costs of the issue, not below 0").or("0")],
+            [count_in("shares", "how many shares are issued, above 0"), share_face_in(), num("price", "the issue price of one share, at least the face value"), rows_in("steps", "how the price is paid; 20 at most. All steps together must not be more than the price, and the capital in them not more than the face value", [text_in("name", "the step, such as Application, Allotment or First call"), num("amount", "what is asked for one share, above 0"), num("premium", "how much of it is premium; left out, it is 0").opt(), count_in("unpaid", "how many shares did not pay this step; left out, it is 0").opt()]).opt(), num("costs", "the costs of the issue, not below 0").or("0")],
             "shares=10000|face=10|price=15|steps=Application=5;Allotment=7=5;Call=3==200", "149400",
             { a => try {
                 let steps: Vec<finance.CallStep> = []
@@ -29,7 +29,7 @@ fn equity_funs() -> Vec<Fun> {
             } }),
         fun("share_buyback_books", "What changes in equity when a company buys back its own shares?",
             "the cash that goes out, and by which equity falls: shares x price + costs. way=kept: all of it stands as one amount taken off equity (IAS 32), and no account changes. way=cancelled: the capital falls by shares x face; what was paid above it, with the costs, is taken from the share premium as far as it lasts, and then from the other reserves. When price and costs together are less than the face value, nothing is taken from them: the difference is a capital reserve of its own, and the line from other reserves is below 0. With reserve=yes the law asks for a redemption reserve: an amount like the capital that fell moves into it from the other reserves. Nothing is rounded; it is refused when the reserves are not enough",
-            [count_in("shares", "how many shares are bought back, above 0"), num("price", "what is paid for one share, above 0"), face_in(), pick("way", "what happens to the shares", "cancelled: they are gone|kept: the company keeps them as treasury shares"), num("costs", "the costs and taxes of the buyback").or("0"), num("premium", "the share premium the company has").or("0"), num("reserves", "the other reserves that may be used for it").or("0"), yes_in("reserve", "for way=cancelled: does the law ask for a redemption reserve?").or("no")],
+            [count_in("shares", "how many shares are bought back, above 0"), num("price", "what is paid for one share, above 0"), share_face_in(), pick("way", "what happens to the shares", "cancelled: they are gone|kept: the company keeps them as treasury shares"), num("costs", "the costs and taxes of the buyback").or("0"), num("premium", "the share premium the company has").or("0"), num("reserves", "the other reserves that may be used for it").or("0"), yes_in("reserve", "for way=cancelled: does the law ask for a redemption reserve?").or("no")],
             "shares=1000|price=150|face=10|way=cancelled|premium=100000|reserves=500000|reserve=yes", "150000",
             { a => try {
                 let reserve: bool = a.yes("reserve")?
@@ -41,7 +41,7 @@ fn equity_funs() -> Vec<Fun> {
             } }),
         fun("bonus_issue", "How many shares are given out in a bonus issue, and which reserves become capital?",
             "the amount that moves from reserves into share capital: new shares x face. New shares: shares x new / held, cut to whole shares. The reserves are used in the order of the list. With market the working also has the price after the issue, market x shares / all shares after it, rounded. Equity as a whole stays the same. It is refused when the reserves are not enough",
-            [count_in("shares", "how many shares there are, above 0"), count_in("new", "how many new shares are given for the held ones, above 0"), count_in("held", "for how many held shares, above 0"), face_in(), rows_in("reserves", "the reserves that may be used, in the order in which they are used; 20 at most", [text_in("name", "the reserve"), num("amount", "how much is in it, not below 0")]), num("market", "the market price of a share before it").opt(), money_round()],
+            [count_in("shares", "how many shares there are, above 0"), count_in("new", "how many new shares are given for the held ones, above 0"), count_in("held", "for how many held shares, above 0"), share_face_in(), rows_in("reserves", "the reserves that may be used, in the order in which they are used; 20 at most", [text_in("name", "the reserve"), num("amount", "how much is in it, not below 0")]), num("market", "the market price of a share before it").opt(), money_round()],
             "shares=100000|new=1|held=4|face=10|reserves=Redemption reserve=100000;Share premium=80000;Free reserves=900000|market=250", "250000",
             { a => try { stated(finance.bonus_issue(a.count("shares")?, a.count("new")?, a.count("held")?, a.num("face")?, a.named_sums("reserves")?, a.maybe_num("market")?, a.round("round")?)?, a) } }),
         fun("rights_issue", "What is a share worth after a rights issue, and what is a right worth?",
@@ -75,7 +75,7 @@ fn equity_funs() -> Vec<Fun> {
             } }),
         fun("sweat_equity", "What do shares cost that are given for work or know-how instead of money (IFRS 2)?",
             "the whole cost: shares that are expected to stay x (value - price), rounded. Those are shares x (100 - leave_percent) / 100, not rounded. The cost is spread over the years in equal parts: all cost until a year = whole cost x year / years, rounded, and the year's cost is the difference. For know-how the same amount is an asset and not a cost. The working has the cash, and when the shares are issued the share capital (x face) and the premium (x (value - face)). A face value above value is worked out too: the premium is then below 0, and a note says that this is strange. The value of one share is that of the day on which they are promised, and it is not changed later",
-            [count_in("shares", "how many shares are given, above 0"), num("value", "what one share is worth on the day they are promised, above 0"), face_in(), num("price", "what the person pays for one share, from 0 to value").or("0"), count_in("years", "for how many years the person must stay; 0 when the work is done already; 50 at most").or("0"), pct("leave_percent", "how many of the shares are expected to be lost because people leave, in percent, from 0 to below 100").or("0"), money_round()],
+            [count_in("shares", "how many shares are given, above 0"), num("value", "what one share is worth on the day they are promised, above 0"), share_face_in(), num("price", "what the person pays for one share, from 0 to value").or("0"), count_in("years", "for how many years the person must stay; 0 when the work is done already; 50 at most").or("0"), pct("leave_percent", "how many of the shares are expected to be lost because people leave, in percent, from 0 to below 100").or("0"), money_round()],
             "shares=10000|value=120|face=10|price=20|years=4|leave_percent=10", "900000.00",
             { a => try { stated(finance.sweat_equity(a.count("shares")?, a.num("value")?, a.num("face")?, a.num("price")?, a.count("years")?, a.pct("leave_percent")?, a.round("round")?)?, a) } }),
     ]

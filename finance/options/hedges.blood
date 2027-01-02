@@ -58,7 +58,7 @@ pub fn forward_price(spot: decimal.Decimal, percent: decimal.Decimal, years: dec
     w
 }
 
-priv fn hedge_check(above: [decimal.Decimal], not_below: [decimal.Decimal]) fails { Trouble } {
+priv fn option_hedge_check(above: [decimal.Decimal], not_below: [decimal.Decimal]) fails { Trouble } {
     for x in above { if !x.is_positive() || x.gt(stat_largest()) { fail Trouble.Input("what the share cost, every strike and the number of shares must be above 0, and 1000000000000 at most") } }
     for x in not_below { if x.is_negative() || x.gt(stat_largest()) { fail Trouble.Input("what an option cost and the price on the last day must be 0 or more, and 1000000000000 at most") } }
 }
@@ -73,7 +73,7 @@ priv fn hedge_put(mut w: Worked, name: str, high: decimal.Decimal, low: decimal.
 
 /// What is won or lost with a share that is protected by a put?
 pub fn protective_put(spot: decimal.Decimal, strike: decimal.Decimal, paid: decimal.Decimal, later: decimal.Decimal, shares: decimal.Decimal) -> Worked fails { Trouble } {
-    hedge_check([spot, strike, shares], [paid, later])?
+    option_hedge_check([spot, strike, shares], [paid, later])?
     let w: Worked = start("A share bought at ${plain(spot)} with a put at ${plain(strike)}, when it ends at ${plain(later)}")
     let moved: decimal.Decimal = sub(later, spot)?.normalize()
     put(mut w, "share", "${plain(later)} - ${plain(spot)}", moved, plain(moved))
@@ -97,7 +97,7 @@ pub fn protective_put(spot: decimal.Decimal, strike: decimal.Decimal, paid: deci
 /// What is won or lost with a share, a bought put and a sold call? The call pays for the put, and takes the gain above its
 /// strike.
 pub fn collar(spot: decimal.Decimal, put_strike: decimal.Decimal, put_paid: decimal.Decimal, call_strike: decimal.Decimal, call_got: decimal.Decimal, later: decimal.Decimal, shares: decimal.Decimal) -> Worked fails { Trouble } {
-    hedge_check([spot, put_strike, call_strike, shares], [put_paid, call_got, later])?
+    option_hedge_check([spot, put_strike, call_strike, shares], [put_paid, call_got, later])?
     if call_strike.lt(put_strike) { fail Trouble.Input("the strike of the call must not be below that of the put") }
     let w: Worked = start("A share bought at ${plain(spot)} with a put at ${plain(put_strike)} and a sold call at ${plain(call_strike)}, when it ends at ${plain(later)}")
     let moved: decimal.Decimal = sub(later, spot)?.normalize()
