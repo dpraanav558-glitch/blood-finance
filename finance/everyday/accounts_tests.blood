@@ -1,0 +1,51 @@
+namespace finance
+
+test "a fund for a large payment" {
+    // 2100 in two years at 10%: 1000 a year.
+    let s: Statement = sinking_fund(int(2100), int(0), int(10), 2, .Divided, .Year, .End, paise())?
+    assert is_value(s, "1000")? && has_cell(s, "Fund", "2", "interest", "100")? && has_cell(s, "Fund", "2", "fund", "2100")?
+    let early: Statement = sinking_fund(int(1000000), int(50000), int(7), 60, .Root, .Month, .Beginning, whole_up())?
+    assert has_cell(early, "Fund", "60", "fund", "1000000")?
+    assert why_not(try sinking_fund(int(1000), int(1000), int(10), 2, .Divided, .Year, .End, paise())).contains("more than the goal")
+}
+
+test "interest on a savings account" {
+    let moves: Vec<Dated> = [Dated { on: late_on("2026-01-11"), amount: int(1000) }, Dated { on: late_on("2026-02-10"), amount: int(-500) }]
+    // 3650 at 10% is 1 a day. January: 10 days of 3650 and 21 of 4650; February: 9 of 4650 and 19 of 4150.
+    let daily: Statement = savings_interest(int(3650), moves, int(10), late_on("2026-01-01"), late_on("2026-02-28"), .Daily(.Days365), .End, paise())?
+    assert is_value(daily, "69.82")? && daily.tables[0].rows.len() == 3 && has_step(daily, "balance at the end", "4219.82")?
+    // The lowest balances from the 10th on are 3650 and 4150 (3650 on the 10th of January).
+    let low: Statement = savings_interest(int(3650), moves, int(12), late_on("2026-01-01"), late_on("2026-02-28"), .Lowest(10), .End, paise())?
+    assert is_value(low, "78")?
+    assert is_value(savings_interest(int(3650), moves, int(12), late_on("2026-01-01"), late_on("2026-02-28"), .Lowest(11), .End, paise())?, "88")?
+    // 1200 at 12% a month with interest every month: 12, and then 12.12.
+    assert is_value(savings_interest(int(1200), [], int(12), late_on("2026-01-01"), late_on("2026-02-28"), .Average, .Month, paise())?, "24.12")?
+    assert why_not(try savings_interest(int(100), moves, int(12), late_on("2026-02-01"), late_on("2026-02-28"), .Average, .End, paise())).contains("does not lie between")
+    assert why_not(try savings_interest(int(100), [Dated { on: late_on("2026-02-10"), amount: int(-500) }], int(12), late_on("2026-02-01"), late_on("2026-02-28"), .Average, .End, paise())).contains("below 0")
+    assert why_not(try savings_interest(int(100), [], int(12), late_on("2026-02-02"), late_on("2026-02-28"), .Average, .End, paise())).contains("whole months")
+}
+
+test "a leap year in an account" {
+    // 3660 a year: 1 / 365 of it on the last day of 2027, and 1 / 366 on the first day of 2028.
+    let s: Statement = savings_interest(int(36600), [], int(10), late_on("2027-12-31"), late_on("2028-01-01"), .Daily(.Actual), .End, paise())?
+    assert is_value(s, "20.03")?
+}
+
+test "rates by steps" {
+    let steps: Vec<BalanceStep> = [BalanceStep { up_to: .Some(int(1000)), percent: int(3) }, BalanceStep { up_to: .None, percent: int(6) }]
+    assert is_value(tiered_interest(int(3000), steps, false, 365, 365, paise())?, "150")? && is_value(tiered_interest(int(3000), steps, true, 365, 365, paise())?, "180")?
+    // Exactly at the limit it is still the first step.
+    assert is_value(tiered_interest(int(1000), steps, true, 365, 365, paise())?, "30")?
+    assert tiered_interest(int(0), steps, false, 365, 365, paise())?.worked.value.is_zero()
+    assert why_not(try tiered_interest(int(3000), [BalanceStep { up_to: .Some(int(1000)), percent: int(3) }], false, 365, 365, paise())).contains("above the last step")
+}
+
+priv fn account_member(name: str, shares: i64, months: i64, purchases: i64) -> CoopMember { CoopMember { name: name.clone(), shares: int(shares), months: int(months), purchases: int(purchases) } }
+
+test "what a co-operative pays" {
+    let members: Vec<CoopMember> = [account_member("A", 1000, 12, 100), account_member("B", 1000, 6, 100), account_member("C", 0, 12, 100)]
+    let s: Statement = cooperative_dividend(members, int(10), .Pool(int(100)), .Some(int(250)), paise())?
+    assert is_value(s, "250")? && has_cell(s, "Members", "A", "refund", "33.34")? && has_cell(s, "Members", "B", "dividend", "50")? && has_step(s, "left of the surplus", "0")?
+    assert is_value(cooperative_dividend(members, int(10), .Part(int(2)), .None, paise())?, "156")?
+    assert why_not(try cooperative_dividend(members, int(10), .Pool(int(101)), .Some(int(250)), paise())).contains("surplus is only 250")
+}

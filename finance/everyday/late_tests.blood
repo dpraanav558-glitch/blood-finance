@@ -1,0 +1,33 @@
+namespace finance
+
+/// A day for a test. One that cannot be read is the first day of 1970, and no test wants that.
+priv fn late_on(text: str) -> std.time.Date { day(text) catch { std.Malformed { .. } => std.time.civil_from_days(0) } }
+
+priv fn late_item(name: str, charges: i64, interest: i64, principal: i64, due: str) -> LateItem { LateItem { name: name.clone(), charges: int(charges), interest: int(interest), principal: int(principal), due: if due == "" { .None } else { .Some(late_on(due)) } } }
+priv fn late_bill(name: str, due: str, amount: i64) -> DueBill { DueBill { name: name.clone(), due: late_on(due), amount: int(amount) } }
+
+test "what a payment pays first" {
+    let items: Vec<LateItem> = [late_item("New", 10, 20, 100, "2026-06-01"), late_item("Old", 5, 30, 50, "2026-05-01")]
+    let s: Statement = payment_order(int(100), items, [0u64, 1, 2], true, paise())?
+    // The old one takes 85, and 15 are left for the new one.
+    assert is_value(s, "115")? && has_cell(s, "Items", "Old", "still owed", "0")? && has_cell(s, "Items", "New", "charges", "10")? && has_cell(s, "Items", "New", "interest", "5")?
+    let parts: Statement = payment_order(int(100), items, [2u64, 1, 0], false, paise())?
+    assert has_cell(parts, "Items", "Old", "principal", "50")? && has_cell(parts, "Items", "New", "principal", "50")? && has_step(parts, "paid for interest", "0")?
+    assert has_step(payment_order(int(300), items, [0u64, 1, 2], true, paise())?, "left over", "85")?
+}
+
+test "how late bills are" {
+    let bills: Vec<DueBill> = [late_bill("A", "2026-07-01", 100), late_bill("B", "2026-06-01", 300), late_bill("C", "2026-05-31", 100), late_bill("D", "2026-07-02", 50)]
+    let s: Statement = days_late(bills, late_on("2026-07-01"), [int(30), int(60)])?
+    // On the day itself a bill is not late; 30 days belong to the first group and 31 to the second one.
+    assert is_value(s, "400")? && has_cell(s, "Groups", "1 to 30", "amount", "300")? && has_cell(s, "Groups", "31 to 60", "bills", "1")? && has_cell(s, "Groups", "not late", "bills", "2")? && has_step(s, "average days late", "30.25")?
+    assert why_not(try days_late(bills, late_on("2026-07-01"), [int(30), int(30)])).contains("higher than the one before")
+}
+
+test "interest and fees for late bills" {
+    let steps: Vec<ReminderStep> = [ReminderStep { days: 10, fee: int(5), percent: .None }, ReminderStep { days: 73, fee: int(20), percent: .Some(int(20)) }]
+    // 73 days are a fifth of a year: 1000 x 10% / 5 are 20, and then the same time at 20%.
+    let s: Statement = dunning([late_bill("A", "2026-01-01", 1000), late_bill("B", "2026-06-01", 500)], late_on("2026-05-27"), int(10), steps, .Actual365, paise())?
+    assert has_cell(s, "Bills", "A", "interest", "60")? && has_cell(s, "Bills", "A", "fees", "25")? && has_cell(s, "Bills", "B", "to pay", "500")? && is_value(s, "1585")?
+    assert has_cell(dunning([late_bill("A", "2026-01-01", 1000)], late_on("2026-01-11"), int(0), steps, .Actual365, paise())?, "Bills", "A", "step", "1")?
+}

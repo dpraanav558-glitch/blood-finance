@@ -18,6 +18,7 @@ pub enum BalanceBy {
 pub enum InterestAdded { End, Month, Quarter, HalfYear, Year }
 
 /// A rate for balances up to a limit, or without one.
+@derive(Copy)
 pub struct BalanceStep {
     pub up_to: Option<decimal.Decimal>
     pub percent: decimal.Decimal
@@ -96,6 +97,7 @@ pub fn sinking_fund(goal: decimal.Decimal, start_amount: decimal.Decimal, percen
 }
 
 /// Days with the same balance, which earn interest together.
+@derive(Copy)
 priv struct AccountTime {
     from: i64
     days: i64
@@ -230,8 +232,7 @@ pub fn tiered_interest(balance: decimal.Decimal, steps: [BalanceStep], whole: bo
     let low: decimal.Decimal = zero
     let sum: decimal.Decimal = zero
     let terms: Vec<str> = []
-    let found: bool = false
-    for s in steps {
+    let found: bool = for s in steps {
         let top: decimal.Decimal = s.up_to ?? balance
         let inside: bool = s.up_to is .None || !balance.gt(top)
         let part: decimal.Decimal = if whole { if inside { balance } else { zero } } else { sub(if inside { balance } else { top }, low)? }
@@ -241,12 +242,9 @@ pub fn tiered_interest(balance: decimal.Decimal, steps: [BalanceStep], whole: bo
             terms.push("${plain(part)} x ${plain(s.percent)}")
             t.rows.push([number_cell(low.normalize()), match s.up_to { .Some(x) => number_cell(x.normalize()), .None => .Empty }, number_cell(part.normalize()), number_cell(s.percent.normalize()), number_cell(kept(div(mul(product, int(days.to_i64()))?, int(100 * year_days.to_i64()))?))])
         }
-        if inside {
-            found = true
-            break
-        }
+        if inside { break true }
         low = top
-    }
+    } else { false }
     if !found { fail Trouble.Input("the balance of ${plain(balance)} lies above the last step, which ends at ${plain(before)}; leave the limit of the last step empty") }
     let exact: decimal.Decimal = div(mul(sum, int(days.to_i64()))?, int(100 * year_days.to_i64()))?
     t.rows.push([words_cell("total"), .Empty, number_cell(balance.normalize()), .Empty, number_cell(kept(exact))])

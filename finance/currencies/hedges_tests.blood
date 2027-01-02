@@ -1,0 +1,44 @@
+namespace finance
+
+priv fn fx_item(name: str, currency: str, amount: i64, on: str) -> ForeignItem { ForeignItem { name: name.clone(), currency: currency.clone(), amount: int(amount), on: if on == "" { .None } else { .Some(late_on(on)) } } }
+
+test "money at risk" {
+    let rates: Vec<CurrencyRate> = [CurrencyRate { currency: "USD", rate: int(80) }, CurrencyRate { currency: "EUR", rate: int(90) }]
+    let s: Statement = currency_exposure([fx_item("A", "USD", 100, "2027-02-01"), fx_item("B", "USD", -30, "2027-01-01"), fx_item("C", "EUR", -10, ""), fx_item("D", "USD", 5, "2027-02-01")], rates, int(10), "INR", paise())?
+    assert is_value(s, "6900")? && has_step(s, "added with the signs", "5100")? && has_step(s, "lost in the worst case", "690")? && has_cell(s, "Currencies", "USD", "net", "75")?
+    assert s.tables[0].rows.len() == 3 && has_cell(s, "Dates", "USD", "goes out", "30")?
+    assert why_not(try currency_exposure([fx_item("A", "GBP", 100, "")], rates, int(10), "INR", paise())).contains("no rate for it")
+    assert why_not(try currency_exposure([fx_item("A", "USD", 100, "")], rates, int(10), "USD", paise())).contains("needs no rate")
+}
+
+test "four ways to be protected" {
+    let terms: HedgeTerms = HedgeTerms { spot: int(105), forward: int(109), percent_first: int(5), percent_second: int(10), time: fx_time(360, 360, 360, false) }
+    let option: Option<HedgeOption> = .Some(HedgeOption { strike: int(108), premium: int(2) })
+    let s: Statement = currency_hedge(int(100), true, terms, option, [int(100), int(120)], fx_names(), paise())?
+    // 100 / 1.05 x 105 x 1.1 is 11000, and the premium is 220 at the end.
+    assert is_value(s, "11000")? && has_step(s, "forward", "10900")? && has_step(s, "option at worst", "10580")?
+    assert has_cell(s, "Results", "100", "option", "10580")? && has_cell(s, "Results", "120", "option", "11780")? && has_cell(s, "Results", "120", "nothing", "12000")?
+    let pays: Statement = currency_hedge(int(100), false, terms, option, [int(100), int(120)], fx_names(), paise())?
+    assert is_value(pays, "10900")? && has_cell(pays, "Results", "100", "option", "10220")? && has_cell(pays, "Results", "120", "option", "11020")?
+}
+
+test "the best ratio, and contracts" {
+    let w: Worked = hedge_ratio([int(1), int(2), int(3)], [int(2), int(4), int(6)], .Some(int(1000)), .Some(int(100)), whole())?
+    assert is_about(w.value, "0.5")? && is_step(w, "contracts", "5")? && is_step(w, "effectiveness in percent", "100")?
+    assert why_not(try hedge_ratio([int(1), int(2)], [int(2), int(2)], .None, .None, whole())).contains("never change")
+    let f: Worked = currency_futures_hedge(int(1050), true, int(100), int(1), [int(85), int(80), int(81)], fx_names(), whole())?
+    // 11 contracts win 5 x 1100 on 1050 x 81.
+    assert is_about(f.value, "11")? && is_step(f, "in the end", "90550")?
+    assert is_step(currency_futures_hedge(int(1000), false, int(100), int(1), [int(85), int(80), int(81)], fx_names(), whole())?, "rate in the end", "86")?
+}
+
+test "a swap of two currencies" {
+    let swap: CurrencySwap = CurrencySwap { amount_first: int(100), amount_second: int(8000), percent_first: int(5), percent_second: int(10), gets_first: true }
+    let a: RateCurve = new_curve([CurvePoint { years: int(1), percent: int(5) }], .Times(1), .Rates)?
+    let b: RateCurve = new_curve([CurvePoint { years: int(1), percent: int(10) }], .Times(1), .Rates)?
+    // At their own rates both sides are worth their amounts.
+    let s: Statement = currency_swap(swap, int(85), int(3), a, b, .Year, fx_names(), paise())?
+    assert is_value(s, "500")? && has_step(s, "first side", "100")? && has_step(s, "second side", "8000")? && has_cell(s, "Payments", "3", "second", "8800")?
+    swap.gets_first = false
+    assert is_value(currency_swap(swap, int(85), int(3), a, b, .Year, fx_names(), paise())?, "-500")?
+}
