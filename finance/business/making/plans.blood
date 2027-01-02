@@ -2,7 +2,6 @@
 namespace finance
 
 /// Machines or people, and their time.
-@derive(Copy)
 pub struct MakingTime {
     pub machines: decimal.Decimal
     pub hours: decimal.Decimal
@@ -17,7 +16,6 @@ pub struct MakingTime {
 pub enum StaffBy { Chase, Level, NeverShort, Own { people: Vec<decimal.Decimal> } }
 
 /// What a plan for many months begins with, and what things cost in it.
-@derive(Copy)
 pub struct PlanTerms {
     pub people: decimal.Decimal
     pub each: decimal.Decimal
@@ -89,7 +87,8 @@ pub fn capacity(x: MakingTime, need: Option<decimal.Decimal>, made: Option<decim
     put(mut w, "whole pieces", "$pieces, cut off", tidy(can).trunc().normalize(), plain(tidy(can).trunc()))
     if need is .Some(n) {
         stock_check(n, "the need")?
-        put_percent(mut w, "load in percent", "${plain(n)} / $pieces x 100", div(mul(n, hundred)?, can)?)
+        let load: decimal.Decimal = div(mul(n, hundred)?, can)?
+        put_percent(mut w, "load in percent", "${plain(n)} / ${used(can, digits_for(load))} x 100", load)
         if n.gt(tidy(can)) { remark(mut w, "above 100: it cannot be made in this time") }
         // need x minutes x 10000 against 60 x the hours of one machine x both percentages.
         let machines: decimal.Decimal = making_steps(mul(mul(n, x.minutes)?, int(10000))?, mul(mul(each, part)?, sixty)?)?
@@ -97,9 +96,11 @@ pub fn capacity(x: MakingTime, need: Option<decimal.Decimal>, made: Option<decim
     }
     if made is .Some(n) {
         stock_check(n, "what was made")?
-        put_percent(mut w, "used in percent", "${plain(n)} / ${carried(most)} x 100", div(mul(n, hundred)?, most)?)
+        let part_used: decimal.Decimal = div(mul(n, hundred)?, most)?
+        put_percent(mut w, "used in percent", "${plain(n)} / ${used(most, digits_for(part_used))} x 100", part_used)
         remark(mut w, "of what could be made without any break (utilisation)")
-        put_percent(mut w, "reached in percent", "${plain(n)} / $pieces x 100", div(mul(n, hundred)?, can)?)
+        let reached: decimal.Decimal = div(mul(n, hundred)?, can)?
+        put_percent(mut w, "reached in percent", "${plain(n)} / ${used(can, digits_for(reached))} x 100", reached)
         remark(mut w, "of what can really be made (efficiency)")
     }
     let _ = costing_put(mut w, "capacity", "${carried(work)} x 60 / ${plain(x.minutes)}", can)
@@ -187,8 +188,7 @@ priv fn making_order(after: [Vec<u64>]) -> Vec<u64> {
         let found: bool = false
         for i in 0..n {
             if placed[i] { continue }
-            let free: bool = true
-            for a in after[i] { if !placed[a] { free = false; break } }
+            let free: bool = for a in after[i] { if !placed[a] { break false } } else { true }
             if free { placed[i] = true; out.push(i); found = true }
         }
         if !found { break }
@@ -257,8 +257,7 @@ pub fn line_balance(tasks: [LineTask], cycle: decimal.Decimal, by: LineBy) -> St
             let best: Option<u64> = .None
             for i in 0..n {
                 if placed[i] || times[i].gt(left) { continue }
-                let free: bool = true
-                for a in after[i] { if !placed[a] { free = false; break } }
+                let free: bool = for a in after[i] { if !placed[a] { break false } } else { true }
                 if free && match best { .None => true, .Some(b) => rank[i].gt(rank[b]) } { best = .Some(i) }
             }
             let .Some(i) = best else { break }
@@ -314,7 +313,6 @@ pub fn productivity(output: decimal.Decimal, inputs: [WorkInput], output_before:
     }
     accounts_once(names, "input")?
     if !cost.is_positive() { fail Trouble.Input("at least one input needs a price above 0") }
-    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
     let w: Worked = start("Output for what goes in")
     let all: decimal.Decimal = div(output, cost)?
     put(mut w, "cost of all inputs", stock_products(now), cost.normalize(), plain(cost))

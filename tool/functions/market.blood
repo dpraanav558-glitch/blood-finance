@@ -9,8 +9,8 @@ priv fn Args.two_points(a: Args, before: str, after: str) -> finance.TwoPoints f
     finance.TwoPoints { before: a.num(before)?, after: a.num(after)?, quantity_before: a.num("quantity_before")?, quantity_after: a.num("quantity_after")? }
 }
 priv fn Args.elasticity_by(a: Args) -> finance.ElasticityBy fails { finance.Trouble } { if a.word("by", "arc point")? == 0 { .Arc } else { .Point } }
-priv fn elasticity_inputs(before: str, after: str, what: str, quantity: str) -> Vec<Input> {
-    [num(before, "$what before, above 0, $ONE_COUNT"), num(after, "$what after, above 0 and not the same as before"), num("quantity_before", "$quantity before, 0 or more, and above 0 with point"), num("quantity_after", "$quantity after, 0 or more; before and after must not both be 0"), elasticity_by_in()]
+priv fn elasticity_inputs(name: str, what: str, quantity: str) -> Vec<Input> {
+    [num("${name}_before", "$what before, above 0, $ONE_COUNT"), num("${name}_after", "$what after, above 0 and not the same as before"), num("quantity_before", "$quantity before, 0 or more, and above 0 with point"), num("quantity_after", "$quantity after, 0 or more; before and after must not both be 0"), elasticity_by_in()]
 }
 priv const ELASTIC: str = "$EXACT: change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: \"change of quantity in percent\" first,"
 
@@ -45,22 +45,22 @@ fn market_funs() -> Vec<Fun> {
             } }).known_as("hhi herfindahl"),
         fun("price_elasticity", "How strongly do my customers react to a price (price elasticity of demand)?",
             "the elasticity, $ELASTIC then \"change of price in percent\", \"sales before\" and \"sales after\" (price x quantity, exact), and last \"elasticity\". It is below 0 when less is bought at a higher price. A note says what it means: below -1 elastic (the quantity moves more than the price), exactly -1 in step, from above -1 to below 0 inelastic, 0 no reaction, above 0 unusual",
-            elasticity_inputs("price_before", "price_after", "the price", "how many were bought"),
+            elasticity_inputs("price", "the price", "how many were bought"),
             "price_before=100|price_after=110|quantity_before=1000|quantity_after=850|by=arc", "-1.702702702702703",
             { a => try { worked(finance.price_elasticity(a.two_points("price_before", "price_after")?, a.elasticity_by()?)?, a) } }),
         fun("income_elasticity", "How does demand change with the income of the buyers?",
             "the elasticity, $ELASTIC then \"change of income in percent\", and last \"elasticity\". A note says what it means: below 0 an inferior good, 0 no reaction, from above 0 to 1 a necessity, above 1 a luxury",
-            elasticity_inputs("income_before", "income_after", "the income of the buyers", "how many were bought"),
+            elasticity_inputs("income", "the income of the buyers", "how many were bought"),
             "income_before=40000|income_after=44000|quantity_before=200|quantity_after=230|by=point", "1.5",
             { a => try { worked(finance.income_elasticity(a.two_points("income_before", "income_after")?, a.elasticity_by()?)?, a) } }),
         fun("cross_elasticity", "Does the price of another product change my sales?",
             "the elasticity, $ELASTIC then \"change of the other price in percent\", and last \"elasticity\". A note says what it means: above 0 the two replace each other (substitutes), below 0 they are used together (complements), 0 they have nothing to do with each other",
-            elasticity_inputs("price_before", "price_after", "the price of the other product", "how many of my product were bought"),
+            elasticity_inputs("price", "the price of the other product", "how many of my product were bought"),
             "price_before=50|price_after=60|quantity_before=400|quantity_after=480|by=point", "1",
             { a => try { worked(finance.cross_elasticity(a.two_points("price_before", "price_after")?, a.elasticity_by()?)?, a) } }),
         fun("supply_elasticity", "How much more is offered when the price rises?",
             "the elasticity, $ELASTIC then \"change of price in percent\", and last \"elasticity\". A note says what it means: above 1 elastic, exactly 1 in step, from above 0 to below 1 inelastic, 0 no reaction, below 0 unusual",
-            elasticity_inputs("price_before", "price_after", "the price", "how many were offered"),
+            elasticity_inputs("price", "the price", "how many were offered"),
             "price_before=20|price_after=25|quantity_before=900|quantity_after=1200|by=arc", "1.285714285714286",
             { a => try { worked(finance.supply_elasticity(a.two_points("price_before", "price_after")?, a.elasticity_by()?)?, a) } }),
         fun("price_change_break_even", "How much more must I sell after a lower price, or how much may I lose after a higher one?",

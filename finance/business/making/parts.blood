@@ -72,6 +72,7 @@ priv fn bom_order(names: [str], parents: [Vec<u64>]) -> Vec<u64> fails { Trouble
 /// How much of a part goes into one, with what is used up on top.
 priv fn bom_quantity(u: PartUse) -> decimal.Decimal fails { Trouble } { mul(u.quantity, add(decimal.Decimal.ONE, div(u.extra, decimal.Decimal.ONE_HUNDRED)?)?)?.normalize() }
 
+@derive(Copy)
 priv struct PlannedOrder {
     part: u64
     begins: i64
