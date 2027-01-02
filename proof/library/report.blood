@@ -1,8 +1,49 @@
 /// The requests of 1.0 about company reports in XBRL.
+///
+/// These texts are long and can have `|` in them, so they are not split like the other requests:
+///   P|check_report|LENGTH|TEXT            TEXT is the report and right behind it the links
+///   P|check_report_own|LENGTH|TEXT        TEXT is the report and right behind it the own sums
+///   P|report_sum|LENGTH|NUMBER|TEXT       the working of one sum, numbered from 1
+/// LENGTH is the number of bytes of the report.
 namespace proof
 
 /// The reply to a request about a report, or nothing when the request is about something else. It gets the whole
 /// request, because a report can have the sign in it that parts the arguments of all others.
 priv fn report_request(request: str) -> Option<str> fails { finance.Trouble } {
-    .None
+    let first: u64 = request.find("|") catch { std.NotFound {} => return .None }
+    let second: u64 = request.find_from("|", first + 1) catch { std.NotFound {} => return .None }
+    let kind: str = request[first + 1..second].clone()
+    if kind != "check_report" && kind != "check_report_own" && kind != "report_sum" { return .None }
+    let style: finance.Style = match request[0..first].clone() { "I" => .Indian, "W" => .Western, _ => .Plain }
+    let at: u64 = second + 1
+    let length: u64 = report_count(request, at)?
+    at = report_behind(request, at)?
+    let number: u32 = 0
+    if kind == "report_sum" {
+        let n: u64 = report_count(request, at)?
+        if n > 4_000_000_000 { fail finance.Trouble.Input("this is not a whole number") }
+        number = n.to_u32()
+        at = report_behind(request, at)?
+    }
+    if length > request.len() - at || !request.is_char_boundary(at + length) { fail finance.Trouble.Input("the length of the report does not fit the text") }
+    let report: str = request[at..at + length].clone()
+    let rest: str = request[at + length..request.len()].clone()
+    let r: finance.Report = if kind == "check_report_own" { finance.check_report_own(report, rest)? } else { finance.check_report(report, rest)? }
+    if kind == "report_sum" { return .Some("{\"text\":${std.json.encode(r.sum_text(number, style)?)}}") }
+    .Some("{\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))},\"words\":${std.json.encode(r.words())}}")
+}
+
+/// Where the next argument begins.
+priv fn report_behind(request: str, at: u64) -> u64 fails { finance.Trouble } {
+    let end: u64 = request.find_from("|", at) catch { std.NotFound {} => fail finance.Trouble.Input("an argument is missing") }
+    end + 1
+}
+
+/// The whole number that begins at this place.
+priv fn report_count(request: str, at: u64) -> u64 fails { finance.Trouble } {
+    let end: u64 = report_behind(request, at)? - 1
+    std.num.parse_u64(request[at..end].clone()) catch {
+        std.Malformed { .. } => fail finance.Trouble.Input("this is not a whole number"),
+        std.Overflow {} => fail finance.Trouble.Input("this is not a whole number"),
+    }
 }

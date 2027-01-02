@@ -1,0 +1,1231 @@
+/// Reading the two files of a company report: the report itself (XBRL 2.1, called an instance) and its calculation links.
+///
+/// Both are XML. `pkg/xml` cuts the text into tags and text. This file follows the tags, knows which namespace each
+/// name belongs to, and refuses a file that is not well-formed. Everything works on text in memory: nothing is fetched,
+/// so no file that a report points to is ever opened.
+namespace finance
+
+// Limits ------------------------------------------------------------------------------------------------------------
+
+priv const XBRL_MOST_BYTES: u64 = 67_108_864
+priv const XBRL_MOST_NUMBERS: u64 = 2_000_000
+/// How much of the text the scanner gets at a time. It keeps only what it has not read yet.
+priv const XBRL_CHUNK: u64 = 262_144
+/// Elements inside elements. Real reports stay far below this.
+priv const XBRL_DEEPEST: u64 = 256
+/// `decimals` of a number that is exact.
+priv const XBRL_EXACT: i32 = 1_000_000
+
+// The namespaces that matter. Their numbers are the order in which `xbrl_xml` puts them in.
+priv const XBRL_NS_INSTANCE: u32 = 1
+priv const XBRL_NS_LINK: u32 = 2
+priv const XBRL_NS_XLINK: u32 = 3
+priv const XBRL_NS_XSI: u32 = 4
+priv const XBRL_NS_DIMENSIONS: u32 = 5
+priv const XBRL_NS_XHTML: u32 = 6
+priv const XBRL_NS_CURRENCY: u32 = 7
+
+// What can be wrong with a number. 0 is nothing.
+priv const XBRL_NIL: u8 = 1
+priv const XBRL_NOT_A_NUMBER: u8 = 2
+priv const XBRL_TOO_MANY_DIGITS: u8 = 3
+priv const XBRL_BAD_PRECISION: u8 = 4
+priv const XBRL_TOO_LONG: u8 = 5
+
+// XML ---------------------------------------------------------------------------------------------------------------
+
+/// What comes next in the file.
+priv enum XbrlEvent {
+    /// A tag opens. An empty tag `<a/>` gives this and then `End`.
+    Start { token: xml.Token }
+    End
+    /// Text between tags. `raw` is text of a CDATA section, where `&` means itself.
+    Text { token: xml.Token, raw: bool }
+    Done
+}
+
+@derive(Copy)
+priv struct XbrlOpen {
+    /// Where the name of the element begins in `names`.
+    name_at: u64
+    /// How many namespace changes there were before this element.
+    undo_at: u64
+}
+
+priv struct XbrlUndo {
+    prefix: Vec<u8>
+    old: u32
+}
+
+/// A file that is being read.
+priv struct XbrlXml {
+    /// `report` or `links`, for the messages.
+    what: str
+    scanner: xml.Scanner
+    /// How much of the text the scanner has.
+    given: u64
+    finished: bool
+    /// Every namespace that was seen, and its number. 0 is no namespace.
+    uris: Map<Vec<u8>, u32>
+    /// Prefix to namespace, for the place where the reading is.
+    bound: Map<Vec<u8>, u32>
+    undo: Vec<XbrlUndo>
+    names: Vec<u8>
+    open: Vec<XbrlOpen>
+    rooted: bool
+    empty: bool
+    closing: bool
+    /// The namespace of the element that was opened last.
+    uri: u32
+}
+
+priv fn xbrl_xml(what: str) -> XbrlXml {
+    let uris: Map<Vec<u8>, u32> = Map.new()
+    uris.insert(Vec.new<u8>(), 0)
+    for name in ["http://www.xbrl.org/2003/instance", "http://www.xbrl.org/2003/linkbase", "http://www.w3.org/1999/xlink", "http://www.w3.org/2001/XMLSchema-instance", "http://xbrl.org/2006/xbrldi", "http://www.w3.org/1999/xhtml", "http://www.xbrl.org/2003/iso4217"] {
+        let next: u32 = uris.len().to_u32()
+        uris.insert(std.bytes.of_str(name), next)
+    }
+    let bound: Map<Vec<u8>, u32> = Map.new()
+    let last: u32 = uris.len().to_u32()
+    uris.insert(std.bytes.of_str("http://www.w3.org/XML/1998/namespace"), last)
+    bound.insert(std.bytes.of_str("xml"), last)
+    let options: xml.Options = xml.Options { max_token_bytes: XBRL_MOST_BYTES }
+    XbrlXml { what: what.clone(), scanner: xml.Scanner.with_options(options), given: 0, finished: false, uris, bound, undo: [], names: [], open: [], rooted: false, empty: false, closing: false, uri: 0 }
+}
+
+/// The refusal of a file that is not well-formed, with the place.
+priv fn xbrl_broken(what: str, src: [u8], at: u64, why: str) -> Trouble {
+    let line: u64 = 1 + std.bytes.count_byte(src[0..std.num.min(at, src.len())], '\n')
+    let are: str = if what == "links" { "are" } else { "is" }
+    Trouble.Input("the $what $are not well-formed XML at line $line (byte $at): $why")
+}
+
+priv fn XbrlXml.depth(x: XbrlXml) -> u64 { x.open.len() }
+
+priv fn xbrl_is_blank(text: [u8]) -> bool {
+    for c in text { if c != ' ' && c != '\n' && c != '\r' && c != '\t' { return false } }
+    true
+}
+
+/// Is there a `&` that does not begin a reference that XML knows?
+priv fn xbrl_bad_reference(text: [u8]) -> bool {
+    let n: u64 = text.len()
+    let i: u64 = 0
+    while i < n {
+        if text[i] != '&' { i += 1; continue }
+        let end: u64 = i + 1
+        while end < n && end - i < 64 && text[end] != ';' { end += 1 }
+        if end >= n || text[end] != ';' { return true }
+        let name: [u8] = text[i + 1..end]
+        let known: bool = std.bytes.eq(name, "amp") || std.bytes.eq(name, "lt") || std.bytes.eq(name, "gt") || std.bytes.eq(name, "quot") || std.bytes.eq(name, "apos") || (name.len() > 1 && name[0] == '#')
+        if !known { return true }
+        i = end + 1
+    }
+    false
+}
+
+/// The namespace of a prefix at this place, or nothing when the prefix was never declared.
+priv fn XbrlXml.resolve(x: XbrlXml, prefix: [u8]) -> Option<u32> {
+    if x.bound.index_of_slice_opt(prefix) is .Some(i) { return .Some(x.bound.values_view()[i]) }
+    if prefix.len() == 0 { return .Some(0) }
+    .None
+}
+
+/// Removes the element that was closed, with the namespaces that it declared.
+priv fn XbrlXml.leave(mut x: XbrlXml) {
+    let .Some(last) = x.open.get_view(x.open.len() - 1) else { return }
+    let name_at: u64 = last.name_at
+    let undo_at: u64 = last.undo_at
+    while x.undo.len() > undo_at {
+        let .Some(u) = x.undo.get_view(x.undo.len() - 1) else { break }
+        x.bound.insert(u.prefix.clone(), u.old)
+        x.undo.truncate(x.undo.len() - 1)
+    }
+    x.names.truncate(name_at)
+    x.open.truncate(x.open.len() - 1)
+}
+
+/// Takes in a tag that opens: its namespaces, its name and its attributes.
+priv fn XbrlXml.enter(mut x: XbrlXml, src: [u8], token: xml.Token, at: u64) fails { Trouble } {
+    if x.open.len() >= XBRL_DEEPEST { fail xbrl_broken(x.what, src, at, "the elements are nested too deep") }
+    let buf: [u8] = x.scanner.buffer()
+    let undo_at: u64 = x.undo.len()
+    let prefixed: bool = false
+    let it: xml.Attributes = token.attrs(buf)
+    while it.next(buf) is .Some(a) {
+        let value: [u8] = a.raw_value(buf)
+        for c in value { if c == '<' { fail xbrl_broken(x.what, src, at, "a `<` inside an attribute") } }
+        if xbrl_bad_reference(value) { fail xbrl_broken(x.what, src, at, "a `&` that stands for nothing") }
+        let name: [u8] = a.qualified(buf)
+        let prefix: Option<[u8]> = if std.bytes.eq(name, "xmlns") {
+            .Some(name[0..0])
+        } else if std.bytes.eq(a.prefix(buf), "xmlns") {
+            .Some(a.local(buf))
+        } else {
+            if a.prefix(buf).len() > 0 { prefixed = true }
+            .None
+        }
+        let .Some(p) = prefix else { continue }
+        let uri: Vec<u8> = std.bytes.of_str(a.value(buf))
+        let number: u32 = match x.uris.index_of_slice_opt(uri.view_of()) {
+            .Some(i) => x.uris.values_view()[i],
+            .None => {
+                let next: u32 = x.uris.len().to_u32()
+                x.uris.insert(move uri, next)
+                next
+            }
+        }
+        let old: u32 = match x.bound.index_of_slice_opt(p) { .Some(i) => x.bound.values_view()[i], .None => 0 }
+        x.undo.push(XbrlUndo { prefix: p.to_vec(), old })
+        x.bound.insert(p.to_vec(), number)
+    }
+    let name_at: u64 = x.names.len()
+    x.names.append_copy(token.qualified(buf).to_vec())
+    x.open.push(XbrlOpen { name_at, undo_at })
+    let .Some(uri) = x.resolve(token.prefix(buf)) else { fail xbrl_broken(x.what, src, at, "a prefix is not declared") }
+    x.uri = uri
+    if prefixed {
+        let again: xml.Attributes = token.attrs(buf)
+        while again.next(buf) is .Some(a) {
+            let p: [u8] = a.prefix(buf)
+            if p.len() == 0 || std.bytes.eq(p, "xmlns") { continue }
+            if x.resolve(p).is_none() { fail xbrl_broken(x.what, src, at, "a prefix is not declared") }
+        }
+    }
+}
+
+/// The next tag or text. The token is good until the next call.
+priv fn XbrlXml.next(mut x: XbrlXml, src: [u8]) -> XbrlEvent fails { Trouble } {
+    if x.closing {
+        x.closing = false
+        x.leave()
+    }
+    if x.empty {
+        x.empty = false
+        x.closing = true
+        return .End
+    }
+    while true {
+        let at: u64 = x.scanner.offset()
+        let step: xml.Step = x.scanner.next() catch {
+            xml.Error.Malformed { at: bad, .. } => fail xbrl_broken(x.what, src, bad, "a broken tag or character"),
+            xml.Error.Truncated { at: bad } => fail xbrl_broken(x.what, src, bad, "the file ends in the middle of a tag"),
+            xml.Error.TooLarge { at: bad, .. } => fail xbrl_broken(x.what, src, bad, "one tag or text is too large"),
+            xml.Error.TooManyAttributes { at: bad, .. } => fail xbrl_broken(x.what, src, bad, "one tag has too many attributes"),
+            xml.Error.WrongState { at: bad } => fail xbrl_broken(x.what, src, bad, "the text cannot be read"),
+        }
+        let token: xml.Token = match step {
+            .NeedMore => {
+                if x.given < src.len() {
+                    let end: u64 = std.num.min(x.given + XBRL_CHUNK, src.len())
+                    x.scanner.push(src[x.given..end])
+                    x.given = end
+                } else if !x.finished {
+                    x.finished = true
+                    x.scanner.finish()
+                } else {
+                    fail xbrl_broken(x.what, src, src.len(), "the file ends too early")
+                }
+                continue
+            }
+            .Eof => {
+                if x.open.len() > 0 { fail xbrl_broken(x.what, src, src.len(), "the file ends before all elements are closed") }
+                if !x.rooted { fail xbrl_broken(x.what, src, src.len(), "there is no element in it") }
+                return .Done
+            }
+            .Token { token } => token,
+        }
+        match token.kind {
+            .Text => {
+                let text: [u8] = token.content(x.scanner.buffer())
+                if x.open.len() == 0 {
+                    if !xbrl_is_blank(text) { fail xbrl_broken(x.what, src, at, "text outside the root element") }
+                    continue
+                }
+                if xbrl_bad_reference(text) { fail xbrl_broken(x.what, src, at, "a `&` that stands for nothing") }
+                return .Text { token, raw: false }
+            }
+            .Cdata => {
+                if x.open.len() == 0 { fail xbrl_broken(x.what, src, at, "text outside the root element") }
+                return .Text { token, raw: true }
+            }
+            .StartTag | .EmptyTag => {
+                if x.open.len() == 0 {
+                    if x.rooted { fail xbrl_broken(x.what, src, at, "a second root element") }
+                    x.rooted = true
+                }
+                x.enter(src, token, at)?
+                x.empty = token.kind is .EmptyTag
+                return .Start { token }
+            }
+            .EndTag => {
+                let name: [u8] = token.qualified(x.scanner.buffer())
+                if x.open.len() == 0 { fail xbrl_broken(x.what, src, at, "an element is closed that was never opened") }
+                let .Some(last) = x.open.get_view(x.open.len() - 1) else { break }
+                if !std.bytes.eq(x.names.view_of()[last.name_at..x.names.len()], name) { fail xbrl_broken(x.what, src, at, "the closing tag does not fit the opening tag") }
+                x.closing = true
+                return .End
+            }
+            .Comment | .Pi | .Declaration => continue,
+        }
+    }
+    .Done
+}
+
+/// Reads past the element that has just opened.
+priv fn XbrlXml.skip(mut x: XbrlXml, src: [u8]) fails { Trouble } {
+    let depth: u64 = x.depth()
+    while true {
+        match x.next(src)? {
+            .End => if x.depth() == depth { return },
+            .Done => return,
+            .Start { .. } | .Text { .. } => {}
+        }
+    }
+}
+
+/// The text of the element that has just opened, without the text of elements inside it. Reads to its end.
+/// The answer is true when there were elements inside.
+priv fn XbrlXml.text(mut x: XbrlXml, src: [u8], mut out: std.bytes.Bytes) -> bool fails { Trouble } {
+    let depth: u64 = x.depth()
+    let inner: bool = false
+    out.clear()
+    while true {
+        match x.next(src)? {
+            .Start { .. } => inner = true,
+            .Text { token, raw } => {
+                if x.depth() != depth { continue }
+                let piece: [u8] = token.content(x.scanner.buffer())
+                if raw { out.push_bytes(piece) } else { xml.decode_into(piece, mut out) }
+            }
+            .End => if x.depth() == depth { break },
+            .Done => break,
+        }
+    }
+    inner
+}
+
+/// The text of the element that has just opened, without blanks around it.
+priv fn XbrlXml.word(mut x: XbrlXml, src: [u8], mut scratch: std.bytes.Bytes) -> str fails { Trouble } {
+    let _ = x.text(src, mut scratch)?
+    std.text.from_utf8_lossy(std.bytes.trim_ascii(scratch.view_of()).to_vec())
+}
+
+/// The value of an attribute, or nothing. `ns` 0 is an attribute without a prefix.
+priv fn XbrlXml.attr(x: XbrlXml, token: xml.Token, ns: u32, name: str) -> Option<str> {
+    let buf: [u8] = x.scanner.buffer()
+    let it: xml.Attributes = token.attrs(buf)
+    while it.next(buf) is .Some(a) {
+        if !std.bytes.eq(a.local(buf), name) { continue }
+        let prefix: [u8] = a.prefix(buf)
+        let fits: bool = if ns == 0 { prefix.len() == 0 } else { prefix.len() > 0 && (x.resolve(prefix) ?? 0) == ns }
+        if fits { return .Some(a.value(buf)) }
+    }
+    .None
+}
+
+// Names -------------------------------------------------------------------------------------------------------------
+
+/// A name such as `us-gaap:CommonStockMember` with its namespace written out: `{http://...}CommonStockMember`.
+priv struct XbrlName {
+    full: str
+    local: str
+}
+
+priv fn XbrlXml.name_of(x: XbrlXml, text: str) -> XbrlName {
+    let b: [u8] = std.bytes.trim_ascii(text)
+    let colon: u64 = 0
+    let found: bool = false
+    for i in 0..b.len() { if b[i] == ':' { colon = i; found = true } }
+    let prefix: [u8] = if found { b[0..colon] } else { b[0..0] }
+    let local: str = std.text.from_utf8_lossy(if found { b[colon + 1..b.len()].to_vec() } else { b.to_vec() })
+    let number: u32 = x.resolve(prefix) ?? 0
+    // The number of a namespace is its place among them.
+    let uri: str = if number > 0 { std.text.from_utf8_lossy(x.uris.keys_view()[number.to_u64()].clone()) } else { "" }
+    XbrlName { full: "{$uri}$local", local }
+}
+
+/// Is a capital, a small letter or a digit?
+priv fn xbrl_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+priv fn xbrl_lower(c: u8) -> bool { c >= 'a' && c <= 'z' }
+
+/// `ConsolidatedBalanceSheets` as `Consolidated Balance Sheets`. Capitals in a row stay together.
+priv fn xbrl_spaced(text: str) -> str {
+    let n: u64 = text.len()
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(n + 8)
+    let last: u8 = ' '
+    for i in 0..n {
+        let c: u8 = text.byte(i)
+        if c == '_' || c == ' ' {
+            if last != ' ' { out.push_byte(' ') }
+            last = ' '
+            continue
+        }
+        let next: u8 = if i + 1 < n { text.byte(i + 1) } else { ' ' }
+        let begins: bool = (xbrl_upper(c) && (xbrl_lower(last) || is_digit(last)))
+            || (xbrl_upper(c) && xbrl_upper(last) && xbrl_lower(next))
+            || (is_digit(c) && xbrl_lower(last))
+        if begins { out.push_byte(' ') }
+        out.push_byte(c)
+        last = c
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Words made from a name of the list: `StockholdersEquity` becomes `Stockholders equity`.
+priv fn xbrl_words(local: str) -> str {
+    let spaced: str = xbrl_spaced(local)
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(spaced.len())
+    let first: bool = true
+    for word in spaced.split(" ") {
+        if word.len() == 0 { continue }
+        if !first { out.push_byte(' ') }
+        // A word in capitals such as EBITDA stays as it is.
+        let small: bool = word.len() == 1
+        for i in 0..word.len() { if xbrl_lower(word.byte(i)) { small = true } }
+        for i in 0..word.len() {
+            let c: u8 = word.byte(i)
+            if first && i == 0 && xbrl_lower(c) {
+                out.push_byte(c - 32)
+            } else if small && xbrl_upper(c) && !(first && i == 0) {
+                out.push_byte(c + 32)
+            } else {
+                out.push_byte(c)
+            }
+        }
+        first = false
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The words for a concept such as `us-gaap_Assets`: what stands before the first `_` is the prefix.
+priv fn xbrl_concept_words(concept: str) -> str {
+    let cut_at: u64 = concept.find("_") catch { std.NotFound {} => return xbrl_words(concept) }
+    xbrl_words(concept[cut_at + 1..concept.len()].clone())
+}
+
+/// The words for a role: what stands behind the last `/`.
+priv fn xbrl_role_words(role: str) -> str {
+    let parts: Vec<str> = role.split("/")
+    let n: u64 = parts.len()
+    if n == 0 { return role.clone() }
+    xbrl_spaced(parts[n - 1])
+}
+
+/// The number of a concept. A concept that is new gets the next one.
+priv fn xbrl_concept(mut concepts: Map<Vec<u8>, u32>, name: [u8]) -> u32 {
+    if concepts.index_of_slice_opt(name) is .Some(i) { return i.to_u32() }
+    let next: u32 = concepts.len().to_u32()
+    concepts.insert(name.to_vec(), next)
+    next
+}
+
+// Dates -------------------------------------------------------------------------------------------------------------
+
+priv fn xbrl_digits(text: str, from: u64, count: u64) -> Option<u32> {
+    let x: u32 = 0
+    for i in from..from + count {
+        if i >= text.len() || !is_digit(text.byte(i)) { return .None }
+        x = x * 10 + (text.byte(i) - '0').to_u32()
+    }
+    .Some(x)
+}
+
+priv fn xbrl_two(x: u32) -> str { if x < 10 { "0$x" } else { "$x" } }
+
+/// The day after `2022-12-31`. Nothing when the text is no date.
+priv fn xbrl_next_day(date: str) -> Option<str> {
+    if date.len() != 10 || date.byte(4) != '-' || date.byte(7) != '-' { return .None }
+    let .Some(year) = xbrl_digits(date, 0, 4) else { return .None }
+    let .Some(month) = xbrl_digits(date, 5, 2) else { return .None }
+    let .Some(day) = xbrl_digits(date, 8, 2) else { return .None }
+    if month < 1 || month > 12 || day < 1 { return .None }
+    let leap: bool = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    let days: u32 = match month { 4 | 6 | 9 | 11 => 30, 2 => if leap { 29 } else { 28 }, _ => 31 }
+    if day > days { return .None }
+    let y: u32 = year
+    let m: u32 = month
+    let d: u32 = day + 1
+    if d > days {
+        d = 1
+        m += 1
+        if m > 12 { m = 1; y += 1 }
+    }
+    .Some("$y-${xbrl_two(m)}-${xbrl_two(d)}")
+}
+
+/// A date or a time as one moment, so that two ways of writing it compare as equal. A date alone as the start means
+/// its beginning, and as an end the end of the day.
+priv fn xbrl_moment(text: str, end: bool) -> str {
+    let n: u64 = text.len()
+    let b: [u8] = text
+    if n < 10 || !std.bytes.is_ascii(b) { return text.clone() }
+    let date: str = text[0..10].clone()
+    if n > 10 && text.byte(10) == 'T' {
+        if n >= 19 && std.bytes.eq(b[11..19], "24:00:00") {
+            if xbrl_next_day(date) is .Some(next) { return "${next}T00:00:00${text[19..n]}" }
+        }
+        return text.clone()
+    }
+    // Only a time zone may follow a date.
+    let zone: str = text[10..n].clone()
+    if !end { return "${date}T00:00:00$zone" }
+    let .Some(next) = xbrl_next_day(date) else { return text.clone() }
+    "${next}T00:00:00$zone"
+}
+
+// Contexts and units ------------------------------------------------------------------------------------------------
+
+/// What a number belongs to: which days, and which part of the company.
+priv struct XbrlContext {
+    when: str
+    members: Vec<str>
+}
+
+/// One dimension of a context.
+priv struct XbrlDimension {
+    key: str
+    words: str
+}
+
+priv struct XbrlContextParts {
+    scheme: str
+    entity: str
+    start: str
+    end: str
+    instant: str
+    forever: bool
+    dimensions: Vec<XbrlDimension>
+    /// Whatever else stands in `segment` or `scenario`, as text.
+    other: std.bytes.Bytes
+}
+
+/// An element and all inside it as one text with the namespaces written out, without the blanks between tags.
+priv fn XbrlXml.canonical(mut x: XbrlXml, src: [u8], token: xml.Token, mut out: std.bytes.Bytes, mut text: std.bytes.Bytes) fails { Trouble } {
+    let depth: u64 = x.depth()
+    x.canonical_tag(token, mut out)
+    while true {
+        match x.next(src)? {
+            .Start { token: inner } => x.canonical_tag(inner, mut out),
+            .Text { token: piece, raw } => {
+                let b: [u8] = piece.content(x.scanner.buffer())
+                if !xbrl_is_blank(b) {
+                    if raw { out.push_bytes(b) } else { xml.decode_into(b, mut out) }
+                    text.push_bytes(b)
+                }
+            }
+            .End => {
+                out.push_byte(2)
+                if x.depth() == depth { return }
+            }
+            .Done => return,
+        }
+    }
+}
+
+priv fn XbrlXml.canonical_tag(x: XbrlXml, token: xml.Token, mut out: std.bytes.Bytes) {
+    let buf: [u8] = x.scanner.buffer()
+    out.push_str("<{${x.uri}}")
+    out.push_bytes(token.local(buf))
+    let attributes: Vec<str> = []
+    let it: xml.Attributes = token.attrs(buf)
+    while it.next(buf) is .Some(a) {
+        if std.bytes.eq(a.prefix(buf), "xmlns") || std.bytes.eq(a.qualified(buf), "xmlns") { continue }
+        let ns: u32 = if a.prefix(buf).len() == 0 { 0 } else { x.resolve(a.prefix(buf)) ?? 0 }
+        attributes.push(" {$ns}${std.text.from_utf8_lossy(a.local(buf).to_vec())}=${a.value(buf)}")
+    }
+    attributes.sort()
+    for a in attributes { out.push_str(a) }
+    out.push_byte(1)
+}
+
+/// `segment` or `scenario`: the dimensions go into one list, whatever else is there into a text.
+priv fn XbrlXml.dimensions(mut x: XbrlXml, src: [u8], mut c: XbrlContextParts, place: str) fails { Trouble } {
+    let depth: u64 = x.depth()
+    let scratch: std.bytes.Bytes = std.bytes.Bytes.new()
+    while true {
+        match x.next(src)? {
+            .Start { token } => {
+                let explicit: bool = x.uri == XBRL_NS_DIMENSIONS && token.named(x.scanner.buffer(), "explicitMember")
+                let typed: bool = x.uri == XBRL_NS_DIMENSIONS && token.named(x.scanner.buffer(), "typedMember")
+                if !explicit && !typed {
+                    c.other.push_str(place)
+                    x.canonical(src, token, mut c.other, mut scratch)?
+                    continue
+                }
+                let dimension: XbrlName = x.name_of(x.attr(token, 0, "dimension") ?? "")
+                let axis: str = xbrl_words(xbrl_cut_end(dimension.local, "Axis"))
+                if explicit {
+                    let text: str = x.word(src, mut scratch)?
+                    let member: XbrlName = x.name_of(text)
+                    c.dimensions.push(XbrlDimension { key: "${dimension.full}=${member.full}", words: "$axis: ${xbrl_words(xbrl_cut_end(member.local, "Member"))}" })
+                } else {
+                    let content: std.bytes.Bytes = std.bytes.Bytes.new()
+                    let shown: std.bytes.Bytes = std.bytes.Bytes.new()
+                    let here: u64 = x.depth()
+                    while true {
+                        match x.next(src)? {
+                            .Start { token: inner } => x.canonical(src, inner, mut content, mut shown)?,
+                            .End => if x.depth() == here { break },
+                            .Text { .. } => {}
+                            .Done => break,
+                        }
+                    }
+                    let value: str = std.text.from_utf8_lossy(std.bytes.trim_ascii(shown.view_of()).to_vec())
+                    c.dimensions.push(XbrlDimension { key: "${dimension.full}~${std.text.from_utf8_lossy(content.view_of().to_vec())}", words: "$axis: $value" })
+                }
+            }
+            .End => if x.depth() < depth { return } else if x.depth() == depth { return },
+            .Text { .. } => {}
+            .Done => return,
+        }
+    }
+}
+
+priv fn xbrl_cut_end(name: str, end: str) -> str {
+    if name.ends_with(end) && name.len() > end.len() { return name[0..name.len() - end.len()].clone() }
+    name.clone()
+}
+
+/// Reads the `context` element that has just opened.
+priv fn XbrlXml.context(mut x: XbrlXml, src: [u8]) -> XbrlContextParts fails { Trouble } {
+    let depth: u64 = x.depth()
+    let c: XbrlContextParts = XbrlContextParts { scheme: "", entity: "", start: "", end: "", instant: "", forever: false, dimensions: [], other: std.bytes.Bytes.new() }
+    let scratch: std.bytes.Bytes = std.bytes.Bytes.new()
+    while true {
+        match x.next(src)? {
+            .Start { token } => {
+                let buf: [u8] = x.scanner.buffer()
+                if x.uri != XBRL_NS_INSTANCE { continue }
+                if token.named(buf, "identifier") {
+                    c.scheme = x.attr(token, 0, "scheme") ?? ""
+                    c.entity = x.word(src, mut scratch)?
+                } else if token.named(buf, "startDate") {
+                    c.start = x.word(src, mut scratch)?
+                } else if token.named(buf, "endDate") {
+                    c.end = x.word(src, mut scratch)?
+                } else if token.named(buf, "instant") {
+                    c.instant = x.word(src, mut scratch)?
+                } else if token.named(buf, "forever") {
+                    c.forever = true
+                } else if token.named(buf, "segment") {
+                    x.dimensions(src, mut c, "segment ")?
+                } else if token.named(buf, "scenario") {
+                    x.dimensions(src, mut c, "scenario ")?
+                }
+            }
+            .End => if x.depth() == depth { break },
+            .Text { .. } => {}
+            .Done => break,
+        }
+    }
+    c
+}
+
+/// Reads the `unit` element that has just opened. Gives what is compared and what is shown.
+priv fn XbrlXml.unit(mut x: XbrlXml, src: [u8]) -> (str, str) fails { Trouble } {
+    let depth: u64 = x.depth()
+    let above: Vec<XbrlName> = []
+    let below: Vec<XbrlName> = []
+    let under: bool = false
+    let scratch: std.bytes.Bytes = std.bytes.Bytes.new()
+    while true {
+        match x.next(src)? {
+            .Start { token } => {
+                let buf: [u8] = x.scanner.buffer()
+                if x.uri != XBRL_NS_INSTANCE { continue }
+                if token.named(buf, "unitDenominator") {
+                    under = true
+                } else if token.named(buf, "unitNumerator") {
+                    under = false
+                } else if token.named(buf, "measure") {
+                    let text: str = x.word(src, mut scratch)?
+                    if under { below.push(x.name_of(text)) } else { above.push(x.name_of(text)) }
+                }
+            }
+            .End => if x.depth() == depth { break },
+            .Text { .. } => {}
+            .Done => break,
+        }
+    }
+    let (key_above, shown_above) = xbrl_measures(above)
+    let (key_below, shown_below) = xbrl_measures(below)
+    if below.len() == 0 { return (key_above, shown_above) }
+    ("$key_above / $key_below", "$shown_above / $shown_below")
+}
+
+priv fn xbrl_measures(names: [XbrlName]) -> (str, str) {
+    let full: Vec<str> = []
+    let shown: Vec<str> = []
+    for n in names {
+        full.push(n.full.clone())
+        shown.push(n.local.clone())
+    }
+    full.sort()
+    shown.sort()
+    (std.text.join(full, " "), std.text.join(shown, " x "))
+}
+
+// Numbers -----------------------------------------------------------------------------------------------------------
+
+/// A number as XML writes it: `-1200`, `+3.5`, `.5` or `1.2E6`.
+priv fn xbrl_decimal(text: [u8]) -> (decimal.Decimal, u8) {
+    let none: decimal.Decimal = decimal.Decimal.ZERO
+    let n: u64 = text.len()
+    let i: u64 = 0
+    if i < n && (text[i] == '-' || text[i] == '+') { i += 1 }
+    let digits: u64 = 0
+    while i < n && is_digit(text[i]) { i += 1; digits += 1 }
+    if i < n && text[i] == '.' {
+        i += 1
+        while i < n && is_digit(text[i]) { i += 1; digits += 1 }
+    }
+    if digits == 0 { return (none, XBRL_NOT_A_NUMBER) }
+    if i < n && (text[i] == 'e' || text[i] == 'E') {
+        i += 1
+        if i < n && (text[i] == '-' || text[i] == '+') { i += 1 }
+        let exponent: u64 = 0
+        while i < n && is_digit(text[i]) { i += 1; exponent += 1 }
+        if exponent == 0 { return (none, XBRL_NOT_A_NUMBER) }
+    }
+    if i < n { return (none, XBRL_NOT_A_NUMBER) }
+    try { (decimal.Decimal.parse_exact(std.text.from_utf8_lossy(text.to_vec()))?, 0u8) } catch {
+        std.Malformed { .. } => (none, XBRL_TOO_LONG),
+        std.Overflow {} => (none, XBRL_TOO_LONG),
+        decimal.Inexact {} => (none, XBRL_TOO_LONG),
+    }
+}
+
+/// A whole number such as `-3`, not too large to matter.
+priv fn xbrl_whole(text: str) -> Option<i32> {
+    let b: [u8] = std.bytes.trim_ascii(text)
+    let n: u64 = b.len()
+    let i: u64 = 0
+    let minus: bool = n > 0 && b[0] == '-'
+    if n > 0 && (b[0] == '-' || b[0] == '+') { i = 1 }
+    if i >= n { return .None }
+    let x: i32 = 0
+    while i < n {
+        if !is_digit(b[i]) { return .None }
+        if x < 100_000 { x = x * 10 + (b[i] - '0').to_i32() }
+        i += 1
+    }
+    .Some(if minus { 0 - x } else { x })
+}
+
+/// The place of the first digit that counts: 3 for 1234, 0 for 5, -2 for 0.012.
+priv fn xbrl_first_place(x: decimal.Decimal) -> i32 {
+    let text: str = x.abs().normalize().to_str()
+    let n: u64 = text.len()
+    let point: u64 = n
+    for i in 0..n { if text.byte(i) == '.' { point = i; break } }
+    if text.byte(0) != '0' { return point.to_i32() - 1 }
+    for i in point + 1..n { if text.byte(i) != '0' { return point.to_i32() - i.to_i32() } }
+    0
+}
+
+/// `10^places` for 0 to 28 places.
+priv fn xbrl_ten(places: i32) -> decimal.Decimal {
+    let x: decimal.Decimal = decimal.Decimal.ONE
+    for _ in 0..places { x = x.saturating_mul(int(10)) }
+    x
+}
+
+/// What a number with these decimals is rounded to: 1000 for -3, 0.01 for 2, and 0 when it is exact.
+priv fn xbrl_step(places: i32) -> decimal.Decimal {
+    if places == XBRL_EXACT { return decimal.Decimal.ZERO }
+    if places >= 0 { return one_at(places.to_u8()) }
+    xbrl_ten(0 - places)
+}
+
+/// Half of that.
+priv fn xbrl_half(places: i32) -> decimal.Decimal {
+    if places == XBRL_EXACT { return decimal.Decimal.ZERO }
+    if places >= 0 { return decimal.Decimal.from_i64_scale(5, places.to_u8() + 1) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO } }
+    xbrl_ten(0 - places - 1).saturating_mul(int(5))
+}
+
+/// The decimals of a number from what is written at it, and what is wrong with them.
+priv fn xbrl_places(value: decimal.Decimal, decimals: Option<str>, precision: Option<str>) -> (i32, u8) {
+    let places: i32 = XBRL_EXACT
+    if decimals is .Some(d) {
+        if !std.bytes.eq(std.bytes.trim_ascii(d), "INF") {
+            let .Some(x) = xbrl_whole(d) else { return (XBRL_EXACT, XBRL_BAD_PRECISION) }
+            places = x
+        }
+    } else if precision is .Some(p) {
+        if !std.bytes.eq(std.bytes.trim_ascii(p), "INF") {
+            let .Some(x) = xbrl_whole(p) else { return (XBRL_EXACT, XBRL_BAD_PRECISION) }
+            if x <= 0 { return (XBRL_EXACT, XBRL_BAD_PRECISION) }
+            // 0 has no first digit, so it is taken as exact.
+            if !value.is_zero() { places = x - 1 - xbrl_first_place(value) }
+        }
+    }
+    // 27 decimals and more are as good as exact: a Decimal has no room for half of the last one.
+    if places >= 28 { return (XBRL_EXACT, 0) }
+    if places < -27 { return (XBRL_EXACT, XBRL_TOO_LONG) }
+    (places, 0)
+}
+
+/// Are there digits behind the precision, such as 1234 with decimals -3?
+priv fn xbrl_digits_behind(value: decimal.Decimal, places: i32) -> bool {
+    if places == XBRL_EXACT { return false }
+    if places >= 0 { return value.normalize().scale().to_i32() > places }
+    if !value.is_integer() { return true }
+    let rest: decimal.Decimal = value.checked_rem(xbrl_ten(0 - places)) catch {
+        std.DivByZero {} => decimal.Decimal.ZERO,
+    }
+    !rest.is_zero()
+}
+
+// The report --------------------------------------------------------------------------------------------------------
+
+/// One number of the report.
+@derive(Copy)
+priv struct XbrlFact {
+    concept: u32
+    context: u32
+    unit: u32
+    places: i32
+    value: decimal.Decimal
+    /// 0, or what is wrong with it.
+    state: u8
+}
+
+/// Everything that is read from a report.
+priv struct XbrlReport {
+    /// The names of the concepts. The number of a concept is its place here.
+    concepts: Map<Vec<u8>, u32>
+    contexts: Vec<XbrlContext>
+    /// What is shown for each unit.
+    units: Vec<str>
+    facts: Vec<XbrlFact>
+    /// Numbers that are read and used: nil ones are no numbers.
+    numbers: u64
+    notes: Vec<str>
+}
+
+/// The ids of contexts or of units, and what stands behind each.
+priv struct XbrlIds {
+    ids: Map<Vec<u8>, u32>
+    /// For each id the number of its context or unit, or `XBRL_MISSING`.
+    at: Vec<u32>
+    /// Equal ones are one.
+    keys: Map<str, u32>
+}
+
+priv const XBRL_MISSING: u32 = 4_294_967_295
+
+priv fn xbrl_ids() -> XbrlIds { XbrlIds { ids: Map.new(), at: [], keys: Map.new() } }
+
+priv fn XbrlIds.slot(mut s: XbrlIds, id: [u8]) -> u32 {
+    if s.ids.index_of_slice_opt(id) is .Some(i) { return i.to_u32() }
+    let next: u32 = s.at.len().to_u32()
+    s.ids.insert(id.to_vec(), next)
+    s.at.push(XBRL_MISSING)
+    next
+}
+
+/// Notes what the id stands for. The answer is true when it is a new one.
+priv fn XbrlIds.define(mut s: XbrlIds, id: str, key: str, what: str) -> bool fails { Trouble } {
+    let slot: u32 = s.slot(id)
+    let found: Option<u64> = s.keys.index_of_str_opt(key)
+    let number: u32 = match found { .Some(i) => i.to_u32(), .None => s.keys.len().to_u32() }
+    let old: u32 = s.at[slot.to_u64()]
+    if old != XBRL_MISSING && old != number { fail Trouble.Input("two ${what}s have the id $id") }
+    s.at[slot.to_u64()] = number
+    if found.is_some() { return false }
+    s.keys.insert(key.clone(), number)
+    true
+}
+
+/// `{scheme, entity, period, dimensions}` as one text, and what is shown of it.
+priv fn xbrl_finish_context(move c: XbrlContextParts) -> (str, XbrlContext) fails { Trouble } {
+    let period: str = ""
+    let when: str = ""
+    if c.forever {
+        period = "forever"
+        when = "forever"
+    } else if c.instant.len() > 0 {
+        period = "at ${xbrl_moment(c.instant, true)}"
+        when = "on ${c.instant}"
+    } else if c.start.len() > 0 && c.end.len() > 0 {
+        period = "from ${xbrl_moment(c.start, false)} to ${xbrl_moment(c.end, true)}"
+        when = "${c.start} to ${c.end}"
+    } else {
+        fail Trouble.Input("a context has no period")
+    }
+    c.dimensions.sort_by { a, b => a.key.cmp(b.key) }
+    let key: std.bytes.Bytes = std.bytes.Bytes.new()
+    for part in [c.scheme.clone(), c.entity.clone(), period] {
+        key.push_str(part)
+        key.push_byte(3)
+    }
+    let members: Vec<str> = []
+    for d in c.dimensions {
+        key.push_str(d.key)
+        key.push_byte(3)
+        members.push(d.words.clone())
+    }
+    key.push_bytes(c.other.view_of())
+    (std.text.from_utf8_lossy(key), XbrlContext { when, members })
+}
+
+priv fn xbrl_check_size(text: str, what: str) fails { Trouble } {
+    if text.len() > XBRL_MOST_BYTES { fail Trouble.Input("the $what is larger than 64 MB") }
+}
+
+/// Where the XML begins: a byte order mark in front is not part of it.
+priv fn xbrl_body(text: str) -> u64 {
+    let b: [u8] = text
+    if b.len() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF { 3 } else { 0 }
+}
+
+/// Reads a report.
+priv fn xbrl_read_report(text: str) -> XbrlReport fails { Trouble } {
+    xbrl_check_size(text, "report")?
+    let all: [u8] = text
+    let src: [u8] = all[xbrl_body(text)..all.len()]
+    let x: XbrlXml = xbrl_xml("report")
+    let r: XbrlReport = XbrlReport { concepts: Map.new(), contexts: [], units: [], facts: [], numbers: 0, notes: [] }
+    let contexts: XbrlIds = xbrl_ids()
+    let units: XbrlIds = xbrl_ids()
+    let scratch: std.bytes.Bytes = std.bytes.Bytes.new()
+    let name: Vec<u8> = []
+    // Namespace number to a prefix for it, for numbers that are written without one.
+    let prefixes: Map<u32, Vec<u8>> = Map.new()
+    let tuples: u64 = 0
+    while true {
+        let event: XbrlEvent = x.next(src)?
+        let token: xml.Token = match event {
+            .Start { token } => token,
+            .End | .Text { .. } => continue,
+            .Done => break,
+        }
+        let buf: [u8] = x.scanner.buffer()
+        if x.depth() == 1 {
+            if token.named(buf, "html") || token.named(buf, "HTML") {
+                fail Trouble.Input("this is inline XBRL, a web page; take the XBRL file of the filing (for the SEC the one that ends in _htm.xml)")
+            }
+            if x.uri != XBRL_NS_INSTANCE || !token.named(buf, "xbrl") { fail Trouble.Input("this is not an XBRL report") }
+            x.bound.for_each { prefix, uri => if prefix.len() > 0 { prefixes.insert(uri, prefix.clone()) } }
+            continue
+        }
+        if x.uri == XBRL_NS_INSTANCE && token.named(buf, "context") {
+            let id: str = x.attr(token, 0, "id") ?? ""
+            let (key, context) = xbrl_finish_context(x.context(src)?)?
+            if contexts.define(id, key, "context")? { r.contexts.push(context) }
+            continue
+        }
+        if x.uri == XBRL_NS_INSTANCE && token.named(buf, "unit") {
+            let id: str = x.attr(token, 0, "id") ?? ""
+            let (key, shown) = x.unit(src)?
+            if units.define(id, key, "unit")? { r.units.push(shown) }
+            continue
+        }
+        if x.uri == XBRL_NS_LINK || x.uri == XBRL_NS_XHTML || x.uri == XBRL_NS_INSTANCE {
+            x.skip(src)?
+            continue
+        }
+        // Anything else directly below the root is a number, a text, or a group of them (a tuple).
+        let context: Option<u32> = .None
+        let unit: Option<u32> = .None
+        let decimals: Option<str> = .None
+        let precision: Option<str> = .None
+        let nil: bool = false
+        let it: xml.Attributes = token.attrs(buf)
+        while it.next(buf) is .Some(a) {
+            let prefix: [u8] = a.prefix(buf)
+            let local: [u8] = a.local(buf)
+            if prefix.len() == 0 {
+                if std.bytes.eq(local, "contextRef") {
+                    context = .Some(contexts.slot(a.raw_value(buf)))
+                } else if std.bytes.eq(local, "unitRef") {
+                    unit = .Some(units.slot(a.raw_value(buf)))
+                } else if std.bytes.eq(local, "decimals") {
+                    decimals = .Some(a.value(buf))
+                } else if std.bytes.eq(local, "precision") {
+                    precision = .Some(a.value(buf))
+                }
+            } else if std.bytes.eq(local, "nil") && (x.resolve(prefix) ?? 0) == XBRL_NS_XSI {
+                let v: [u8] = std.bytes.trim_ascii(a.raw_value(buf))
+                nil = std.bytes.eq(v, "true") || std.bytes.eq(v, "1")
+            }
+        }
+        if context.is_none() {
+            // A tuple: its numbers are not used.
+            let depth: u64 = x.depth()
+            while true {
+                match x.next(src)? {
+                    .Start { token: inner } => {
+                        let b: [u8] = x.scanner.buffer()
+                        if inner.attr_qualified(b, "contextRef").is_some() && inner.attr_qualified(b, "unitRef").is_some() { tuples += 1 }
+                    }
+                    .End => if x.depth() == depth { break },
+                    .Text { .. } => {}
+                    .Done => break,
+                }
+            }
+            continue
+        }
+        let .Some(c) = context else { continue }
+        let .Some(u) = unit else {
+            x.skip(src)?
+            continue
+        }
+        name.clear()
+        let prefix: [u8] = token.prefix(buf)
+        if prefix.len() > 0 {
+            name.append_copy(prefix.to_vec())
+            name.push('_')
+        } else if prefixes.get_view(x.uri) is .Some(p) {
+            name.append_copy(p.clone())
+            name.push('_')
+        }
+        name.append_copy(token.local(buf).to_vec())
+        let concept: u32 = xbrl_concept(mut r.concepts, name.view_of())
+        let inner: bool = x.text(src, mut scratch)?
+        let value: decimal.Decimal = decimal.Decimal.ZERO
+        let places: i32 = XBRL_EXACT
+        let state: u8 = XBRL_NIL
+        if !nil {
+            let (read, wrong) = xbrl_decimal(std.bytes.trim_ascii(scratch.view_of()))
+            value = read
+            state = if inner { XBRL_NOT_A_NUMBER } else { wrong }
+            if state == 0 {
+                let (d, odd) = xbrl_places(value, decimals, precision)
+                places = d
+                state = odd
+                if state == 0 && xbrl_digits_behind(value, places) { state = XBRL_TOO_MANY_DIGITS }
+            }
+        }
+        if r.facts.len() >= XBRL_MOST_NUMBERS { fail Trouble.Input("the report has more than 2,000,000 numbers") }
+        r.facts.push(XbrlFact { concept, context: c, unit: u, places, value, state })
+    }
+    // The contexts and units can stand behind the numbers, so they are looked up at the end.
+    let lost: u64 = 0
+    let kept_facts: u64 = 0
+    for i in 0..r.facts.len() {
+        let f: XbrlFact = r.facts[i]
+        let c: u32 = contexts.at[f.context.to_u64()]
+        let u: u32 = units.at[f.unit.to_u64()]
+        if c == XBRL_MISSING || u == XBRL_MISSING { lost += 1; continue }
+        r.facts[kept_facts] = XbrlFact { context: c, unit: u, ..f }
+        kept_facts += 1
+        if f.state != XBRL_NIL { r.numbers += 1 }
+    }
+    r.facts.truncate(kept_facts)
+    if tuples > 0 { r.notes.push("${count_of(tuples, "number")} inside tuples (groups of numbers) not used") }
+    if lost > 0 { r.notes.push("${count_of(lost, "number")} not used: the context or the unit they point to is not in the report") }
+    r
+}
+
+// The links ---------------------------------------------------------------------------------------------------------
+
+/// A part of a total.
+@derive(Copy)
+priv struct XbrlPart {
+    concept: u32
+    weight: decimal.Decimal
+    order: decimal.Decimal
+    /// Its place in the file.
+    at: u64
+}
+
+/// A total and its parts, in one role. For own sums there is one for each line.
+priv struct XbrlSum {
+    role: u32
+    total: u32
+    parts: Vec<XbrlPart>
+}
+
+priv struct XbrlLinks {
+    /// The words for each role.
+    roles: Vec<str>
+    sums: Vec<XbrlSum>
+    notes: Vec<str>
+}
+
+/// One arc, before it is known whether another one overrules it.
+@derive(Copy)
+priv struct XbrlArc {
+    role: u32
+    total: u32
+    part: u32
+    weight: decimal.Decimal
+    order: decimal.Decimal
+    priority: i32
+    prohibited: bool
+}
+
+/// An arc as it stands in one link, with the labels that it uses.
+priv struct XbrlDrawn {
+    from: str
+    to: str
+    arc: XbrlArc
+}
+
+@derive(Copy)
+priv struct XbrlFaults {
+    no_label: u64
+    own_part: u64
+    bad_weight: u64
+}
+
+/// Reads one `calculationLink` that has just opened. Its labels are only good inside it.
+priv fn XbrlXml.link(mut x: XbrlXml, src: [u8], role: u32, mut concepts: Map<Vec<u8>, u32>, mut arcs: Vec<XbrlArc>, mut faults: XbrlFaults) fails { Trouble } {
+    let depth: u64 = x.depth()
+    let labels: Map<str, Vec<u32>> = Map.new()
+    let drawn: Vec<XbrlDrawn> = []
+    while true {
+        match x.next(src)? {
+            .Start { token } => {
+                let buf: [u8] = x.scanner.buffer()
+                if x.uri != XBRL_NS_LINK { continue }
+                if token.named(buf, "loc") {
+                    let label: str = x.attr(token, XBRL_NS_XLINK, "label") ?? ""
+                    let href: str = x.attr(token, XBRL_NS_XLINK, "href") ?? ""
+                    let hash: u64 = href.find("#") catch { std.NotFound {} => continue }
+                    let h: [u8] = href
+                    let concept: u32 = xbrl_concept(mut concepts, h[hash + 1..h.len()])
+                    let i: u64 = match labels.index_of_str_opt(label) {
+                        .Some(i) => i,
+                        .None => labels.ensure(label.clone(), Vec.new<u32>()),
+                    }
+                    labels.push_at(i, concept)
+                } else if token.named(buf, "calculationArc") {
+                    let arcrole: str = x.attr(token, XBRL_NS_XLINK, "arcrole") ?? ""
+                    if arcrole != "http://www.xbrl.org/2003/arcrole/summation-item" && arcrole != "https://xbrl.org/2023/arcrole/summation-item" { continue }
+                    let (weight, wrong) = xbrl_decimal(std.bytes.trim_ascii(x.attr(token, 0, "weight") ?? ""))
+                    if wrong != 0 || weight.is_zero() { faults.bad_weight += 1; continue }
+                    let (order, odd) = xbrl_decimal(std.bytes.trim_ascii(x.attr(token, 0, "order") ?? "1"))
+                    let priority: i32 = xbrl_whole(x.attr(token, 0, "priority") ?? "0") ?? 0
+                    let prohibited: bool = (x.attr(token, 0, "use") ?? "") == "prohibited"
+                    let arc: XbrlArc = XbrlArc { role, total: 0, part: 0, weight: weight.normalize(), order: if odd != 0 { decimal.Decimal.ONE } else { order.normalize() }, priority, prohibited }
+                    drawn.push(XbrlDrawn { from: x.attr(token, XBRL_NS_XLINK, "from") ?? "", to: x.attr(token, XBRL_NS_XLINK, "to") ?? "", arc })
+                }
+            }
+            .End => if x.depth() == depth { break },
+            .Text { .. } => {}
+            .Done => break,
+        }
+    }
+    for d in drawn {
+        let from: Option<u64> = labels.index_of_str_opt(d.from)
+        let to: Option<u64> = labels.index_of_str_opt(d.to)
+        let .Some(f) = from else { faults.no_label += 1; continue }
+        let .Some(t) = to else { faults.no_label += 1; continue }
+        // Several locators with one label multiply, so the number of pairs is looked at first.
+        if arcs.len() + labels.values_view()[f].len() * labels.values_view()[t].len() > XBRL_MOST_NUMBERS { fail Trouble.Input("the links have more than 2,000,000 arcs") }
+        for total in labels.values_view()[f] {
+            for part in labels.values_view()[t] {
+                if total == part { faults.own_part += 1; continue }
+                arcs.push(XbrlArc { total, part, ..d.arc })
+            }
+        }
+    }
+}
+
+/// Reads the calculation links. The concepts are the ones of the report, and new ones are added.
+priv fn xbrl_read_links(text: str, mut concepts: Map<Vec<u8>, u32>) -> XbrlLinks fails { Trouble } {
+    xbrl_check_size(text, "links")?
+    let all: [u8] = text
+    let src: [u8] = all[xbrl_body(text)..all.len()]
+    let x: XbrlXml = xbrl_xml("links")
+    let roles: Map<str, u32> = Map.new()
+    let names: Vec<str> = []
+    let arcs: Vec<XbrlArc> = []
+    let faults: XbrlFaults = XbrlFaults { no_label: 0, own_part: 0, bad_weight: 0 }
+    while true {
+        let event: XbrlEvent = x.next(src)?
+        let token: xml.Token = match event {
+            .Start { token } => token,
+            .End | .Text { .. } => continue,
+            .Done => break,
+        }
+        let buf: [u8] = x.scanner.buffer()
+        if x.depth() == 1 {
+            if x.uri != XBRL_NS_LINK || !token.named(buf, "linkbase") { fail Trouble.Input("these are not calculation links") }
+            continue
+        }
+        if x.uri != XBRL_NS_LINK || !token.named(buf, "calculationLink") {
+            x.skip(src)?
+            continue
+        }
+        let uri: str = x.attr(token, XBRL_NS_XLINK, "role") ?? ""
+        let role: u32 = match roles.index_of_str_opt(uri) {
+            .Some(i) => i.to_u32(),
+            .None => {
+                let next: u32 = names.len().to_u32()
+                names.push(xbrl_role_words(uri))
+                roles.insert(uri.clone(), next)
+                next
+            }
+        }
+        x.link(src, role, mut concepts, mut arcs, mut faults)?
+    }
+    let links: XbrlLinks = xbrl_resolve(names, arcs)
+    if faults.no_label > 0 { links.notes.push("${count_of(faults.no_label, "arc")} left out: a label that does not exist") }
+    if faults.own_part > 0 { links.notes.push("${count_of(faults.own_part, "arc")} left out: a total that is its own part") }
+    if faults.bad_weight > 0 { links.notes.push("${count_of(faults.bad_weight, "arc")} left out: the weight is not a number other than 0") }
+    links
+}
+
+/// Applies `use="prohibited"` and `priority`, and puts the parts of each total together.
+priv fn xbrl_resolve(move names: Vec<str>, move arcs: Vec<XbrlArc>) -> XbrlLinks {
+    // Arcs with the same role, total, part, order and weight are one group, and one of them counts.
+    let groups: Map<str, u32> = Map.new()
+    let winners: Vec<u64> = []
+    for i in 0..arcs.len() {
+        let a: XbrlArc = arcs[i]
+        let key: str = "${a.role} ${a.total} ${a.part} ${a.order.to_str()} ${a.weight.to_str()}"
+        match groups.index_of_str_opt(key) {
+            .Some(g) => {
+                let best: XbrlArc = arcs[winners[g]]
+                if a.priority > best.priority || (a.priority == best.priority && a.prohibited && !best.prohibited) { winners[g] = i }
+            }
+            .None => {
+                groups.insert(move key, winners.len().to_u32())
+                winners.push(i)
+            }
+        }
+    }
+    let totals: Map<u64, u32> = Map.new()
+    let seen: Map<str, u32> = Map.new()
+    let sums: Vec<XbrlSum> = []
+    let twice: u64 = 0
+    for i in winners {
+        let a: XbrlArc = arcs[i]
+        if a.prohibited { continue }
+        let key: u64 = (a.role.to_u64() << 32) | a.total.to_u64()
+        let s: u64 = match totals.index_of_opt(key) {
+            .Some(at) => totals.values_view()[at].to_u64(),
+            .None => {
+                totals.insert(key, sums.len().to_u32())
+                sums.push(XbrlSum { role: a.role, total: a.total, parts: [] })
+                sums.len() - 1
+            }
+        }
+        let pair: str = "$s ${a.part}"
+        if seen.contains_str(pair) { twice += 1 } else { seen.insert(move pair, 0) }
+        sums[s].parts.push(XbrlPart { concept: a.part, weight: a.weight, order: a.order, at: i })
+    }
+    for i in 0..sums.len() {
+        sums[i].parts.sort_by { a, b =>
+            let first: std.Ordering = a.order.cmp(b.order)
+            if first is .Equal { a.at.cmp(b.at) } else { first }
+        }
+    }
+    // By role, and within a role as they came.
+    let ordered: Vec<XbrlSum> = []
+    let by_role: Vec<Vec<u64>> = []
+    for _ in 0..names.len() { by_role.push(Vec.new<u64>()) }
+    for i in 0..sums.len() { by_role[sums[i].role.to_u64()].push(i) }
+    for list in by_role {
+        for i in list { ordered.push(XbrlSum { role: sums[i].role, total: sums[i].total, parts: sums[i].parts.clone() }) }
+    }
+    let notes: Vec<str> = []
+    if twice > 0 { notes.push("${count_of(twice, "part")} listed again under the same total in the same role; each listing counts") }
+    XbrlLinks { roles: names, sums: ordered, notes }
+}
