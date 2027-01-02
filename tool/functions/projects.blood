@@ -1,0 +1,331 @@
+/// Projects: is it worth it, which one first, lease or buy, what if, and the worth of being free to decide later.
+namespace tool
+
+priv const PROJECT_MONEY: str = "amounts are 1000000000000000 at most and have 10 decimals at most"
+priv const PROJECT_CELLS: str = "Everything goes on with all digits; each line and each cell of a table is rounded by itself, and so is the value"
+priv const PROJECT_ROUGH: str = "with 15 decimals, or 16 digits that count below 1"
+
+priv fn project_flows_in() -> Input { list_in("flows", "the amounts in order, one period apart; the first one is today, and what you pay out is below 0. From 2 to 201; $PROJECT_MONEY") }
+priv fn project_percent_in() -> Input { pct("percent", "what money must earn, in percent for one period, from 0 to 1000; 0 compares without interest") }
+priv fn project_year_percent_in() -> Input { pct("percent", "what money must earn, in percent a year, from 0 to 1000; 0 compares without interest") }
+
+/// The five inputs that say how a thing is written off for tax.
+priv fn write_off_in(years: str) -> Vec<Input> {
+    [
+        pick("method", "how the price is written off for tax", "straight: equal parts, (price - residual) / life in each year|declining: write_percent of what is left in each year, never below residual; the last year of the life takes all that is still above residual|none: nothing is written off|own: the amounts in write_off").or("straight"),
+        count_in("life", "straight and declining: over how many years it is written off, from 1 to 200; without it, $years. A longer life leaves a book value at the end, and after a shorter one nothing more is written off").opt(),
+        num("residual", "straight and declining: the book value at which writing off stops, from 0 to the price").or("0"),
+        pct("write_percent", "needed for declining, and refused otherwise: percent of what is left, above 0 and below 100").opt(),
+        list_in("write_off", "needed for own, and refused otherwise: the amount of each year from year 1, 0 or more, not more years than $years, and together not more than the price; years without a number have 0").opt(),
+    ]
+}
+
+priv fn Args.write_off(a: Args) -> finance.WriteOffBy fails { finance.Trouble } {
+    let i: u64 = a.word("method", "straight declining none own")?
+    if i != 1 && a.has("write_percent") { fail a.fault("write_percent", "write_percent is only used with the method declining") }
+    if i != 3 && a.has("write_off") { fail a.fault("write_off", "write_off is only used with the method own") }
+    if i == 2 { return .Nothing }
+    if i == 3 { return .Own(a.numbers("write_off")?) }
+    let life: u32 = if a.has("life") { a.count("life")? } else if a.has("years") { a.count("years")? } else { a.numbers("sales")?.len().to_u32() }
+    if i == 0 { return .Straight { life, residual: a.num("residual")? } }
+    .Declining { life, residual: a.num("residual")?, percent: a.pct("write_percent")? }
+}
+
+priv const TAX_TIMES: str = "payment: the tax on a payment together with the payment, and the tax on writing off at the end of its year|year: all at the end of the year to which it belongs|later: one year after the end of that year"
+
+priv fn lease_asset_in(move first: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = [num("price", "what it costs to buy, above 0; $PROJECT_MONEY")]
+    for i in move first { out.push(i) }
+    out.push(count_in("years", "how many years it is leased, from 1 to 100"))
+    out.push(pct("percent", "the rate of a loan for it in percent a year before tax, from 0 to 1000"))
+    out.push(pct("tax_percent", "the tax on profit in percent, from 0 to 100").or("0"))
+    out.push(num("end_value", "what the thing can be sold for at the end of the last year, 0 or more; one who leases does not get it").or("0"))
+    out.push(list_in("upkeep", "what only an owner pays, such as repairs and insurance, at the end of each year, 0 or more: one number for all years, or one for each year").or("0"))
+    out.push(pick("when", "when the rent of a year is paid", "end: at the end of the year|beginning: at the start of the year").or("end"))
+    out.push(pick("tax_when", "when tax is saved", TAX_TIMES).or("year"))
+    let written: Vec<Input> = write_off_in("years")
+    for i in move written { out.push(i) }
+    out.push(money_round())
+    out
+}
+
+priv fn Args.tax_when(a: Args) -> finance.TaxWhen fails { finance.Trouble } { match a.word("tax_when", "payment year later")? { 0 => .Payment, 1 => .YearEnd, _ => .YearLater } }
+
+priv fn Args.lease_asset(a: Args) -> finance.LeaseAsset fails { finance.Trouble } {
+    finance.LeaseAsset { price: a.num("price")?, years: a.count("years")?, percent: a.pct("percent")?, tax_percent: a.pct("tax_percent")?, write_off: a.write_off()?, end_value: a.num("end_value")?, upkeep: a.numbers("upkeep")?, when: a.when("when")?, tax_when: a.tax_when()? }
+}
+
+priv const BUYING_COST: str = "The rate for discounting is percent x (1 - tax_percent / 100), the cost of a loan after tax. Cost of buying = price + upkeep of each year less the tax that it saves - the tax that writing off saves (amount x tax_percent / 100) - end_value + tax on (end_value - book value at the end of the last year), all in money of today; a sale below the book value saves tax. Tax on the sale comes at the end of the last year, and one year after that with tax_when=later. Every loss is supposed to save tax"
+
+/// The inputs of a project that is the same every year.
+priv fn even_project_in(move more: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = [
+        num("investment", "what it costs at the start, above 0; $PROJECT_MONEY"), num("units", "the units sold in each year, 0 or more"), num("price", "the price of one, 0 or more"),
+        num("variable", "the variable costs of one, 0 or more"), num("fixed", "the fixed costs of a year without writing off, 0 or more"), count_in("years", "how many years it runs, from 1 to 100"), project_year_percent_in(),
+    ]
+    let after: Vec<Input> = []
+    for i in move more { if i.required { out.push(i) } else { after.push(i) } }
+    out.push(pct("tax_percent", "the tax on profit in percent, from 0 to 100; a loss saves as much").or("0"))
+    out.push(num("end_value", "what the investment is sold for at the end of the last year, 0 or more").or("0"))
+    out.push(num("working", "the working capital that is paid in at the start and comes back at the end of the last year, 0 or more").or("0"))
+    for i in move after { out.push(i) }
+    out
+}
+
+priv fn Args.even_project(a: Args) -> finance.EvenProject fails { finance.Trouble } {
+    finance.EvenProject { investment: a.num("investment")?, units: a.num("units")?, price: a.num("price")?, variable: a.num("variable")?, fixed: a.num("fixed")?, years: a.count("years")?, percent: a.pct("percent")?, tax_percent: a.pct("tax_percent")?, end_value: a.num("end_value")?, working: a.num("working")? }
+}
+
+priv const EVEN_PROJECT: str = "The investment is written off in equal parts over the years, down to 0. Cash of each year = (units x (price - variable) - fixed) x (1 - tax) + investment / years x tax, at the end of the year, with tax = tax_percent / 100. Net present value = -investment - working + cash x annuity factor + (end_value x (1 - tax) + working) / (1 + percent / 100)^years, where the annuity factor is the sum of 1 / (1 + percent / 100)^year for the years 1 to years"
+
+/// How one of the three rights talks about its inputs.
+priv struct RightWords { worth: str, cost_name: str, cost: str, used: str }
+
+/// What the three rights have in common.
+priv fn right_in(t: RightWords, move more: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = [
+        num("worth", "${t.worth}, above 0; $PROJECT_MONEY"), num(t.cost_name, "${t.cost}, above 0"), num("years", "for how many years the right is there, above 0 and 100 at most"),
+        pct("percent", "the interest without risk in percent a year, as a continuous rate: money grows by e^(percent / 100 x years). continuous_rate makes it from a usual rate. Above -100 and 1000 at most"),
+        pct("volatility", "how strongly the worth of the project moves: its standard deviation in percent a year, above 0 and 1000 at most"),
+    ]
+    for i in move more { out.push(i) }
+    out.push(pct("lost_percent", "what the worth of the project loses a year, in percent and as a continuous rate, such as income that is paid out or customers that go elsewhere; the dividend yield of option_price. Above -100 and 1000 at most").or("0"))
+    out.push(pick("by", "when ${t.used}", "last: only on the last day; the formula of Black, Scholes and Merton, as in option_price|any: at the start and at the end of every step; the tree of Cox, Ross and Rubinstein, as in option_tree with early=yes").or("last"))
+    out.push(count_in("steps", "only for any: the steps of the tree, from 1 to 500").or("100"))
+    out.push(money_round())
+    out
+}
+
+priv fn Args.right(a: Args, cost_name: str) -> finance.ProjectRight fails { finance.Trouble } {
+    finance.ProjectRight { worth: a.num("worth")?, cost: a.num(cost_name)?, years: a.num("years")?, market: finance.Market { percent: a.pct("percent")?, dividend: a.pct("lost_percent")?, volatility: a.pct("volatility")? }, steps: if a.word("by", "last any")? == 0 { .None } else { .Some(a.count("steps")?) } }
+}
+
+priv fn exchange_in() -> Vec<Input> {
+    [
+        num("rate_now", "what one unit of the foreign money costs in own money today, above 0 and 10000000000 at most"),
+    ]
+}
+
+priv fn exchange_more_in() -> Vec<Input> {
+    [
+        list_in("rates", "the rate at the end of each year from year 1, above 0; as many as there are years. Without it, home_percent and foreign_percent are needed").opt(),
+        pct("home_percent", "inflation in the own country in percent a year, above -100 and 1000 at most; not with rates. The rate of year t is then rate_now x ((1 + home_percent / 100) / (1 + foreign_percent / 100))^t (purchasing power parity). With the interest of both countries in both places it is interest parity").opt(),
+        pct("foreign_percent", "inflation in the other country in percent a year, above -100 and 1000 at most; not with rates").opt(),
+    ]
+}
+
+priv fn Args.exchange(a: Args) -> finance.Exchange fails { finance.Trouble } {
+    let now: decimal.Decimal = a.num("rate_now")?
+    if a.has("rates") {
+        for other in ["home_percent", "foreign_percent"] { if a.has(other) { fail a.fault(other, "$other is not used when the rates are given") } }
+        return finance.Exchange { now, later: .Given(a.numbers("rates")?) }
+    }
+    finance.Exchange { now, later: .Parity { home: a.pct("home_percent")?, foreign: a.pct("foreign_percent")? } }
+}
+
+priv fn joined(move a: Vec<Input>, move b: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = a
+    for i in move b { out.push(i) }
+    out
+}
+
+fn project_funs() -> Vec<Fun> {
+    [
+        fun("average_accounting_return", "What does a project bring a year on average, in percent of the money in it (ARR)?",
+            "the average accounting return in percent: average profit / investment x 100. Steps: \"average profit\" = the sum of the profits / their number, \"investment\", \"average return\". With on=average the investment is (cost + end_value) / 2 + working, the usual way when a thing is written off in equal parts; with on=start it is cost + working. Nothing is rounded but to 15 decimals. The time at which the money comes plays no part, and the profits are after writing off, so this is no rate of return",
+            [list_in("profits", "the profit of each year after writing off and tax; a loss is below 0. From 1 to 200; $PROJECT_MONEY"), num("cost", "what is invested at the start, above 0"), num("end_value", "what the thing is still worth at the end, from 0 to the cost").or("0"), num("working", "working capital that stays in the project all the time, 0 or more").or("0"),
+             pick("on", "what the profit is compared with", "average: the average investment|start: the investment at the start").or("average")],
+            "profits=20000 30000 40000 50000|cost=400000|end_value=40000", "15.909090909090909",
+            { a => try { worked(finance.average_accounting_return(a.numbers("profits")?, a.num("cost")?, a.num("end_value")?, a.num("working")?, if a.word("on", "average start")? == 0 { .Average } else { .Start })?, a) } }),
+        fun("modified_return", "What is the rate of return when what comes in is invested at a rate of its own (MIRR)?",
+            "the modified rate of return in percent for one period: ((money at the end / money today)^(1 / n) - 1) x 100, with n = the number of amounts - 1. Steps: \"money out today\" = all amounts below 0, without their sign, each / (1 + finance_percent / 100)^period; \"money in at the end\" = all amounts above 0, each x (1 + reinvest_percent / 100)^(n - period); \"modified return\". There is always exactly one. Refused when no amount is below 0 or none is above 0. Nothing is rounded but to 15 decimals. It is the MIRR of spreadsheets",
+            [project_flows_in(), pct("finance_percent", "what the money that is paid out costs, in percent for one period, from 0 to 1000"), pct("reinvest_percent", "what the money that comes in earns until the end, in percent for one period, from 0 to 1000")],
+            "flows=-120000 39000 30000 21000 37000 46000|finance_percent=10|reinvest_percent=12", "12.609413036590515",
+            { a => try { worked(finance.modified_return(a.numbers("flows")?, a.pct("finance_percent")?, a.pct("reinvest_percent")?)?, a) } }).known_as("mirr"),
+        fun("all_returns", "Which rates of return does a project have, and at which rates is it worth it?",
+            "how many rates of return there are above -100%: 0, 1 or more; no value when that is not certain. The search is that of irr and never leaves one out in silence. The table \"Rates\" has the columns number and percent, in rising order; it is not there when no rate is found. The table \"Worth it\" has the columns from, to and \"net present value\" (the words above 0 or below 0): which rates between -100 and the first rate, between two rates and above the last one (to is empty there) give a project that brings something. It is not there when the answer is not certain or when all amounts are 0. Steps: those of irr (\"changes of sign\", and for every rate \"rate\" and \"check\"), and \"rates of return\" (their number) at the end, or \"not certain\" with the reason",
+            [project_flows_in()],
+            "flows=-1000 2300 -1320", "2",
+            { a => try {
+                let r: finance.AllReturns = finance.all_returns(a.numbers("flows")?)?
+                let out: Out = stated(r.statement, a)
+                if r.sure { out } else { Out { value: .None, answer: r.statement.json_without_value(), ..out } }
+            } }),
+        fun("profitability_index", "What does each unit of invested money bring back, in money of today?",
+            "the profitability index, $PROJECT_ROUGH: brought back / invested; above 1 the project is worth it. on=first: invested is the first amount without its sign, and brought back is the value today of all later amounts, also of those below 0; the first amount must be below 0. on=all: invested is the value today of all amounts below 0, and brought back that of all amounts above 0; at least one must be below 0. Each amount is divided by (1 + percent / 100)^period. Steps: \"brought back\", \"invested\", \"net present value\" = brought back - invested, \"profitability index\"; none is rounded",
+            [project_flows_in(), project_percent_in(), pick("on", "what counts as invested", "first: only the amount of today|all: every amount that is paid out, at its value today").or("first")],
+            "flows=-1000 500 500 500|percent=10", "1.243425995492111",
+            { a => try { worked(finance.profitability_index(a.numbers("flows")?, a.pct("percent")?, if a.word("on", "first all")? == 0 { .First } else { .All })?, a) } }),
+        fun("equivalent_yearly_cost", "Which machine costs least a year, when they last for different times?",
+            "the lowest cost for a year, rounded. Cost today of a machine = price + cost x annuity factor - end_value / (1 + percent / 100)^years; the annuity factor is the sum of 1 / (1 + percent / 100)^year for the years 1 to years (so it is years at 0 percent), and cost a year = cost today / annuity factor. This compares machines that are bought again and again. Steps for each machine NAME in the order of the list: \"NAME today\" (rounded), \"NAME factor\" and \"NAME a year\" (rounded), and \"lowest cost a year\" at the end. The table \"Machines\" has the columns rank, machine, years, cost today, factor and cost a year, the cheapest first, and the order of the list when they are equal. $PROJECT_CELLS",
+            [rows_in("machines", "the machines; 100 at most", [text_in("name", "each name once"), num("price", "its price, 0 or more; $PROJECT_MONEY"), count_in("years", "how many years it lasts, from 1 to 200"), num("cost", "what it costs to run at the end of each year, 0 or more").or("0"), num("end_value", "what it brings at the end of its last year, 0 or more").or("0")]), project_year_percent_in(), money_round()],
+            "machines=A=15000=3=5000;B=10000=2=6000|percent=6", "10611.65",
+            { a => try {
+                let all: Vec<finance.LastingMachine> = []
+                for r in a.rows("machines", "name price years cost end_value")? { all.push(finance.LastingMachine { name: r.str_of("name")?, price: r.num("price")?, years: r.count("years")?, cost: r.num_or_0("cost")?, end_value: r.num_or_0("end_value")? }) }
+                stated(finance.equivalent_yearly_cost(all, a.pct("percent")?, a.round("round")?)?, a)
+            } }),
+        fun("replacement_time", "After how many years is it best to replace a machine with a new one of the same kind?",
+            "the number of years with the lowest cost a year; the shortest time when several are equal. For each n from 1 to the last year: cost today = price + the running costs of the years 1 to n, each / (1 + percent / 100)^year, - the value at the end of year n / (1 + percent / 100)^n; cost a year = cost today / annuity factor, the sum of 1 / (1 + percent / 100)^year for the years 1 to n. The exact costs are compared. The table \"Years\" has the columns years, value then, cost today, factor and cost a year for every n. Steps, for the best n: \"cost today\", \"annuity factor\", \"cost a year\", and \"replace after\" at the end. $PROJECT_CELLS",
+            [num("price", "the price of a new one, 0 or more; $PROJECT_MONEY"), list_in("costs", "what it costs to run in its year 1, 2, 3 ..., at the end of each year, 0 or more; from 1 to 100 years"), list_in("values", "what it can be sold for at the end of year 1, 2, 3 ..., 0 or more; as many as costs"), project_year_percent_in(), money_round()],
+            "price=20000|costs=3000 4000 5500 7500 10000|values=14000 10000 7000 5000 3000|percent=10", "3",
+            { a => try { stated(finance.replacement_time(a.num("price")?, a.numbers("costs")?, a.numbers("values")?, a.pct("percent")?, a.round("round")?)?, a) } }),
+        fun("abandonment", "After how many years is it best to stop a project and sell what is left?",
+            "the number of years with the highest net present value; the earliest when several are equal. For each n from 1 to the last year: all amounts from today to year n, and the sale value at the end of year n, each / (1 + percent / 100)^year, added. The exact numbers are compared. The table \"Stops\" has the columns stop after, until then (the amounts today), sale today and net present value for every n. Steps: \"stopped at the end\" (the net present value of the last n), \"stopped at the best time\", \"gained by stopping early\" = the second less the first, and \"stop after\" at the end. A note says when even the best time is below 0, so that the project should not begin at all. $PROJECT_CELLS",
+            [list_in("flows", "the amounts in order, one year apart; the first one is today, and what you pay out is below 0. They are without the sale. From 2 to 201; $PROJECT_MONEY"), list_in("values", "what can be had for the project at the end of year 1, 2, 3 ..., 0 or more; one less than flows"), project_year_percent_in(), money_round()],
+            "flows=-4800 2000 1875 1750|values=3000 1900 0|percent=10", "2",
+            { a => try { stated(finance.abandonment(a.numbers("flows")?, a.numbers("values")?, a.pct("percent")?, a.round("round")?)?, a) } }),
+        fun("capital_rationing", "Which projects bring the most when there is not enough money for all of them?",
+            "the net present value of the chosen projects, rounded; 0 when none is worth it. whole: each project is done as a whole or not at all, and the choice is the best of all possible ones, proven, for 20 projects at most; of several choices that bring the same, the one that costs less, and then the one that has the project that stands first in the list, where they differ. parts: a part of a project brings the same part of its net present value; the projects are taken by index, the highest first and the order of the list when equal, until the money is used up. Index = net present value / cost. Projects with a net present value of 0 or below are never taken. The table \"Projects\" has the columns project, cost, net present value, index, taken (in percent: 100, 0 or the part), spent and brings, by index, the highest first, with a last row total of spent and brings. Steps: \"spent\", \"left over\" = budget - spent, \"net present value\". $PROJECT_CELLS. Limits in several years are a task for linear_plan",
+            [rows_in("projects", "the projects; 20 at most for whole, and 1000 for parts", [text_in("name", "each name once"), num("cost", "the money that it needs now, above 0; $PROJECT_MONEY"), num("npv", "its net present value, after this cost; can be below 0"), text_in("one_of", "only for whole: a word that several projects share of which only one can be done").opt()]), num("budget", "the money that is there, 0 or more"), pick("by", "how projects can be done", "whole: as a whole or not at all|parts: also in part"), money_round()],
+            "projects=A=50=12;B=40=11;C=30=9;D=60=13|budget=90|by=whole", "23.00",
+            { a => try {
+                let all: Vec<finance.RationProject> = []
+                for r in a.rows("projects", "name cost npv one_of")? { all.push(finance.RationProject { name: r.str_of("name")?, cost: r.num("cost")?, worth: r.num("npv")?, one_of: r.text_or("one_of", "")? }) }
+                stated(finance.capital_rationing(all, a.num("budget")?, if a.word("by", "whole parts")? == 0 { .Whole } else { .Parts }, a.round("round")?)?, a)
+            } }),
+        fun("project_cash_flow", "What does a project bring each year after tax and working capital, and is it worth it?",
+            "the net present value, rounded: the cash flow of each year / (1 + percent / 100)^year, added. Year 0 is today, and the years end with the last one in sales. In year t: sales = sales x (1 + sales_rise / 100)^t; variable costs = sales x variable_percent / 100 x (1 + cost_rise / 100)^t, where sales is the number typed in; fixed costs = fixed x (1 + cost_rise / 100)^t. Profit before tax = sales - variable costs - fixed costs - writing off, and in the last year + the gain on the sale, which is end_value - the book value then (below 0 a loss). Working capital, when it is a percentage, stands at the end of year t at working_percent / 100 x the sales of year t + 1, and at 0 at the end of the last year; its rise is paid and its fall comes back. Cash flow of year 0 = -investment - working capital of year 0; later = sales - variable costs - fixed costs - tax - rise of the working capital, and in the last year + end_value. Losses, with tax = profit x tax_percent / 100: saves: the tax of a loss is below 0; carried: a loss is taken off later profits as early as possible, without a limit of time, and what is left at the end is lost; lost: a loss changes nothing. The table \"Profit and tax\" has the columns year, sales, variable costs, fixed costs, written off, gain on the sale, profit before tax, loss taken off (only used with carried) and tax. The table \"Cash\" has the columns year, working capital (the level), into working capital (its rise; below 0 when it comes back), investment and sale, cash flow, factor and today, and a last row total of cash flow and today. The table \"Results\" has the columns measure and value with the rows net present value, rate of return (in percent, as in irr), payback (years, money coming in evenly, as in payback), discounted payback, and profitability index ((net present value - cash flow of year 0) / -cash flow of year 0); words stand there when there is no number. Steps: \"cash flow of year 0\" and so on, not rounded, \"rate of return\", \"payback\", \"discounted payback\" (each only when there is exactly one number), \"profitability index\", \"net present value\". $PROJECT_CELLS",
+            joined([num("investment", "what is paid at the start, above 0; $PROJECT_MONEY"), list_in("sales", "the sales of year 1, 2, 3 ..., 0 or more, in prices of today when they rise; from 1 to 100 years"), project_year_percent_in(),
+             pct("variable_percent", "the variable costs in percent of the sales, from 0 to 1000").or("0"), list_in("fixed", "the fixed costs of each year without writing off, 0 or more: one number for all years, or one for each year").or("0"),
+             pct("tax_percent", "the tax on profit in percent, from 0 to 100").or("0"), pick("loss", "what a loss does", "saves: it saves tax at once, because other profits are there|carried: it is taken off later profits|lost: it changes nothing").or("saves"),
+             pct("working_percent", "the working capital in percent of the sales of the next year, from 0 to 1000; not with working").opt(), list_in("working", "the working capital at the end of year 0, 1, 2 ..., 0 or more, as many as sales; at the end of the last year it is 0").opt(),
+             num("end_value", "what the investment is sold for at the end of the last year, 0 or more").or("0"), pct("sales_rise", "how much the prices of the sales rise a year, in percent, above -100 and 1000 at most").or("0"), pct("cost_rise", "how much all costs rise a year, in percent, above -100 and 1000 at most").or("0")],
+             joined(write_off_in("the years of sales"), [money_round()])),
+            "investment=100000|sales=80000 90000 100000|percent=12|variable_percent=40|fixed=10000|tax_percent=30|working_percent=10|end_value=15000", "2135.64",
+            { a => try {
+                let working: finance.ProjectWorking = if a.has("working") { .Levels(a.numbers("working")?) } else { .OfSales(a.or_pct("working_percent", 0)?) }
+                if a.has("working") && a.has("working_percent") { fail a.fault("working_percent", "working_percent is not used when the amounts are given in working") }
+                let c: finance.ProjectCase = finance.ProjectCase { investment: a.num("investment")?, sales: a.numbers("sales")?, variable_percent: a.pct("variable_percent")?, fixed: a.numbers("fixed")?, write_off: a.write_off()?, working, tax_percent: a.pct("tax_percent")?, loss: match a.word("loss", "saves carried lost")? { 0 => .Saves, 1 => .Carried, _ => .Lost }, end_value: a.num("end_value")?, sales_rise: a.pct("sales_rise")?, cost_rise: a.pct("cost_rise")? }
+                stated(finance.project_cash_flow(c, a.pct("percent")?, a.round("round")?)?, a)
+            } }),
+        fun("project_inflation", "What is a project worth when prices rise?",
+            "the net present value, rounded: the money of each year / (1 + rate with inflation)^year, added. (1 + rate with inflation) = (1 + rate without inflation) x (1 + inflation), with all rates / 100. With flows_are=today the money of year t is the amount x (1 + flow_rise / 100)^t; with flows_are=year it is the amount itself. Steps: \"rate with inflation\" and \"rate without inflation\" in percent, \"if the rise is forgotten\" (the amounts as typed in at the rate with inflation, a usual mistake; only with flows_are=today and a flow_rise that is not 0), \"net present value\". The table \"Years\" has the columns year, todays prices (the money of the year / (1 + inflation / 100)^year), money of the year, factor and today, with a last row total of today. $PROJECT_CELLS",
+            [project_flows_in(), project_year_percent_in(), pick("percent_is", "what kind of rate percent is", "nominal: with inflation in it, as the rates of banks|real: without inflation"), pct("inflation", "how much prices rise a year in percent, above -100 and 1000 at most"), pick("flows_are", "how the amounts are written", "today: in prices of today|year: in the money of each year, with the rise of prices in them").or("today"), pct("flow_rise", "how much the amounts of this project rise a year in percent, above -100 and 1000 at most; without it, as much as inflation. Only with flows_are=today").opt(), money_round()],
+            "flows=-1000 500 500 500|percent=15|percent_is=nominal|inflation=5", "253.92",
+            { a => try {
+                let year: bool = a.word("flows_are", "today year")? == 1
+                if year && a.has("flow_rise") { fail a.fault("flow_rise", "flow_rise is only used with flows_are=today") }
+                let inflation: decimal.Decimal = a.pct("inflation")?
+                stated(finance.project_inflation(a.numbers("flows")?, a.pct("percent")?, if a.word("percent_is", "nominal real")? == 0 { .Inflation } else { .NoInflation }, inflation, if a.has("flow_rise") { a.pct("flow_rise")? } else { inflation }, if year { .EachYear } else { .Today }, a.round("round")?)?, a)
+            } }),
+        fun("lease_or_buy", "Is it better to lease a thing or to buy it?",
+            "what leasing saves against buying, in money of today and after tax, rounded; above 0 leasing is better, below 0 buying (net advantage of leasing) = cost of buying - cost of leasing. $BUYING_COST. Cost of leasing = the rents less the tax that they save (rent x tax_percent / 100). Steps: \"rate after tax\" in percent, \"cost of buying\", \"cost of leasing\", \"leasing saves\". The table \"Buying\" has the columns year, price and upkeep, written off, tax saved (below 0 when more is paid), end value and cost; the table \"Leasing\" has the columns year, rent, tax saved and cost; the table \"Compared\" has the columns year, buying, leasing, leasing saves, factor and today, with a last row total of today. Year 0 is today; the last year is years, and one more with tax_when=later. What is written off stands in the year to which it belongs. $PROJECT_CELLS",
+            lease_asset_in([list_in("rents", "the rent for a year, 0 or more: one number for all years, or one for each year")]),
+            "price=100000|rents=26000|years=5|percent=10|tax_percent=30|end_value=10000", "-4215.68",
+            { a => try { stated(finance.lease_or_buy(a.lease_asset()?, a.numbers("rents")?, a.round("round")?)?, a) } }),
+        fun("lease_break_even", "At what yearly rent are leasing and buying equally good?",
+            "the rent, rounded: cost of buying / worth of a rent of 1. For one who leases it is the most that he should pay, and with the numbers of the owner the least that he should take. $BUYING_COST. Worth of a rent of 1 = the value today of 1 in each year at the time in when, less tax_percent / 100 in each year at the time in tax_when. Steps: \"rate after tax\" in percent, \"cost of buying\" (rounded), \"worth of a rent of 1\", \"break-even rent\". It is below 0 when the end value is more than all costs. The table \"Buying\" is that of lease_or_buy. Refused at a tax of 100 percent. $PROJECT_CELLS",
+            lease_asset_in([]),
+            "price=100000|years=5|percent=10|tax_percent=30|end_value=10000", "24531.19",
+            { a => try { stated(finance.lease_break_even(a.lease_asset()?, a.round("round")?)?, a) } }),
+        fun("lease_rate", "Which rate of interest is hidden in a lease?",
+            "the rate in percent a year, before tax: the one at which all rents and the end value are worth price + costs today. It is found for one period as in irr, and there is never more than one. divided: a year has the rate of a period x the periods of a year; root: ((1 + rate of a period / 100)^(periods of a year) - 1) x 100; with every=year both are the same. Steps: those of irr (\"changes of sign\", \"rate\", \"check\"), and \"rate of a year\" at the end. Nothing is rounded but to 15 decimals. It can be below 0 when less comes back than the price. Refused when rents and end value are all 0, and when the first rent at the start is not below price + costs",
+            [num("price", "what the thing costs today when it is bought, above 0; $PROJECT_MONEY"), list_in("rents", "the rent of a period, 0 or more: one number for all, or one for each period"), count_in("count", "how many rents are paid, from 1 to 600"), num("end_value", "what the owner gets at the end of the last period: what the thing is worth then, or the price at which it can be bought, 0 or more").or("0"), num("costs", "what the owner pays at the start besides the price, 0 or more; the rate of IFRS 16 has it in").or("0"), pick("every", "how long a period is", EVERY).or("year"), pick("when", "when a rent is paid", "end: at the end of its period|beginning: at the start of its period").or("end"), pick("split", "how the rate of a period becomes a rate of a year", "divided: multiplied with the periods of a year|root: with interest on interest").or("divided")],
+            "price=100000|rents=2224.44|count=60|every=month", "11.999905636581204",
+            { a => try { worked(finance.lease_rate(a.num("price")?, a.numbers("rents")?, a.count("count")?, a.num("end_value")?, a.num("costs")?, a.every("every")?, a.when("when")?, a.split("split")?)?, a) } }),
+        fun("foreign_lease", "What does a lease in foreign money cost me in my own money?",
+            "the cost of all rents after tax in own money of today, rounded. For each rent: in own money = (rent + tax abroad) x the rate of its year; tax saved = that x tax_percent / 100, at the time in tax_when; both are divided by (1 + percent x (1 - tax_percent / 100) / 100)^year. Tax abroad = rent x withheld_percent / (100 - withheld_percent): the owner gets the whole rent, and the tax is paid on top of it. A rent at the start of year t has the rate of the end of year t - 1, and the first one rate_now. The tax saved is counted at the rate of its rent. Steps: \"rate after tax\" in percent, \"rents today\", \"tax saved today\", \"cost today\" = the first less the second. The table \"Years\" has the columns year, rent, tax abroad, rate, own money, tax saved, cost, factor and today, with a last row total of today; year 0 is today. In a year without a rent the cells rent, tax abroad and rate are empty. Compare it with the \"cost of leasing\" or the \"cost of buying\" of lease_or_buy. $PROJECT_CELLS",
+            joined([list_in("rents", "the rent for a year in foreign money, 0 or more: one number for all years, or one for each year; $PROJECT_MONEY"), count_in("years", "how many years it is leased, from 1 to 100")],
+             joined(exchange_in(), joined([pct("percent", "the rate of a loan in own money in percent a year before tax, from 0 to 1000")],
+             joined(exchange_more_in(), [pct("tax_percent", "the own tax on profit in percent, from 0 to 100").or("0"), pct("withheld_percent", "the tax that is kept back from rents that go abroad, in percent, and that is paid on top of the rent; from 0 to below 100").or("0"), pick("when", "when the rent of a year is paid", "end: at the end of the year|beginning: at the start of the year").or("end"), pick("tax_when", "when tax is saved", TAX_TIMES).or("year"), money_round()])))),
+            "rents=10000|years=4|rate_now=80|percent=10|home_percent=6|foreign_percent=2|tax_percent=30", "2083454.86",
+            { a => try { stated(finance.foreign_lease(a.numbers("rents")?, a.count("years")?, a.exchange()?, a.pct("percent")?, a.pct("tax_percent")?, a.pct("withheld_percent")?, a.when("when")?, a.tax_when()?, a.round("round")?)?, a) } }),
+        fun("project_scenarios", "What is a project worth when things go badly, as planned, or well?",
+            "with chances, the expected net present value: each one x its chance, added. Without chances, the lowest of all, the project as given among them. $EVEN_PROJECT. A cell that is left out is as in the project. The table \"Scenarios\" has the columns scenario, chance (empty when there is none), cash a year and net present value; its first row is \"as given\", and it has no chance and does not count in the expected value. Steps: \"annuity factor\" and \"cash a year\" (of the project as given, not rounded), \"as given\" and the name of each scenario (its net present value), and then with chances \"standard deviation\" = the root of the sum of chance x (net present value - expected)^2, \"chance below 0\" in percent, and \"expected net present value\"; without them \"highest\" and \"lowest\". A chance of 0 is allowed, and a net present value of exactly 0 is not below 0. $PROJECT_CELLS",
+            even_project_in([rows_in("scenarios", "how it could go; 100 at most", [text_in("name", "each name once, and not \"as given\""), pct("chance", "its chance in percent, from 0 to 100: for all of them, exactly 100 together, or for none").opt(), num("units", "units in this case, 0 or more").opt(), num("price", "price in this case, 0 or more").opt(), num("variable", "variable costs of one in this case, 0 or more").opt(), num("fixed", "fixed costs in this case, 0 or more").opt(), num("investment", "investment in this case, above 0").opt(), num("end_value", "end value in this case, 0 or more").opt()]), money_round()]),
+            "investment=200000|units=6000|price=80|variable=60|fixed=50000|years=5|percent=12|scenarios=Worst=25=5500=75=62=55000;Plan=50;Best=25=6500=85=58=45000|tax_percent=34", "19729.13",
+            { a => try {
+                let all: Vec<finance.ProjectScenario> = []
+                for r in a.rows("scenarios", "name chance units price variable fixed investment end_value")? { all.push(finance.ProjectScenario { name: r.str_of("name")?, chance: r.may_pct("chance")?, units: r.maybe_num("units")?, price: r.maybe_num("price")?, variable: r.maybe_num("variable")?, fixed: r.maybe_num("fixed")?, investment: r.maybe_num("investment")?, end_value: r.maybe_num("end_value")? }) }
+                stated(finance.project_scenarios(a.even_project()?, all, a.round("round")?)?, a)
+            } }),
+        fun("project_sensitivity", "Which number moves the result of a project most?",
+            "how far the net present value moves with the number that moves it most, rounded: between that number change percent lower and change percent higher. $EVEN_PROJECT. Each of the numbers units, price, variable, fixed, investment, end_value, working and percent is changed alone, x (1 - change / 100) and x (1 + change / 100); a number that is 0 is left out. The table \"Inputs\" has the columns input, now, lower (the net present value with the lower number), higher, range (the distance of these two), break-even (the number at which the net present value is 0, when all others stay; for percent it is the rate of return) and away in percent ((break-even - now) / now x 100), $PROJECT_ROUGH for the last two. They are empty when there is no such number, when it would be below 0, when there are several rates of return, or when the input moves nothing. The rows stand in the order of range, the largest first, and as listed here when equal; the exact numbers are compared. Steps: \"annuity factor\", \"cash a year\" (both not rounded), \"as given\" (the net present value), and \"INPUT moves it by\", with the name of the first row in place of INPUT. $PROJECT_CELLS",
+            even_project_in([pct("change", "by how many percent each number is changed, above 0 and 100 at most").or("10"), money_round()]),
+            "investment=200000|units=6000|price=80|variable=60|fixed=50000|years=5|percent=12|change=10|tax_percent=34", "228398.62",
+            { a => try { stated(finance.project_sensitivity(a.even_project()?, a.pct("change")?, a.round("round")?)?, a) } }),
+        fun("project_simulation", "What can a project bring when several of its numbers are uncertain (Monte Carlo)?",
+            "the average net present value of all runs, with 15 decimals; nothing else is rounded. $EVEN_PROJECT. In each run every row of unknown that is not fixed takes one draw, in the order of the rows, and its number holds for all years of that run; the numbers that are not there stay as given. Nothing is cut off: a price that is drawn below 0 is used as it is. The tables \"Results\" and \"Groups\", the steps and the draws are those of simulate: average, standard deviation (divided by runs - 1), standard error, lowest, 5% to 95%, highest, chance below 0 (the chance of a loss) and chance below the limit. The table \"As given\" has the columns measure and value with the row net present value: that of the project without chance. Here the numbers can be 1000000000000 at most",
+            even_project_in([rows_in("unknown", "the numbers that are uncertain, each one once", [pick("name", "which number", "units: the units of a year|price: the price of one|variable: the variable costs of one|fixed: the fixed costs of a year|investment: the investment|end_value: what it is sold for|working: the working capital"),
+                    pick("kind", "what its numbers look like", "fixed: always the number in first|uniform: from first to second, low + (high - low) x u|whole: whole numbers from first to second, both included, low + the whole part of u x (high - low + 1)|triangular: from first to third with the most likely number in second. With d = high - low, and when u is not above (likely - low) / d it is low + (u x d x (likely - low))^(1/2), otherwise high - ((1 - u) x d x (high - likely))^(1/2)|normal: the average in first and the standard deviation in second, $NORMALS|data: one of the n numbers in data, the one at the place 1 + the whole part of u x n"),
+                    num("first", "fixed: the number; uniform, whole, triangular: the lowest; normal: the average").opt(), num("second", "uniform, whole: the highest; triangular: the most likely; normal: the standard deviation").opt(), num("third", "triangular: the highest").opt(), list_in("data", "data: your own numbers; 10000 at most").opt()]),
+                count_in("runs", "how often the project is worked out, from 2 to 100000"), seed_in(), num("limit", "the chance to fall below this net present value is given too").or("0"), count_in("groups", "how many groups the table has, from 1 to 100").or("10")]),
+            "investment=200000|units=6000|price=80|variable=60|fixed=50000|years=5|percent=12|unknown=units=normal=6000=500;price=triangular=75=80=85|runs=1000|seed=7|tax_percent=34", "14600.04558594460009",
+            { a => try {
+                let all: Vec<finance.Unknown> = []
+                for r in a.rows("unknown", "name kind first second third data")? { let _ = r.word("name", "units price variable fixed investment end_value working")?; all.push(r.unknown()?) }
+                stated(finance.project_simulation(a.even_project()?, all, a.whole_from("runs", 2, 100_000)?, a.count("seed")?.to_u64(), a.num("limit")?, a.whole_from("groups", 1, 100)?)?, a)
+            } }),
+        fun("certainty_equivalent", "What is a project worth when uncertain amounts are turned into certain ones?",
+            "the net present value, rounded: each amount x its factor / (1 + percent / 100)^period, added. Give factors or risk_percent, and not both. With risk_percent the factor of period t is ((1 + percent / 100) / (1 + risk_percent / 100))^t, so the result is the same as discounting at risk_percent. Steps: \"without any doubt\" = the net present value with all factors 1, \"taken off for risk\" = that less the value, \"net present value\". The table \"Periods\" has the columns period, expected, factor, certain (expected x factor), discount and today, with a last row total of today. $PROJECT_CELLS",
+            [project_flows_in(), pct("percent", "the interest without any risk in percent for one period, from 0 to 1000"), list_in("factors", "for each amount, the one of today too, what a certain 1 is worth against an expected 1: 1 for a sure amount and less for an uncertain one; from 0 to 10, as many as flows").opt(), pct("risk_percent", "a rate with a premium for risk in percent for one period, from 0 to 1000").opt(), money_round()],
+            "flows=-1000 600 600 600|percent=6|factors=1 0.9 0.8 0.7", "289.27",
+            { a => try {
+                if a.has("factors") && a.has("risk_percent") { fail a.fault("risk_percent", "give factors or risk_percent, and not both") }
+                if !a.has("factors") && !a.has("risk_percent") { fail a.fault("factors", "factors is missing; risk_percent can take its place") }
+                stated(finance.certainty_equivalent(a.numbers("flows")?, if a.has("factors") { .Factors(a.numbers("factors")?) } else { .Rate(a.pct("risk_percent")?) }, a.pct("percent")?, a.round("round")?)?, a)
+            } }),
+        fun("risk_adjusted_rate", "What must a project earn for its own risk?",
+            "the rate in percent a year: risk_free + beta of the project x premium + extra, with 15 decimals. Beta without debt = beta / (1 + (1 - tax_percent / 100) x debt_there / 100), and beta of the project = beta without debt x (1 + (1 - tax_percent / 100) x debt_here / 100) (Hamada). Steps: \"beta without debt\", \"beta of the project\", \"for the risk\" = beta of the project x premium, \"rate\"; the first two only when debt_there or debt_here is not 0. Nothing is rounded before the end",
+            [pct("risk_free", "the interest without risk in percent a year, above -100 and 1000 at most"), num("beta", "the beta of companies that do what the project does, from -100 to 100; 1 moves with the market"), pct("premium", "what the whole market brings above the interest without risk, in percent a year, from 0 to 1000"), pct("debt_there", "the debt of those companies in percent of their equity, from 0 to 100000").or("0"), pct("debt_here", "the debt of the project in percent of its equity, from 0 to 100000").or("0"), pct("tax_percent", "the tax on profit in percent, from 0 to 100").or("0"), pct("extra", "a premium on top, such as for a country, in percent, from 0 to 1000").or("0")],
+            "risk_free=6|beta=1.2|premium=7|debt_there=50|debt_here=25|tax_percent=30", "13.311111111111111",
+            { a => try { worked(finance.risk_adjusted_rate(finance.ProjectRisk { risk_free: a.pct("risk_free")?, beta: a.num("beta")?, premium: a.pct("premium")?, debt_there: a.pct("debt_there")?, debt_here: a.pct("debt_here")?, tax_percent: a.pct("tax_percent")?, extra: a.pct("extra")? })?, a) } }),
+        fun("decision_tree", "What should I decide, step by step, when chance decides too?",
+            "the expected value of the best decisions in money of today, rounded. It is worked out from the ends back to the start. Worth at an end = its money today. Worth at a chance = its own money today + the worth of each branch x its chance / 100, added. Worth at a decision = its own money today + the worth of the best branch: the highest one with goal=highest and the lowest one with goal=lowest, and the one that stands first in the rows when they are equal. Money today = money / (1 + percent / 100)^year. The exact numbers are compared. Steps: \"worth at NAME\" for every decision and every chance, a place always after the places that follow it, not rounded, with the best branch in a note; with goal=highest \"chance below 0\": the chance in percent that all money on the way, in money of today, is below 0 when the best decisions are taken; and \"expected value\" at the end, with the best way in a note: the names from the start to the first chance or end. The table \"Places\" has the columns place, kind, worth, choose (the best branch of a decision) and reached (the chance in percent to come there with the best decisions, 0 for what is not chosen), in the order of the rows. The table \"Ends\" has the columns end, chance and money (all money on the way, in money of today): the ends that the best decisions can lead to, also with a chance of 0, in the order of the rows. $PROJECT_CELLS. Refused: no start or several, a place before it that is not there, places that go in a circle, a decision or chance without a branch, an end with one, and chances of one place that are not exactly 100 together",
+            [rows_in("places", "the places of the tree, in any order; 1000 at most", [text_in("name", "each name once"), text_in("parent", "the name of the place before it; empty for the start, which is there once").opt(), pick("kind", "what happens here", "decision: I choose a branch|chance: chance chooses a branch|end: nothing more happens"), pct("chance", "the chance in percent to come here from the place before, from 0 to 100; needed when that is a chance, and refused otherwise").opt(), num("money", "what comes in here, or below 0 what is paid; $PROJECT_MONEY").or("0"), count_in("year", "in which year this money comes, from 0 (today) to 200; not before the year of the place before. Without it, in the same year as the place before, and 0 at the start").opt()]),
+             pct("percent", "what money must earn, in percent a year, from 0 to 1000").or("0"), pick("goal", "what is best", "highest: the most money|lowest: the lowest, when costs are written above 0").or("highest"), money_round()],
+            "places=Start==decision;Build=Start=chance==-100;Wait=Start=end==10;Good=Build=end=60=300;Bad=Build=end=40=-50", "60.00",
+            { a => try {
+                let all: Vec<finance.TreeNode> = []
+                for r in a.rows("places", "name parent kind chance money year")? { all.push(finance.TreeNode { name: r.str_of("name")?, parent: r.text_or("parent", "")?, kind: match r.word("kind", "decision chance end")? { 0 => .Decision, 1 => .Chance, _ => .End }, chance: r.may_pct("chance")?, money: r.num_or_0("money")?, year: r.maybe_count("year")? }) }
+                stated(finance.decision_tree(all, a.pct("percent")?, a.word("goal", "highest lowest")? == 1, a.round("round")?)?, a)
+            } }),
+        fun("expected_project_value", "What does a project bring on average, and how far off can it be?",
+            "the expected net present value, rounded: the expected amount of each year / (1 + percent / 100)^year, added. Expected amount = amount x chance / 100, added; standard deviation of a year = the root of the sum of chance / 100 x (amount - expected)^2. Standard deviation of the whole: years=independent: the root of the sum of (standard deviation of the year / (1 + percent / 100)^year)^2; years=linked: the sum of standard deviation of the year / (1 + percent / 100)^year, as when a good year is always followed by good years. Steps: \"standard deviation\" (rounded), \"deviation for each 1\" = standard deviation / expected net present value, $PROJECT_ROUGH, only when that is above 0, \"chance below 0\" in percent, when the whole follows the normal distribution: the part of it below (0 - expected) / standard deviation, only when the deviation is not 0; and \"expected net present value\" at the end. The table \"Years\" has the columns year, expected, standard deviation, factor, today and deviation today, for the years in the rows in rising order, with a last row total of today. $PROJECT_CELLS",
+            [rows_in("flows", "what could come in each year: several rows with the same year; 1000 at most", [count_in("year", "the year, 0 for today, 200 at most"), num("amount", "the amount, below 0 when it is paid out; $PROJECT_MONEY"), pct("chance", "its chance in percent, from 0 to 100; all of one year give exactly 100").or("100")]), pct("percent", "the discount rate in percent a year, from 0 to 1000; often the one without risk, because the risk is shown by itself"), pick("years", "what one year says about the next", "independent: nothing|linked: all go the same way"), money_round()],
+            "flows=0=-1000;1=300=30;1=500=40;1=700=30;2=400=20;2=600=60;2=800=20|percent=6|years=independent", "5.70",
+            { a => try {
+                let all: Vec<finance.PossibleFlow> = []
+                for r in a.rows("flows", "year amount chance")? { all.push(finance.PossibleFlow { year: r.count("year")?, amount: r.num("amount")?, chance: r.or_pct("chance", 100)? }) }
+                stated(finance.expected_project_value(all, a.pct("percent")?, a.word("years", "independent linked")? == 1, a.round("round")?)?, a)
+            } }),
+        fun("option_to_wait", "What is it worth that I can begin a project later and need not decide today?",
+            "what waiting adds, rounded: the worth with the right to wait - the worth of beginning today, which is worth - cost, or 0 when that is below 0. The worth with the right to wait is the price of a call on the project with the strike cost. Steps: those of option_price or option_tree, where \"price\" is called \"with the right to wait\"; \"beginning today\" = worth - cost; \"worth of waiting\". It is supposed that the worth of the project moves like a share: by chance, with the same volatility all the time, and that the cost stays the same. It can be below 0 with by=last, when more is lost by waiting than gained. Only the value is rounded",
+            right_in(RightWords { worth: "what all later amounts of the project are worth today", cost_name: "cost", cost: "what it costs to begin, now or later", used: "the project can begin" }, []),
+            "worth=100|cost=95|years=2|percent=5|volatility=30|lost_percent=4", "13.36",
+            { a => try { worked(finance.option_to_wait(a.right("cost")?, a.round("round")?)?, a) } }),
+        fun("option_to_grow", "What is it worth that a project opens the way to a second one?",
+            "the worth of the right to do the second project, rounded: the price of a call on it with the strike cost. Steps: those of option_price or option_tree, where \"price\" is called \"worth of the right\"; \"both together\" = npv + that; \"worth of growing\" = the worth of the right, rounded. It is supposed that the worth of the second project moves like a share: by chance, with the same volatility all the time. Only \"both together\" and the value are rounded",
+            right_in(RightWords { worth: "what the later amounts of the second project are worth today", cost_name: "cost", cost: "what the second project costs when it begins", used: "the second project can begin" }, [num("npv", "the net present value of the first project by itself; only for the line both together").or("0")]),
+            "worth=120|cost=150|years=3|percent=5|volatility=40|npv=-15", "29.38",
+            { a => try { worked(finance.option_to_grow(a.right("cost")?, a.num("npv")?, a.round("round")?)?, a) } }),
+        fun("option_to_stop", "What is it worth that I can stop a project and sell what is left?",
+            "the worth of the right to stop, rounded: the price of a put on the project with the strike sale. Steps: those of option_price or option_tree, where \"price\" is called \"worth of the right\"; \"project with this right\" = npv + that; \"worth of stopping\" = the worth of the right, rounded. It is supposed that the worth of the project moves like a share: by chance, with the same volatility all the time, and that the sale always brings the same. Only \"project with this right\" and the value are rounded",
+            right_in(RightWords { worth: "what all later amounts of the project are worth today", cost_name: "sale", cost: "what is paid for the project or its machines when it is stopped", used: "the project can be stopped" }, [num("npv", "the net present value of the project without this right; only for the line project with this right").or("0")]),
+            "worth=100|sale=80|years=3|percent=5|volatility=35|lost_percent=10|npv=-5|by=any|steps=50", "14.67",
+            { a => try { worked(finance.option_to_stop(a.right("sale")?, a.num("npv")?, a.round("round")?)?, a) } }),
+        fun("foreign_project", "What is a project in another country worth in my own money?",
+            "the net present value in own money, rounded: for each year (amount - tax kept back) x the rate of the year + own amount, / (1 + percent / 100)^year, added. Tax kept back = amount x withheld_percent / 100, only for amounts above 0. Steps: \"from abroad\" and, when home_flows is given, \"own amounts\", each in own money of today; with home_percent and foreign_percent also \"rate in foreign money\" = ((1 + percent / 100) x (1 + foreign_percent / 100) / (1 + home_percent / 100) - 1) x 100 and \"worth in foreign money\" = the amounts less tax at that rate, which x rate_now is the same as \"from abroad\"; \"net present value\" at the end. The table \"Years\" has the columns year, foreign money, tax kept back, rate, own money, own amounts, all, factor and today, with a last row total of today; year 0 has the rate rate_now. $PROJECT_CELLS",
+            joined([list_in("flows", "the amounts in foreign money, one year apart; the first one is today, and what you pay out is below 0. From 2 to 101; $PROJECT_MONEY")], joined(exchange_in(), joined([pct("percent", "what money must earn in own money, in percent a year, from 0 to 1000")], joined(exchange_more_in(), [pct("withheld_percent", "the tax that the other country keeps back from what goes to you, in percent, from 0 to 100").or("0"), list_in("home_flows", "what the project changes at home, in own money, one amount for each amount in flows: sales that are lost, fees that are paid to you").opt(), money_round()])))),
+            "flows=-1000 400 500 600|rate_now=80|percent=12|home_percent=6|foreign_percent=2", "22474.27",
+            { a => try { stated(finance.foreign_project(a.numbers("flows")?, a.exchange()?, a.pct("percent")?, a.pct("withheld_percent")?, a.or_list("home_flows")?, a.round("round")?)?, a) } }),
+        fun("social_cost_benefit", "Is a project good for everybody, and not only for its owner?",
+            "the net benefit in money of today, rounded: all benefits - all costs. Each effect comes in every year from `from` to `to`; in year y it is amount x factor x (1 + growth / 100)^(y - from) / (1 + percent / 100)^y. Year 0 is today. Steps: \"benefits today\", \"costs today\", \"benefit-cost ratio\" = the first / the second, $PROJECT_ROUGH, only when there are costs above 0, \"at market prices\" = the net benefit with all factors 1, and \"net benefit\" at the end. The table \"Effects\" has the columns effect, kind (the words benefit or cost), all years (without interest, with the factor), factor and today. The table \"Years\" has the columns year, benefits, costs, net, discount and today, for every year from 0 to the last one, with a last row total of net and today. $PROJECT_CELLS",
+            [rows_in("effects", "what the project does for everybody; 200 at most", [text_in("name", "each name once"), pick("kind", "what it is", "benefit: it makes somebody better off|cost: it makes somebody worse off"), num("amount", "its worth in a year at the market price, 0 or more; $PROJECT_MONEY"), count_in("from", "its first year, from 0 (today) to 100"), count_in("to", "its last year, not before from and 100 at most; without it, the same as from").opt(), num("factor", "the shadow price: what 1 at the market price is worth for everybody, from 0 to 1000. 0 for taxes and subsidies, which only change hands; below 1 for the wages of people who would have no work; above 1 for foreign money that is scarce").or("1"), pct("growth", "how much it grows a year in percent, above -100 and 1000 at most").or("0")]), pct("percent", "the social discount rate in percent a year, from 0 to 1000"), money_round()],
+            "effects=Building=cost=1000=0==0.9;Upkeep=cost=50=1=10;Time saved=benefit=150=1=10==3;Less smoke=benefit=40=1=10|percent=5", "334.92",
+            { a => try {
+                let all: Vec<finance.SocialEffect> = []
+                for r in a.rows("effects", "name kind amount from to factor growth")? {
+                    let from: u32 = r.count("from")?
+                    all.push(finance.SocialEffect { name: r.str_of("name")?, benefit: r.word("kind", "benefit cost")? == 0, amount: r.num("amount")?, from, to: if r.has("to") { r.count("to")? } else { from }, factor: r.or_num("factor", 1)?, growth: r.or_pct("growth", 0)? })
+                }
+                stated(finance.social_cost_benefit(all, a.pct("percent")?, a.round("round")?)?, a)
+            } }),
+        fun("project_duration", "How long does a project tie up money on average?",
+            "the duration in periods, $PROJECT_ROUGH: the sum of period x value today / the sum of value today, over the amounts that count. Value today = amount / (1 + percent / 100)^period. inflows: the amounts above 0 after today; later: all amounts after today, also those below 0. A short duration means that a change of the rate changes little. Steps: \"worth today\", \"weighted by time\", \"duration\", none rounded. The table \"Periods\" has the columns period, amount, today and weighted (period x today) for the amounts that count, with a last row total of today and weighted, $PROJECT_ROUGH. Refused when the amounts that count are not worth more than 0 today",
+            [project_flows_in(), project_percent_in(), pick("counts", "which amounts count", "inflows: only what comes in|later: all amounts after today").or("inflows")],
+            "flows=-1000 400 400 400|percent=10", "1.936555891238671",
+            { a => try { stated(finance.project_duration(a.numbers("flows")?, a.pct("percent")?, if a.word("counts", "inflows later")? == 0 { .Inflows } else { .AllLater })?, a) } }),
+    ]
+}

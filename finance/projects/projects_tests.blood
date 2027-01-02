@@ -1,0 +1,299 @@
+namespace finance
+
+priv fn project_list(text: str) -> Vec<decimal.Decimal> fails { Trouble } { numbers_of(text)? }
+
+/// The words in a cell, by the name of the row.
+priv fn project_words(s: Statement, table: str, row: str, column: u64) -> str {
+    for t in s.tables {
+        if t.name != table { continue }
+        for line in t.rows { if line[0] is .Words(name) && name == row && line[column] is .Words(text) { return text.clone() } }
+    }
+    ""
+}
+
+test "average return and a return with its own rate" {
+    // 35000 on average of 400000 that are written off to 40000.
+    let w: Worked = average_accounting_return(project_list("20000 30000 40000 50000")?, int(400000), int(40000), int(0), .Average)?
+    assert is_about(w.value, "15.9090909091")? && is_step(w, "investment", "220000")?
+    assert same(average_accounting_return(project_list("20000 30000 40000 50000")?, int(300000), int(0), int(50000), .Start)?.value, int(10))
+    assert why_not(try average_accounting_return([int(1)], int(5), int(6), int(0), .Average)).contains("must not be above the cost")
+    // The example in the help of Excel for MIRR: 12.61%.
+    let m: Worked = modified_return(project_list("-120000 39000 30000 21000 37000 46000")?, int(10), int(12))?
+    assert is_about(m.value, "12.6094130366")? && is_step(m, "money in at the end", "217297.49504")?
+    assert same(modified_return(project_list("-100 0 121")?, int(0), int(7))?.value, int(10))
+    assert why_not(try modified_return([int(1), int(2)], int(1), int(1))).contains("nothing is invested") && why_not(try modified_return([int(-1), int(0)], int(1), int(1))).contains("nothing comes back")
+}
+
+test "every rate of return, and where the project pays" {
+    let r: AllReturns = all_returns(project_list("-1000 2300 -1320")?)?
+    assert r.sure && is_value(r.statement, "2")? && has_cell(r.statement, "Rates", "2", "percent", "20")?
+    let t: Table = r.statement.tables[1].clone()
+    assert t.rows.len() == 3 && t.rows[0][2] is .Words(a) && a == "below 0" && t.rows[1][2] is .Words(b) && b == "above 0" && t.rows[2][1] is .Empty
+    // It touches 0 at 10% and is never above it.
+    let once: AllReturns = all_returns(project_list("-100 220 -121")?)?
+    assert is_value(once.statement, "1")? && once.statement.tables[1].rows[0][2] is .Words(c) && c == "below 0" && once.statement.tables[1].rows[1][2] is .Words(e) && e == "below 0"
+    let none: AllReturns = all_returns(project_list("5 5")?)?
+    assert none.sure && is_value(none.statement, "0")? && none.statement.tables.len() == 1 && all_returns(project_list("0 0")?)?.statement.tables.len() == 0
+    let many: Vec<decimal.Decimal> = []
+    for i in 0..36 { many.push(int(if i % 2 == 0 { -5 } else { 7 })) }
+    many.push(int(-5))
+    assert !all_returns(many)?.sure
+}
+
+test "profitability index and duration" {
+    let w: Worked = profitability_index(project_list("-1000 500 500 500")?, int(10), .First)?
+    assert is_about(w.value, "1.243425995492")? && is_step(w, "net present value", "243.425995")?
+    assert is_about(profitability_index(project_list("-100 -110 242")?, int(10), .All)?.value, "1")? && is_about(profitability_index(project_list("-100 -110 242")?, int(10), .First)?.value, "1")?
+    assert is_about(profitability_index(project_list("-100 -110 363")?, int(10), .All)?.value, "1.5")? && is_about(profitability_index(project_list("-100 -110 363")?, int(10), .First)?.value, "2")?
+    assert why_not(try profitability_index(project_list("0 5")?, int(10), .First)).contains("must be below 0")
+    // With equal amounts and no interest it is the middle: 2 of 1, 2, 3.
+    assert is_value(project_duration(project_list("-9 4 4 4")?, int(0), .Inflows)?, "2")?
+    assert is_about(project_duration(project_list("-1000 400 400 400")?, int(10), .Inflows)?.worked.value, "1.936555891239")?
+    assert is_value(project_duration(project_list("-9 -4 8")?, int(0), .AllLater)?, "3")?
+}
+
+priv fn a_lasting(name: str, price: i64, years: u32, cost: i64) -> LastingMachine { LastingMachine { name: name.clone(), price: int(price), years, cost: int(cost), end_value: int(0) } }
+
+test "machines with different lives, and when to replace one" {
+    // Brealey, Myers and Allen: machines A and B at 6%, 10.61 and 11.45 a year in thousands.
+    let s: Statement = equivalent_yearly_cost([a_lasting("B", 10000, 2, 6000), a_lasting("A", 15000, 3, 5000)], int(6), paise())?
+    assert is_value(s, "10611.65")? && has_step(s, "B a year", "11454.37")? && has_step(s, "A today", "28365.06")?
+    assert is_value(equivalent_yearly_cost([a_lasting("A", 90, 3, 5)], int(0), paise())?, "35")?
+    let r: Statement = replacement_time(int(20000), project_list("3000 4000 5500 7500 10000")?, project_list("14000 10000 7000 5000 3000")?, int(10), paise())?
+    assert is_value(r, "3")? && has_step(r, "cost a year", "10015.11")? && has_cell(r, "Years", "1", "cost a year", "11000")?
+    // Both times cost 10 a year: the shorter one.
+    assert is_value(replacement_time(int(10), project_list("0 10")?, project_list("0 0")?, int(0), paise())?, "1")?
+}
+
+test "when to stop a project" {
+    let s: Statement = abandonment(project_list("-4800 2000 1875 1750")?, project_list("3000 1900 0")?, int(10), paise())?
+    assert is_value(s, "2")? && has_step(s, "stopped at the best time", "138.02")? && has_step(s, "stopped at the end", "-117.43")? && has_step(s, "gained by stopping early", "255.45")?
+    assert is_value(abandonment(project_list("-10 0 0")?, project_list("5 5")?, int(0), paise())?, "1")?
+}
+
+priv fn a_rationed(name: str, cost: i64, worth: i64, one_of: str) -> RationProject { RationProject { name: name.clone(), cost: int(cost), worth: int(worth), one_of: one_of.clone() } }
+
+test "projects when money is short" {
+    let all: Vec<RationProject> = [a_rationed("A", 50, 12, ""), a_rationed("B", 40, 11, ""), a_rationed("C", 30, 9, ""), a_rationed("D", 60, 13, "")]
+    let s: Statement = capital_rationing(all, int(90), .Whole, paise())?
+    assert is_value(s, "23")? && has_step(s, "left over", "0")? && has_cell(s, "Projects", "C", "taken", "0")? && has_cell(s, "Projects", "A", "taken", "100")?
+    // In parts C and B come first, and 20 of 50 are left for A.
+    let p: Statement = capital_rationing(all, int(90), .Parts, paise())?
+    assert is_value(p, "24.8")? && has_cell(p, "Projects", "A", "taken", "40")?
+    assert why_not(try capital_rationing([a_rationed("A", 1, 1, "x")], int(1), .Parts, paise())).contains("only for whole")
+    // Only one of two; of equal choices the cheaper one, and then the one that stands first.
+    assert is_value(capital_rationing([a_rationed("A", 3, 4, "x"), a_rationed("B", 3, 5, "x"), a_rationed("C", 4, 3, "")], int(10), .Whole, paise())?, "8")?
+    assert has_cell(capital_rationing([a_rationed("A", 4, 5, ""), a_rationed("B", 3, 5, ""), a_rationed("C", 3, 5, "")], int(5), .Whole, paise())?, "Projects", "B", "taken", "100")?
+    assert is_value(capital_rationing([a_rationed("A", 3, -1, "")], int(5), .Whole, paise())?, "0")?
+}
+
+test "the best choice of whole projects is that of all choices" {
+    let all: Vec<RationProject> = []
+    for i in 0i64..10 { all.push(a_rationed("P$i", 11 + i * 37 % 29, 5 + i * 53 % 31, if i % 4 == 1 { "one" } else { "" })) }
+    for budget in [20i64, 55, 90, 140] {
+        let best: i64 = 0
+        for set in 0u64..1024 {
+            let cost: i64 = 0
+            let worth: i64 = 0
+            let ones: u64 = 0
+            for i in 0i64..10 {
+                if (set >> i.to_u32()) & 1 == 0 { continue }
+                cost += 11 + i * 37 % 29
+                worth += 5 + i * 53 % 31
+                if i % 4 == 1 { ones += 1 }
+            }
+            if cost <= budget && ones <= 1 && worth > best { best = worth }
+        }
+        assert same(capital_rationing(all, int(budget), .Whole, paise())?.worked.value, int(best))
+    }
+}
+
+priv fn a_project_case() -> ProjectCase fails { Trouble } {
+    ProjectCase { investment: int(100000), sales: project_list("80000 90000 100000")?, variable_percent: int(40), fixed: [int(10000)], write_off: .Straight { life: 3, residual: int(0) }, working: .OfSales(int(10)), tax_percent: int(30), loss: .Saves, end_value: int(15000), sales_rise: int(0), cost_rise: int(0) }
+}
+
+test "a project year by year" {
+    let c: ProjectCase = a_project_case()?
+    let s: Statement = project_cash_flow(c, int(12), paise())?
+    assert is_value(s, "2135.64")? && has_step(s, "cash flow of year 0", "-108000")? && has_step(s, "cash flow of year 1", "35600")? && has_step(s, "cash flow of year 2", "39800")? && has_step(s, "cash flow of year 3", "65500")?
+    assert has_cell(s, "Profit and tax", "3", "tax", "9500")? && has_cell(s, "Cash", "3", "into working capital", "-10000")? && has_cell(s, "Results", "net present value", "value", "2135.64")?
+    c.working = .Levels(project_list("8000 9000 10000")?)
+    assert is_value(project_cash_flow(c, int(12), paise())?, "2135.64")?
+    // Half of the price is still in the books when it is sold for 15000: 35000 are lost.
+    c.write_off = .Straight { life: 6, residual: int(0) }
+    let long: Statement = project_cash_flow(c, int(12), paise())?
+    assert has_cell(long, "Profit and tax", "3", "gain on the sale", "-35000")?
+    c.sales = project_list("1000 1000 1000")?
+    assert project_words(project_cash_flow(c, int(12), paise())?, "Results", "payback", 1) == "not within 3 years"
+}
+
+test "what a loss does to the tax" {
+    let c: ProjectCase = ProjectCase { sales: project_list("0 100")?, investment: int(100), variable_percent: int(0), fixed: [int(0)], write_off: .Own([int(60), int(20)]), working: .OfSales(int(0)), end_value: int(20), ..a_project_case()? }
+    assert has_step(project_cash_flow(c, int(0), paise())?, "cash flow of year 1", "18")?
+    c.loss = .Carried
+    let s: Statement = project_cash_flow(c, int(0), paise())?
+    assert has_step(s, "cash flow of year 1", "0")? && has_step(s, "cash flow of year 2", "114")? && has_cell(s, "Profit and tax", "2", "loss taken off", "60")?
+    c.loss = .Lost
+    assert has_step(project_cash_flow(c, int(0), paise())?, "cash flow of year 2", "96")?
+    c.write_off = .Own([int(60), int(50)])
+    assert why_not(try project_cash_flow(c, int(0), paise())).contains("110 would be written off")
+    c.write_off = .Declining { life: 9, residual: int(0), percent: int(40) }
+    assert has_cell(project_cash_flow(c, int(0), paise())?, "Profit and tax", "2", "written off", "24")?
+}
+
+test "rising prices" {
+    let flows: Vec<decimal.Decimal> = project_list("-1000 500 500 500")?
+    let s: Statement = project_inflation(flows, int(15), .Inflation, int(5), int(5), .Today, paise())?
+    assert is_value(s, "253.92")? && has_step(s, "if the rise is forgotten", "141.61")? && is_about(s.worked.find("rate without inflation").unwrap_or(step_of("", "", int(0), "", "")).value, "9.52380952")?
+    // A rate without inflation and amounts without it: inflation plays no part.
+    assert is_value(project_inflation(flows, int(10), .NoInflation, int(7), int(7), .Today, paise())?, "243.43")?
+    assert is_value(project_inflation(flows, int(10), .Inflation, int(7), int(7), .EachYear, paise())?, "243.43")?
+}
+
+priv fn a_lease_asset() -> LeaseAsset { LeaseAsset { price: int(100000), years: 5, percent: int(10), tax_percent: int(30), write_off: .Straight { life: 5, residual: int(0) }, end_value: int(10000), upkeep: [int(0)], when: .End, tax_when: .YearEnd } }
+
+test "lease or buy, and the rent where both are equal" {
+    let x: LeaseAsset = a_lease_asset()
+    let s: Statement = lease_or_buy(x, [int(26000)], paise())?
+    assert is_value(s, "-4215.68")? && has_step(s, "cost of buying", "70407.91")? && has_step(s, "cost of leasing", "74623.59")?
+    for when in [When.End, When.Beginning] {
+        for tax_when in [TaxWhen.Payment, TaxWhen.YearEnd, TaxWhen.YearLater] {
+            x.when = when
+            x.tax_when = tax_when
+            let rent: decimal.Decimal = lease_break_even(x, Rounded { places: 10, how: .HalfEven })?.worked.value
+            assert is_value(lease_or_buy(x, [rent], paise())?, "0")?
+        }
+    }
+    x.tax_percent = int(100)
+    assert why_not(try lease_break_even(x, paise())).contains("tax of 100 percent")
+}
+
+test "the rate in a lease, and a lease from abroad" {
+    // 3 rents of 402.11 pay back 1000 at 10%.
+    assert is_about(lease_rate(int(1000), [d("402.114804")?], 3, int(0), int(0), .Year, .End, .Divided)?.value, "10.00000")?
+    let month: Worked = lease_rate(int(100), [int(10)], 11, int(1), int(0), .Month, .Beginning, .Divided)?
+    let root_way: Worked = lease_rate(int(100), [int(10)], 11, int(1), int(0), .Month, .Beginning, .Root)?
+    assert root_way.value.gt(month.value)
+    assert why_not(try lease_rate(int(100), [int(100)], 3, int(0), int(0), .Year, .Beginning, .Divided)).contains("no money is lent")
+    let by: Exchange = Exchange { now: int(80), later: .Parity { home: int(6), foreign: int(2) } }
+    assert is_value(foreign_lease([int(10000)], 4, by, int(10), int(30), int(0), .End, .YearEnd, paise())?, "2083454.86")?
+    // 20% kept back means a quarter more.
+    let given: Exchange = Exchange { now: int(2), later: .Given([int(2)]) }
+    assert is_value(foreign_lease([int(100)], 1, given, int(0), int(0), int(20), .End, .YearEnd, paise())?, "250")?
+}
+
+/// Ross, Westerfield and Jordan, Fundamentals of Corporate Finance, the chapter on scenarios.
+priv fn an_even_project() -> EvenProject { EvenProject { investment: int(200000), units: int(6000), price: int(80), variable: int(60), fixed: int(50000), years: 5, percent: int(12), tax_percent: int(34), end_value: int(0), working: int(0) } }
+
+priv fn a_scenario(name: str, chance: i64, numbers: [i64; 4]) -> ProjectScenario { ProjectScenario { name: name.clone(), chance: .Some(int(chance)), units: .Some(int(numbers[0])), price: .Some(int(numbers[1])), variable: .Some(int(numbers[2])), fixed: .Some(int(numbers[3])), investment: .None, end_value: .None } }
+
+test "scenarios, as in the textbook" {
+    // The book has 15,567, -111,719 and 159,504 with a rounded factor.
+    let s: Statement = project_scenarios(an_even_project(), [a_scenario("Worst", 25, [5500, 75, 62, 55000]), a_scenario("Plan", 50, [6000, 80, 60, 50000]), a_scenario("Best", 25, [6500, 85, 58, 45000])], whole())?
+    assert has_step(s, "as given", "15566")? && has_step(s, "Worst", "-111719")? && has_step(s, "Best", "159504")? && is_value(s, "19729")? && has_step(s, "chance below 0", "25")?
+    let free: ProjectScenario = a_scenario("Worst", 0, [5500, 75, 62, 55000])
+    free.chance = .None
+    assert is_value(project_scenarios(an_even_project(), [free], whole())?, "-111719")?
+    assert why_not(try project_scenarios(an_even_project(), [a_scenario("A", 99, [1, 1, 1, 1])], whole())).contains("1% is missing")
+}
+
+test "what moves a project most" {
+    let s: Statement = project_sensitivity(an_even_project(), int(10), paise())?
+    assert is_value(s, "228398.62")? && s.tables[0].rows[0][0] is .Words(first) && first == "price" && s.tables[0].rows.len() == 6
+    // At the number where it is 0, it is 0.
+    let .Some(units) = s.number("Inputs", "units", "break-even") else { assert false }
+    let p: EvenProject = an_even_project()
+    p.units = units
+    assert even_worth(p)?.worth.abs().lt(one_at(8))
+    p.units = int(6000)
+    p.tax_percent = int(100)
+    let flat: Statement = project_sensitivity(p, int(10), paise())?
+    assert flat.number("Inputs", "price", "break-even") is .None && has_cell(flat, "Inputs", "price", "range", "0")?
+}
+
+test "a project with random numbers" {
+    let p: EvenProject = an_even_project()
+    let fixed: Statement = project_simulation(p, [Unknown { name: "units", drawn: .Fixed(int(6000)) }], 3, 1, int(0), 1)?
+    assert is_about(fixed.worked.value, "15565.6169")? && is_about(fixed.number("As given", "net present value", "value").unwrap_or(int(0)), "15565.6169")?
+    // The same numbers as the generator gives.
+    let drawn: Vec<decimal.Decimal> = random_numbers(4, 7, .Uniform { low: int(5000), high: int(7000) })?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for x in drawn { sum = add(sum, even_worth(even_with(p, "units", x))?.worth)? }
+    let s: Statement = project_simulation(p, [Unknown { name: "units", drawn: .Uniform { low: int(5000), high: int(7000) } }], 4, 7, int(0), 2)?
+    assert sub(s.worked.value, div(sum, int(4))?)?.abs().lt(one_at(9))
+}
+
+test "certain amounts and the rate for a risk" {
+    let flows: Vec<decimal.Decimal> = project_list("-1000 600 600 600")?
+    assert is_value(certainty_equivalent(flows, .Factors(project_list("1 0.9 0.8 0.7")?), int(6), paise())?, "289.27")?
+    assert is_value(certainty_equivalent(flows, .Rate(int(12)), int(6), paise())?, npv(int(12), flows, paise())?.value.to_str())?
+    let r: ProjectRisk = ProjectRisk { risk_free: int(6), beta: d("1.2")?, premium: int(7), debt_there: int(50), debt_here: int(25), tax_percent: int(30), extra: int(0) }
+    assert is_about(risk_adjusted_rate(r)?.value, "13.311111111111")?
+    r.debt_there = int(0)
+    r.debt_here = int(0)
+    assert is_about(risk_adjusted_rate(r)?.value, "14.4")?
+}
+
+priv fn a_possible(year: u32, amount: i64, chance: i64) -> PossibleFlow { PossibleFlow { year, amount: int(amount), chance: int(chance) } }
+
+test "an expected value with its spread" {
+    let flows: Vec<PossibleFlow> = [a_possible(0, -10, 100), a_possible(1, 0, 50), a_possible(1, 6, 50), a_possible(2, 4, 50), a_possible(2, 12, 50)]
+    // Deviations of 3 and 4: 5 together when the years do not know each other, and 7 when they go the same way.
+    let s: Statement = expected_project_value(flows, int(0), false, paise())?
+    assert is_value(s, "1")? && has_step(s, "standard deviation", "5")? && has_step(s, "deviation for each 1", "5")? && is_about(s.worked.find("chance below 0").unwrap_or(step_of("", "", int(0), "", "")).value, "42.0740")?
+    assert has_step(expected_project_value(flows, int(0), true, paise())?, "standard deviation", "7")?
+    assert why_not(try expected_project_value([a_possible(3, 1, 99)], int(0), true, paise())).contains("chances of year 3")
+}
+
+/// `Good < Build, end, 60, 300`
+priv fn a_tree_place(name: str, parent: str, kind: NodeKind, chance: i64, money: i64) -> TreeNode { TreeNode { name: name.clone(), parent: parent.clone(), kind, chance: if chance < 0 { .None } else { .Some(int(chance)) }, money: int(money), year: .None } }
+
+test "a tree of decisions" {
+    let nodes: Vec<TreeNode> = [a_tree_place("Good", "Build", .End, 60, 300), a_tree_place("Start", "", .Decision, -1, 0), a_tree_place("Build", "Start", .Chance, -1, -100), a_tree_place("Wait", "Start", .End, -1, 10), a_tree_place("Bad", "Build", .End, 40, -50)]
+    let s: Statement = decision_tree(nodes, int(0), false, paise())?
+    assert is_value(s, "60")? && has_step(s, "worth at Build", "60")? && has_step(s, "chance below 0", "40")? && project_words(s, "Places", "Start", 3) == "Build" && has_cell(s, "Ends", "Good", "money", "200")? && s.tables[1].rows.len() == 2
+    assert is_value(decision_tree(nodes, int(0), true, paise())?, "10")?
+    nodes[0].year = .Some(1)
+    nodes[4].year = .Some(1)
+    assert is_value(decision_tree(nodes, int(60), false, paise())?, "10")?
+    nodes[2].year = .Some(2)
+    assert why_not(try decision_tree(nodes, int(60), false, paise())).contains("before year 2")
+    assert why_not(try decision_tree([a_tree_place("A", "", .End, -1, 1), a_tree_place("B", "", .End, -1, 1)], int(0), false, paise())).contains("only one place can be the start")
+    assert why_not(try decision_tree([a_tree_place("A", "", .End, -1, 1), a_tree_place("B", "C", .Decision, -1, 1), a_tree_place("C", "B", .Decision, -1, 1)], int(0), false, paise())).contains("in a circle")
+    assert why_not(try decision_tree([a_tree_place("A", "", .Chance, -1, 1), a_tree_place("B", "A", .End, 99, 1)], int(0), false, paise())).contains("1% is missing")
+}
+
+test "the worth of being free to decide" {
+    let m: Market = Market { percent: int(5), dividend: int(4), volatility: int(30) }
+    let r: ProjectRight = ProjectRight { worth: int(100), cost: int(95), years: int(2), market: m, steps: .None }
+    let price: decimal.Decimal = option_price(Contract { kind: .Call, spot: int(100), strike: int(95), years: int(2) }, m, Rounded { places: 10, how: .HalfEven })?.value
+    let w: Worked = option_to_wait(r, Rounded { places: 10, how: .HalfEven })?
+    assert same(w.value, sub(price, int(5))?) && is_step(w, "beginning today", "5")?
+    assert same(option_to_grow(r, int(-3), Rounded { places: 10, how: .HalfEven })?.value, price) && is_step(option_to_grow(r, int(-3), paise())?, "both together", "15.36")?
+    r.steps = .Some(50)
+    let stop: Worked = option_to_stop(r, int(0), Rounded { places: 10, how: .HalfEven })?
+    assert same(stop.value, option_tree(Contract { kind: .Put, spot: int(100), strike: int(95), years: int(2) }, m, true, 50, Rounded { places: 10, how: .HalfEven })?.value)
+    // At once is best: the right to wait adds nothing.
+    r.cost = int(10)
+    r.market.dividend = int(20)
+    assert option_to_wait(r, paise())?.value.is_zero()
+}
+
+test "a project abroad" {
+    let flows: Vec<decimal.Decimal> = project_list("-1000 400 500 600")?
+    let by: Exchange = Exchange { now: int(80), later: .Parity { home: int(6), foreign: int(2) } }
+    let s: Statement = foreign_project(flows, by, int(12), int(0), [], paise())?
+    assert is_value(s, "22474.27")? && has_step(s, "worth in foreign money", "280.93")?
+    let given: Exchange = Exchange { now: int(2), later: .Given([int(3)]) }
+    // (100 - 10) x 3 - 20 at home.
+    assert is_value(foreign_project(project_list("-50 100")?, given, int(0), int(10), project_list("0 -20")?, paise())?, "150")?
+    assert why_not(try foreign_project(flows, given, int(0), int(10), [], paise())).contains("1 rate and 3 years")
+}
+
+priv fn an_effect(name: str, benefit: bool, amount: i64, factor: str) -> SocialEffect fails { Trouble } { SocialEffect { name: name.clone(), benefit, amount: int(amount), from: if benefit { 1 } else { 0 }, to: if benefit { 2 } else { 0 }, growth: int(0), factor: d(factor)? } }
+
+test "costs and benefits for everybody" {
+    let s: Statement = social_cost_benefit([an_effect("Bridge", false, 100, "0.9")?, an_effect("Time", true, 60, "1")?], int(0), paise())?
+    assert is_value(s, "30")? && has_step(s, "at market prices", "20")? && is_about(s.worked.find("benefit-cost ratio").unwrap_or(step_of("", "", int(0), "", "")).value, "1.333333")? && has_cell(s, "Years", "total", "net", "30")?
+    assert social_cost_benefit([an_effect("Time", true, 60, "1")?], int(0), paise())?.worked.find("benefit-cost ratio") is .None
+}

@@ -1,0 +1,215 @@
+/// How good a project is: the average return, a return with its own rate for what comes in, all rates of return, and how
+/// long the money is tied up.
+///
+/// The first amount of a project is today, and all others are one period apart. What is paid out is below 0.
+namespace finance
+
+/// Which money an average return is counted on.
+@derive(Copy, std.Eq)
+pub enum AverageOn { Average, Start }
+
+/// What counts as invested in a profitability index.
+@derive(Copy, std.Eq)
+pub enum IndexOn { First, All }
+
+/// What counts in the duration of a project.
+@derive(Copy, std.Eq)
+pub enum DurationOn { Inflows, AllLater }
+
+/// What does a project bring a year on average, in percent of the money in it?
+///
+/// The accounting rate of return (ARR). It takes profits after writing off, and it does not ask when they come.
+pub fn average_accounting_return(profits: [decimal.Decimal], cost: decimal.Decimal, end_value: decimal.Decimal, working: decimal.Decimal, by: AverageOn) -> Worked fails { Trouble } {
+    let n: u64 = profits.len()
+    accounts_count(n, PROJECT_LONGEST, "profits")?
+    for i in 0..n { accounts_check(profits[i], "year ${i + 1}")? }
+    accounts_not_below_0(cost, "the cost")?
+    if cost.is_zero() { fail Trouble.Input("the cost must be above 0") }
+    accounts_not_below_0(end_value, "the value at the end")?
+    if end_value.gt(cost) { fail Trouble.Input("the value at the end must not be above the cost") }
+    accounts_not_below_0(working, "the working capital")?
+    let w: Worked = start("Average return over ${count_of(n, "year")}")
+    let sum: decimal.Decimal = sum_of(profits)?
+    let count: decimal.Decimal = int(n.to_i64())
+    let average: decimal.Decimal = div(sum, count)?
+    let terms: str = if n > TIME_MOST_WRITTEN { plain(sum) } else if n == 1 { plain(profits[0]) } else { "(${accounts_terms(profits)})" }
+    let more: str = if working.is_zero() { "" } else { " + ${plain(working)}" }
+    let base: decimal.Decimal = if by == AverageOn.Average { add(div(add(cost, end_value)?, decimal.Decimal.TWO)?, working)? } else { add(cost, working)? }
+    let result: decimal.Decimal = div(mul(sum, decimal.Decimal.ONE_HUNDRED)?, mul(count, base)?)?
+    put(mut w, "average profit", "$terms / $n", costing_kept(average), project_factor(average, result))
+    put(mut w, "investment", if by == AverageOn.Average { "(${plain(cost)} + ${plain(end_value)}) / 2$more" } else { "${plain(cost)}$more" }, base.normalize(), plain(base))
+    remark(mut w, if by == AverageOn.Average { "the average between the start and the end" } else { "at the start" })
+    put_percent(mut w, "average return", "${in_brackets(project_factor(average, result))} / ${plain(base)} x 100", result)
+    remark(mut w, "no rate of return: it does not look at the time when the money comes")
+    w
+}
+
+/// What is the rate of return when what comes in is invested at a rate of its own?
+///
+/// The modified internal rate of return (MIRR), as in spreadsheets.
+pub fn modified_return(flows: [decimal.Decimal], finance_percent: decimal.Decimal, reinvest_percent: decimal.Decimal) -> Worked fails { Trouble } {
+    project_check(flows, PROJECT_LONGEST)?
+    costing_percent(reinvest_percent, 1000, "the rate for what comes in")?
+    let v: decimal.Decimal = years_factor(finance_percent)?
+    let n: u64 = flows.len() - 1
+    let outs: Vec<decimal.Decimal> = []
+    let ins: Vec<decimal.Decimal> = []
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    for x in flows {
+        outs.push(if x.is_negative() { x.neg() } else { zero })
+        ins.push(x.max(zero))
+    }
+    let paid: decimal.Decimal = project_worth(outs, v)?
+    if paid.is_zero() { fail Trouble.Input("no amount is below 0, so nothing is invested") }
+    let g: decimal.Decimal = as_growth(reinvest_percent)?
+    let grown: decimal.Decimal = zero
+    let terms: str = ""
+    let many: u64 = 0
+    for t in 0..n + 1 {
+        grown = add(mul(grown, g)?, ins[t])?
+        if ins[t].is_zero() { continue }
+        many += 1
+        if terms.len() > 0 { terms.push(" + ") }
+        terms.push(plain(ins[t]))
+        if t < n && !reinvest_percent.is_zero() { terms.push(" x ${project_power(plain(g), n - t)}") }
+    }
+    if many == 0 { fail Trouble.Input("no amount is above 0, so nothing comes back") }
+    if many > TIME_MOST_WRITTEN { terms = "each amount x ${plain(g)}^(periods until the end), added" }
+    let growth: decimal.Decimal = root(div(grown, paid)?, n.to_u32())?
+    let result: decimal.Decimal = mul(sub(growth, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    let w: Worked = start("Modified rate of return of ${count_of(flows.len(), "amount")}, ${plain(finance_percent)}% for what is paid and ${plain(reinvest_percent)}% for what comes in")
+    let paid_text: str = project_factor(paid, int(1000))
+    put(mut w, "money out today", project_text(outs, finance_percent)?, costing_kept(paid), paid_text)
+    let grown_text: str = project_factor(grown, int(1000))
+    put(mut w, "money in at the end", terms, costing_kept(grown), grown_text)
+    put_percent(mut w, "modified return", "(($grown_text / $paid_text)^(1/$n) - 1) x 100", result)
+    remark(mut w, "for one period")
+    w
+}
+
+/// All rates of return. `sure` says whether the list is right and complete.
+pub struct AllReturns {
+    pub sure: bool
+    pub statement: Statement
+}
+
+/// Which rates of return are there, and between which of them does the project pay?
+///
+/// The rates come from the search of `irr`, which proves how many there are. Between two of them the present value keeps
+/// its sign, so one look in the middle is enough.
+pub fn all_returns(flows: [decimal.Decimal]) -> AllReturns fails { Trouble } {
+    project_check(flows, PROJECT_LONGEST)?
+    let r: Rates = irr(flows)?
+    let w: Worked = start(r.title)
+    for s in r.steps { w.steps.push(s.clone()) }
+    let found: Vec<decimal.Decimal> = r.found()
+    let tables: Vec<Table> = []
+    if found.len() > 0 {
+        let t: Table = new_table("Rates", ["number", "percent"])
+        for i in 0..found.len() { t.rows.push([number_cell(int((i + 1).to_i64())), number_cell(found[i].normalize())]) }
+        tables.push(t)
+    }
+    if r.answer is .Unsure { .. } {
+        w.steps.push(step_of("not certain", "28 digits do not settle it", decimal.Decimal.ZERO, "no number", r.words()))
+        return AllReturns { sure: false, statement: Statement { title: r.title.clone(), tables, worked: w } }
+    }
+    let count: decimal.Decimal = int(found.len().to_i64())
+    put(mut w, "rates of return", "all that there are above -100%", count, plain(count))
+    remark(mut w, r.words())
+    // With a rate without end only the first amount counts, and close to -100% only the last one.
+    let first: i8 = 0
+    let last: i8 = 0
+    for x in flows {
+        if x.is_zero() { continue }
+        last = x.signum()
+        if first == 0 { first = last }
+    }
+    if first != 0 {
+        let t: Table = new_table("Worth it", ["from", "to", "net present value"])
+        for i in 0..found.len() + 1 {
+            let sign: i8 = if i == 0 { last } else if i == found.len() { first } else { returns_sign(flows, div(add(found[i - 1], found[i])?, decimal.Decimal.TWO)?)? }
+            t.rows.push([if i == 0 { number_cell(int(-100)) } else { number_cell(found[i - 1].normalize()) }, if i == found.len() { .Empty } else { number_cell(found[i].normalize()) }, words_cell(if sign > 0 { "above 0" } else { "below 0" })])
+        }
+        tables.push(t)
+    }
+    AllReturns { sure: true, statement: Statement { title: r.title.clone(), tables, worked: w } }
+}
+
+/// The sign of the present value at a rate. For a loss everything is counted on the last day, so that no number gets too
+/// large; that changes no sign.
+priv fn returns_sign(flows: [decimal.Decimal], percent: decimal.Decimal) -> i8 fails { Trouble } {
+    let g: decimal.Decimal = as_growth(percent)?
+    if !g.lt(decimal.Decimal.ONE) { return project_worth(flows, div(decimal.Decimal.ONE, g)?)?.signum() }
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for x in flows { sum = add(mul(sum, g)?, x)? }
+    sum.signum()
+}
+
+/// What does each unit of invested money bring back, in money of today?
+pub fn profitability_index(flows: [decimal.Decimal], percent: decimal.Decimal, by: IndexOn) -> Worked fails { Trouble } {
+    project_check(flows, PROJECT_LONGEST)?
+    let v: decimal.Decimal = years_factor(percent)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let outs: Vec<decimal.Decimal> = []
+    let ins: Vec<decimal.Decimal> = []
+    if by == IndexOn.First {
+        if !flows[0].is_negative() { fail Trouble.Input("the first amount must be below 0, because it is what is invested") }
+        outs.push(flows[0].neg())
+        ins.push(zero)
+        for x in flows[1..flows.len()] { ins.push(x) }
+    } else {
+        for x in flows {
+            outs.push(if x.is_negative() { x.neg() } else { zero })
+            ins.push(x.max(zero))
+        }
+    }
+    let paid: decimal.Decimal = project_worth(outs, v)?
+    if !paid.is_positive() { fail Trouble.Input("no amount is below 0, so nothing is invested") }
+    let back: decimal.Decimal = project_worth(ins, v)?
+    let index: decimal.Decimal = div(back, paid)?
+    let w: Worked = start("Profitability index of ${count_of(flows.len(), "amount")} at ${plain(percent)}% a period")
+    let b: str = project_factor(back, index)
+    let p: str = project_factor(paid, index)
+    put(mut w, "brought back", project_text(ins, percent)?, costing_kept(back), b)
+    put(mut w, "invested", project_text(outs, percent)?, costing_kept(paid), p)
+    if by == IndexOn.First { remark(mut w, "only the amount of today") }
+    let _ = costing_put(mut w, "net present value", "${in_brackets(b)} - $p", tidy(sub(back, paid)?))
+    let _ = costing_put(mut w, "profitability index", "${in_brackets(b)} / $p", index)
+    remark(mut w, if back.gt(paid) { "above 1: worth it" } else if same(back, paid) { "exactly 1: neither good nor bad" } else { "below 1: not worth it" })
+    w
+}
+
+/// How long does a project tie up money on average?
+///
+/// The duration of the amounts, as for a bond: each period counts as much as the money of that period is worth today.
+pub fn project_duration(flows: [decimal.Decimal], percent: decimal.Decimal, by: DurationOn) -> Statement fails { Trouble } {
+    project_check(flows, PROJECT_LONGEST)?
+    let v: decimal.Decimal = years_factor(percent)?
+    let counted: Vec<decimal.Decimal> = [decimal.Decimal.ZERO]
+    let weighted: Vec<decimal.Decimal> = [decimal.Decimal.ZERO]
+    let t: Table = new_table("Periods", ["period", "amount", "today", "weighted"])
+    for i in 1..flows.len() {
+        let x: decimal.Decimal = if by == DurationOn.AllLater { flows[i] } else { flows[i].max(decimal.Decimal.ZERO) }
+        let time: decimal.Decimal = int(i.to_i64())
+        counted.push(x)
+        weighted.push(mul(x, time)?)
+        if x.is_zero() { continue }
+        let today: decimal.Decimal = mul(x, raised(v, i.to_u32())?)?
+        t.rows.push([number_cell(time), number_cell(x.normalize()), project_number(tidy(today)), project_number(tidy(mul(today, time)?))])
+    }
+    let worth: decimal.Decimal = project_worth(counted, v)?
+    if !worth.is_positive() { fail Trouble.Input("the amounts that count are not worth more than 0 today, so there is no time to weigh with them") }
+    let sum: decimal.Decimal = project_worth(weighted, v)?
+    let result: decimal.Decimal = div(sum, worth)?
+    let w: Worked = start("How long a project ties up money, at ${plain(percent)}% a period")
+    let a: str = project_factor(worth, result)
+    let b: str = project_factor(sum, result)
+    put(mut w, "worth today", project_text(counted, percent)?, costing_kept(worth), a)
+    put(mut w, "weighted by time", project_text(weighted, percent)?, costing_kept(sum), b)
+    remark(mut w, "each amount is multiplied with its period first")
+    let _ = costing_put(mut w, "duration", "${in_brackets(b)} / $a", result)
+    remark(mut w, "in periods")
+    t.rows.push([words_cell("total"), .Empty, project_number(worth), project_number(sum)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

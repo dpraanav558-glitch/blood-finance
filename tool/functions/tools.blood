@@ -22,7 +22,7 @@ priv fn numbers_out(xs: [decimal.Decimal], title: str) -> Out {
 }
 
 /// One input of a model: a name and the kind of its numbers.
-priv fn Args.unknown(r: Args) -> finance.Unknown fails { finance.Trouble } {
+fn Args.unknown(r: Args) -> finance.Unknown fails { finance.Trouble } {
     let i: u64 = r.word("kind", "fixed uniform whole triangular normal data")?
     let need: u64 = match i { 0 => 1, 3 => 3, 5 => 0, _ => 2 }
     let names: [str; 3] = ["first", "second", "third"]

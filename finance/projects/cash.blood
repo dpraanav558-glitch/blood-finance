@@ -1,0 +1,228 @@
+/// The money of a project year by year: tax, writing off, working capital and rising prices.
+namespace finance
+
+/// How the cost of a thing is written off for tax.
+pub enum WriteOffBy {
+    Straight { life: u32, residual: decimal.Decimal }
+    Declining { life: u32, residual: decimal.Decimal, percent: decimal.Decimal }
+    Nothing
+    Own { amounts: Vec<decimal.Decimal> }
+}
+
+/// What a loss does to the tax.
+@derive(Copy, std.Eq)
+pub enum LossRule { Saves, Carried, Lost }
+
+/// How much working capital a project needs.
+pub enum ProjectWorking {
+    /// This percentage of the sales of the next year.
+    OfSales { percent: decimal.Decimal }
+    /// The level at the end of year 0, 1, 2 ...; at the end of the last year it is 0.
+    Levels { amounts: Vec<decimal.Decimal> }
+}
+
+/// A project with all its numbers.
+pub struct ProjectCase {
+    pub investment: decimal.Decimal
+    pub sales: Vec<decimal.Decimal>
+    pub variable_percent: decimal.Decimal
+    pub fixed: Vec<decimal.Decimal>
+    pub write_off: WriteOffBy
+    pub working: ProjectWorking
+    pub tax_percent: decimal.Decimal
+    pub loss: LossRule
+    pub end_value: decimal.Decimal
+    pub sales_rise: decimal.Decimal
+    pub cost_rise: decimal.Decimal
+}
+
+/// What is written off in each of `years` years, for a thing that costs `price`.
+///
+/// The schedules are those of `straight_line` and `written_down`, with so many decimals that no rounding can be seen.
+priv fn write_off_years(price: decimal.Decimal, by: WriteOffBy, years: u64) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = Vec.filled(years, decimal.Decimal.ZERO)
+    let fine: Rounded = Rounded { places: std.num.min(15u64, 26 - std.num.min(price.trunc().normalize().to_str().len(), 20u64)).to_u8(), how: .HalfEven }
+    let plan: Schedule = match by {
+        .Nothing => return out,
+        .Own(amounts) => {
+            if amounts.len() > years { fail Trouble.Input("write_off has ${count_of(amounts.len(), "number")}, and there are only ${count_of(years, "year")}") }
+            for t in 0..amounts.len() {
+                accounts_not_below_0(amounts[t], "what is written off in year ${t + 1}")?
+                out[t] = amounts[t]
+            }
+            let all: decimal.Decimal = sum_of(amounts)?
+            if all.gt(price) { fail Trouble.Input("together ${plain(all)} would be written off, and the price is only ${plain(price)}") }
+            return out
+        },
+        .Straight { life, residual } => straight_line(price, residual, life, full_year(), fine)?,
+        .Declining { life, residual, percent } => written_down(price, residual, percent, life, full_year(), fine)?,
+    }
+    for t in 0..std.num.min(years, plan.rows.len()) { out[t] = plan.rows[t].charge }
+    out
+}
+
+/// What does a project bring each year after tax, and is it worth it?
+///
+/// Only cash counts: writing off is no cash, but it lowers the tax. Interest is not in it, because the rate has it in.
+pub fn project_cash_flow(c: ProjectCase, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = c.sales.len()
+    accounts_count(n, 100, "years of sales")?
+    project_above_0(c.investment, "the investment")?
+    let fixed: Vec<decimal.Decimal> = project_spread(c.fixed, n, "the fixed costs")?
+    for t in 0..n { accounts_not_below_0(c.sales[t], "the sales of year ${t + 1}")? }
+    costing_percent(c.variable_percent, 1000, "the variable costs in percent")?
+    costing_percent(c.tax_percent, 100, "the tax")?
+    accounts_not_below_0(c.end_value, "the value at the end")?
+    let up: decimal.Decimal = project_rise(c.sales_rise, "the rise of the sales")?
+    let cost_up: decimal.Decimal = project_rise(c.cost_rise, "the rise of the costs")?
+    let v: decimal.Decimal = years_factor(percent)?
+    let off: Vec<decimal.Decimal> = write_off_years(c.investment, c.write_off, n)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let sales: Vec<decimal.Decimal> = []
+    for t in 0..n { sales.push(mul(c.sales[t], raised(up, t.to_u32() + 1)?)?) }
+    // The working capital at the end of the years 0 to n.
+    let level: Vec<decimal.Decimal> = []
+    match c.working {
+        .OfSales(part) => {
+            costing_percent(part, 1000, "the working capital in percent")?
+            for t in 0..n { level.push(costing_hundred(sales[t], part)?) }
+        },
+        .Levels(amounts) => {
+            if amounts.len() != n { fail Trouble.Input("working has ${count_of(amounts.len(), "number")} and there are ${count_of(n, "year")}; give one for the end of year 0, 1 and so on, without the last year") }
+            for t in 0..n {
+                accounts_not_below_0(amounts[t], "the working capital of year $t")?
+                level.push(amounts[t])
+            }
+        },
+    }
+    level.push(zero)
+    let profits: Table = new_table("Profit and tax", ["year", "sales", "variable costs", "fixed costs", "written off", "gain on the sale", "profit before tax", "loss taken off", "tax"])
+    let cash: Table = new_table("Cash", ["year", "working capital", "into working capital", "investment and sale", "cash flow", "factor", "today"])
+    let w: Worked = start("A project over ${count_of(n, "year")}, at ${plain(percent)}% a year")
+    let flows: Vec<decimal.Decimal> = [sub(minus(c.investment), level[0])?]
+    let _ = costing_put(mut w, "cash flow of year 0", "-${plain(c.investment)}${if level[0].is_zero() { "" } else { " - ${project_typed(level[0])}" }}", tidy(flows[0]))
+    cash.rows.push([number_cell(zero), project_cell(level[0], round)?, project_cell(level[0], round)?, project_cell(minus(c.investment), round)?, project_cell(flows[0], round)?, number_cell(decimal.Decimal.ONE), project_cell(flows[0], round)?])
+    let book: decimal.Decimal = tidy(sub(c.investment, sum_of(off)?)?)
+    // Losses that can still be taken off later profits.
+    let open: decimal.Decimal = zero
+    for t in 1..n + 1 {
+        let last: bool = t == n
+        let variable: decimal.Decimal = mul(costing_hundred(c.sales[t - 1], c.variable_percent)?, raised(cost_up, t.to_u32())?)?
+        let fixed_now: decimal.Decimal = mul(fixed[t - 1], raised(cost_up, t.to_u32())?)?
+        let gain: decimal.Decimal = if last { sub(c.end_value, book)? } else { zero }
+        let earned: decimal.Decimal = sub(sub(sales[t - 1], variable)?, fixed_now)?
+        let profit: decimal.Decimal = tidy(add(sub(earned, off[t - 1])?, gain)?)
+        let used_loss: decimal.Decimal = zero
+        let taxed: decimal.Decimal = profit
+        if profit.is_negative() {
+            if c.loss != LossRule.Saves { taxed = zero }
+            if c.loss == LossRule.Carried { open = add(open, profit.abs())? }
+        } else if c.loss == LossRule.Carried {
+            used_loss = open.min(profit)
+            open = sub(open, used_loss)?
+            taxed = sub(profit, used_loss)?
+        }
+        let tax: decimal.Decimal = costing_hundred(taxed, c.tax_percent)?
+        let rise: decimal.Decimal = sub(level[t], level[t - 1])?
+        let sale: decimal.Decimal = if last { c.end_value } else { zero }
+        let flow: decimal.Decimal = tidy(add(sub(sub(earned, tax)?, rise)?, sale)?)
+        flows.push(flow)
+        let formula: str = "${project_typed(sales[t - 1])} - ${project_typed(variable)} - ${project_typed(fixed_now)} - ${project_typed(tax)} - ${project_typed(rise)}"
+        if last && !sale.is_zero() { formula.push(" + ${plain(sale)}") }
+        let _ = costing_put(mut w, "cash flow of year $t", formula, flow)
+        if t == 1 { remark(mut w, "sales, variable costs, fixed costs, tax, and what goes into the working capital") }
+        let year: decimal.Decimal = int(t.to_i64())
+        let factor: decimal.Decimal = raised(v, t.to_u32())?
+        profits.rows.push([number_cell(year), project_cell(sales[t - 1], round)?, project_cell(variable, round)?, project_cell(fixed_now, round)?, project_cell(off[t - 1], round)?, project_cell(gain, round)?, project_cell(profit, round)?, if c.loss == LossRule.Carried { project_cell(used_loss, round)? } else { .Empty }, project_cell(tax, round)?])
+        cash.rows.push([number_cell(year), project_cell(level[t], round)?, project_cell(rise, round)?, project_cell(sale, round)?, project_cell(flow, round)?, project_number(factor), project_cell(mul(flow, factor)?, round)?])
+    }
+    if open.is_positive() { remark(mut w, "losses of ${carried(tidy(open))} are never used") }
+    let worth: decimal.Decimal = project_worth(flows, v)?
+    let results: Table = new_table("Results", ["measure", "value"])
+    results.rows.push([words_cell("net present value"), project_cell(worth, round)?])
+    let rate: Rates = irr(flows)?
+    if rate.answer is .One(one) {
+        put_percent(mut w, "rate of return", "the rate at which all cash flows are worth 0 together", one)
+        results.rows.push([words_cell("rate of return"), number_cell(kept(one))])
+    } else {
+        results.rows.push([words_cell("rate of return"), words_cell(rate.words())])
+    }
+    for p in [("payback", payback(flows)?), ("discounted payback", payback_discounted(percent, flows)?)] {
+        if p.1.answer is .After { years, .. } {
+            put(mut w, p.0, "the years until the sum of all ${if p.0 == "payback" { "cash flows" } else { "cash flows of today" }} is 0", kept(years), years_text(years))
+            if p.1.lost_again { remark(mut w, "later the sum falls below 0 again") }
+            results.rows.push([words_cell(p.0), number_cell(kept(years))])
+        } else {
+            results.rows.push([words_cell(p.0), words_cell("not within ${count_of(n, "year")}")])
+        }
+    }
+    let invested: decimal.Decimal = flows[0].neg()
+    let index: decimal.Decimal = div(add(worth, invested)?, invested)?
+    let _ = costing_put(mut w, "profitability index", "(${project_typed(worth)} + ${carried(tidy(invested))}) / ${carried(tidy(invested))}", index)
+    results.rows.push([words_cell("profitability index"), project_number(index)])
+    let value: decimal.Decimal = stock_put(mut w, "net present value", project_text(flows, percent)?, worth, round)?
+    remark(mut w, if worth.is_positive() { "above 0: worth it" } else if worth.is_zero() { "exactly 0: neither good nor bad" } else { "below 0: not worth it" })
+    cash.rows.push([words_cell("total"), .Empty, .Empty, .Empty, project_cell(sum_of(flows)?, round)?, .Empty, stock_cell(value, round)])
+    cash.total = true
+    Statement { title: w.title.clone(), tables: [profits, cash, results], worked: w }
+}
+
+/// An amount above 0.
+priv fn project_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    accounts_not_below_0(x, what)?
+    if x.is_zero() { fail Trouble.Input("$what must be above 0") }
+}
+
+/// Is inflation in a rate?
+@derive(Copy, std.Eq)
+pub enum RateWith { Inflation, NoInflation }
+
+/// In which prices amounts are written.
+@derive(Copy, std.Eq)
+pub enum PricesOf { Today, EachYear }
+
+/// What is a project worth when prices rise?
+///
+/// Amounts with the rise of prices belong to a rate with inflation, and amounts without it to a rate without. Irving
+/// Fisher's rule joins both rates. `flow_rise` only counts for amounts in prices of today.
+pub fn project_inflation(flows: [decimal.Decimal], percent: decimal.Decimal, kind: RateWith, inflation: decimal.Decimal, flow_rise: decimal.Decimal, prices_of: PricesOf, round: Rounded) -> Statement fails { Trouble } {
+    project_check(flows, PROJECT_LONGEST)?
+    let _ = years_factor(percent)?
+    let prices: decimal.Decimal = project_rise(inflation, "inflation")?
+    let up: decimal.Decimal = if prices_of == PricesOf.EachYear { decimal.Decimal.ONE } else { project_rise(flow_rise, "the rise of the amounts")? }
+    let own: decimal.Decimal = as_growth(percent)?
+    let real: bool = kind == RateWith.NoInflation
+    let growth: decimal.Decimal = if real { mul(own, prices)? } else { own }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("A project with ${plain(inflation)}% inflation a year")
+    let p: str = plain(percent)
+    let i: str = plain(inflation)
+    put_percent(mut w, "rate with inflation", if real { "((1 + $p / 100) x (1 + ${in_brackets(i)} / 100) - 1) x 100" } else { p }, mul(sub(growth, decimal.Decimal.ONE)?, hundred)?)
+    put_percent(mut w, "rate without inflation", if real { p } else { "((1 + $p / 100) / (1 + ${in_brackets(i)} / 100) - 1) x 100" }, mul(sub(div(growth, prices)?, decimal.Decimal.ONE)?, hundred)?)
+    let v: decimal.Decimal = div(decimal.Decimal.ONE, growth)?
+    let g: str = plain(growth)
+    let moved: bool = !same(up, decimal.Decimal.ONE)
+    if moved {
+        let _ = stock_put(mut w, "if the rise is forgotten", project_text_as(flows, g), project_worth(flows, v)?, round)?
+        remark(mut w, "a usual mistake: amounts of today with a rate that has inflation in it")
+    }
+    let t: Table = new_table("Years", ["year", "todays prices", "money of the year", "factor", "today"])
+    let formula: str = ""
+    let terms: u64 = 0
+    for k in 0..flows.len() {
+        let risen: decimal.Decimal = mul(flows[k], raised(up, k.to_u32())?)?
+        let factor: decimal.Decimal = raised(v, k.to_u32())?
+        t.rows.push([number_cell(int(k.to_i64())), project_cell(div(risen, raised(prices, k.to_u32())?)?, round)?, project_cell(risen, round)?, project_number(factor), project_cell(mul(risen, factor)?, round)?])
+        if flows[k].is_zero() { continue }
+        terms += 1
+        let size: str = plain(flows[k].abs())
+        formula.push(if formula.len() == 0 { if flows[k].is_negative() { "-" } else { "" } } else if flows[k].is_negative() { " - " } else { " + " })
+        formula.push(if k == 0 { size } else { "$size x ${project_power(plain(up), k)} / ${project_power(g, k)}" })
+    }
+    if terms > TIME_MOST_WRITTEN { formula = "each amount x ${plain(up)}^year / $g^year, added" }
+    let worth: decimal.Decimal = project_worth(flows, div(up, growth)?)?
+    let value: decimal.Decimal = stock_put(mut w, "net present value", if moved && terms > 0 { formula } else { project_text_as(flows, g) }, worth, round)?
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

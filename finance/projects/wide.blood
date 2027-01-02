@@ -1,0 +1,117 @@
+/// Projects seen from further away: in another country, and for everybody.
+namespace finance
+
+/// Something good or bad that a project does for everybody.
+pub struct SocialEffect {
+    pub name: str
+    pub benefit: bool
+    pub amount: decimal.Decimal
+    pub from: u32
+    pub to: u32
+    pub growth: decimal.Decimal
+    /// What 1 at the market price is worth for everybody.
+    pub factor: decimal.Decimal
+}
+
+/// What is a project in another country worth in my money?
+///
+/// Each amount is changed into own money in its own year and discounted there. With rates from parity it is the same to
+/// discount the foreign money at a foreign rate, and to change only once, today.
+pub fn foreign_project(flows: [decimal.Decimal], exchange: Exchange, percent: decimal.Decimal, withheld_percent: decimal.Decimal, home_flows: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } {
+    project_check(flows, 100)?
+    let n: u64 = flows.len()
+    let v: decimal.Decimal = years_factor(percent)?
+    let rates: Vec<decimal.Decimal> = exchange_rates(exchange, n - 1)?
+    costing_percent(withheld_percent, 100, "the tax kept back")?
+    let own: bool = home_flows.len() > 0
+    if own && home_flows.len() != n { fail Trouble.Input("there are ${count_of(n, "amount")} in flows and ${home_flows.len()} in home_flows; give as many") }
+    let after: Vec<decimal.Decimal> = []
+    let came: Vec<decimal.Decimal> = []
+    let all: Vec<decimal.Decimal> = []
+    let t: Table = new_table("Years", ["year", "foreign money", "tax kept back", "rate", "own money", "own amounts", "all", "factor", "today"])
+    for y in 0..n {
+        let tax: decimal.Decimal = if flows[y].is_positive() { costing_hundred(flows[y], withheld_percent)? } else { decimal.Decimal.ZERO }
+        after.push(sub(flows[y], tax)?)
+        came.push(mul(after[y], rates[y])?)
+        if own { accounts_check(home_flows[y], "year $y at home")? }
+        all.push(if own { add(came[y], home_flows[y])? } else { came[y] })
+        let factor: decimal.Decimal = raised(v, y.to_u32())?
+        t.rows.push([number_cell(int(y.to_i64())), project_cell(flows[y], round)?, project_cell(tax, round)?, project_number(rates[y]), project_cell(came[y], round)?, if own { project_cell(home_flows[y], round)? } else { .Empty }, project_cell(all[y], round)?, project_number(factor), project_cell(mul(all[y], factor)?, round)?])
+    }
+    let w: Worked = start("A project abroad over ${count_of(n - 1, "year")}, at ${plain(percent)}% in own money")
+    if exchange.later is .Parity { home, foreign } {
+        let up: decimal.Decimal = mul(as_growth(percent)?, as_growth(foreign)?)?
+        let there: decimal.Decimal = as_growth(home)?
+        let rate: decimal.Decimal = mul(sub(div(up, there)?, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+        put_percent(mut w, "rate in foreign money", "((1 + ${plain(percent)} / 100) x (1 + ${typed(foreign)} / 100) / (1 + ${typed(home)} / 100) - 1) x 100", rate)
+        let _ = stock_put(mut w, "worth in foreign money", project_text_as(after, show(div(up, there)?, 20)), project_worth(after, div(there, up)?)?, round)?
+        remark(mut w, "x ${plain(exchange.now)} it is what comes from abroad")
+    }
+    let _ = stock_put(mut w, "from abroad", project_text(came, percent)?, project_worth(came, v)?, round)?
+    if own { let _ = stock_put(mut w, "own amounts", project_text(home_flows, percent)?, project_worth(home_flows, v)?, round)? }
+    let worth: decimal.Decimal = project_worth(all, v)?
+    let value: decimal.Decimal = stock_put(mut w, "net present value", project_text(all, percent)?, worth, round)?
+    remark(mut w, "in own money")
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, .Empty, .Empty, .Empty, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Is a project good for everybody, and not only for its owner?
+///
+/// Cost-benefit analysis: everybody's gains and losses count, at what they are really worth and not at what is paid.
+pub fn social_cost_benefit(effects: [SocialEffect], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(effects.len(), 200, "effects")?
+    let v: decimal.Decimal = years_factor(percent)?
+    let names: Vec<str> = []
+    let last: u64 = 0
+    for e in effects {
+        names.push(e.name.clone())
+        accounts_not_below_0(e.amount, e.name)?
+        if e.to < e.from { fail Trouble.Input("${e.name} ends in the year ${e.to}, before it begins in the year ${e.from}") }
+        if e.to > 100 { fail Trouble.Input("${e.name} can go to the year 100 at most") }
+        if e.factor.is_negative() || e.factor.gt(int(1000)) || e.factor.normalize().scale() > 10 { fail Trouble.Input("the factor of ${e.name} must be from 0 to 1000, with 10 decimals at most; 0.8 means that 1 at the market price is worth 0.8") }
+        last = std.num.max(last, e.to.to_u64())
+    }
+    accounts_once(names, "effect")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let good: Vec<decimal.Decimal> = Vec.filled(last + 1, zero)
+    let bad: Vec<decimal.Decimal> = Vec.filled(last + 1, zero)
+    let market: Vec<decimal.Decimal> = Vec.filled(last + 1, zero)
+    let list: Table = new_table("Effects", ["effect", "kind", "all years", "factor", "today"])
+    for e in effects {
+        let amount: decimal.Decimal = e.amount
+        let g: decimal.Decimal = project_rise(e.growth, "the growth of ${e.name}")?
+        let mine: Vec<decimal.Decimal> = Vec.filled(last + 1, zero)
+        for y in e.from.to_u64()..e.to.to_u64() + 1 {
+            mine[y] = mul(amount, e.factor)?
+            if e.benefit { good[y] = add(good[y], mine[y])? } else { bad[y] = add(bad[y], mine[y])? }
+            market[y] = if e.benefit { add(market[y], amount)? } else { sub(market[y], amount)? }
+            if y < e.to.to_u64() { amount = mul(amount, g)? }
+        }
+        list.rows.push([words_cell(e.name), words_cell(if e.benefit { "benefit" } else { "cost" }), project_cell(sum_of(mine)?, round)?, number_cell(e.factor.normalize()), project_cell(project_worth(mine, v)?, round)?])
+    }
+    let t: Table = new_table("Years", ["year", "benefits", "costs", "net", "discount", "today"])
+    let nets: Vec<decimal.Decimal> = []
+    for y in 0..last + 1 {
+        nets.push(sub(good[y], bad[y])?)
+        let factor: decimal.Decimal = raised(v, y.to_u32())?
+        t.rows.push([number_cell(int(y.to_i64())), project_cell(good[y], round)?, project_cell(bad[y], round)?, project_cell(nets[y], round)?, project_number(factor), project_cell(mul(nets[y], factor)?, round)?])
+    }
+    let gains: decimal.Decimal = project_worth(good, v)?
+    let losses: decimal.Decimal = project_worth(bad, v)?
+    let w: Worked = start("A project for everybody over ${count_of(last, "year")}, at ${plain(percent)}% a year")
+    let _ = stock_put(mut w, "benefits today", project_text(good, percent)?, gains, round)?
+    let _ = stock_put(mut w, "costs today", project_text(bad, percent)?, losses, round)?
+    if losses.is_positive() {
+        let _ = costing_put(mut w, "benefit-cost ratio", "${carried(gains)} / ${carried(losses)}", div(gains, losses)?)
+        remark(mut w, "above 1 the benefits are larger")
+    }
+    let _ = stock_put(mut w, "at market prices", project_text(market, percent)?, project_worth(market, v)?, round)?
+    remark(mut w, "without the factors, as somebody sees it who only counts money")
+    let value: decimal.Decimal = stock_put(mut w, "net benefit", "${carried(gains)} - ${carried(losses)}", tidy(sub(gains, losses)?), round)?
+    remark(mut w, if value.is_negative() { "below 0: it costs everybody more than it brings" } else if value.is_zero() { "benefits and costs are equal" } else { "above 0: good for everybody together, which does not say that it is good for each one" })
+    t.rows.push([words_cell("total"), .Empty, .Empty, project_cell(sum_of(nets)?, round)?, .Empty, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t, list], worked: w }
+}
