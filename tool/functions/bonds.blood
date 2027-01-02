@@ -21,7 +21,7 @@ priv fn bond_in(move more: Vec<Input>) -> Vec<Input> {
     out
 }
 
-priv fn Args.bond(a: Args) -> finance.Bond fails { finance.Trouble } {
+fn Args.bond(a: Args) -> finance.Bond fails { finance.Trouble } {
     let kind: u64 = a.word("bond", "indian treasury own")?
     for extra in ["every", "days"] { if kind != 2 && a.has(extra) { fail a.fault(extra, "$extra is only used with bond=own") } }
     if kind == 0 {
