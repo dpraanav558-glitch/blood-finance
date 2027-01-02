@@ -6,13 +6,13 @@
 
 ## rate_curve
 
-**Which rates for every length of time are hidden in market prices (spot rates, bootstrapping)?** It gives the spot rate of the last quote in percent. The quotes are worked through in the order of their years, and each one gives the spot rate at its years that makes its price right with the rates before it. deposit: simple interest, factor = price / (100 x (1 + percent / 100 x years)). spot: a rate that is known already, in the same compounding. bond: pays percent / m with every coupon and 100 at the end, where m is how many coupons a year has, and its price is the sum of all payments x their factors; coupons between the last known point and the end of the bond use the curve that goes to the new point. The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous. The table "Curve" has the columns years, factor, spot, forward and par. forward is the rate from the point before (or from today) to this one, in the same compounding: with n = how often interest is added, ((factor before / factor)^(1 / (n x years between)) - 1) x n x 100. par is the coupon at which a bond of these years costs 100, as par_rate gives it; it is empty when the years are no whole number of coupons. Nothing is rounded. Also known as `zero_curve`.
+**Which rates for every length of time are hidden in market prices (spot rates, bootstrapping)?** It gives the spot rate of the last quote in percent. The quotes are worked through in the order of their years, and each one gives the spot rate at its years that makes its price right with the rates before it. deposit: simple interest, factor = price / (100 x (1 + percent / 100 x years)). spot: a rate that is known already, in the same compounding. bond: pays percent / m with every coupon and 100 at the end, where m is how many coupons a year has, and its price is the sum of all payments x their factors; coupons between the last known point and the end of the bond use the curve that goes to the new point. The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous. The table "Curve" has the columns years, factor, spot, forward and par. forward is the rate from the point before (or from today) to this one, in the same compounding: with n = how often interest is added, ((factor before / factor)^(1 / (n x years between)) - 1) x n x 100. par is the coupon at which a bond of these years costs 100, as par_rate gives it; it is empty when the years are no whole number of coupons (within 0.00001). Nothing is rounded. Also known as `zero_curve`.
 
 | Input | |
 |---|---|
 | `quotes` | The market, from 1 to 100 quotes, each with other years |
 | in each row: `kind` | What it is. `deposit` (money lent with simple interest, paid back once), `bond` (a bond with a coupon, on a coupon day), `spot` (a spot rate that is known) |
-| in each row: `years` | The years until the end, above 0 and 50 at most; for a bond a whole number of coupons |
+| in each row: `years` | The years until the end, above 0 and 50 at most; for a bond a whole number of coupons. Years within 0.00001 of one count as it, so 0.08333 is one month, and the bond ends exactly then |
 | in each row: `percent` | The rate of the deposit, the coupon of the bond, or the spot rate, in percent a year |
 | in each row: `price` | For a deposit or a bond: its price for 100, above 0. A bond at 100 is a par bond. Left out: `100` |
 | `every` | How often interest is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); left out: `half-year` |
@@ -91,7 +91,7 @@ Forward rate from 1 to 2 years, interest added once a year
 | `curve` | The spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point |
 | in each row: `years` | The years of this point, above 0 and 100 at most; each one once |
 | in each row: `percent` | The spot rate in percent a year, with interest added as compounding says |
-| `years` | The years of the bond; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years |
+| `years` | The years of the bond; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month |
 | `every` | How often interest is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); left out: `half-year` |
 | `compounding` | How often interest is added in a year. `year` (once a year), `half-year` (twice a year), `quarter` (4 times a year), `month` (12 times a year), `continuous` (all the time, so money grows by e^(rate x years)); left out: `year` |
 | `between` | How the curve goes between two points. `rates` (a straight line between the two rates), `factors` (a straight line between the logarithms of the two discount factors, so that the forward rate stays the same between them); left out: `rates` |
@@ -224,7 +224,7 @@ Spread over a curve of rates, for 3 payments at a price of 97
 | `amount` | The loan that the swap is for; it is never paid itself, above 0 |
 | `percent` | The fixed rate in percent a year |
 | `side` | What the one who asks does. `pays_fixed` (pays the fixed rate and gets the floating one, as a company with a floating loan that wants a fixed one), `gets_fixed` (gets the fixed rate and pays the floating one) |
-| `years` | The years that are left; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years |
+| `years` | The years that are left; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month |
 | `curve` | The spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point |
 | in each row: `years` | The years of this point, above 0 and 100 at most; each one once |
 | in each row: `percent` | The spot rate in percent a year, with interest added as compounding says |
@@ -250,14 +250,14 @@ Payments
 
 Swap of 1,00,00,000 for 3 years, paying 6% fixed
 
-  sum of the factors   0.952380952380952381 + 0.889996440014239943 + 0.8278490918029797807    = 2.6702264841981721047
+  sum of the factors   0.952380952380952381 + 0.889996440014239943 + 0.8278490918029797807       = 2.6702264841981721047
                        what 1 at every payment is worth today
-  fixed side           1,00,00,000 x 6 / 100 / 1 x 2.6702264841981721047                      = 16,02,135.890519
-  floating side        1,00,00,000 x (1 - 0.8278490918029797807)                              = 17,21,509.08197
+  fixed side           1,00,00,000 x 6 / 100 / 1 x 2.6702264841981721047                         = 16,02,135.8905189032628
+  floating side        1,00,00,000 x (1 - 0.8278490918029797807)                                 = 17,21,509.0819702021928
                        all forward rates, each discounted, add up to 1 less the last factor
-  worth                17,21,509.08197 - 16,02,135.890519                                     = 1,19,373.1915
-  rounded              to 2 places, half up                                                   = 1,19,373.19
-  fair rate            17,21,509.0819702022 / (1,00,00,000 x 2.6702264841981721047 / 1) x 100 = 6.44705268%
+  worth                17,21,509.0819702021928 - 16,02,135.8905189032628                         = 1,19,373.1915
+  rounded              to 2 places, half up                                                      = 1,19,373.19
+  fair rate            17,21,509.0819702021928 / (1,00,00,000 x 2.6702264841981721047 / 1) x 100 = 6.44705268%
                        the fixed rate at which both sides are worth the same
 ```
 
@@ -302,7 +302,7 @@ Forward rate agreement over 1,00,00,000 at 6%, for the buyer
 | `amount` | The loan, above 0 |
 | `strike` | The agreed rate in percent a year, above 0 |
 | `volatility` | How strongly the forward rates move, in percent a year, above 0; the same one for all periods |
-| `years` | How long it lasts; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years |
+| `years` | How long it lasts, 2 payments at least; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month |
 | `curve` | The spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point |
 | in each row: `years` | The years of this point, above 0 and 100 at most; each one once |
 | in each row: `percent` | The spot rate in percent a year, with interest added as compounding says |
@@ -326,17 +326,17 @@ Periods
 
 Price of a cap at 6.5% on 1,00,00,000 for 3 years
 
-  forward rate of period 2   1 x (0.952380952380952381 / 0.889996440014239943 - 1)  = 0.0700952380952380952
-  d1 of period 2             (ln(0.0700952380952380952 / (6.5 / 100)) + (20 / 100)^2 x 1 / 2) / (20 / 100 x 1^(1/2))
+  forward rate of period 2   1 x (0.952380952380952381 / 0.889996440014239943 - 1)  = 0.070095238095238095238095
+  d1 of period 2             (ln(0.070095238095238095238095 / (6.5 / 100)) + (20 / 100)^2 x 1 / 2) / (20 / 100 x 1^(1/2))
                                                                                     = 0.477337958348807201
   d2 of period 2             0.477337958348807201 - 20 / 100 x 1^(1/2)              = 0.277337958348807201
-  price of period 2          1,00,00,000 / 1 x 0.889996440014239943 x (0.0700952380952380952 x N(0.477337958348807201) - 6.5 / 100 x N(0.277337958348807201))
+  price of period 2          1,00,00,000 / 1 x 0.889996440014239943 x (0.070095238095238095238095 x N(0.477337958348807201) - 6.5 / 100 x N(0.277337958348807201))
                                                                                     = 73,916.495831
-  forward rate of period 3   1 x (0.889996440014239943 / 0.8278490918029797807 - 1) = 0.0750708659665361339
-  d1 of period 3             (ln(0.0750708659665361339 / (6.5 / 100)) + (20 / 100)^2 x 2 / 2) / (20 / 100 x 2^(1/2))
+  forward rate of period 3   1 x (0.889996440014239943 / 0.8278490918029797807 - 1) = 0.075070865966536133855465
+  d1 of period 3             (ln(0.075070865966536133855465 / (6.5 / 100)) + (20 / 100)^2 x 2 / 2) / (20 / 100 x 2^(1/2))
                                                                                     = 0.650698317331808267
   d2 of period 3             0.650698317331808267 - 20 / 100 x 2^(1/2)              = 0.367855604857189257
-  price of period 3          1,00,00,000 / 1 x 0.8278490918029797807 x (0.0750708659665361339 x N(0.650698317331808267) - 6.5 / 100 x N(0.367855604857189257))
+  price of period 3          1,00,00,000 / 1 x 0.8278490918029797807 x (0.075070865966536133855465 x N(0.650698317331808267) - 6.5 / 100 x N(0.367855604857189257))
                                                                                     = 1,15,095.378899
   price                      73,916.5 + 1,15,095.38                                 = 1,89,011.88
                              each period rounded to 2 places, half up; the first period has no option, because its rate is known
@@ -353,7 +353,7 @@ Price of a cap at 6.5% on 1,00,00,000 for 3 years
 | `amount` | The loan, above 0 |
 | `strike` | The agreed rate in percent a year, above 0 |
 | `volatility` | How strongly the forward rates move, in percent a year, above 0; the same one for all periods |
-| `years` | How long it lasts; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years |
+| `years` | How long it lasts, 2 payments at least; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month |
 | `curve` | The spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point |
 | in each row: `years` | The years of this point, above 0 and 100 at most; each one once |
 | in each row: `percent` | The spot rate in percent a year, with interest added as compounding says |
@@ -377,17 +377,17 @@ Periods
 
 Price of a floor at 6.5% on 1,00,00,000 for 3 years
 
-  forward rate of period 2   1 x (0.952380952380952381 / 0.889996440014239943 - 1)  = 0.0700952380952380952
-  d1 of period 2             (ln(0.0700952380952380952 / (6.5 / 100)) + (20 / 100)^2 x 1 / 2) / (20 / 100 x 1^(1/2))
+  forward rate of period 2   1 x (0.952380952380952381 / 0.889996440014239943 - 1)  = 0.070095238095238095238095
+  d1 of period 2             (ln(0.070095238095238095238095 / (6.5 / 100)) + (20 / 100)^2 x 1 / 2) / (20 / 100 x 1^(1/2))
                                                                                     = 0.477337958348807201
   d2 of period 2             0.477337958348807201 - 20 / 100 x 1^(1/2)              = 0.277337958348807201
-  price of period 2          1,00,00,000 / 1 x 0.889996440014239943 x (6.5 / 100 x N(-0.277337958348807201) - 0.0700952380952380952 x N(-0.477337958348807201))
+  price of period 2          1,00,00,000 / 1 x 0.889996440014239943 x (6.5 / 100 x N(-0.277337958348807201) - 0.070095238095238095238095 x N(-0.477337958348807201))
                                                                                     = 28,569.058174
-  forward rate of period 3   1 x (0.889996440014239943 / 0.8278490918029797807 - 1) = 0.0750708659665361339
-  d1 of period 3             (ln(0.0750708659665361339 / (6.5 / 100)) + (20 / 100)^2 x 2 / 2) / (20 / 100 x 2^(1/2))
+  forward rate of period 3   1 x (0.889996440014239943 / 0.8278490918029797807 - 1) = 0.075070865966536133855465
+  d1 of period 3             (ln(0.075070865966536133855465 / (6.5 / 100)) + (20 / 100)^2 x 2 / 2) / (20 / 100 x 2^(1/2))
                                                                                     = 0.650698317331808267
   d2 of period 3             0.650698317331808267 - 20 / 100 x 2^(1/2)              = 0.367855604857189257
-  price of period 3          1,00,00,000 / 1 x 0.8278490918029797807 x (6.5 / 100 x N(-0.367855604857189257) - 0.0750708659665361339 x N(-0.650698317331808267))
+  price of period 3          1,00,00,000 / 1 x 0.8278490918029797807 x (6.5 / 100 x N(-0.367855604857189257) - 0.075070865966536133855465 x N(-0.650698317331808267))
                                                                                     = 31,723.806458
   price                      28,569.06 + 31,723.81                                  = 60,292.87
                              each period rounded to 2 places, half up; the first period has no option, because its rate is known

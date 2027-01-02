@@ -17,7 +17,7 @@
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -51,7 +51,7 @@ Accrued interest on 2025-07-24, 6.79% bond until 2034-10-07, a coupon every half
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -91,7 +91,7 @@ Price of a 6.79% bond until 2034-10-07, a coupon every half-year, at a yield of 
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -131,7 +131,7 @@ Yield of a 6.79% bond until 2034-10-07, a coupon every half-year, at a price of 
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh

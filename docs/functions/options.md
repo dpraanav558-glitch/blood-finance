@@ -343,7 +343,7 @@ A share bought at 100 with a put at 95, when it ends at 80
 
 ## collar
 
-**What do I win or lose with a share, a bought put and a sold call (collar)?** It gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of put_strike - later and 0) - (the larger one of later - call_strike and 0) - put_paid + call_got) x shares. The working has "share", "put", "call", "cost of the options" (put_paid - call_got; below 0 money was left) and "profit for one", and "worst result" ((put_strike - spot - cost of the options) x shares) and "best result" ((call_strike - spot - cost of the options) x shares). Nothing is rounded, and no interest is counted.
+**What do I win or lose with a share, a bought put and a sold call (collar)?** It gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of put_strike - later and 0) - (the larger one of later - call_strike and 0) - put_paid + call_got) x shares. The working has "share" (later - spot), "put" (what it is worth then, 0 or more), "call" (what it is worth to its buyer then, 0 or more, so it is taken away from the profit), "cost of the options" (put_paid - call_got; below 0 money was left) and "profit for one", and "worst result" ((put_strike - spot - cost of the options) x shares) and "best result" ((call_strike - spot - cost of the options) x shares). Nothing is rounded, and no interest is counted.
 
 | Input | |
 |---|---|

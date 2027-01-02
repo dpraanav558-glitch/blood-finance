@@ -2,7 +2,7 @@
 
 <!-- Made by docs/make/functions.mjs. -->
 
-576 functions in 49 groups. Each one answers a question, shows its working, and has the same name in every way in. How to call them: [all ways in](../connect.md).
+669 functions in 60 groups. Each one answers a question, shows its working, and has the same name in every way in. How to call them: [all ways in](../connect.md).
 
 ## [Loans](loans.md)
 
@@ -557,6 +557,56 @@
 | [`just_in_time`](decisions.md#just_in_time) | What do I save a year when goods come just in time? |
 | [`learning_curve`](decisions.md#learning_curve) | How much time does work take when people get faster with practice (learning curve)? |
 
+## [Market and industry](market-and-industry.md)
+
+| | |
+|---|---|
+| [`market_share`](market-and-industry.md#market_share) | How large is the market, and which part of it do I have? |
+| [`market_concentration`](market-and-industry.md#market_concentration) (hhi, herfindahl) | Is a market in the hands of a few (HHI)? |
+| [`price_elasticity`](market-and-industry.md#price_elasticity) | How strongly do my customers react to a price (price elasticity of demand)? |
+| [`income_elasticity`](market-and-industry.md#income_elasticity) | How does demand change with the income of the buyers? |
+| [`cross_elasticity`](market-and-industry.md#cross_elasticity) | Does the price of another product change my sales? |
+| [`supply_elasticity`](market-and-industry.md#supply_elasticity) | How much more is offered when the price rises? |
+| [`price_change_break_even`](market-and-industry.md#price_change_break_even) | How much more must I sell after a lower price, or how much may I lose after a higher one? |
+| [`market_price`](market-and-industry.md#market_price) | At which price do buyers and sellers meet (equilibrium)? |
+| [`marginal_cost`](market-and-industry.md#marginal_cost) | What does one more unit cost, and from where on does it get dearer? |
+| [`market_output`](market-and-industry.md#market_output) (monopoly_price) | What price comes out when I sell alone, and when many sell (monopoly and competition)? |
+| [`customer_profit`](market-and-industry.md#customer_profit) | Which customers earn me money, and which ones cost me money? |
+
+## [Making and service](making-and-service.md)
+
+| | |
+|---|---|
+| [`capacity`](making-and-service.md#capacity) | How much can I make (capacity)? |
+| [`production_plan`](making-and-service.md#production_plan) (aggregate_plan) | How many people do I need in each month, and what does the plan cost (aggregate planning)? |
+| [`material_plan`](making-and-service.md#material_plan) (mrp) | Which parts must I order or make, how many, and when (MRP)? |
+| [`line_balance`](making-and-service.md#line_balance) | How do I share out the work of a line over its stations? |
+| [`productivity`](making-and-service.md#productivity) | How much do I get out of what I put in: people, material, all together? |
+| [`control_chart`](making-and-service.md#control_chart) | Is my process steady, or did something change (control chart)? |
+| [`maintenance_plan`](making-and-service.md#maintenance_plan) | How often should I service machines before they fail? |
+| [`spare_parts`](making-and-service.md#spare_parts) | How many spare parts must I keep? |
+| [`best_location`](making-and-service.md#best_location) | Where should a warehouse stand? |
+| [`efficiency_frontier`](making-and-service.md#efficiency_frontier) | Which of my shops get the most out of what they use, compared with each other (DEA)? |
+| [`work_together`](making-and-service.md#work_together) | How long does a job take when several work on it together? |
+| [`parts_list_cost`](making-and-service.md#parts_list_cost) (bom_cost) | What does a product cost that is made of parts, in several levels (bill of materials)? |
+| [`work_order_cost`](making-and-service.md#work_order_cost) | What did an order cost, against its plan (work order)? |
+| [`downtime_cost`](making-and-service.md#downtime_cost) | What do stoppages cost me, and which cause costs most? |
+
+## [Selling and buying](selling-and-buying.md)
+
+| | |
+|---|---|
+| [`price_rule`](selling-and-buying.md#price_rule) | What do I pay for a quantity, with the price list and all discounts? |
+| [`free_goods`](selling-and-buying.md#free_goods) | What does one piece really cost when some are free (buy some, get some)? |
+| [`compare_offers`](selling-and-buying.md#compare_offers) | Which supplier is really the cheapest? |
+| [`payment_terms`](selling-and-buying.md#payment_terms) | When must a bill be paid, and how much each time? |
+| [`credit_limit`](selling-and-buying.md#credit_limit) | How much may a customer owe me (credit limit)? |
+| [`sales_target`](selling-and-buying.md#sales_target) | How much commission do I get when I am above or below my target? |
+| [`freight_charge`](selling-and-buying.md#freight_charge) | What does it cost to send goods, by weight or by value? |
+| [`progress_bill`](selling-and-buying.md#progress_bill) | What can I bill for a project now, and which work is not billed yet? |
+| [`time_bill`](selling-and-buying.md#time_bill) | What do I bill for a time sheet? |
+| [`loyalty_value`](selling-and-buying.md#loyalty_value) | What are my points and my coupon worth? |
+
 ## [Ratios](ratios.md)
 
 | | |
@@ -600,6 +650,104 @@
 | [`ev_to_sales`](ratios.md#ev_to_sales) | How many years of sales does the whole business cost? |
 | [`dupont`](ratios.md#dupont) | Where does the return on equity come from (DuPont)? |
 | [`dupont_five`](ratios.md#dupont_five) | Where does the return on equity come from, in five parts? |
+
+## [Standards against results](standards-against-results.md)
+
+| | |
+|---|---|
+| [`material_variance`](standards-against-results.md#material_variance) | Why did the material cost more or less than planned: the price, the use, the mixture or the yield? |
+| [`labour_variance`](standards-against-results.md#labour_variance) | Why did the wages cost more or less than planned: the rate, idle time, the speed or the mixture of workers? |
+| [`variable_overhead_variance`](standards-against-results.md#variable_overhead_variance) | Why did the variable overhead cost more or less than planned? |
+| [`fixed_overhead_variance`](standards-against-results.md#fixed_overhead_variance) | Why was too much or too little fixed overhead charged to the products? |
+| [`sales_variance`](standards-against-results.md#sales_variance) | Why did sales or their profit differ from the plan: prices, quantities, or the mixture of products? |
+| [`planning_variance`](standards-against-results.md#planning_variance) | How much of a cost variance comes from a wrong plan, and how much from the work itself? |
+| [`profit_bridge`](standards-against-results.md#profit_bridge) | How do I get from the planned profit to the real profit, step by step? |
+| [`variance_control`](standards-against-results.md#variance_control) | Which variances are worth a closer look? |
+
+## [Budgets](budgets.md)
+
+| | |
+|---|---|
+| [`flexible_budget`](budgets.md#flexible_budget) | What should costs and profit be at another level of activity, and how far is the real result from that? |
+| [`functional_budgets`](budgets.md#functional_budgets) | What must I make, buy and pay in wages for the sales that I plan? |
+| [`cash_budget`](budgets.md#cash_budget) | How much cash will I have at the end of each period, and when must I borrow? |
+| [`master_budget`](budgets.md#master_budget) | What will a whole business look like: sales, making, buying, wages, cash, profit and balance sheet in one plan? |
+| [`rolling_budget`](budgets.md#rolling_budget) | How do I move a budget on by some periods, and build the new periods from the old ones or from zero? |
+| [`activity_ratios`](budgets.md#activity_ratios) | How busy, how fast and how full was the work, against the plan? |
+| [`spread_budget`](budgets.md#spread_budget) | How do I spread the budget of a year over its months, when some months are stronger? |
+| [`cash_projection`](budgets.md#cash_projection) | How much cash will I have in the next weeks or months, from the bills and orders that are open today? |
+
+## [Divisions and value added](divisions-and-value-added.md)
+
+| | |
+|---|---|
+| [`division_return`](divisions-and-value-added.md#division_return) | What return does each division make on the money that it works with (ROI)? |
+| [`residual_income_division`](divisions-and-value-added.md#residual_income_division) | What does each division earn above the cost of the money that it works with (residual income)? |
+| [`economic_value_added`](divisions-and-value-added.md#economic_value_added) (eva) | Did the company earn more than its capital costs (economic value added)? |
+| [`market_value_added`](divisions-and-value-added.md#market_value_added) (mva) | How much more is the company worth on the market than was put into it (market value added)? |
+| [`scorecard`](divisions-and-value-added.md#scorecard) | How well did we do over all, when many measures count with different weights? |
+| [`responsibility_report`](divisions-and-value-added.md#responsibility_report) | How far was each manager from the budget, for what that manager can change? |
+
+## [Orders and stock levels](orders-and-stock-levels.md)
+
+| | |
+|---|---|
+| [`order_quantity`](orders-and-stock-levels.md#order_quantity) (eoq) | How much should I order each time, so that ordering and keeping stock cost least (economic order quantity)? |
+| [`order_quantity_discount`](orders-and-stock-levels.md#order_quantity_discount) | Should I order more to get a lower price? |
+| [`order_quantity_shortage`](orders-and-stock-levels.md#order_quantity_shortage) | How much should I order, when customers wait for goods that are out of stock? |
+| [`production_quantity`](orders-and-stock-levels.md#production_quantity) (epq) | How many should I make in one run, when stock grows while I make them (economic production quantity)? |
+| [`reorder_level`](orders-and-stock-levels.md#reorder_level) | At which stock must I order again? |
+| [`safety_stock`](orders-and-stock-levels.md#safety_stock) | How much stock do I keep for bad days, and what are the lowest and the highest stock? |
+| [`abc_classes`](orders-and-stock-levels.md#abc_classes) | Which goods matter most, so that I watch them more closely (ABC analysis)? |
+| [`stock_ratios`](orders-and-stock-levels.md#stock_ratios) | Does my stock move fast enough, and do customers get what they order? |
+
+## [Working capital](working-capital.md)
+
+| | |
+|---|---|
+| [`working_capital_need`](working-capital.md#working_capital_need) | How much money does my business tie up, from paying for material to being paid by customers? |
+| [`drawing_power`](working-capital.md#drawing_power) | How much may I draw from the bank against my stock and the bills of my customers? |
+| [`bank_finance_limit`](working-capital.md#bank_finance_limit) (mpbf) | How much will a bank lend for working capital, by the usual methods? |
+| [`receivables_age`](working-capital.md#receivables_age) | Who owes me money for how long, and how much of it may never come? |
+| [`credit_policy`](working-capital.md#credit_policy) | Is it worth giving customers more time to pay, or a discount for paying early? |
+| [`cash_discount_cost`](working-capital.md#cash_discount_cost) | What does it cost a year not to take a cash discount, such as 2% in 10 days or all in 30 days? |
+
+## [Money before it is due](money-before-it-is-due.md)
+
+| | |
+|---|---|
+| [`bill_discounting`](money-before-it-is-due.md#bill_discounting) | How much do I get now, when a bank buys a bill or an invoice that is paid later? |
+| [`factoring`](money-before-it-is-due.md#factoring) | Is it cheaper to sell my bills to a factor, or to wait for my customers? |
+| [`forfaiting`](money-before-it-is-due.md#forfaiting) | How much do I get now for bills of an export that are paid in the years to come? |
+| [`cash_balance_baumol`](money-before-it-is-due.md#cash_balance_baumol) | How much money should I take out of my investments each time, when I spend evenly (Baumol)? |
+| [`cash_balance_miller_orr`](money-before-it-is-due.md#cash_balance_miller_orr) | Between which limits should my cash move, when payments come and go by chance (Miller-Orr)? |
+| [`commercial_paper`](money-before-it-is-due.md#commercial_paper) | What does a commercial paper bring me now, and what does it cost a year with all fees? |
+| [`credit_letter_cost`](money-before-it-is-due.md#credit_letter_cost) | What does a letter of credit or a bank guarantee cost me? |
+| [`supply_chain_finance`](money-before-it-is-due.md#supply_chain_finance) | What does a supplier gain, when a bank pays early at the good rate of the customer (supply chain finance)? |
+
+## [Pay](pay.md)
+
+| | |
+|---|---|
+| [`salary_slip`](pay.md#salary_slip) (payslip) | What is the salary slip of a month, by the rules that I give: earnings, deductions, net pay and the part of the employer? |
+| [`salary_breakup`](pay.md#salary_breakup) | What does a yearly offer mean in a month, when it is split into its parts? |
+| [`employee_cost`](pay.md#employee_cost) | What does an employee really cost in a year and for each hour of work? |
+| [`hiring_plan`](pay.md#hiring_plan) | What will new people cost, month by month? |
+| [`commission`](pay.md#commission) | How much commission do I get for my sales, when the rate rises in steps? |
+| [`piece_rate`](pay.md#piece_rate) | How much do I earn, when I am paid for each piece? |
+| [`pay_by_hours`](pay.md#pay_by_hours) | What is my pay from a time sheet, with overtime and holidays? |
+| [`pay_deductions`](pay.md#pay_deductions) | How are loans and advances taken from my pay, and what is left of both? |
+| [`pay_arrears`](pay.md#pay_arrears) | How much pay do I still get, when a rise holds from a day in the past? |
+| [`retention_bonus`](pay.md#retention_bonus) | How much of a bonus for staying have I earned, when I leave early? |
+| [`expense_claim`](pay.md#expense_claim) | How much do I get back for my expenses, or must I give back of an advance? |
+
+## [Leave and the last pay](leave-and-the-last-pay.md)
+
+| | |
+|---|---|
+| [`leave_balance`](leave-and-the-last-pay.md#leave_balance) | How many days of leave do I have left? |
+| [`leave_encashment`](leave-and-the-last-pay.md#leave_encashment) | How much money do I get for leave that I did not take? |
+| [`final_settlement`](leave-and-the-last-pay.md#final_settlement) | What do I get on my last day: pay, leave, notice and gratuity? |
 
 ## [Worth of a company](worth-of-a-company.md)
 

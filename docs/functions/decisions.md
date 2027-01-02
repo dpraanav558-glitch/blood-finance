@@ -6,7 +6,7 @@
 
 ## make_or_buy
 
-**Should I make a part myself or buy it?** It gives the cost of buying less the cost of making: above 0 making is cheaper by this, below 0 buying is. The cost of making = units x variable + fixed_saved + other_use; the cost of buying = units x price + buy_extra. Only what changes is counted. Nothing is rounded. The table "Make or buy" has the columns line, make and buy, with the rows each unit (the amounts for all units), fixed costs that end, lost by making (other_use), further costs of buying, and total. The table "Not counted" has the row fixed costs that stay. Steps: "cost of making", "cost of buying", "buying less making", and, when price is not variable, "equally good at" = (fixed_saved + other_use - buy_extra) / (price - variable) units, with 15 decimals, only when that is above 0; the value stays buying less making.
+**Should I make a part myself or buy it?** It gives the cost of buying less the cost of making: above 0 making is cheaper by this, below 0 buying is. The cost of making = units x variable + fixed_saved + other_use; the cost of buying = units x price + buy_extra. Only what changes is counted. Nothing is rounded. The table "Make or buy" has the columns line, make and buy, with the rows each unit (the amounts for all units), fixed costs that end, lost by making (other_use), further costs of buying, and total. The table "Not counted" has the row fixed costs that stay. Steps: "cost of making", "cost of buying", "buying less making", and, when price is not variable, "equally good at" = (fixed_saved + other_use - buy_extra) / (price - variable) units, with 15 decimals, or 16 digits that count below 1, only when that is above 0; the value stays buying less making.
 
 | Input | |
 |---|---|
@@ -55,7 +55,7 @@ Make or buy 10,000 units
 
 ## special_order
 
-**Should I take an order at a lower price?** It gives what the order adds to the profit; below 0 it takes something away. = units x price - units x variable - extra - displaced units x (normal_price - normal_variable). Displaced units = units - free, or 0; without free there is enough room. Only what changes is counted. Nothing is rounded. The table "Order" has the columns line and amount with the rows sales of the order, variable costs, further costs, lost on usual sales, change of the profit (costs with a minus). The table "Not counted" has the row fixed costs that stay. Steps: "displaced units", "lost on usual sales", "lowest price" = variable + (extra + lost on usual sales) / units, with 15 decimals, and "change of the profit" at the end.
+**Should I take an order at a lower price?** It gives what the order adds to the profit; below 0 it takes something away. = units x price - units x variable - extra - displaced units x (normal_price - normal_variable). Displaced units = units - free, or 0; without free there is enough room. Only what changes is counted. Nothing is rounded. The table "Order" has the columns line and amount with the rows sales of the order, variable costs, further costs, lost on usual sales, change of the profit (costs with a minus). The table "Not counted" has the row fixed costs that stay. Steps: "displaced units", "lost on usual sales", "lowest price" = variable + (extra + lost on usual sales) / units, with 15 decimals, or 16 digits that count below 1, and "change of the profit" at the end.
 
 | Input | |
 |---|---|
@@ -153,7 +153,7 @@ Dropping a product or a branch
 
 ## scarce_resource
 
-**What should I make when there is not enough of something, such as machine hours?** It gives the highest contribution that is possible, exactly. First the least units of every product are made. Then the products follow by their contribution for each unit of what is short (contribution / need), the highest first, and the order of the list when they are equal; each one is made up to most, or as far as it reaches. The last one can be a part of a unit. Products with a contribution of 0 or below are not made beyond least. Steps: "contribution" and, only when fixed is above 0, "profit" = contribution - fixed; "left over" (what is not used), and "worth of one more" (contribution / need of the product that would be made next; 0 when nothing more can be sold). The value is the contribution. The table "Plan" has the columns rank, product, contribution of one, need, for one unit of what is short (15 decimals), units, used and contribution, in the order of the ranks, and a last row total. Refused when the least units need more than there is.
+**What should I make when there is not enough of something, such as machine hours?** It gives the highest contribution that is possible, exactly. First the least units of every product are made. Then the products follow by their contribution for each unit of what is short (contribution / need), the highest first, and the order of the list when they are equal; each one is made up to most, or as far as it reaches. The last one can be a part of a unit. Products with a contribution of 0 or below are not made beyond least. Steps: "contribution" and, only when fixed is above 0, "profit" = contribution - fixed; "left over" (what is not used), and "worth of one more" (contribution / need of the product that would be made next; 0 when nothing more can be sold). The value is the contribution. The table "Plan" has the columns rank, product, contribution of one, need, for one unit of what is short (15 decimals, or 16 digits that count below 1), units, used and contribution, in the order of the ranks, and a last row total. Refused when the least units need more than there is.
 
 | Input | |
 |---|---|
@@ -244,7 +244,7 @@ Sell now or work on
 
 ## replace_or_keep
 
-**Should I replace a machine now or keep it?** It gives what replacing gains over keeping, in money of today, rounded; above 0 replacing is better. = (all costs of keeping - all costs of replacing) at today's value. Costs of keeping: old_costs of each year less old_end at the end of the last year. Costs of replacing: price - old_value today, new_costs of each year, less new_end at the end of the last year. Yearly costs come at the end of each year and are divided by (1 + percent / 100)^year. The table "Years" has the columns year, keep, replace, saved (keep - replace), factor (15 decimals) and saved today (rounded each by itself); year 0 is today, and a last row total. Steps: "keeping today", "replacing today" and "replacing is better by", each rounded from the exact numbers. The value in the books is not counted, because it is spent. Taxes are not in it.
+**Should I replace a machine now or keep it?** It gives what replacing gains over keeping, in money of today, rounded; above 0 replacing is better. = (all costs of keeping - all costs of replacing) at today's value. Costs of keeping: old_costs of each year less old_end at the end of the last year. Costs of replacing: price - old_value today, new_costs of each year, less new_end at the end of the last year. Yearly costs come at the end of each year and are divided by (1 + percent / 100)^year. The table "Years" has the columns year, keep, replace, saved (keep - replace), factor (15 decimals, or 16 digits that count below 1) and saved today (rounded each by itself); year 0 is today, and a last row total. Steps: "keeping today", "replacing today" and "replacing is better by", each rounded from the exact numbers. The value in the books is not counted, because it is spent. Taxes are not in it.
 
 | Input | |
 |---|---|
@@ -290,11 +290,11 @@ Replace or keep, over 3 years
                            rounded to 2 places, half up; before that it is 17,310.293; replacing is better
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#replace_or_keep?price=200000&old_value=40000&old_costs=90000%2095000%20100000&new_costs=40000%2040000%2045000&old_end=0&new_end=60000&percent=10&book_value=80000)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#replace_or_keep?price=200000&old_costs=90000%2095000%20100000&new_costs=40000%2040000%2045000&percent=10&old_value=40000&old_end=0&new_end=60000&book_value=80000)
 
 ## cost_plus_price
 
-**What price covers my cost and a profit?** It gives the price of one unit, rounded. "cost of one" = variable + fixed / units. cost: price = cost of one x (1 + percent / 100) (markup). price: price = cost of one / (1 - percent / 100) (margin). capital: price = cost of one + capital x percent / 100 / units (return on the money in the business). Steps: "cost of one", "profit in one" (both not rounded), "price", and "rounded".
+**What price covers my cost and a profit?** It gives the price of one unit, rounded. "cost of one" = variable + fixed / units. cost: price = cost of one x (1 + percent / 100) (markup). price: price = cost of one / (1 - percent / 100) (margin). capital: price = cost of one + capital x percent / 100 / units (return on the money in the business). Steps: "cost of one", "profit in one" (both not rounded), "price", and "rounded", which is left out with round none.
 
 | Input | |
 |---|---|
@@ -319,11 +319,11 @@ Price from the cost
   rounded         to 2 places, half up   = 500.00
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#cost_plus_price?variable=300&fixed=100000&units=1000&percent=20&on=price)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#cost_plus_price?variable=300&percent=20&on=price&fixed=100000&units=1000)
 
 ## target_cost
 
-**What may a product cost, when the market sets the price?** It gives the cost that is allowed, rounded: price x (1 - percent / 100) when the profit is on the price, and price / (1 + percent / 100) when it is on the cost. Only when the cost of today is known (cost, or the sum of the parts): "cost today", "to save" = cost today - allowed cost (below 0: it is already cheap enough) and "to save in percent" = to save / cost today x 100. The value stays the allowed cost. With parts, the table "Parts" has the columns part, cost today, allowed cost (the allowed cost x weight / all weights, rounded half up to the same places, and the last part takes the rest), to save (cost today - allowed cost), and value index (share of the weights / share of the cost today: below 1 the part costs more than it matters; 15 decimals; empty when the part costs 0), and a last row total. The table "Target" has these lines with the columns line and amount.
+**What may a product cost, when the market sets the price?** It gives the cost that is allowed, rounded: price x (1 - percent / 100) when the profit is on the price, and price / (1 + percent / 100) when it is on the cost. Only when the cost of today is known (cost, or the sum of the parts): "cost today", "to save" = cost today - allowed cost (below 0: it is already cheap enough) and "to save in percent" = to save / cost today x 100. The value stays the allowed cost. With parts, the table "Parts" has the columns part, cost today, allowed cost (the allowed cost shared out in the ratio of the weights, with the decimals of round: each share is cut off, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up; with round none they are not rounded), to save (cost today - allowed cost), and value index (share of the weights / share of the cost today: below 1 the part costs more than it matters; 15 decimals, or 16 digits that count below 1; empty when the part costs 0), and a last row total. The table "Target" has these lines with the columns line and amount.
 
 | Input | |
 |---|---|
@@ -373,7 +373,7 @@ Target cost at a price of 1,000
 
 ## best_price
 
-**Which price brings the most profit?** It gives the price with the highest profit, rounded. line: a straight line through the points, quantity = a - b x price (least squares; exact with two points). The best price is (a / b + variable) / 2, and when more than most would be sold at it, the price at which just most is sold, (a - most) / b. Steps: "lost for each step of the price" (b), "sold at a price of 0" (a), "price at which nothing is sold" = a / b, "best price", "rounded", "quantity" = a - b x the rounded price (at most most), "profit" = quantity x (rounded price - variable) - fixed. Refused when more is sold at higher prices, or when nothing is sold at a price above the variable cost. points: the point with the highest profit; the quantity of a point is at most most; the first one when several are equal. Steps: one line for each point, named "profit at a price of P", and then "best price", "rounded". The value is the rounded price.
+**Which price brings the most profit?** It gives the price with the highest profit, rounded. line: a straight line through the points, quantity = a - b x price (least squares; exact with two points). The best price is (a / b + variable) / 2, and when more than most would be sold at it, the price at which just most is sold, (a - most) / b. Steps: "lost for each step of the price" (b), "sold at a price of 0" (a), "price at which nothing is sold" = a / b, "best price", "rounded", "quantity" = a - b x the rounded price (at most most), "profit" = quantity x (rounded price - variable) - fixed. Refused when more is sold at higher prices, or when nothing is sold at a price above the variable cost. points: the point with the highest profit; the quantity of a point is at most most; the first one when several are equal. Steps: one line for each point, named "profit at a price of P", and then "best price", "rounded". The value is the rounded price. With round none there is no line "rounded".
 
 | Input | |
 |---|---|
@@ -404,11 +404,11 @@ The price with the most profit
   profit                            3,500 x (130 - 60) - 50,000                                   = 1,95,000
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#best_price?points=100%3D5000%3B120%3D4000&variable=60&fixed=50000&by=line)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#best_price?points=100%3D5000%3B120%3D4000&variable=60&by=line&fixed=50000)
 
 ## transfer_price
 
-**At what price should one division sell to another division of the same company?** It gives the lowest price that the selling division can take, with 15 decimals: variable + lost outside / units. Lost outside = displaced units x (outside_price - outside_variable); displaced units = units - free, or 0, when there is an outside price; it is never below 0. The highest price for the buying division is the lower one of buy_price and final_price - final_costs, of those that are given. Steps: "displaced units", "lost outside", "highest price" (only when it is known), "gain of the company" = (highest - lowest) x units (only when it is known; below 0 the divisions should not trade), and "lowest price" at the end. Nothing is rounded but to 15 decimals.
+**At what price should one division sell to another division of the same company?** It gives the lowest price that the selling division can take, with 15 decimals, or 16 digits that count below 1: variable + lost outside / units. Lost outside = displaced units x (outside_price - outside_variable); displaced units = units - free, or 0, when there is an outside price; it is never below 0. The highest price for the buying division is the lower one of buy_price and final_price - final_costs, of those that are given. Steps: "displaced units", "lost outside", "highest price" (only when it is known), "gain of the company" = (highest - lowest) x units (only when it is known; below 0 the divisions should not trade), and "lowest price" at the end. Nothing is rounded but to 15 decimals, or 16 digits that count below 1.
 
 | Input | |
 |---|---|
@@ -440,7 +440,7 @@ Price between two divisions for 5,000 units
 
 ## life_cycle_cost
 
-**What does something cost over its whole life?** It gives all costs in money of today, rounded from the exact sum. Each cost comes at the end of every year from `from` to `to`; year 0 is today. In the year y it is amount x (1 + growth / 100)^(y - from), and it is divided by (1 + percent / 100)^y. Steps: "all costs" (without interest, rounded), "cost for a year" = the cost of today spread evenly over the years 1 to the last year with interest (annuity: cost x i / (1 - (1 + i)^-n), or cost / n at 0 percent), rounded, only when the last year is 1 or later; with units "cost of one" = cost of today / units, not rounded; and "cost of today" at the end. The table "Years" has the columns year, cost, factor (15 decimals) and today; the table "Costs" has the columns cost, all years, today and percent (of the cost of today; empty when that is not above 0). Both have a last row total, which is rounded from the exact sum; the cells are rounded each by itself.
+**What does something cost over its whole life?** It gives all costs in money of today, rounded from the exact sum. Each cost comes at the end of every year from `from` to `to`; year 0 is today. In the year y it is amount x (1 + growth / 100)^(y - from), and it is divided by (1 + percent / 100)^y. Steps: "all costs" (without interest, rounded), "cost for a year" = the cost of today spread evenly over the years 1 to the last year with interest (annuity: cost x i / (1 - (1 + i)^-n), or cost / n at 0 percent), rounded, only when the last year is 1 or later; with units "cost of one" = cost of today / units, not rounded; and "cost of today" at the end. The table "Years" has the columns year, cost, factor (15 decimals, or 16 digits that count below 1) and today; the table "Costs" has the columns cost, all years, today and percent (of the cost of today; empty when that is not above 0). Both have a last row total, which is rounded from the exact sum; the cells are rounded each by itself.
 
 | Input | |
 |---|---|
@@ -551,7 +551,7 @@ Cost of quality
 
 ## throughput
 
-**Which product earns most at the machine that limits everything (throughput accounting)?** It gives the throughput accounting ratio of all products together, with 15 decimals: all throughput / costs. Throughput of one = price - material. Throughput of one hour = that / time. "cost of one hour" = costs / available. Ratio of a product = throughput of one hour / cost of one hour; above 1 it earns more than the factory costs in that time. Steps: "cost of one hour", "hours used" = all units x time, "throughput" = all units x throughput of one, "profit" = throughput - costs, "ratio". The table "Products" has the columns rank (by the ratio, the highest first; equal ones in the order of the list), product, throughput of one, throughput of one hour, ratio, units, hours and throughput, in the order of the ranks, and a last row total. Refused when the units need more hours than there are.
+**Which product earns most at the machine that limits everything (throughput accounting)?** It gives the throughput accounting ratio of all products together, with 15 decimals, or 16 digits that count below 1: all throughput / costs. Throughput of one = price - material. Throughput of one hour = that / time. "cost of one hour" = costs / available. Ratio of a product = throughput of one hour / cost of one hour; above 1 it earns more than the factory costs in that time. Steps: "cost of one hour", "hours used" = all units x time, "throughput" = all units x throughput of one, "profit" = throughput - costs, "ratio". The table "Products" has the columns rank (by the ratio, the highest first; equal ones in the order of the list), product, throughput of one, throughput of one hour, ratio, units, hours and throughput, in the order of the ranks, and a last row total. Refused when the units need more hours than there are.
 
 | Input | |
 |---|---|
@@ -581,13 +581,13 @@ Products
 
 Throughput
 
-  cost of one hour   50,000 / 2,000      = 25
-  hours used         400 x 2 + 300 x 3   = 1,700
-  throughput         400 x 80 + 300 x 90 = 59,000
-  ratio of A         80 / 2 / 25         = 1.6
-  ratio of B         90 / 3 / 25         = 1.2
-  profit             59,000 - 50,000     = 9,000
-  ratio              59,000 / 50,000     = 1.18
+  cost of one hour   50,000 / 2,000            = 25
+  hours used         400 x 2 + 300 x 3         = 1,700
+  throughput         400 x 80 + 300 x 90       = 59,000
+  ratio of A         80 x 2,000 / (2 x 50,000) = 1.6
+  ratio of B         90 x 2,000 / (3 x 50,000) = 1.2
+  profit             59,000 - 50,000           = 9,000
+  ratio              59,000 / 50,000           = 1.18
                      1 or more: the products earn what the factory costs
 ```
 
@@ -595,7 +595,7 @@ Throughput
 
 ## just_in_time
 
-**What do I save a year when goods come just in time?** It gives what is saved in a year, rounded; below 0 it costs more. = (stock_now - stock_later) x percent / 100, rounded, + all changes (now - later). Steps: "money set free" = stock_now - stock_later (once, not in the value), "saved on the stock", "saved on other costs" (below 0 when they rise), "saved in a year". The table "Year" has the columns cost, now, later and saved: a first row cost of the stock (stock x percent / 100, rounded; its saved cell is the step, and the cell later is now less saved), all changes, and a last row total.
+**What do I save a year when goods come just in time?** It gives what is saved in a year, rounded; below 0 it costs more. = (stock_now - stock_later) x percent / 100, rounded, + all changes (now - later). Steps: "money set free" = stock_now - stock_later (once, not in the value), "saved on the stock", "saved on other costs" (below 0 when they rise), "saved in a year", and "saved in a year, rounded" when the rounding changes it. The table "Year" has the columns cost, now, later and saved: a first row cost of the stock (stock x percent / 100, rounded; its saved cell is the step, and the cell later is now less saved), all changes, and a last row total.
 
 | Input | |
 |---|---|
@@ -639,7 +639,7 @@ Goods just in time
 
 ## learning_curve
 
-**How much time does work take when people get faster with practice (learning curve)?** It gives the time for these units together, with 15 decimals. b = ln(percent / 100) / ln 2. average (Wright): the average time of the first x units is first x x^b, so the time for all x is first x x^(b + 1). unit (Crawford): the time of unit number x alone is first x x^b, and the times are added up unit by unit. With before, these units come after those: the time for before + units less the time for before. Steps: "learning index" (b), "time of all units" (before + units), only with before "time of the units before", "time of the last unit" (average: the time for all units less the time for one fewer; unit: first x x^b), "average time" = time / units, only with hour_rate "cost" = time x hour_rate, not rounded; "time" at the end.
+**How much time does work take when people get faster with practice (learning curve)?** It gives the time for these units together, with 15 decimals, or 16 digits that count below 1. b = ln(percent / 100) / ln 2. average (Wright): the average time of the first x units is first x x^b, so the time for all x is first x x^(b + 1). unit (Crawford): the time of unit number x alone is first x x^b, and the times are added up unit by unit. With before, these units come after those: the time for before + units less the time for before. Steps: "learning index" (b), "time of all units" (before + units), only with before "time of the units before", "time of the last unit" (average: the time for all units less the time for one fewer; unit: first x x^b), "average time" = time / units, only with hour_rate "cost" = time x hour_rate, not rounded; "time" at the end.
 
 | Input | |
 |---|---|
@@ -662,11 +662,11 @@ blood-finance learning_curve --first 100 --percent 80 --units 4 --before 4 --by 
   time of all units          100 x 8 x 8^(-0.3219280948873623)         = 409.6
                              8 times the average time of all of them
   time of the units before   100 x 4 x 4^(-0.3219280948873623)         = 256
-  time of the last unit      409.6 - 100 x 7 x 7^(-0.3219280948873623) = 35.457332740713
+  time of the last unit      409.6 - 100 x 7 x 7^(-0.3219280948873623) = 35.457332740713491
   average time               (409.6 - 256) / 4                         = 38.4
   cost                       (409.6 - 256) x 50                        = 7,680
   time                       409.6 - 256                               = 153.6
                              the average time of all units falls to 80% whenever they double (Wright)
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#learning_curve?first=100&percent=80&units=4&before=4&by=average&hour_rate=50)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#learning_curve?first=100&percent=80&units=4&by=average&before=4&hour_rate=50)

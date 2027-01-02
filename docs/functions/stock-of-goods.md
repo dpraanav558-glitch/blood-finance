@@ -270,7 +270,7 @@ Stock by the retail method
   cost of sales          78,000 - 18,720.00                         = 59,280
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#stock_retail?cost=64000&retail=100000&sales=92000&opening_cost=14000&opening_retail=20000&markups=5000&markdowns=3000&by=conventional)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#stock_retail?cost=64000&retail=100000&sales=92000&by=conventional&opening_cost=14000&opening_retail=20000&markups=5000&markdowns=3000)
 
 ## stock_lower_value
 
