@@ -158,7 +158,7 @@ pub fn loss_tax_asset(losses: [OldLoss], incomes: [IncomeYear], percent: decimal
         }
         let used: decimal.Decimal = sub(most, room)?
         uses.push(used)
-        t.rows.push([number_cell(int(y.year.to_i64())), money_cell(y.amount, round), money_cell(most, round), money_cell(used, round)])
+        t.rows.push([words_cell("${y.year}"), money_cell(y.amount, round), money_cell(most, round), money_cell(used, round)])
         put(mut w, "used in ${y.year}", "at most ${plain(y.amount.max(decimal.Decimal.ZERO))} x ${plain(most_percent)} / 100", used, carried(used))
     }
     let all: decimal.Decimal = sum_of(uses)?
@@ -168,7 +168,7 @@ pub fn loss_tax_asset(losses: [OldLoss], incomes: [IncomeYear], percent: decimal
     let rest: decimal.Decimal = decimal.Decimal.ZERO
     let sum: decimal.Decimal = decimal.Decimal.ZERO
     for i in 0..losses.len() {
-        each.rows.push([number_cell(int(losses[i].year.to_i64())), money_cell(losses[i].amount, round), match losses[i].last { .Some(end) => number_cell(int(end.to_i64())), .None => .Empty }, money_cell(sub(losses[i].amount, left[i])?, round), money_cell(left[i], round)])
+        each.rows.push([words_cell("${losses[i].year}"), money_cell(losses[i].amount, round), match losses[i].last { .Some(end) => words_cell("$end"), .None => .Empty }, money_cell(sub(losses[i].amount, left[i])?, round), money_cell(left[i], round)])
         rest = add(rest, left[i])?
         sum = add(sum, losses[i].amount)?
     }

@@ -115,6 +115,11 @@ pub fn foreign_tax_credit(foreign_income: decimal.Decimal, foreign_tax: decimal.
         credit = foreign_tax
         put(mut w, "not more than paid abroad", plain(foreign_tax), credit, plain(credit))
     }
+    // Nor more than the whole tax at home.
+    if credit.gt(tax) {
+        credit = tax
+        put(mut w, "not more than the tax at home", plain(tax), credit, plain(credit))
+    }
     let left: decimal.Decimal = sub(tax, credit)?
     put_beside(mut w, "tax left to pay at home", "${plain(tax)} - ${plain(credit)}", left, plain(left))
     let unused: decimal.Decimal = std.num.max(sub(foreign_tax, credit)?, decimal.Decimal.ZERO)

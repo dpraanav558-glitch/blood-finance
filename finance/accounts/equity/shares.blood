@@ -301,9 +301,11 @@ pub fn underwriting(shares: u32, underwriters: [Underwriter], applied: u32, firm
     }
     let t: Table = new_table("Underwriters", ["underwriter", "underwritten", "without a mark", "marked", "firm", "left", "from the surplus of others", "to take", "with firm shares", "commission"])
     let sums: Vec<decimal.Decimal> = Vec.filled(9, decimal.Decimal.ZERO)
+    let fees: Vec<decimal.Decimal> = []
     for i in 0..underwriters.len() {
         let u: Underwriter = underwriters[i].clone()
         let fee: decimal.Decimal = settle(div(mul(mul(int(u.shares.to_i64()), price)?, commission_percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        fees.push(fee)
         let own_firm: i64 = u.firm.to_i64()
         let row: [decimal.Decimal; 9] = [int(u.shares.to_i64()), int(first[i]), int(u.marked.to_i64()), int(own_firm), int(before[i]), int(before[i] - left[i]), int(left[i]), int(left[i] + own_firm), fee]
         let line: Vec<Cell> = [words_cell(u.name)]
@@ -319,8 +321,8 @@ pub fn underwriting(shares: u32, underwriters: [Underwriter], applied: u32, firm
     for k in 0..9 { last.push(if k == 8 { money_cell(sums[k], round) } else { number_cell(sums[k]) }) }
     t.rows.push(last)
     t.total = true
-    put(mut w, "commission of all", "$shares x ${plain(price)} x ${plain(commission_percent)} / 100", sums[8], money(sums[8], round))
-    remark(mut w, "on all shares underwritten, each one rounded")
+    put(mut w, "commission of all", posted_terms(fees), sums[8], money(sums[8], round))
+    remark(mut w, "each one is shares underwritten x ${plain(price)} x ${plain(commission_percent)} / 100, rounded")
     posted_sum(mut w, "with firm shares", "${plain(sums[6])} + $firm", sums[7])
     posted_sum(mut w, "shares to take", "of all underwriters", sums[6])
     Statement { title: w.title.clone(), tables: [t], worked: w }

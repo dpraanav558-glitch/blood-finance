@@ -14,3 +14,11 @@ test "a table as text, as JSON and cell by cell" {
     assert s.number("Ledger", "Sales", "credit") is .Some(x) && same(x, int(150000))
     assert s.number("Ledger", "Sales", "debit") is .None
 }
+
+test "the word total does not move a column of numbers" {
+    let t: Table = new_table("Years", ["year", "interest"])
+    t.rows.push([number_cell(int(1)), number_cell(int(5))])
+    t.rows.push([words_cell("total"), number_cell(int(5))])
+    t.total = true
+    assert t.text(.Plain) == "Years\n\n   year  interest\n      1         5\n\n  total         5\n"
+}
