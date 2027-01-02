@@ -19,10 +19,199 @@ pub struct FundFees {
     pub split: RateSplit
 }
 
-pub fn lump_or_monthly(amount: decimal.Decimal, parts: u32, returns: [decimal.Decimal], wait_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Should I invest my money all at once or in monthly parts?
+///
+/// Nobody knows the returns before. With given ones it can be seen what each way would have become: parts help when prices
+/// fall at the start, and cost something when they rise.
+pub fn lump_or_monthly(amount: decimal.Decimal, parts: u32, returns: [decimal.Decimal], wait_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(amount, "the amount")?
+    home_count(parts, 1, 1200, "the number of parts")?
+    home_percent(wait_percent, "what the waiting money earns")?
+    let n: u32 = if returns.len() == 1 { parts } else { std.num.min(returns.len(), 5000).to_u32() }
+    if returns.len() == 0 || n > 1200 { fail Trouble.Input("there must be from 1 to 1200 returns") }
+    if n < parts { fail Trouble.Input("there are $n returns for $parts parts; give a return for every period, or one for all of them") }
+    for r in returns { if !r.gt(int(-100)) || r.gt(int(1000)) { fail Trouble.Input("a return must be above -100 and not above 1000 percent, and one is ${plain(r)}") } }
+    let each: decimal.Decimal = div(amount, int(parts.to_i64()))?
+    let waits: decimal.Decimal = as_growth(wait_percent)?
+    let lump: decimal.Decimal = amount
+    let invested: decimal.Decimal = decimal.Decimal.ZERO
+    let waiting: decimal.Decimal = amount
+    let t: Table = new_table("Periods", ["period", "return", "all at once", "invested", "waiting", "in parts"])
+    for k in 0..n {
+        let r: decimal.Decimal = if returns.len() == 1 { returns[0] } else { returns[k.to_u64()] }
+        let g: decimal.Decimal = as_growth(r)?
+        if k < parts {
+            // The part that goes in is the amount / parts of the first day; what it earned while it waited goes on waiting.
+            invested = add(invested, each)?
+            waiting = if k + 1 == parts && wait_percent.is_zero() { decimal.Decimal.ZERO } else { sub(waiting, each)? }
+        }
+        invested = mul(invested, g)?
+        waiting = mul(waiting, waits)?
+        lump = mul(lump, g)?
+        t.rows.push([home_number(k + 1), number_cell(r.normalize()), home_cell(lump, round)?, home_cell(invested, round)?, home_cell(home_clean(waiting, amount), round)?, home_cell(add(invested, waiting)?, round)?])
+    }
+    let both: decimal.Decimal = add(invested, waiting)?
+    let largest: decimal.Decimal = std.num.max(amount, std.num.max(lump, both))
+    let digits: u8 = home_digits(largest, round)?
+    let w: Worked = start("${plain(amount)} at once, or in ${count_of(parts.to_u64(), "part")}, over ${count_of(n.to_u64(), "period")}")
+    let _ = home_line(mut w, "each part", "${plain(amount)} / $parts", each, digits)
+    let same_all: bool = returns.len() == 1
+    let a: str = home_line(mut w, "all at once", if same_all { "${plain(amount)} x ${home_grown(returns[0])}^$n" } else { "${plain(amount)} x ${sum_text(returns.len(), { k => home_grown(returns[k]) }, "the growth of all $n periods, multiplied").replace(" + (1", " x (1")}" }, lump, digits)
+    let b: str = home_line(mut w, "in parts", "${saving_text(tidy(invested), digits)} + ${saving_text(home_clean(waiting, amount), digits)}", both, digits)
+    remark(mut w, "what is invested, and what waiting money has earned, period by period as in the table")
+    let better: decimal.Decimal = stock_put(mut w, "at once is better by", "$a - $b", home_clean(sub(lump, both)?, largest), round)?
+    remark(mut w, if better.is_negative() { "below 0: the parts did better with these returns" } else if better.is_zero() { "both did the same" } else { "with these returns; others can turn it round" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn transfer_plan(amount: decimal.Decimal, moves: decimal.Decimal, funds: TwoFunds, count: u32, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What happens when I move my money step by step from one fund to another?
+///
+/// A systematic transfer plan: the money waits in a safe fund and goes into another one in equal amounts.
+pub fn transfer_plan(amount: decimal.Decimal, moves: decimal.Decimal, funds: TwoFunds, count: u32, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(amount, "the amount")?
+    home_above_0(moves, "what is moved")?
+    home_growth(funds.from, "the return of the first fund")?
+    home_growth(funds.to, "the return of the second fund")?
+    home_part(funds.fee, "the fee")?
+    home_count(count, 1, MOST_PAYMENTS, "the number of periods")?
+    let a: SavingRate = saving_rate(funds.from, every, funds.split)?
+    let b: SavingRate = saving_rate(funds.to, every, funds.split)?
+    let stays: decimal.Decimal = home_after_fee(funds.fee)?
+    let first: decimal.Decimal = amount
+    let second: decimal.Decimal = decimal.Decimal.ZERO
+    let t: Table = new_table("Periods", ["period", "moved", "first fund", "second fund", "together"])
+    for k in 1..=count {
+        if when is .End {
+            first = mul(first, a.g)?
+            second = mul(second, b.g)?
+        }
+        // Less than the noise of the last digits is nothing.
+        let left: decimal.Decimal = home_clean(sub(first, moves)?, amount)
+        let goes: decimal.Decimal = if left.is_positive() { moves } else { first }
+        first = if left.is_positive() { sub(first, moves)? } else { decimal.Decimal.ZERO }
+        second = add(second, mul(goes, stays)?)?
+        if when is .Beginning {
+            first = mul(first, a.g)?
+            second = mul(second, b.g)?
+        }
+        t.rows.push([home_number(k), home_cell(goes, round)?, home_cell(first, round)?, home_cell(second, round)?, home_cell(add(first, second)?, round)?])
+    }
+    let growth_a: decimal.Decimal = saving_raised(a.g, count)?
+    let growth_b: decimal.Decimal = saving_raised(b.g, count)?
+    let alone: decimal.Decimal = saving_grown(amount, a.g, count, growth_a)?
+    let at_once: decimal.Decimal = mul(saving_grown(amount, b.g, count, growth_b)?, stays)?
+    let both: decimal.Decimal = add(first, second)?
+    let digits: u8 = home_digits(std.num.max(std.num.max(alone, at_once), both), round)?
+    let w: Worked = start("Moving ${plain(moves)} every ${every.words()} out of ${plain(amount)}, ${count_of(count.to_u64(), "time")}")
+    let rates: Vec<str> = []
+    for c in [(a, funds.from, "rate of the first fund"), (b, funds.to, "rate of the second fund")] {
+        let m: u32 = every.a_year()
+        let percent: decimal.Decimal = mul(c.0.i, decimal.Decimal.ONE_HUNDRED)?
+        let text: str = saving_text(percent, 22)
+        let formula: str = if c.0.is_root { "(${home_grown(c.1)}^(1/$m) - 1) x 100" } else { "${typed(c.1)} / $m" }
+        put(mut w, c.2, formula, costing_kept(percent), "$text%")
+        rates.push("(1 + ${in_brackets(text)} / 100)")
+    }
+    let x: str = home_line(mut w, "first fund", "period by period, as in the table", first, digits)
+    let y: str = home_line(mut w, "second fund", "period by period, as in the table", second, digits)
+    let _ = stock_put(mut w, "if nothing moves", "${plain(amount)} x ${rates[0]}^$count", alone, round)?
+    let _ = stock_put(mut w, "if all moves at once", "${plain(amount)}${if funds.fee.is_zero() { "" } else { " x (1 - ${plain(funds.fee)} / 100)" }} x ${rates[1]}^$count", at_once, round)?
+    let _ = stock_put(mut w, "together", "$x + $y", both, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn fee_drag(amount: decimal.Decimal, payment: decimal.Decimal, fees: FundFees, years: u32, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What a fee leaves of 1. A fee of 100% leaves nothing.
+priv fn home_after_fee(percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } { sub(decimal.Decimal.ONE, costing_hundred(decimal.Decimal.ONE, percent)?)? }
 
-pub fn cost_of_waiting(payment: decimal.Decimal, percent: decimal.Decimal, years: u32, wait: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much do the fees of a fund cost me over the years?
+///
+/// A fee of 2% a year sounds small, but it is taken from all of the money in every year, and it takes the returns with it
+/// that this money would have earned.
+pub fn fee_drag(amount: decimal.Decimal, payment: decimal.Decimal, fees: FundFees, years: u32, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(amount, "the amount at the start")?
+    accounts_not_below_0(payment, "the payment")?
+    if amount.is_zero() && payment.is_zero() { fail Trouble.Input("with no amount at the start and no payment there is nothing to take a fee from") }
+    home_growth(fees.percent, "the return")?
+    home_count(years, 1, 100, "the number of years")?
+    let m: u32 = every.a_year()
+    let r: SavingRate = saving_rate(fees.percent, every, fees.split)?
+    let growths: Vec<decimal.Decimal> = []
+    let w: Worked = start("What fees of ${plain(fees.fee)}% a year cost in ${count_of(years.to_u64(), "year")}")
+    let texts: Vec<str> = []
+    for c in [(fees.other, "growth of a period with the lower fee"), (fees.fee, "growth of a period with the fee")] {
+        let stays: decimal.Decimal = gains_left(c.0, "the fee")?
+        let period: decimal.Decimal = if fees.split is .Root { root(stays, m)? } else { sub(decimal.Decimal.ONE, div(c.0, int(100 * m.to_i64()))?)? }
+        let g: decimal.Decimal = mul(r.g, period)?
+        growths.push(g)
+        let text: str = show(g, 22)
+        texts.push(text.clone())
+        let grows: str = if fees.split is .Root { "${home_grown(fees.percent)}^(1/$m)" } else { "(1 + ${typed(fees.percent)} / ${100 * m})" }
+        let fee: str = if fees.split is .Root { "(1 - ${plain(c.0)} / 100)^(1/$m)" } else { "(1 - ${plain(c.0)} / ${100 * m})" }
+        put(mut w, c.1, "$grows x $fee", costing_kept(g), text)
+    }
+    let pots: Vec<decimal.Decimal> = [amount, amount]
+    let yearly: [decimal.Decimal; 2] = [raised(growths[0], m)?, raised(growths[1], m)?]
+    let adds: [decimal.Decimal; 2] = [mul(payment, equal_payments(growths[0], m, when)?)?, mul(payment, equal_payments(growths[1], m, when)?)?]
+    let in_year: decimal.Decimal = mul(payment, int(m.to_i64()))?
+    let paid: decimal.Decimal = amount
+    let t: Table = new_table("Years", ["year", "paid in", "with the lower fee", "with the fee", "lost"])
+    for y in 1..=years {
+        paid = add(paid, in_year)?
+        for k in 0u64..2 { pots[k] = add(mul(pots[k], yearly[k])?, adds[k])? }
+        t.rows.push([home_number(y), home_cell(paid, round)?, home_cell(pots[0], round)?, home_cell(pots[1], round)?, home_cell(home_clean(sub(pots[0], pots[1])?, pots[0]), round)?])
+    }
+    let largest: decimal.Decimal = std.num.max(pots[0], pots[1])
+    let digits: u8 = home_digits(largest, round)?
+    let n: u32 = years * m
+    let shown: Vec<str> = []
+    for k in 0u64..2 {
+        let g: str = texts[k]
+        let formula: str = ""
+        if !amount.is_zero() { formula = "${plain(amount)} x $g^$n" }
+        if !payment.is_zero() {
+            let pays: str = if same(cut(growths[k], 22), decimal.Decimal.ONE) { "${plain(payment)} x $n" } else { "${plain(payment)} x ($g^$n - 1) / ($g - 1)${if when is .End { "" } else { " x $g" }}" }
+            formula = if formula.len() > 0 { "$formula + $pays" } else { pays }
+        }
+        shown.push(home_line(mut w, if k == 0 { "with the lower fee" } else { "with the fee" }, formula, pots[k], digits))
+        if k == 0 { remark(mut w, if fees.other.is_zero() { "without any fee" } else { "with a fee of ${plain(fees.other)}% a year" }) }
+    }
+    let lost: decimal.Decimal = home_clean(sub(pots[0], pots[1])?, largest)
+    put_percent(mut w, "lost in percent", "(${shown[0]} - ${shown[1]}) / ${shown[0]} x 100", div(mul(lost, decimal.Decimal.ONE_HUNDRED)?, pots[0])?)
+    let _ = stock_put(mut w, "lost to fees", "${shown[0]} - ${shown[1]}", lost, round)?
+    if lost.is_negative() { remark(mut w, "below 0: the fee is lower than the one that it is compared with") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What does it cost me to begin saving later?
+pub fn cost_of_waiting(payment: decimal.Decimal, percent: decimal.Decimal, years: u32, wait: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
+    home_above_0(payment, "the payment")?
+    home_growth(percent, "the return")?
+    home_count(years, 2, 100, "the number of years")?
+    if wait == 0 || wait >= years { fail Trouble.Input("the years of waiting must be from 1 to ${years - 1}, so that some time is left for saving") }
+    let m: u32 = every.a_year()
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let w: Worked = start("Saving ${plain(payment)} every ${every.words()} for ${count_of(years.to_u64(), "year")}, or beginning $wait years later")
+    let all: u32 = years * m
+    let less: u32 = (years - wait) * m
+    let factors: [decimal.Decimal; 2] = [equal_payments(r.g, all, when)?, equal_payments(r.g, less, when)?]
+    let exact: decimal.Decimal = mul(payment, factors[0])?
+    let growth: decimal.Decimal = saving_raised(r.g, all)?
+    let digits: u8 = home_digits(std.num.max(exact, mul(payment, int(all.to_i64()))?), round)?
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let values: Vec<decimal.Decimal> = []
+    let texts: Vec<str> = []
+    for c in [(all, "beginning now"), (less, "beginning later")] {
+        let (_, power) = saving_power("(1 + ${i.value})^${c.0}", saving_raised(r.g, c.0)?, digits, !r.i.is_zero())
+        let text: str = saving_factor(i, r, c.0, when, power)
+        texts.push(text.clone())
+        values.push(stock_put(mut w, c.1, "${plain(payment)} x $text", mul(payment, equal_payments(r.g, c.0, when)?)?, round)?)
+    }
+    let saved: decimal.Decimal = mul(payment, int((all - less).to_i64()))?.normalize()
+    put(mut w, "not paid in", "${plain(payment)} x ${all - less}", saved, plain(saved))
+    let _ = stock_put(mut w, "payment that catches up", "${saving_text(tidy(exact), digits)} / (${texts[1]})", div(exact, factors[1])?, round)?
+    remark(mut w, "every ${every.words()} after the waiting, to have as much in the end")
+    let lost: decimal.Decimal = sub(values[0], values[1])?
+    put(mut w, "cost of waiting", "${plain(values[0])} - ${plain(values[1])}", lost, money(lost, round))
+    if lost.gt(saved) { remark(mut w, "${plain(saved)} of it was never paid in; the rest is returns that are missing") }
+    w
+}
