@@ -29,8 +29,8 @@ export const inOrder = (flows) => flows.map((x, y) => [y, Q(x)]);
 const size = (x) => (x < 0n ? -x : x);
 /** The amounts as whole numbers, without the zeros at both ends. */
 function wholes(flows) {
-  const all = flows.map((x) => Q(x)), common = all.reduce((c, x) => (c > x.bottom ? c : x.bottom), 1n);
-  const scale = 10n ** BigInt(String(common).length + 10), list = all.map((x) => { const y = x.mul(scale); if (y.bottom !== 1n) throw new Error("an amount with too many digits"); return y.top; });
+  const all = flows.map((x) => Q(x)), gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+  const common = all.reduce((c, x) => (c / gcd(c, x.bottom)) * x.bottom, 1n), list = all.map((x) => x.top * (common / x.bottom));
   while (list.length && list[0] === 0n) list.shift();
   while (list.length && list.at(-1) === 0n) list.pop();
   return list;
@@ -136,6 +136,12 @@ export function project(title) {
     return off.cmp(Q(1n, 10n ** 14n)) <= 0 || off.cmp(want.abs().mul(within)) <= 0;
   };
   const says = (want) => (want instanceof Set ? [...want].map(says).join(" or ") : isQ(want?.exact) ? want.exact.text() : isQ(want) ? want.text(18) : want);
+  // Results with 15 decimals may be printed with a few more than their value has; then the value is right to its own last digit.
+  const strict = t.line;
+  t.line = (s) => {
+    const a = plain(s.shown), b = plain(s.value), digits = (x) => (x.split(".")[1] ?? "").length;
+    return numeric(a) && numeric(b) && digits(a) > digits(b) && Q(a).sub(b).abs().cmp(Q(1n, 2n * 10n ** 15n).max(Q(a).abs().mul(Q(1n, 2n * 10n ** 15n)))) <= 0 ? strict({ ...s, value: a }) : strict(s);
+  };
   /** Every printed formula, typed in; a line that was rounded says what it was before. */
   t.printed = (reply) => {
     for (const s of reply.answer?.steps ?? []) {

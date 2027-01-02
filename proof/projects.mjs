@@ -15,7 +15,7 @@
 //   node proof/projects.mjs [seed] [--spoil]
 import { Q, R, ask, sum, mean } from "./kit.mjs";
 import { money, PER_YEAR, examples } from "./rounding.mjs";
-import { project, coin, growth, left, worth, inOrder, zeros, single, turnsOf, backAfter, writing } from "./project_tools.mjs";
+import { project, coin, growth, left, worth, inOrder, zeros, single, turnsOf, backAfter, writing, signAt, signsOf } from "./project_tools.mjs";
 
 const t = project("projects");
 const HUNDRED = Q(100), LAST = undefined; // LAST: a cell that is not judged
@@ -68,8 +68,8 @@ for (let n = 0; n < 260; n++) {
   }
   if (nothing) { t.ask("all_returns", given, { value: Q(0), no_tables: ["Worth it", "Rates"] }); continue; }
   const places = [Q(-100), ...rates], rows = places.map((from, i) => {
-    const to = places[i + 1], x = (to ? from.add(to).div(2) : from.mul(2).add(300).max(from.add(1))).div(100).add(1);
-    return [i && rates.length ? from : Q(-100), to ?? null, sum(flows.map((a, y) => Q(a).mul(x.pow(flows.length - 1 - y)))).sign > 0 ? "above 0" : "below 0"];
+    const to = places[i + 1], x = (to ? from.add(to).div(2) : from.mul(2).add(300).max(from.add(1))).div(100).add(1).round(60);
+    return [from, to ?? null, signAt(signsOf(flows), x) > 0n ? "above 0" : "below 0"];
   });
   t.ask("all_returns", given, { value: N(rates.length), within: Q(1n, 10n ** 9n), steps: { "rates of return": N(rates.length) },
     tables: { ...(rates.length ? { Rates: { columns: ["number", "percent"], rows: rates.map((r, i) => [N(i + 1), r]) } } : {}), "Worth it": { columns: ["from", "to", "net present value"], rows } }, no_tables: rates.length ? [] : ["Rates"] });
