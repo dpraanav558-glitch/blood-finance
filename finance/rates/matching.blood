@@ -166,7 +166,10 @@ pub fn immunise(assets: [MatchAsset], debts: [TimedAmount], percent: decimal.Dec
     let owned: MatchSide = match_side(flows, percent, compounding)?
     let worth_fits: bool = match_near(owned.worth, owed.worth)
     let timed_fits: bool = match_near(owned.timed, owed.timed)
-    let bent: bool = owned.squared.gt(owed.squared) && !match_near(owned.squared, owed.squared)
+    // The convexities themselves, as the table shows them. They count even when the worths do not fit.
+    let bend_assets: decimal.Decimal = div(owned.squared, owned.worth)?
+    let bend_debts: decimal.Decimal = div(owed.squared, owed.worth)?
+    let bent: bool = bend_assets.gt(bend_debts) && !match_near(bend_assets, bend_debts)
     let one_day: bool = true
     for f in debts { if !same(f.years, debts[0].years) { one_day = false } }
     let sides: Table = new_table("Sides", ["side", "worth today", "duration", "convexity"])
@@ -211,7 +214,7 @@ pub fn maturity_gap(times: [GapTime]) -> Statement fails { Trouble } {
     let highest: decimal.Decimal = decimal.Decimal.ZERO
     for i in 0..times.len() {
         let gap: decimal.Decimal = sub(assets[i], debts[i])?
-        so_far = add(so_far, gap)?
+        so_far = add(so_far, gap)?.normalize()
         lowest = if i == 0 { so_far } else { std.num.min(lowest, so_far) }
         highest = if i == 0 { so_far } else { std.num.max(highest, so_far) }
         t.rows.push([words_cell(names[i]), accounts_cell(assets[i], places), accounts_cell(debts[i], places), accounts_cell(gap, places), accounts_cell(so_far, places), gap_ratio(assets[i], debts[i])])

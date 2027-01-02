@@ -1,6 +1,8 @@
 /// Bonds and treasury bills.
 namespace tool
 
+const COUPONS_EVERY: str = "month: 12 times a year|quarter: 4 times a year|half-year: twice a year|year: once a year"
+
 /// The inputs that describe a bond, around the inputs of the question.
 priv fn bond_in(move more: Vec<Input>) -> Vec<Input> {
     let out: Vec<Input> = [
@@ -14,7 +16,7 @@ priv fn bond_in(move more: Vec<Input>) -> Vec<Input> {
         day_of_month_in(),
         round_in("accrued", "how the accrued interest is rounded: $ROUNDING").or("none"),
         pick("part_period", "only for treasury and own: how a part of a coupon period is discounted", "compound: interest on interest|end: the same, but simple interest when one coupon is left, as spreadsheets do|simple: simple interest, as the US Treasury prices new notes").opt(),
-        pick("every", "only for own: how often the coupon is paid", EVERY).opt(),
+        pick("every", "only for own: how often the coupon is paid", COUPONS_EVERY).opt(),
         pick("days", "only for own: how days in a coupon period are counted", "euro: months of 30 days, 30E/360|bond: months of 30 days, 30/360|actual: real days over the real period").opt(),
     ]
     for i in move tail1 { out.push(i) }
