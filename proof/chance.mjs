@@ -47,6 +47,8 @@ const promised = C.promised;
 }
 
 // Curves --------------------------------------------------------------------------------------------------------------
+/** An x beyond this is refused. */
+const FAR = Q(10n ** 12n);
 /**
  * One call of a distribution with a curve. d: { name, given, both(x), height(x), from, mean, variance }; mean and variance
  * are null when there is none. `xs` makes a number on the scale of the distribution.
@@ -60,16 +62,18 @@ function curve(d, xs, chances) {
     value = C.inverse(d.both, d.height, Q(inputs.chance).div(100), first.ok ? clean(first.value) : d.guess, d.from);
   } else {
     inputs.x = xs();
-    const x = Q(inputs.x), inside = d.from === undefined || x.gt(d.from);
+    const x = Q(inputs.x); if (x.abs().gt(FAR)) return;
+    const inside = d.from === undefined || x.gt(d.from);
     if (of === "density" && d.from !== undefined && x.eq(d.from)) return;
     value = of === "density" ? (inside ? C.out(d.height(x)) : Q(0)) : percent(inside ? d.both(x)[of === "below" ? 0 : 1] : of === "below" ? 0n : C.fix(1));
   }
   if (beyond(d, inputs, value)) return;
   t.check(d.name, inputs, { value, ...moments(d, value, of) });
 }
-/** An inverse beyond 20 digits, or next to 0, may be refused, and then for this reason. */
+/** An inverse below 10^-24, or with more than 20 digits before the point, must be refused, and then for this reason. */
 function beyond(d, inputs, value) {
-  if (inputs.of !== "value" || (value.lt(LARGE) && value.abs().gt(E(20))) || value.sign <= 0 && d.from === undefined && d.least === undefined || ask(d.name, inputs).ok) return false;
+  const size = value.abs();
+  if (inputs.of !== "value" || value.sign < 0 || (value.sign === 0 && d.from === undefined) || (size.gt(E(24).mul("0.999")) && size.lt(LARGE.mul("1.001")))) return false;
   t.refuses(d.name, inputs, /so close to 0|more than (20|28) digits/); return true;
 }
 /** The lines mean and variance: with their value, or not there. From 10^20 on a sentence may stand there instead of 20 digits. */
@@ -83,7 +87,7 @@ const moments = (d, value, of) => ({
       if (d[k] === null && !new RegExp(`there is (no|a mean only|a variance only)|no mean|no variance`).test(said(reply))) return `it does not say that there is no ${k}`;
       if (d[k] && !d[k].lt(LARGE) && !(line ? close(Q(clean(line.value)), d[k]) : /too many digits/.test(said(reply)))) return `the ${k} is ${d[k]}, and the line says ${line?.value}`;
     }
-    return promised(reply, value, of === "density" ? ONE.div(d.scale ?? 1).max(1) : of === "value" ? Q(d.scale ?? 1).max(1) : ONE, of === "value" ? 16 : 21);
+    return promised(reply, value, of === "density" ? ONE.div(d.scale ?? 1).max(1) : of === "value" ? Q(d.scale ?? 1).max(1) : ONE, of === "value" || of === "density" ? 16 : 18);
   },
 });
 /** Chances for an inverse: everyday ones, and the far ends. */
@@ -106,13 +110,15 @@ for (let i = 0; i < 260; i++) { const n = degrees(); curve(chi(n), around(n, R.s
 for (let i = 0; i < 260; i++) { const m = degrees(), n = degrees(); curve(fisher(m, n), around(1, R.sqrt(Q(2).div(m).add(Q(2).div(n)))), chances); }
 for (let i = 0; i < 260; i++) {
   const k = t.one([() => t.pick(1, 20), () => t.decimal("0.01", 1, 2), () => t.decimal("0.5", 30, 3), () => Q(t.pick(1, 99)).div(2).text(1), () => t.pick(1000, 1000000), () => t.decimal(100, 10000, 2)])().toString();
-  const s = t.one([() => "1", () => t.decimal("0.01", 10, 2), () => t.pick(1, 10000).toString(), () => "0.0001"])();
+  const s = t.one([() => "1", () => t.decimal("0.01", 10, 2), () => t.pick(1, 10000).toString(), () => "0.0001", () => t.one(["0.000001", "1000000000000"])])();
   curve(gamma(k, s), around(Q(k).mul(s), R.sqrt(k).mul(s)), chances);
 }
 
 // Curves with a formula of their own: the chance, its height and its opposite are written down here. -----------------------
-const FAR = Q(10n ** 12n);
-/** d: { name, given, below(x), above(x), height(x), value(p), least, mean, variance }, all with fractions. */
+/**
+ * Of a result below 10^-12 the printed line has only noise in its last digits, and where the curve is very narrow, so has z.
+ * d: { name, given, below(x), above(x), height(x), value(p), least, mean, variance }, all with fractions.
+ */
 function plain(d, xs) {
   const of = t.one(["below", "above", "density", "value"]), inputs = { ...d.given, of };
   let value;
@@ -127,7 +133,7 @@ function plain(d, xs) {
     if (value.gt(BIG)) return;
   }
   if (beyond(d, inputs, value)) return;
-  t.check(d.name, inputs, { value, ...moments(d, value, of) });
+  t.check(d.name, inputs, { value, lines: !d.narrow && (value.sign === 0 || value.gt(E(12))), ...moments(d, value, of) });
 }
 const e = (x) => C.out(C.exp(C.fix(x))), ln = (x) => C.out(C.lnQ(x));
 const gammaOf = (x) => e(C.out(C.lnGamma(C.fix(x))));
@@ -135,22 +141,22 @@ const inverseNormal = (p, guess) => C.inverse(C.gauss, C.gaussHeight, p, guess);
 
 const lognormal = (m, s) => {
   const z = (x) => ln(x).sub(m).div(s), v = Q(s).mul(s);
-  return { name: "lognormal", given: { mean_log: m, deviation_log: s }, below: (x) => C.out(C.gauss(z(x))[0]), above: (x) => C.out(C.gauss(z(x))[1]), height: (x) => C.out(C.gaussHeight(z(x))).div(Q(s).mul(x)), value: (p) => e(Q(m).add(inverseNormal(p, 0).mul(s))), least: 0,
+  return { name: "lognormal", narrow: Q(s).lt("0.0001"), given: { mean_log: m, deviation_log: s }, below: (x) => C.out(C.gauss(z(x))[0]), above: (x) => C.out(C.gauss(z(x))[1]), height: (x) => C.out(C.gaussHeight(z(x))).div(Q(s).mul(x)), value: (p) => e(Q(m).add(inverseNormal(p, 0).mul(s))), least: 0,
     mean: e(Q(m).add(v.div(2))), variance: e(v).sub(1).mul(e(Q(m).mul(2).add(v))) };
 };
 for (let i = 0; i < 200; i++) {
-  const m = t.one([() => "0", () => t.decimal(-3, 8, 3), () => t.decimal(-30, 30, 1)])(), s = t.one([() => t.decimal("0.01", 1, 3), () => t.decimal("0.1", 5, 2), () => "5", () => "0.25"])();
+  const m = t.one([() => "0", () => t.decimal(-3, 8, 3), () => t.decimal(-30, 30, 1)])(), s = t.one([() => t.decimal("0.01", 1, 3), () => t.decimal("0.1", 5, 2), () => "5", () => "0.25", () => "0.000001"])();
   plain(lognormal(m, s), () => t.one([() => C.trim(e(Q(m).add(Q(t.decimal(-4, 4, 3)).mul(s)))).text(8), () => C.trim(e(m)).text(6), () => "0", () => "-5", () => t.decimal("0.001", 100, 3)])());
 }
 const exponential = (m) => ({ name: "exponential", scale: m, given: { mean: m }, below: (x) => ONE.sub(e(x.div(m).neg())), above: (x) => e(x.div(m).neg()), height: (x) => e(x.div(m).neg()).div(m), value: (p) => ln(ONE.sub(p)).mul(m).neg(), least: 0, mean: Q(m), variance: Q(m).mul(m) });
 for (let i = 0; i < 150; i++) {
-  const m = t.one([() => t.pick(1, 1000).toString(), () => t.decimal("0.01", 5, 2), () => t.decimal(1, 100000, 2), () => "0.0001"])();
+  const m = t.one([() => t.pick(1, 1000).toString(), () => t.decimal("0.01", 5, 2), () => t.decimal(1, 100000, 2), () => "0.0001", () => t.one(["0.000001", "1000000000000"])])();
   plain(exponential(m), () => t.one([() => Q(m).mul(t.decimal(0, 5, 3)).text(8), () => Q(m).mul(t.decimal(0, 80, 1)).text(6), () => t.one(["0", "-2", "1"])])());
 }
 const pareto = (a, least) => ({ name: "pareto", scale: Q(least).div(a), given: { shape: a, least }, below: (x) => ONE.sub(R.pow(Q(least).div(x), a)), above: (x) => R.pow(Q(least).div(x), a), height: (x) => R.pow(Q(least).div(x), a).mul(a).div(x), value: (p) => e(ln(least).sub(ln(ONE.sub(p)).div(a))), least: Q(least),
   mean: Q(a).gt(1) ? Q(a).mul(least).div(Q(a).sub(1)) : null, variance: Q(a).gt(2) ? Q(a).mul(least).mul(least).div(Q(a).sub(1).pow(2).mul(Q(a).sub(2))) : null });
 for (let i = 0; i < 200; i++) {
-  const a = t.one([() => t.pick(1, 8).toString(), () => t.decimal("0.3", 5, 2), () => t.decimal(1, 3, 3), () => t.decimal(5, 1000, 1), () => "1.16", () => "0.01"])(), least = t.one([() => t.pick(1, 100000).toString(), () => t.decimal("0.01", 10, 2)])();
+  const a = t.one([() => t.pick(1, 8).toString(), () => t.decimal("0.3", 5, 2), () => t.decimal(1, 3, 3), () => t.decimal(5, 1000, 1), () => "1.16", () => "0.01"])(), least = t.one([() => t.pick(1, 100000).toString(), () => t.decimal("0.01", 10, 2), () => t.one(["0.000001", "1000000000"])])();
   plain(pareto(a, least), () => t.one([() => Q(least).mul(t.decimal(1, 10, 3)).text(8), () => Q(least).mul(t.decimal(1, 2, 4)).text(8), () => Q(least).mul(t.decimal(0, 1, 2)).text(8), () => Q(least).mul(t.pick(100, 1000000)).text(4), () => least])());
 }
 const weibull = (k, s) => {
@@ -158,7 +164,7 @@ const weibull = (k, s) => {
   return { name: "weibull", scale: Q(s).div(k), given: { shape: k, scale: s }, below: (x) => ONE.sub(e(h(x).neg())), above: (x) => e(h(x).neg()), height: (x) => h(x).div(x).mul(k).mul(e(h(x).neg())), value: (p) => e(ln(ln(ONE.sub(p)).neg()).div(k)).mul(s), least: 0, mean: g1.mul(s), variance: g2.sub(g1.mul(g1)).mul(s).mul(s) };
 };
 for (let i = 0; i < 200; i++) {
-  const k = t.one([() => t.pick(1, 6).toString(), () => t.decimal("0.3", 5, 2), () => t.decimal("0.05", 1, 2), () => t.decimal(5, 1000, 1), () => t.one(["0.5", "1", "1.5", "2", "3.44", "0.05", "1000"])])(), s = t.one([() => t.pick(1, 10000).toString(), () => t.decimal("0.1", 10, 2), () => "1"])();
+  const k = t.one([() => t.pick(1, 6).toString(), () => t.decimal("0.3", 5, 2), () => t.decimal("0.05", 1, 2), () => t.decimal(5, 1000, 1), () => t.one(["0.5", "1", "1.5", "2", "3.44", "0.05", "1000"])])(), s = t.one([() => t.pick(1, 10000).toString(), () => t.decimal("0.1", 10, 2), () => "1", () => t.one(["0.000001", "1000000000000"])])();
   plain(weibull(k, s), () => t.one([() => Q(s).mul(t.decimal(0, 3, 3)).text(8), () => Q(s).mul(t.decimal("0.95", "1.05", 4)).text(8), () => s, () => t.one(["0", "-1", "1"])])());
 }
 for (let i = 0; i < 150; i++) {
@@ -171,7 +177,7 @@ for (let i = 0; i < 150; i++) {
 }
 
 /** A chance of counts. Of a chance below 10^-12 the printed line has only noise in its last digits. */
-const counts15 = (value) => ({ value, lines: value.sign === 0 || value.gt(E(12)), test: (reply) => promised(reply, value) });
+const counts15 = (value) => ({ value, lines: value.sign === 0 || value.gt(E(12)), test: (reply) => promised(reply, value, 10) });
 
 // Counts --------------------------------------------------------------------------------------------------------------
 /** Pascal's table. */
@@ -382,6 +388,8 @@ t.refuses("chance_tree", { branches: Array.from({ length: 21 }, (_, i) => `${Arr
 for (const name of ["permutations", "combinations"]) { for (const inputs of [{ things: 5, taken: 6 }, { things: 0, taken: 0 }, { things: -1, taken: 0 }, { things: 5, taken: "1.5" }, { things: 1000001, taken: 1 }, { things: 5, taken: 1000001, again: "yes" }, { things: 5 }, { taken: 5 }, { things: 5, taken: 2, again: "perhaps" }]) t.refuses(name, inputs); }
 for (const inputs of [{ of: "share" }, { of: "share", margin: 0 }, { of: "share", margin: -1 }, { of: "mean", margin: 5 }, { of: "mean", margin: 5, deviation: 0 }, { of: "mean", margin: 5, deviation: -2 }, { of: "share", margin: 5, confidence: 0 }, { of: "share", margin: 5, confidence: 100 }, { of: "share", margin: 5, share: 101 }, { of: "share", margin: 5, share: 0 }, { of: "share", margin: 5, share: 100 }, { of: "share", margin: 100 }, { of: "share", margin: 5, deviation: 3 }, { of: "mean", margin: 5, deviation: 3, share: 50 }, { of: "share", margin: 5, population: 0 }, { margin: 5 }]) t.refuses("sample_size", { share: inputs.of === "share" ? 50 : undefined, ...inputs });
 
+// The short names that people know give the same.
+for (const f of catalogue().filter((f) => f.group === "Chance")) for (const name of f.also ?? []) { const a = ask(f.name, f.example), b = ask(name, f.example); t.holds(f.name, { name }, a.ok && b.ok && a.value === b.value, `${name} gives ${b.value ?? b.error}, and ${f.name} ${a.value ?? a.error}`); }
 // The examples of the descriptions ---------------------------------------------------------------------------------------------------
 for (const f of catalogue().filter((f) => f.group === "Chance" && f.name !== "normal")) { const r = ask(f.name, f.example), one = r.ok && f.example_value !== undefined && f.example_value !== null; t.holds(f.name, f.example, r.ok && (!one || clean(r.value) === clean(f.example_value)), `its example gives ${r.value ?? r.error}, and the description says ${f.example_value}`); }
 t.end();

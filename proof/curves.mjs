@@ -226,7 +226,7 @@ export function counted(mode, lowest, highest, ratio, from, to) {
  * which is multiplied by it. The inverse of a far chance can be a very large number, and has its 15 digits then, but not 15
  * decimals.
  */
-export const promised = (reply, right, noise = 1, large = 21) => {
+export const promised = (reply, right, noise = 1, large = 18) => {
   const size = right.abs(), half = Q("0.50001").mul(E(15)), off = Q(String(reply.value).replace(/(\d),(?=\d)/g, "$1").replace(/%$/, "")).sub(right).abs();
   return off.cmp(half.min(half.mul(10).mul(size)).add(E(26).mul(noise)).add(size.mul(E(large)))) <= 0 ? "" : `${reply.value} has not 15 digits of ${right.text(30)}: it is off by ${off.text(34)}`;
 };

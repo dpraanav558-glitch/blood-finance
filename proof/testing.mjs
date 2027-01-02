@@ -50,7 +50,7 @@ const squares = (list) => { const v = scaled(list); let all = 0n; for (let i = 0
 const variance = (list) => squares(list).div(list.length - 1);
 const numbers = (n, middle, spread, places) => Array.from({ length: n }, () => Q(middle).add(Q(t.decimal(-1, 1, 6)).mul(spread)).round(places).text(places));
 const counts = () => t.one([() => t.pick(2, 12), () => t.pick(2, 12), () => t.pick(2, 40)])();
-const level = () => t.one([undefined, undefined, "1", "10", "0.1", "5", "2.5", t.decimal("0.01", "49.9", 2)]);
+const level = () => t.one([undefined, undefined, "1", "10", "0.1", "5", "2.5", "1", "5", t.one(["0.000001", "0.001", "49.9999"]), t.decimal("0.01", "49.9", 2)]);
 const side = () => t.one([undefined, "two-sided", "less", "greater"]);
 /** A sample, as values or as its numbers; suffix is "", "_a" or "_b". */
 function sample(name, middle, spread, withMean = true) {
@@ -60,7 +60,7 @@ function sample(name, middle, spread, withMean = true) {
     if (v.every((x) => x === v[0])) v[0] = Q(v[0]).add(1).text();
     const q = v.map((x) => Q(x)); return { given: { [name]: v.join(t.one([" ", ";", "; "])) }, n: q.length, mean: mean(q), variance: variance(q) };
   }
-  const m = t.decimal(Q(middle).sub(spread), Q(middle).add(spread), 2), s = Q(t.decimal("0.05", "1.2", 2)).mul(spread).text(4), n = t.one([t.pick(2, 30), t.pick(20, 400), t.pick(1000, 100000)]);
+  const m = t.decimal(Q(middle).sub(spread), Q(middle).add(spread), 2), s = Q(t.decimal("0.05", "1.2", 2)).mul(spread).text(4), n = t.one([t.pick(2, 30), t.pick(20, 400), t.pick(1000, 100000), t.pick(2, 500000)]);
   return { given: { ...(withMean ? { [`mean${suffix}`]: m } : {}), [`deviation${suffix}`]: s, [`count${suffix}`]: n }, n, mean: Q(m), variance: Q(s).pow(2) };
 }
 /** Has the p-value all its digits, and is the sentence about more than chance right? It must be there, and fit to the p-value and the level. */
@@ -85,7 +85,7 @@ function criticals(d, lev, sd) {
 
 // A range for an average, and the test of one average ---------------------------------------------------------------------
 for (let i = 0; i < 200; i++) {
-  const s = sample("values", t.pick(-100, 1000), t.one([1, 10, 100])), known = t.chance(25) ? t.decimal("0.1", 50, 2) : undefined, confidence = t.one([undefined, "90", "99", "95", "99.9", t.decimal(1, "99.99", 2)]);
+  const s = sample("values", t.pick(-100, 1000), t.one([1, 10, 100])), known = t.chance(25) ? t.decimal("0.1", 50, 2) : undefined, confidence = t.one([undefined, "90", "99", "95", "99.9", t.one(["1", "99.999999"]), t.decimal(1, "99.99", 2)]);
   const d = known ? Z : T(s.n - 1), error = R.sqrt((known ? Q(known).pow(2) : s.variance).div(s.n)), margin = inverse(d, ONE.add(Q(confidence ?? 95).div(100)).div(2)).mul(error);
   t.check("confidence_interval", { ...s.given, known, confidence }, { value: margin, steps: { low: s.mean.sub(margin), high: s.mean.add(margin) } });
 }
@@ -128,7 +128,7 @@ for (let i = 0; i < 180; i++) {
     if (!sa.sign || !sb.sign) continue;
     r2 = both.pow(2).div(sa.mul(sb)); r = R.sqrt(r2); if (both.sign < 0) r = r.neg(); if (r2.eq(1)) continue;
     given = { a: a.join(" "), b: b.join(" ") };
-  } else { const c = t.decimal("-0.99", "0.99", 3); n = t.one([t.pick(3, 40), t.pick(3, 2000)]); r = Q(c); r2 = r.mul(r); given = { correlation: c, count: n }; }
+  } else { const c = t.decimal("-0.99", "0.99", 3); n = t.one([t.pick(3, 40), t.pick(3, 2000), t.pick(3, 500000)]); r = Q(c); r2 = r.mul(r); given = { correlation: c, count: n }; }
   const x = R.trim(r.mul(R.sqrt(Q(n - 2).div(ONE.sub(r2))))), d = T(n - 2), p = pValue(d, x, sd);
   t.check("test_correlation", { ...given, side: sd, level: lev }, { value: p, steps: { ...(given.a ? { correlation: r } : {}), t: x, "degrees of freedom": Q(n - 2), "critical value": critical(d, lev, sd) }, test: told(p, lev) });
 }
@@ -235,8 +235,8 @@ for (let i = 0; i < 260; i++) {
   const of = t.one(["size", "power"]), means = t.one(["one", "two"]), deviation = t.decimal("0.5", 50, 1), ratio = t.one([() => t.decimal("0.1", 2, 2), () => t.decimal("0.02", "0.3", 3), () => t.decimal(1, 4, 1)])(), difference = Q(deviation).mul(ratio).mul(t.one([1, -1])).text(4), sd = t.one([undefined, "two-sided", "one-sided"]), lev = level();
   const two = (sd ?? "two-sided") === "two-sided", z = inverse(Z, ONE.sub(Q(lev ?? 5).div(two ? 200 : 100))), per = Q(difference).abs().div(deviation), inputs = { of, means, difference, deviation, side: sd, level: lev };
   const powerAt = (n) => at(Z, R.trim(per.mul(R.sqrt(means === "two" ? Q(n).div(2) : n)).sub(z)))[0].mul(100);
-  if (of === "power") { inputs.count = t.one([t.pick(1, 50), t.pick(2, 1000)]); t.check("test_power", inputs, { value: powerAt(inputs.count), test: (reply) => C.promised(reply, powerAt(inputs.count)) }); continue; }
-  inputs.power = t.one(["80", "90", "95", "99", t.decimal(55, "99.9", 1)]);
+  if (of === "power") { inputs.count = t.one([t.pick(1, 50), t.pick(2, 1000), t.pick(1, 1000000)]); t.check("test_power", inputs, { value: powerAt(inputs.count), test: (reply) => C.promised(reply, powerAt(inputs.count)) }); continue; }
+  inputs.power = t.one(["80", "90", "95", "99", "99.999999", t.decimal(55, "99.9", 1), t.decimal(Q(lev ?? 5).add("0.01"), "99.9", 2)]);
   // The smallest count whose power is enough, by doubling and halving.
   let low = 0, high = 1; while (powerAt(high).lt(inputs.power)) { low = high; high *= 2; }
   while (high - low > 1) { const mid = Math.floor((low + high) / 2); if (powerAt(mid).lt(inputs.power)) low = mid; else high = mid; }
@@ -317,6 +317,10 @@ for (const inputs of [{ values: "" }, { values: "0 0 0" }, { values: "5 5", comp
 for (const inputs of [{ difference: 0 }, { deviation: 0 }, { deviation: -1 }, { power: undefined }, { power: 100 }, { power: 5 }, { power: 3 }, { of: "power" }, { of: "power", count: 0 }, { means: "three" }, { side: "less" }, { of: undefined }]) t.refuses("test_power", { of: "size", means: "two", difference: 5, deviation: 10, power: 80, ...inputs });
 for (const [name, good] of [["test_mean", { values: V, compare: 50 }], ["test_two_means", { spreads: "equal", a: V, b: W }], ["test_variance", { values: V, compare: 2 }], ["test_two_variances", { a: V, b: W }], ["test_correlation", { a: V, b: W }], ["test_ranks", { of: "apart", a: V, b: "58 54 60 42.5 57 61" }], ["test_signs", { values: "1 2 -3" }], ["test_independence", { table: "30 10;20 40" }], ["test_power", { of: "size", means: "two", difference: 5, deviation: 10, power: 80 }]]) { levels(name, good); if (name !== "test_independence") sides(name, good); }
 
+// A p-value that is just the level counts as more than chance: 2 of 20 ways, and 2 of 32.
+for (const [name, inputs, p, lev] of [["test_ranks", { of: "apart", a: "1 2 3", b: "4 5 6" }, Q(10), "10"], ["test_signs", { values: "1 2 3 4 5" }, Q("6.25"), "6.25"]]) for (const l of [lev, Q(lev).sub("0.000001").text()]) t.check(name, { ...inputs, level: l }, { value: p, test: told(p, l) });
+// The short names that people know give the same.
+for (const f of catalogue().filter((f) => f.group === "Tests")) for (const name of f.also ?? []) { const a = ask(f.name, f.example), b = ask(name, f.example); t.holds(f.name, { name }, a.ok && b.ok && a.value === b.value, `${name} gives ${b.value ?? b.error}, and ${f.name} ${a.value ?? a.error}`); }
 // The examples of the descriptions ------------------------------------------------------------------------------------------------------------------
 for (const f of catalogue().filter((f) => f.group === "Tests")) { const r = ask(f.name, f.example); t.holds(f.name, f.example, r.ok && clean(r.value) === clean(f.example_value), `its example gives ${r.value ?? r.error}, and the description says ${f.example_value}`); }
 t.end();
