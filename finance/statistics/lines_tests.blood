@@ -66,3 +66,12 @@ test "the range of a forecast, and curves" {
     assert is_about(g.value, "2.000000000")?
     assert stat_no(try curve_fit(list("0 1")?, list("1 2")?, .Power, .None), "above 0")
 }
+
+test "a curve over years" {
+    // ln a is about 214: no number holds a. 81 x 0.9 = 72.9 comes next.
+    let e: Worked = curve_fit(list("2020 2021 2022")?, list("100 90 81")?, .Exponential, .Some(int(2023)))?
+    assert is_about(e.value, "-0.105360516")? && is_about(shown_in(e, "y at 2023")?, "72.9000")? && e.find("a").is_none() && e.text(.Plain).contains("x 10^94")
+    // The other way round a has 90 zeros, and the note says so.
+    let up: Worked = curve_fit(list("2020 2021 2022")?, list("100 110 121")?, .Exponential, .None)?
+    assert stat_line(up, "a") == "0" && up.text(.Plain).contains("x 10^-82")
+}

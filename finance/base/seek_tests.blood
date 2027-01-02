@@ -25,3 +25,11 @@ test "sums of a series" {
     assert stat_line(series_sum(int(3), .Multiply, int(-2), .Some(4))?, "last number") == "-24"
     assert stat_no(try series_sum(int(1), .Add, int(1), .None), "without end") && stat_no(try series_sum(int(1), .Multiply, int(2), .None), "between -1 and 1")
 }
+
+test "a goal in a flat place, and one that is only touched" {
+    assert goal_seek("(u - 5.01) ^ 3", int(0), "u", int(0), int(10), [])?.value.to_str() == "5.01"
+    assert goal_seek("(u - 5.01) ^ 5 + 1", int(1), "u", int(0), int(10), [])?.value.to_str() == "5.01"
+    assert goal_seek("(u - 5) ^ 3", int(0), "u", int(0), int(10), [])?.value.to_str() == "5"
+    assert is_about(goal_seek("(u - 1 / 3) ^ 3", int(0), "u", int(0), int(10), [])?.value, "0.33333333333333")?
+    assert stat_no(try goal_seek("(u - 3.3) ^ 2", int(0), "u", int(0), int(10), []), "only touches") && stat_no(try goal_seek("(u - 3.31) ^ 2", int(0), "u", int(0), int(10), []), "does not go through")
+}

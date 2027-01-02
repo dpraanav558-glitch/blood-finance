@@ -73,7 +73,8 @@ pub fn simulate(formula: str, inputs: [Unknown], runs: u32, seed: u64, limit: de
         }
         for i in 0..places.len() { values[i] = drawn[places[i]] }
         match (try formula_value(f, values, mut pile)) {
-            .Ok(x) => all.push(x),
+            // Without the noise of divisions: 4 / 3 x 3 is 4, and it is not below 4.
+            .Ok(x) => all.push(tidy(x)),
             .Err(t) => fail Trouble.Input("run $run cannot be worked out: ${t.words()}, in ${model_numbers(f, values)}"),
         }
         if run <= 3 { put(mut w, "run $run", model_numbers(f, values), all[all.len() - 1], carried(all[all.len() - 1])) }
@@ -131,13 +132,16 @@ priv fn model_groups(all: [decimal.Decimal], groups: u32) -> Table fails { Troub
     let high: decimal.Decimal = all[n - 1]
     let wide: decimal.Decimal = sub(high, low)?
     let many: i64 = if wide.is_zero() { 1 } else { groups.to_i64() }
+    // An edge is worked out with a division, so a result that lies on it can look as if it were a hair below.
+    let hair: decimal.Decimal = mul(std.num.max(low.abs(), high.abs()), one_at(18))?
     let t: Table = new_table("Groups", ["group", "from", "to", "count", "percent"])
     let at: u64 = 0
     for k in 1..many + 1 {
         let to: decimal.Decimal = if k == many { high } else { add(low, div(mul(wide, int(k))?, int(many))?)? }
         let from: decimal.Decimal = add(low, div(mul(wide, int(k - 1))?, int(many))?)?
         let before: u64 = at
-        while at < n && (k == many || all[at].lt(to)) { at += 1 }
+        let edge: decimal.Decimal = sub(to, hair)?
+        while at < n && (k == many || all[at].lt(edge)) { at += 1 }
         t.rows.push([number_cell(int(k)), line_cell(from), line_cell(to), number_cell(int((at - before).to_i64())), number_cell(stat_share(at - before, n)?)])
     }
     t

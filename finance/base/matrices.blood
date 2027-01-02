@@ -19,25 +19,40 @@ priv fn matrix_width(rows: [Vec<decimal.Decimal>], name: str) -> u64 fails { Tro
 /// The numbers to the right of a square matrix after it was changed into the one with 1 on its diagonal.
 priv struct MatrixSolved {
     right: Vec<Vec<decimal.Decimal>>
-    determinant: decimal.Decimal
+    /// Nothing when it needs more than 28 digits.
+    determinant: Option<decimal.Decimal>
 }
 
-/// Gauss and Jordan: each column takes the row with the largest number in it, measured against its row.
+/// The power of ten that brings a number above 0 to 1 or more and below 10.
+priv fn matrix_unit(size: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let unit: decimal.Decimal = decimal.Decimal.ONE
+    while !div(size, unit)?.lt(decimal.Decimal.TEN) { unit = mul(unit, decimal.Decimal.TEN)? }
+    while div(size, unit)?.lt(decimal.Decimal.ONE) { unit = div(unit, decimal.Decimal.TEN)? }
+    unit
+}
+
+/// Gauss and Jordan: each column takes the row with the largest number in it, measured against its row. Every row is
+/// first divided by a power of ten, so that large numbers leave room for their products.
 priv fn matrix_solve(rows: [Vec<decimal.Decimal>], right: [Vec<decimal.Decimal>]) -> Option<MatrixSolved> fails { Trouble } {
     let n: u64 = rows.len()
     let wide: u64 = n + right[0].len()
     let a: Vec<Vec<decimal.Decimal>> = []
     let sizes: Vec<decimal.Decimal> = []
+    let units: Vec<decimal.Decimal> = []
     for r in 0..n {
-        let line: Vec<decimal.Decimal> = rows[r].clone()
+        let line: Vec<decimal.Decimal> = []
         let size: decimal.Decimal = decimal.Decimal.ZERO
         for x in rows[r] { size = std.num.max(size, x.abs()) }
         if size.is_zero() { return .None }
-        sizes.push(size)
-        for x in right[r] { line.push(x) }
+        let unit: decimal.Decimal = matrix_unit(size)?
+        units.push(unit)
+        sizes.push(div(size, unit)?)
+        for x in rows[r] { line.push(div(x, unit)?) }
+        for x in right[r] { line.push(div(x, unit)?) }
         a.push(line)
     }
-    let determinant: Option<decimal.Decimal> = .Some(decimal.Decimal.ONE)
+    let pivots: Vec<decimal.Decimal> = []
+    let turned: bool = false
     for p in 0..n {
         let best: u64 = p
         let most: decimal.Decimal = decimal.Decimal.ZERO
@@ -53,10 +68,10 @@ priv fn matrix_solve(rows: [Vec<decimal.Decimal>], right: [Vec<decimal.Decimal>]
         if best != p {
             a.swap(p, best)
             sizes.swap(p, best)
-            determinant = match determinant { .Some(d) => .Some(d.neg()), .None => .None }
+            turned = !turned
         }
         let pivot: decimal.Decimal = a[p][p]
-        determinant = match determinant { .Some(d) => (try mul(d, pivot)).ok(), .None => .None }
+        pivots.push(pivot)
         for r in p + 1..n {
             if a[r][p].is_zero() { continue }
             let top: decimal.Decimal = a[r][p]
@@ -81,8 +96,19 @@ priv fn matrix_solve(rows: [Vec<decimal.Decimal>], right: [Vec<decimal.Decimal>]
         }
         for r in 0..n { out[r].push(stat_clean(column[r], size)?) }
     }
-    let .Some(d) = determinant else { fail Trouble.TooLarge }
-    .Some(MatrixSolved { right: out, determinant: d })
+    .Some(MatrixSolved { right: out, determinant: matrix_determinant(pivots, units, turned) })
+}
+
+/// The pivots and the powers of ten of the rows multiplied together, or nothing when that is too large.
+priv fn matrix_determinant(pivots: [decimal.Decimal], units: [decimal.Decimal], turned: bool) -> Option<decimal.Decimal> {
+    let all: decimal.Decimal = if turned { int(-1) } else { decimal.Decimal.ONE }
+    for p in 0..pivots.len() {
+        for x in [pivots[p], units[p]] {
+            let .Some(next) = (try mul(all, x)).ok() else { return .None }
+            all = next
+        }
+    }
+    .Some(all)
 }
 
 /// A number of a matrix: 15 places, or 15 digits that count when it is small.
@@ -164,7 +190,12 @@ pub fn matrix_inverse(rows: [Vec<decimal.Decimal>]) -> Statement fails { Trouble
     }
     let .Some(s) = matrix_solve(rows, ones)? else { fail Trouble.Input("the determinant is 0, so the matrix has no inverse: one of its rows is made of the others") }
     let w: Worked = start("Inverse of a matrix of $n x $n")
-    let d: decimal.Decimal = matrix_kept(s.determinant)
+    let .Some(exact) = s.determinant else {
+        put(mut w, "rows", "as many rows as columns", int(n.to_i64()), "$n")
+        remark(mut w, "the determinant is not 0, but it needs more than 28 digits")
+        return Statement { title: "Inverse of a matrix", tables: [matrix_table("Inverse", s.right)], worked: w }
+    }
+    let d: decimal.Decimal = matrix_kept(exact)
     let formula: str = if n == 1 { in_brackets(plain(rows[0][0])) } else if n == 2 {
         "${in_brackets(plain(rows[0][0]))} x ${in_brackets(plain(rows[1][1]))} - ${in_brackets(plain(rows[0][1]))} x ${in_brackets(plain(rows[1][0]))}"
     } else { "the product of the numbers on the diagonal after elimination" }

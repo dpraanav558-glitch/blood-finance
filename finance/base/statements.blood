@@ -100,12 +100,17 @@ pub fn Statement.text(s: Statement, style: Style) -> str {
 pub fn Statement.steps_text(s: Statement, style: Style) -> str { s.worked.text(style) }
 
 /// Everything as JSON, with every number as a string.
-pub fn Statement.json(s: Statement) -> str {
+pub fn Statement.json(s: Statement) -> str { statement_json(s, true) }
+
+/// The same for a result that has no single value.
+pub fn Statement.json_without_value(s: Statement) -> str { statement_json(s, false) }
+
+priv fn statement_json(s: Statement, with_value: bool) -> str {
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     out.push_str("{\"title\":")
     quote(mut out, s.title)
     out.push_str(",\"value\":")
-    quote(mut out, s.worked.value.to_str())
+    if with_value { quote(mut out, s.worked.value.to_str()) } else { out.push_str("null") }
     out.push_str(",\"tables\":[")
     for i in 0..s.tables.len() {
         if i > 0 { out.push_str(",") }

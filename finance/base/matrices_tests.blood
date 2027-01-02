@@ -17,3 +17,17 @@ test "matrices" {
     assert stat_no(try matrix_inverse(table_of("1 2;2 4")?), "determinant is 0") && stat_no(try matrix_product(table_of("1 2")?, table_of("1 2")?), "as many rows")
     assert stat_no(try matrix_inverse(table_of("1 2;3")?), "row 2 has 1 and not 2")
 }
+
+test "large numbers in a matrix" {
+    // 10 rows with 1000 on the diagonal: the determinant is 10^30, which has no place in 28 digits.
+    let rows: Vec<Vec<decimal.Decimal>> = []
+    for r in 0..10 {
+        let line: Vec<decimal.Decimal> = Vec.filled(10, decimal.Decimal.ZERO)
+        line[r] = int(1000)
+        rows.push(line)
+    }
+    let s: Statement = matrix_inverse(rows)?
+    assert cell_is(s, "Inverse", "3", "3", "0.001")? && s.worked.find("determinant").is_none() && s.worked.text(.Plain).contains("more than 28 digits")
+    assert cell_is(solve_equations(rows, Vec.filled(10, int(500)))?, "Solution", "10", "value", "0.5")?
+    assert stat_line(matrix_inverse(table_of("1000000 1;1 1000000")?)?.worked, "determinant") == "999999999999"
+}
