@@ -1,0 +1,70 @@
+namespace finance
+
+test "break-even of two products" {
+    let products: Vec<MixProduct> = [MixProduct { name: "Chair", price: int(100), variable: int(60), share: int(3) }, MixProduct { name: "Table", price: int(250), variable: int(130), share: int(2) }]
+    let s: Statement = break_even_mix(int(180000), products, int(0), paise())?
+    assert is_value(s, "400000")? && has_step(s, "mixes", "500")? && has_cell(s, "Products", "Chair", "units", "1500")? && has_cell(s, "Products", "Table", "sales", "250000")?
+    products[1].variable = int(400)
+    assert why_not(try break_even_mix(int(180000), products, int(0), paise())).contains("loses money")
+}
+
+test "three leverages" {
+    assert is_about(financial_leverage(int(500000), int(100000), int(75000), int(25))?.value, "1.666667")?
+    let w: Worked = total_leverage(int(800000), int(300000), int(100000), int(0), int(0))?
+    assert same(w.value, int(2)) && w.find("operating leverage") is .Some(a) && w.find("financial leverage") is .Some(b) && same(a.value, d("1.6")?) && same(b.value, d("1.25")?)
+    assert why_not(try financial_leverage(int(100), int(100), int(0), int(0))).contains("nothing is left") && why_not(try total_leverage(int(100), int(100), int(0), int(0), int(0))).contains("no operating profit")
+}
+
+test "contribution and a wanted profit" {
+    let w: Worked = contribution(int(250), int(150), int(8000), .Some(int(500000)))?
+    assert same(w.value, int(800000)) && w.find("contribution in percent of sales") is .Some(s) && same(s.value, int(40))
+    assert same(target_profit(int(500000), int(250), int(150), .Some(int(300000)), .None, int(25))?.value, int(9000))
+    assert same(target_profit(int(500000), int(250), int(150), .None, .Some(int(10)), int(0))?.value, int(6667))
+    assert same(target_profit(int(500000), int(250), int(150), .Some(int(0)), .None, int(0))?.value, break_even(int(500000), int(250), int(150), int(0))?.whole_units)
+    assert why_not(try target_profit(int(5), int(250), int(150), .None, .Some(int(40)), int(0))).contains("no number of units")
+    assert why_not(try target_profit(int(5), int(250), int(150), .None, .None, int(0))).contains("either profit")
+}
+
+test "profit with and without fixed costs in the stock" {
+    let m: MadeAndSold = MadeAndSold { opening: int(0), made: int(10000), sold: int(8000), price: int(50), variable: int(20), fixed: int(100000), normal: int(10000), selling: int(3), other_fixed: int(40000), opening_fixed: .None }
+    let a: Statement = absorption_profit(m, paise())?
+    assert is_value(a, "96000")? && is_value(marginal_profit(m, paise())?, "76000")? && has_cell(a, "Reconciliation", "profit without them", "amount", "76000")? && has_cell(a, "Reconciliation", "fixed costs in the stock at the end", "amount", "-20000")?
+    m.normal = int(12500)
+    let b: Statement = absorption_profit(m, paise())?
+    assert is_value(b, "92000")? && has_step(b, "fixed costs not charged", "20000")?
+    // Old stock with another rate goes out first.
+    m.opening = int(1000)
+    m.opening_fixed = .Some(int(12))
+    m.sold = int(10500)
+    let c: Statement = absorption_profit(m, paise())?
+    assert has_step(c, "stock at the start", "32000")? && has_step(c, "stock at the end", "14000")? && is_value(c, "135500")? && is_value(marginal_profit(m, paise())?, "143500")?
+    m.sold = int(11001)
+    assert why_not(try marginal_profit(m, paise())).contains("only 11000 are there")
+}
+
+test "fixed and moving part, scale, and closing for some time" {
+    let levels: Vec<CostLevel> = []
+    for x in [(1000i64, 52000i64), (1500, 61000), (1200, 55000), (2000, 72000)] { levels.push(CostLevel { units: int(x.0), cost: int(x.1) }) }
+    let h: Worked = cost_behaviour(levels, .HighLow, .Some(int(1800)))?
+    assert same(h.value, int(20)) && h.find("fixed cost") is .Some(a) && same(a.value, int(32000)) && h.find("cost of 1800 units") is .Some(b) && same(b.value, int(68000))
+    // By hand: 11500000 / 567500. The line goes through the averages 1425 and 60000.
+    let l: Worked = cost_behaviour(levels, .Line, .None)?
+    assert l.find("fixed cost") is .Some(c) && is_about(add(c.value, mul(l.value, int(1425))?)?, "60000")? && is_about(l.value, "20.264317")?
+    assert why_not(try cost_behaviour([levels[0], levels[0]], .HighLow, .None)).contains("same number of units")
+    let big: Vec<CostLevel> = []
+    for x in [(1000i64, 50000i64), (2000, 80000), (4000, 140000), (8000, 300000)] { big.push(CostLevel { units: int(x.0), cost: int(x.1) }) }
+    let s: Statement = scale_economies(big)?
+    assert is_value(s, "4000")? && has_cell(s, "Scale", "2000", "one more", "30")? && has_cell(s, "Scale", "2000", "elasticity", "0.6")?
+    let w: Worked = shutdown_point(int(600000), int(250000), int(100), int(60), int(50000), .Some(int(6000)))?
+    assert same(w.value, int(7500)) && w.find("running is better by") is .Some(r) && same(r.value, int(-60000))
+    assert same(shutdown_point(int(600000), int(600000), int(100), int(60), int(0), .None)?.value, int(0))
+}
+
+priv fn a_level(name: str, group: str, sales: i64, variable: i64, fixed: i64) -> LevelProduct { LevelProduct { name: name.clone(), group: group.clone(), sales: int(sales), variable: int(variable), fixed: int(fixed) } }
+
+test "contribution in several steps" {
+    let products: Vec<LevelProduct> = [a_level("Milk", "Dairy", 500000, 300000, 50000), a_level("Cheese", "Dairy", 400000, 220000, 70000), a_level("Juice", "Drinks", 300000, 210000, 60000)]
+    let s: Statement = margin_levels(products, amounts_of("Dairy 90000; Drinks 40000")?, int(100000))?
+    assert is_value(s, "60000")? && has_step(s, "contribution 1", "470000")? && has_step(s, "contribution 2", "290000")? && has_cell(s, "Groups", "Drinks", "contribution 3", "-10000")?
+    assert why_not(try margin_levels(products, amounts_of("Toys 5")?, int(0))).contains("no product belongs")
+}

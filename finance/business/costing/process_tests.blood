@@ -1,0 +1,63 @@
+namespace finance
+
+priv fn a_step(name: str, done: i64, units: i64, material: i64, conversion: i64, loss: i64, scrap: i64) -> ProcessStep {
+    ProcessStep { name: name.clone(), done: int(done), units: int(units), material: int(material), conversion: int(conversion), loss_percent: int(loss), scrap: int(scrap) }
+}
+
+test "one process with half-finished units, with the numbers of Horngren, Cost Accounting, chapter on process costing" {
+    let steps: Vec<ProcessStep> = [a_step("Assembly", 400, 275, 19800, 16380, 0, 0)]
+    let opening: Vec<ProcessStart> = [ProcessStart { process: "Assembly", units: int(225), before: int(0), material: int(18000), conversion: int(8100), material_done: int(100), conversion_done: int(60) }]
+    let closing: Vec<ProcessEnd> = [ProcessEnd { process: "Assembly", units: int(100), material_done: int(100), conversion_done: int(50) }]
+    let a: Statement = process_cost(steps, opening, closing, .Average, .Input, 2)?
+    assert is_value(a, "52000")? && has_cell(a, "Cost of Assembly", "closing units", "amount", "10280")? && has_cell(a, "Units of Assembly", "cost of one", "material", "75.6")? && has_cell(a, "Units of Assembly", "cost of one", "conversion", "54.4")?
+    let f: Statement = process_cost(steps, opening, closing, .Fifo, .Input, 2)?
+    assert is_value(f, "52480")? && has_cell(f, "Cost of Assembly", "closing units", "amount", "9800")? && has_cell(f, "Units of Assembly", "equivalent units", "conversion", "315")? && has_cell(f, "Cost of Assembly", "accounted for", "amount", "62280")?
+}
+
+test "two processes, one with a loss and one with a gain" {
+    let steps: Vec<ProcessStep> = [a_step("Mixing", 900, 1000, 50000, 32000, 5, 10), a_step("Baking", 870, 0, 6000, 17000, 4, 0)]
+    let closing: Vec<ProcessEnd> = [ProcessEnd { process: "Mixing", units: int(40), material_done: int(100), conversion_done: int(50) }]
+    let s: Statement = process_cost(steps, [], closing, .Average, .Input, 2)?
+    assert has_step(s, "Mixing: good units", "77862.48")? && has_step(s, "Mixing: abnormal loss", "-765.14")? && has_step(s, "Baking: abnormal gain", "700.43")? && is_value(s, "101562.91")?
+    for name in ["Mixing", "Baking"] {
+        let t: str = "Cost of $name"
+        assert s.number(t, "to account for", "amount") is .Some(x) && s.number(t, "accounted for", "amount") is .Some(y) && same(x, y)
+    }
+    assert has_cell(s, "Cost of Mixing", "abnormal loss", "units", "10")? && has_cell(s, "Cost of Baking", "abnormal gain", "units", "6")?
+    steps[1].done = int(901)
+    assert why_not(try process_cost(steps, [], closing, .Average, .Input, 2)).contains("more units come out than went in")
+    closing[0].process = "Nowhere"
+    assert why_not(try process_cost(steps, [], closing, .Average, .Input, 2)).contains("no process with this name")
+}
+
+test "equivalent units" {
+    let h: HalfDone = HalfDone { finished: int(800), closing: int(200), closing_done: int(40), opening: int(100), opening_done: int(60), lost: int(0) }
+    let w: Worked = equivalent_units(h, .Fifo, .Some(int(41000)), int(0))?
+    assert same(w.value, int(820)) && w.find("cost of one") is .Some(s) && same(s.value, int(50))
+    assert same(equivalent_units(h, .Average, .None, int(0))?.value, int(880))
+    h.opening = int(900)
+    assert why_not(try equivalent_units(h, .Fifo, .None, int(0))).contains("use average")
+}
+
+test "joint products, with the numbers of Horngren, Cost Accounting, chapter on joint costs" {
+    let cream: JointProduct = JointProduct { name: "Cream", quantity: int(25000), split_price: .Some(int(8)), price: .None, further: int(0) }
+    let skim: JointProduct = JointProduct { name: "Skim", quantity: int(75000), split_price: .Some(int(4)), price: .None, further: int(0) }
+    let at_split: Vec<JointProduct> = [cream, skim]
+    let column: str = "share of the common cost"
+    assert has_cell(joint_products(int(400000), at_split, .Units, 2)?, "Products", "Cream", column, "100000")? && has_cell(joint_products(int(400000), at_split, .Sales, 2)?, "Products", "Cream", column, "160000")?
+    let butter: JointProduct = JointProduct { name: "Butter", quantity: int(20000), split_price: .None, price: .Some(int(25)), further: int(280000) }
+    let milk: JointProduct = JointProduct { name: "Milk", quantity: int(50000), split_price: .None, price: .Some(int(22)), further: int(520000) }
+    let later: Vec<JointProduct> = [butter, milk]
+    assert has_cell(joint_products(int(400000), later, .Net, 2)?, "Products", "Butter", column, "110000")?
+    let m: Statement = joint_products(int(400000), later, .Margin, 2)?
+    assert is_value(m, "1200000")? && has_cell(m, "Products", "Butter", column, "95000")? && has_cell(m, "Products", "Milk", column, "305000")? && has_cell(m, "Products", "Butter", "margin in percent", "25")?
+    assert why_not(try joint_products(int(5), later, .Sales, 2)).contains("needs its split_price")
+}
+
+test "a side product" {
+    let s: Statement = by_product(int(200000), int(10000), int(500), int(24), int(2000), false, .Some(int(8000)), .Some(int(25)), paise())?
+    assert is_value(s, "190000")? && has_step(s, "cost of one", "19")? && has_step(s, "profit", "48000")?
+    let i: Statement = by_product(int(200000), int(10000), int(500), int(24), int(2000), true, .Some(int(8000)), .Some(int(25)), paise())?
+    assert is_value(i, "200000")? && has_step(i, "profit", "50000")?
+    assert why_not(try by_product(int(5), int(1), int(1), int(1), int(0), true, .Some(int(1)), .None, paise())).contains("needs both")
+}

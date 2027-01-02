@@ -1,0 +1,55 @@
+namespace finance
+
+test "overheads shared out over departments" {
+    let s: Statement = overhead_shares(["Cutting", "Sewing", "Stores"], weighted_of("Rent 50000 300 500 200; Power 12000 40 60 0; Canteen 9000 10 25 5")?, 2)?
+    assert is_value(s, "71000")? && has_step(s, "Cutting", "22050")? && has_step(s, "Sewing", "37825")? && has_cell(s, "Overheads", "total", "Stores", "11125")?
+    assert why_not(try overhead_shares(["A", "B"], weighted_of("Rent 50 1")?, 2)).contains("one share for each department")
+    assert why_not(try overhead_shares(["A", "B"], weighted_of("Rent 50 0 0")?, 2)).contains("all its shares are 0")
+}
+
+test "four ways for departments that serve each other" {
+    let made: Vec<NamedAmount> = amounts_of("Machines 60000; Assembly 40000")?
+    let serve: Vec<WeightedCost> = weighted_of("Power 20000 50 30 0 20; Repairs 10000 40 50 10 0")?
+    let e: Statement = service_departments(made, serve, .Equations, 2)?
+    assert is_value(e, "130000")? && has_cell(e, "Result", "Machines", "total", "76428.57")? && has_cell(e, "Result", "Assembly", "total", "53571.43")? && has_cell(e, "Distribution", "Power", "Power", "-21428.57")?
+    let r: Statement = service_departments(made, serve, .Repeated, 2)?
+    assert has_cell(r, "Result", "Machines", "total", "76428.57")? && has_cell(r, "Result", "total", "total", "130000")?
+    assert has_cell(service_departments(made, serve, .Direct, 2)?, "Result", "Machines", "total", "76944.44")?
+    let s: Statement = service_departments(made, serve, .Step, 2)?
+    assert has_cell(s, "Result", "Machines", "total", "76222.22")? && has_step(s, "cost of Repairs", "14000")?
+    // Two departments that work only for each other have no end.
+    let closed: Vec<WeightedCost> = weighted_of("A 100 0 0 0 1; B 100 0 0 1 0")?
+    for by in [ServiceMethod.Repeated, ServiceMethod.Equations] { assert why_not(try service_departments(made, closed, by, 2)).contains("only serve each other") }
+    assert why_not(try service_departments(made, closed, .Direct, 2)).contains("serves nobody")
+    assert why_not(try service_departments(made, weighted_of("A 100 1 1 1")?, .Direct, 2)).contains("0 at its own place")
+}
+
+test "a rate, and what was charged too little" {
+    let w: Worked = overhead_rate(int(450000), int(30000), false, .Some(int(12)), paise())?
+    assert same(w.value, int(15)) && w.find("charged") is .Some(_) && same(overhead_rate(int(60), int(40), true, .None, paise())?.value, int(150))
+    let s: Statement = overhead_difference(int(500000), int(25000), int(530000), int(26000), amounts_of("Sold 18000; Finished 5000; Half 3000")?, 2)?
+    assert is_value(s, "-10000")? && has_step(s, "because of the costs", "-30000")? && has_step(s, "because of the work", "20000")?
+    assert has_cell(s, "Parts", "Sold", "correction", "6923.08")? && has_cell(s, "Parts", "Half", "correction", "1153.84")? && has_cell(s, "Parts", "total", "correction", "10000")?
+    assert why_not(try overhead_rate(int(5), int(0), false, .None, paise())).contains("above 0")
+}
+
+test "costs by activities" {
+    let products: Vec<CostedProduct> = [CostedProduct { name: "Plain", units: int(10000), direct: int(400000) }, CostedProduct { name: "Special", units: int(2000), direct: int(120000) }]
+    let s: Statement = activity_costing(weighted_of("Setup 60000 20 40; Machines 150000 3000 2000; Checks 24000 10 30")?, products, 2)?
+    assert is_value(s, "754000")? && has_cell(s, "Products", "Plain", "for one", "51.6")? && has_cell(s, "Products", "Special", "cost", "238000")? && has_cell(s, "Activities", "Machines", "rate", "30")?
+}
+
+test "material that is lost, a batch, and costs found backwards" {
+    let s: Statement = material_loss(int(1000), int(50), int(4000), int(10), int(130), int(5), paise())?
+    assert is_about(s.worked.value, "59.444444")? && has_step(s, "cost of the good units", "51716.67")? && has_step(s, "into the profit", "-1633.33")?
+    // Less is lost than usual: a gain.
+    assert has_step(material_loss(int(1000), int(50), int(4000), int(10), int(80), int(5), paise())?, "into the profit", "1088.89")?
+    let b: Statement = batch_size(int(1200), int(50), int(3), .None, .Some(int(300)))?
+    assert is_value(b, "200")? && has_step(b, "whole units", "200")? && has_cell(b, "Costs", "best", "both", "600")? && has_cell(b, "Costs", "yours", "both", "650")?
+    assert is_about(batch_size(int(1200), int(50), int(3), .Some(int(2400)), .None)?.worked.value, "282.842712")? && why_not(try batch_size(int(1200), int(50), int(3), .Some(int(1200)), .None)).contains("more must be made")
+    let m: BackflushMonth = BackflushMonth { bought: int(520000), conversion: int(310000), finished: int(10000), sold: int(9500), material_one: int(50), conversion_one: int(30) }
+    let f: Statement = backflush(m, .BuyFinishSell, paise())?
+    assert is_value(f, "760000")? && has_cell(f, "Balances", "material and work in progress", "amount", "20000")? && has_cell(f, "Balances", "finished goods", "amount", "40000")? && has_cell(f, "Balances", "conversion not charged", "amount", "10000")?
+    let g: Statement = backflush(m, .BuySell, paise())?
+    assert has_cell(g, "Balances", "material and work in progress", "amount", "45000")? && has_cell(g, "Balances", "conversion not charged", "amount", "25000")?
+}
