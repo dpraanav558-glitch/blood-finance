@@ -34,29 +34,214 @@ pub struct OldShare {
     pub recycled: decimal.Decimal
 }
 
-/// Not built yet.
-pub fn purchase_price(paid: PaidForCompany, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A sum as it is written, without the parts that are 0.
+priv fn merge_terms(xs: [decimal.Decimal]) -> str {
+    let some: Vec<decimal.Decimal> = []
+    for x in xs { if !x.is_zero() { some.push(x) } }
+    posted_terms(some)
+}
 
-/// Not built yet.
-pub fn fair_value_allocation(price: decimal.Decimal, items: [FairItem], others_value: decimal.Decimal, tax_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Adds amounts and puts the sum into the working.
+priv fn merge_sum(mut w: Worked, name: str, xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = sum_of(xs)?
+    posted_sum(mut w, name, merge_terms(xs), sum)
+    sum
+}
 
-/// Not built yet.
-pub fn goodwill(price: decimal.Decimal, net_assets: decimal.Decimal, owned_percent: decimal.Decimal, others_value: Option<decimal.Decimal>, old_share: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// So many percent of an amount, rounded.
+priv fn merge_part(mut w: Worked, name: str, amount: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    posted(mut w, name, "${typed(amount)} x ${plain(percent)} / 100", div(mul(amount, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+}
 
-/// Not built yet.
-pub fn bargain_purchase(price: decimal.Decimal, net_assets: decimal.Decimal, others: decimal.Decimal, old_share: decimal.Decimal, corrections: [NamedSum]) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn merge_owned(percent: decimal.Decimal, what: str) fails { Trouble } {
+    if !percent.is_positive() || percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("$what must be above 0% and at most 100%") }
+}
 
-/// Not built yet.
-pub fn minority_interest(owned_percent: decimal.Decimal, opening: decimal.Decimal, profit: decimal.Decimal, corrections: decimal.Decimal, other_income: decimal.Decimal, dividends: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The share of the outside owners and the goodwill. `others` is their percentage.
+priv fn merge_goodwill(mut w: Worked, paid: [decimal.Decimal], net_assets: decimal.Decimal, others: decimal.Decimal, others_value: Option<decimal.Decimal>, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let share: decimal.Decimal = decimal.Decimal.ZERO
+    if others_value is .Some(x) {
+        rules_not_below_0(x, "the share of the outside owners")?
+        if others.is_zero() { fail Trouble.Input("there are no outside owners when all of the company is owned, so others_value must be left out") }
+        share = x
+        posted_sum(mut w, "share of the outside owners", plain(x), x)
+        remark(mut w, "at its fair value, so the goodwill is that of the whole company (full goodwill)")
+    } else if !others.is_zero() {
+        share = merge_part(mut w, "share of the outside owners", net_assets, others, round)?
+        remark(mut w, "their part of the net assets, so the goodwill is only that of the buyer (partial goodwill)")
+    }
+    let all: Vec<decimal.Decimal> = []
+    for x in paid { all.push(x) }
+    all.push(share)
+    all.push(minus(net_assets))
+    let value: decimal.Decimal = merge_sum(mut w, "goodwill", all)?
+    if value.is_negative() { remark(mut w, "below 0: the company was bought cheaply. Look at all values again, and then it is a gain") }
+    value
+}
 
-/// Not built yet.
-pub fn step_acquisition(old: OldShare, new_percent: decimal.Decimal, price: decimal.Decimal, net_assets: decimal.Decimal, others_value: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What does a buyer pay for a company? IFRS 3, paragraphs 37 to 40 and 53: everything at its fair value on the day control begins,
+/// and the costs of the deal apart from it.
+pub fn purchase_price(paid: PaidForCompany, round: Rounded) -> Worked fails { Trouble } {
+    for x in [(paid.cash, "the cash"), (paid.shares, "the number of shares"), (paid.share_price, "the price of a share"), (paid.later, "the later payment"), (paid.earn_out, "the earn-out"), (paid.other, "what else is given"), (paid.costs, "the costs")] { rules_not_below_0(x.0, x.1)? }
+    if paid.later_years > 200 { fail Trouble.Input("the later payment must come within 200 years") }
+    let growth: decimal.Decimal = posted_growth(paid.later_percent, "the rate of the later payment")?
+    let w: Worked = start("Price of a company")
+    let shares: decimal.Decimal = posted(mut w, "own shares", "${plain(paid.shares)} x ${plain(paid.share_price)}", mul(paid.shares, paid.share_price)?, round)?
+    let later: decimal.Decimal = posted(mut w, "later payment today", "${plain(paid.later)} / (1 + ${plain(paid.later_percent)} / 100)^${paid.later_years}", discounted(paid.later, growth, paid.later_years)?, round)?
+    if !paid.costs.is_zero() {
+        posted_sum(mut w, "costs of the deal", plain(paid.costs), paid.costs)
+        remark(mut w, "they are not a part of the price and go into the profit")
+    }
+    let _ = merge_sum(mut w, "price", [paid.cash, shares, later, paid.earn_out, paid.other])?
+    if !paid.earn_out.is_zero() { remark(mut w, "the earn-out counts at its fair value today; what it turns out to be later does not change the price") }
+    w
+}
 
-/// Not built yet.
-pub fn part_disposal(price: decimal.Decimal, net_assets: decimal.Decimal, goodwill: decimal.Decimal, others: decimal.Decimal, kept_value: decimal.Decimal, recycled: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which values were found in a company, and how much goodwill is left? IFRS 3, paragraphs 10 to 20, with deferred tax on the
+/// differences (IAS 12, paragraph 19).
+pub fn fair_value_allocation(price: decimal.Decimal, items: [FairItem], others_value: decimal.Decimal, tax_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    rules_not_below_0(price, "the price")?
+    rules_not_below_0(others_value, "the share of the outside owners")?
+    rules_percent(tax_percent, "the tax rate")?
+    posted_count(items.len(), 200, "items")?
+    let t: Table = new_table("Values", ["item", "in its books", "fair value", "difference"])
+    let names: Vec<str> = []
+    let books: Vec<decimal.Decimal> = []
+    let fairs: Vec<decimal.Decimal> = []
+    for i in items {
+        names.push(i.name.clone())
+        books.push(i.book)
+        fairs.push(i.fair)
+        t.rows.push([words_cell(i.name), number_cell(i.book), number_cell(i.fair), number_cell(sub(i.fair, i.book)?)])
+    }
+    accounts_once(names, "item")?
+    let w: Worked = start("What was found in a company bought for ${plain(price)}")
+    let book: decimal.Decimal = merge_sum(mut w, "in its books", books)?
+    let fair: decimal.Decimal = merge_sum(mut w, "fair values", fairs)?
+    let more: decimal.Decimal = sub(fair, book)?
+    let tax: decimal.Decimal = merge_part(mut w, "deferred tax", more, tax_percent, round)?
+    remark(mut w, if more.is_negative() { "an asset, because the values for the tax law are higher" } else { "a liability, because the values for the tax law stay lower" })
+    t.rows.push([words_cell("deferred tax"), number_cell(decimal.Decimal.ZERO), money_cell(minus(tax), round), money_cell(minus(tax), round)])
+    let net: decimal.Decimal = merge_sum(mut w, "net assets", [fair, minus(tax)])?
+    t.rows.push([words_cell("net assets"), number_cell(book), number_cell(net), number_cell(sub(net, book)?)])
+    t.total = true
+    let value: decimal.Decimal = merge_sum(mut w, "goodwill", [price, others_value, minus(net)])?
+    if value.is_negative() { remark(mut w, "below 0: a gain from a cheap purchase, after all values were looked at again") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-/// Not built yet.
-pub fn ownership_change(before_percent: decimal.Decimal, after_percent: decimal.Decimal, price: decimal.Decimal, others: decimal.Decimal, net_assets: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much goodwill comes from buying a company? IFRS 3, paragraphs 19 and 32.
+pub fn goodwill(price: decimal.Decimal, net_assets: decimal.Decimal, owned_percent: decimal.Decimal, others_value: Option<decimal.Decimal>, old_share: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(price, "the price")?
+    rules_not_below_0(old_share, "the old share")?
+    merge_owned(owned_percent, "what the buyer owns")?
+    let w: Worked = start("Goodwill of a company, ${plain(owned_percent)}% owned")
+    let _ = merge_goodwill(mut w, [price, old_share], net_assets, sub(decimal.Decimal.ONE_HUNDRED, owned_percent)?, others_value, round)?
+    w
+}
 
-/// Not built yet.
-pub fn reverse_acquisition(parent_shares: decimal.Decimal, new_shares: decimal.Decimal, target_shares: decimal.Decimal, target_price: decimal.Decimal, net_assets: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How large is the gain of a cheap purchase? IFRS 3, paragraphs 34 to 36.
+pub fn bargain_purchase(price: decimal.Decimal, net_assets: decimal.Decimal, others: decimal.Decimal, old_share: decimal.Decimal, corrections: [NamedSum]) -> Worked fails { Trouble } {
+    for x in [(price, "the price"), (others, "the share of the outside owners"), (old_share, "the old share")] { rules_not_below_0(x.0, x.1)? }
+    if corrections.len() > 100 { fail Trouble.Input("there can be 100 corrections at most") }
+    let w: Worked = start("Gain of a cheap purchase")
+    let parts: Vec<decimal.Decimal> = [net_assets]
+    for c in corrections { parts.push(c.amount) }
+    let net: decimal.Decimal = merge_sum(mut w, "net assets looked at again", parts)?
+    let more: decimal.Decimal = merge_sum(mut w, "worth more than what was given", [net, minus(price), minus(others), minus(old_share)])?
+    if more.is_positive() {
+        posted_sum(mut w, "gain", plain(more), more)
+        remark(mut w, "into the profit under IFRS 3; some laws put it into equity as a capital reserve")
+    } else {
+        posted_sum(mut w, "gain", "0", decimal.Decimal.ZERO)
+        remark(mut w, "there is none; goodwill is ${plain(more.neg())}")
+    }
+    w
+}
+
+/// What belongs to the outside owners at the end of a year? IFRS 10, B94.
+pub fn minority_interest(owned_percent: decimal.Decimal, opening: decimal.Decimal, profit: decimal.Decimal, corrections: decimal.Decimal, other_income: decimal.Decimal, dividends: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_percent(owned_percent, "what the group owns")?
+    rules_not_below_0(dividends, "the dividends")?
+    let w: Worked = start("Outside owners of a company, ${plain(owned_percent)}% owned by the group")
+    let others: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, owned_percent)?
+    put(mut w, "outside owners", "100 - ${plain(owned_percent)}", others, "${plain(others)}%")
+    let right: decimal.Decimal = merge_sum(mut w, "profit for the group", [profit, corrections])?
+    let share: decimal.Decimal = merge_part(mut w, "their part of the profit", right, others, round)?
+    let more: decimal.Decimal = if other_income.is_zero() { decimal.Decimal.ZERO } else { merge_part(mut w, "their part of other income", other_income, others, round)? }
+    let paid: decimal.Decimal = merge_part(mut w, "their dividends", dividends, others, round)?
+    let end: decimal.Decimal = merge_sum(mut w, "share at the end", [opening, share, more, minus(paid)])?
+    if end.is_negative() { remark(mut w, "below 0, because outside owners bear losses too") }
+    w
+}
+
+/// What happens when more shares bring control? The old shares are treated as sold and bought again at their fair value (IFRS 3,
+/// paragraphs 41 and 42).
+pub fn step_acquisition(old: OldShare, new_percent: decimal.Decimal, price: decimal.Decimal, net_assets: decimal.Decimal, others_value: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    merge_owned(old.percent, "the old share")?
+    merge_owned(new_percent, "the new share")?
+    for x in [(old.book, "the book value of the old shares"), (old.fair, "the fair value of the old shares"), (price, "the price")] { rules_not_below_0(x.0, x.1)? }
+    let owned: decimal.Decimal = add(old.percent, new_percent)?
+    if owned.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the old and the new share are ${plain(owned)}% together, more than 100%") }
+    let w: Worked = start("${plain(new_percent)}% bought on top of ${plain(old.percent)}%")
+    let _ = merge_sum(mut w, "gain on the old shares", [old.fair, minus(old.book), old.recycled])?
+    remark(mut w, "into the profit")
+    put(mut w, "owned now", "${plain(old.percent)} + ${plain(new_percent)}", owned, "${plain(owned)}%")
+    if !owned.gt(int(50)) { remark(mut w, "strange: this brings control only when there are other rights, such as a contract") }
+    let _ = merge_goodwill(mut w, [price, old.fair], net_assets, sub(decimal.Decimal.ONE_HUNDRED, owned)?, others_value, round)?
+    w
+}
+
+/// What is the gain when control is lost? IFRS 10, paragraph 25 and B98.
+pub fn part_disposal(price: decimal.Decimal, net_assets: decimal.Decimal, goodwill: decimal.Decimal, others: decimal.Decimal, kept_value: decimal.Decimal, recycled: decimal.Decimal) -> Worked fails { Trouble } {
+    for x in [(price, "the price"), (goodwill, "the goodwill"), (kept_value, "the value of the kept shares")] { rules_not_below_0(x.0, x.1)? }
+    let w: Worked = start("A company is sold and control is lost")
+    let got: decimal.Decimal = merge_sum(mut w, "what comes in", [price, kept_value, others])?
+    remark(mut w, "the price, the kept shares at their fair value, and the share of the outside owners, which goes away")
+    let gone: decimal.Decimal = merge_sum(mut w, "what goes away", [net_assets, goodwill])?
+    let value: decimal.Decimal = merge_sum(mut w, "gain", [got, minus(gone), recycled])?
+    if value.is_negative() { remark(mut w, "below 0, so it is a loss") }
+    w
+}
+
+/// What changes when the parent's share changes and control stays? It is a deal between owners (IFRS 10, paragraph 23 and B96).
+pub fn ownership_change(before_percent: decimal.Decimal, after_percent: decimal.Decimal, price: decimal.Decimal, others: decimal.Decimal, net_assets: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    merge_owned(before_percent, "the share before")?
+    merge_owned(after_percent, "the share afterwards")?
+    rules_not_below_0(price, "the price")?
+    if same(before_percent, after_percent) { fail Trouble.Input("the share is the same before and afterwards, so nothing changes") }
+    let w: Worked = start("The share of the parent goes from ${plain(before_percent)}% to ${plain(after_percent)}%")
+    if after_percent.gt(before_percent) {
+        if net_assets is .Some(_) { fail Trouble.Input("net_assets is only needed when a part is sold; here more is bought") }
+        let moved: decimal.Decimal = sub(after_percent, before_percent)?
+        let all: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, before_percent)?
+        let gone: decimal.Decimal = posted(mut w, "leaves the outside owners", "${typed(others)} x (${plain(after_percent)} - ${plain(before_percent)}) / (100 - ${plain(before_percent)})", div(mul(others, moved)?, all)?, round)?
+        let _ = merge_sum(mut w, "share of the outside owners afterwards", [others, minus(gone)])?
+        let _ = merge_sum(mut w, "equity of the parent's owners", [gone, minus(price)])?
+    } else {
+        let .Some(net) = net_assets else { fail Trouble.Input("net_assets is needed when a part is sold") }
+        if same(before_percent, decimal.Decimal.ONE_HUNDRED) && !others.is_zero() { fail Trouble.Input("there are no outside owners at 100%, so others must be 0") }
+        let part: decimal.Decimal = posted(mut w, "goes to the outside owners", "${typed(net)} x (${plain(before_percent)} - ${plain(after_percent)}) / 100", div(mul(net, sub(before_percent, after_percent)?)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        let _ = merge_sum(mut w, "share of the outside owners afterwards", [others, part])?
+        let _ = merge_sum(mut w, "equity of the parent's owners", [price, minus(part)])?
+    }
+    remark(mut w, "straight into equity; nothing of it is profit")
+    if !after_percent.gt(int(50)) { remark(mut w, "strange: with 50% or less, control stays only when there are other rights; when it is lost, use part_disposal") }
+    w
+}
+
+/// Who bought whom, when the one that gives out the shares is the smaller one? IFRS 3, B19 to B27.
+pub fn reverse_acquisition(parent_shares: decimal.Decimal, new_shares: decimal.Decimal, target_shares: decimal.Decimal, target_price: decimal.Decimal, net_assets: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    for x in [(parent_shares, "the shares of the legal parent"), (new_shares, "the new shares"), (target_shares, "the shares of the other company"), (target_price, "the price of its share")] { ratio_above_0(x.0, x.1)? }
+    let w: Worked = start("A company takes over the one that gives out the shares")
+    let all: decimal.Decimal = add(parent_shares, new_shares)?
+    ratio_put(mut w, "owners of the target hold", "${plain(new_shares)} / (${plain(parent_shares)} + ${plain(new_shares)}) x 100", div(mul(new_shares, decimal.Decimal.ONE_HUNDRED)?, all)?, "%")
+    if !new_shares.gt(parent_shares) { remark(mut w, "strange: they do not have more than half, so it may be a normal purchase") }
+    let needed: decimal.Decimal = div(mul(target_shares, parent_shares)?, new_shares)?
+    put(mut w, "shares it would have given", "${plain(target_shares)} x ${plain(parent_shares)} / ${plain(new_shares)}", needed, carried(needed))
+    remark(mut w, "with so many own shares the owners would have got the same parts")
+    let price: decimal.Decimal = posted(mut w, "price", "${plain(target_shares)} x ${plain(parent_shares)} / ${plain(new_shares)} x ${plain(target_price)}", div(mul(mul(target_shares, parent_shares)?, target_price)?, new_shares)?, round)?
+    let value: decimal.Decimal = merge_sum(mut w, "goodwill", [price, minus(net_assets)])?
+    if value.is_negative() { remark(mut w, "below 0: a gain, after all values were looked at again") }
+    w
+}
