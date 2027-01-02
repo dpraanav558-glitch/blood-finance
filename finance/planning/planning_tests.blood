@@ -211,3 +211,12 @@ test "the best point of a formula" {
     assert pole.steps[pole.steps.len() - 1].note.contains("without end")
     assert why_not(try find_best_point("a + b", "a", int(0), int(2), .Highest, [])).contains("the name b")
 }
+
+test "a printed formula with large parts that cancel each other" {
+    let limits: Vec<PlanLimit> = [PlanLimit { name: "A", uses: numbers_of("0 0 5 0")?, sign: .Least, amount: int(0) }, PlanLimit { name: "B", uses: numbers_of("0 0 2 3")?, sign: .Most, amount: int(100) }, PlanLimit { name: "C", uses: numbers_of("3.45 2.2 0 0")?, sign: .Most, amount: d("228.48")? }, PlanLimit { name: "D", uses: numbers_of("3.82 6 5 4")?, sign: .Equal, amount: int(70) }, PlanLimit { name: "E", uses: numbers_of("0 8 0 6")?, sign: .Most, amount: int(20) }]
+    let s: Statement = linear_plan(plan_things("11 13.09 2.07 -7")?, limits, .Lowest)?
+    let line: Step = s.worked.steps[s.worked.steps.len() - 1].clone()
+    let f: Formula = read_formula(line.formula)?
+    let pile: Vec<decimal.Decimal> = []
+    assert sub(formula_value(f, [], mut pile)?, line.value)?.abs().lt(one_at(15))
+}

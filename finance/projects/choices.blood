@@ -48,7 +48,7 @@ pub fn equivalent_yearly_cost(machines: [LastingMachine], percent: decimal.Decim
         costs[n] = sub(costs[n], m.end_value)?
         let today: decimal.Decimal = project_worth(costs, v)?
         let factor: decimal.Decimal = project_annuity(v, n)?
-        let each: decimal.Decimal = tidy(div(today, factor)?)
+        let each: decimal.Decimal = project_evenly(costs, v, factor)?
         let _ = stock_put(mut w, "${m.name} today", project_text(costs, percent)?, today, round)?
         let text: str = project_factor(factor, each)
         put(mut w, "${m.name} factor", project_annuity_text(percent, n)?, costing_kept(factor), text)
@@ -85,9 +85,10 @@ pub fn replacement_time(price: decimal.Decimal, costs: [decimal.Decimal], values
     let yearly: Vec<decimal.Decimal> = []
     for k in 1..n + 1 {
         let factor: decimal.Decimal = project_annuity(v, k)?
-        let today: decimal.Decimal = project_worth(replacement_costs(price, costs, values[k - 1], k)?, v)?
-        yearly.push(tidy(div(today, factor)?))
-        t.rows.push([number_cell(int(k.to_i64())), number_cell(values[k - 1].normalize()), project_cell(today, round)?, project_number(factor), project_cell(yearly[k - 1], round)?])
+        let list: Vec<decimal.Decimal> = replacement_costs(price, costs, values[k - 1], k)?
+        let today: decimal.Decimal = project_worth(list, v)?
+        yearly.push(project_evenly(list, v, factor)?)
+        t.rows.push([number_cell(int(k.to_i64())), project_cell(values[k - 1], round)?, project_cell(today, round)?, project_number(factor), project_cell(yearly[k - 1], round)?])
     }
     let best: u64 = project_order(yearly, false)[0] + 1
     let list: Vec<decimal.Decimal> = replacement_costs(price, costs, values[best - 1], best)?
@@ -134,7 +135,7 @@ pub fn abandonment(flows: [decimal.Decimal], values: [decimal.Decimal], percent:
     let _ = stock_put(mut w, "stopped at the end", project_text(stop_flows(flows, values[n - 1], n)?, percent)?, alls[n - 1], round)?
     let _ = stock_put(mut w, "stopped at the best time", project_text(stop_flows(flows, values[best - 1], best)?, percent)?, alls[best - 1], round)?
     if !alls[best - 1].is_positive() { remark(mut w, if alls[best - 1].is_negative() { "below 0: the project should not begin at all" } else { "exactly 0: it is the same to begin or not" }) }
-    let _ = stock_put(mut w, "gained by stopping early", "${project_typed(alls[best - 1])} - ${project_typed(alls[n - 1])}", sub(alls[best - 1], alls[n - 1])?, round)?
+    let _ = project_gap(mut w, "gained by stopping early", alls[best - 1], alls[n - 1], round)?
     put(mut w, "stop after", "the year with the highest net present value", int(best.to_i64()), "$best")
     remark(mut w, if best == n { "in years; it goes on to its end" } else { "in years" })
     Statement { title: w.title.clone(), tables: [t], worked: w }
@@ -204,7 +205,7 @@ pub fn capital_rationing(projects: [RationProject], budget: decimal.Decimal, by:
     for i in order {
         let p: view RationProject = projects[i]
         let part: decimal.Decimal = if same(spent[i], p.cost) { hundred } else { div(mul(spent[i], hundred)?, p.cost)? }
-        t.rows.push([words_cell(p.name), number_cell(p.cost.normalize()), number_cell(p.worth.normalize()), project_number(indexes[i]), project_number(part), project_cell(spent[i], round)?, project_cell(brings[i], round)?])
+        t.rows.push([words_cell(p.name), project_cell(p.cost, round)?, project_cell(p.worth, round)?, project_number(indexes[i]), project_number(part), project_cell(spent[i], round)?, project_cell(brings[i], round)?])
         if !spent[i].is_positive() { continue }
         costs.push(spent[i])
         terms += 1

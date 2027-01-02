@@ -297,3 +297,41 @@ test "costs and benefits for everybody" {
     assert is_value(s, "30")? && has_step(s, "at market prices", "20")? && is_about(s.worked.find("benefit-cost ratio").unwrap_or(step_of("", "", int(0), "", "")).value, "1.333333")? && has_cell(s, "Years", "total", "net", "30")?
     assert social_cost_benefit([an_effect("Time", true, 60, "1")?], int(0), paise())?.worked.find("benefit-cost ratio") is .None
 }
+
+priv fn project_down() -> Rounded { Rounded { places: 2, how: .TowardZero } }
+
+test "the noise of divisions decides nothing: equal costs" {
+    for c in [("0", "5", "0", "100 100 100 100"), ("784.37706", "29.71", "784.37706", "100 100 100"), ("17837956.92", "10", "17837956.92", "100 100 100 100 100 100 100")] {
+        let costs: Vec<decimal.Decimal> = project_list(c.3)?
+        assert is_value(replacement_time(d(c.0)?, costs, Vec.filled(costs.len(), d(c.2)?), d(c.1)?, paise())?, "1")?
+    }
+    assert has_step(replacement_time(int(39500), [int(2)], [int(19750)], int(31), project_down())?, "cost a year", "31997")?
+}
+
+test "the noise of divisions decides nothing: values and cells that are rounded down" {
+    assert is_value(equivalent_yearly_cost([a_lasting("A", 0, 3, 59500)], int(10), Rounded { places: 0, how: .TowardZero })?, "59500")?
+    let one: LastingMachine = LastingMachine { end_value: d("17650764.8")?, ..a_lasting("M3", 81500, 1, 15000) }
+    assert is_value(equivalent_yearly_cost([one], d("9.23")?, project_down())?, "-17546742.35")?
+    let x: LeaseAsset = LeaseAsset { price: int(100), years: 1, percent: int(12), tax_percent: d("1.94")?, write_off: .Nothing, end_value: int(3), ..a_lease_asset() }
+    assert is_value(lease_break_even(x, project_down())?, "109")?
+    let y: LeaseAsset = LeaseAsset { price: int(75000), percent: d("21.95")?, tax_percent: d("21.99")?, write_off: .Straight { life: 9, residual: int(0) }, end_value: int(0), ..a_lease_asset() }
+    assert has_cell(lease_or_buy(y, [int(12600)], project_down())?, "Buying", "1", "tax saved", "1832.5")?
+    let z: LeaseAsset = LeaseAsset { price: int(55000), years: 8, percent: int(0), tax_percent: int(18), write_off: .Straight { life: 3, residual: int(0) }, end_value: int(10450), tax_when: .YearLater, ..a_lease_asset() }
+    assert has_cell(lease_break_even(z, Rounded { places: 2, how: .AwayFromZero })?, "Buying", "2", "tax saved", "3300")?
+    let c: ProjectCase = ProjectCase { investment: int(100), sales: project_list("100 100")?, variable_percent: int(0), fixed: [int(0)], working: .OfSales(int(0)), end_value: int(0), ..a_project_case()? }
+    assert has_cell(project_cash_flow(c, int(0), project_down())?, "Profit and tax", "2", "tax", "10")?
+}
+
+test "a cash flow of 0 is 0" {
+    // A third is written off each year. In year 2 the loss of 50 + 100 / 3 saves 60% of it, which is exactly 50.
+    let c: ProjectCase = ProjectCase { investment: int(100), sales: project_list("100 20 100")?, variable_percent: int(0), fixed: [int(0)], tax_percent: int(60), end_value: int(0), working: .OfSales(int(0)), ..a_project_case()? }
+    c.fixed = project_list("0 70 0")?
+    let even: Statement = project_cash_flow(c, int(0), paise())?
+    assert has_step(even, "cash flow of year 2", "0")? && even.worked.find("rate of return") is .Some(_) && even.worked.find("payback") is .Some(_)
+}
+
+test "money that is back exactly at the end of a year" {
+    // At a tax of 100% only what is written off comes back: three times a third, beside sales of many millions.
+    let c: ProjectCase = ProjectCase { investment: int(56500), sales: project_list("14125 10735 48130684.76 4520")?, fixed: [int(0)], tax_percent: int(100), end_value: int(0), variable_percent: d("62.27")?, working: .OfSales(int(0)), sales_rise: int(-10), ..a_project_case()? }
+    assert has_step(project_cash_flow(c, int(12), paise())?, "payback", "3")?
+}

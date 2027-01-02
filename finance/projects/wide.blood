@@ -94,7 +94,7 @@ pub fn social_cost_benefit(effects: [SocialEffect], percent: decimal.Decimal, ro
     let t: Table = new_table("Years", ["year", "benefits", "costs", "net", "discount", "today"])
     let nets: Vec<decimal.Decimal> = []
     for y in 0..last + 1 {
-        nets.push(sub(good[y], bad[y])?)
+        nets.push(project_sum([good[y], minus(bad[y])])?)
         let factor: decimal.Decimal = raised(v, y.to_u32())?
         t.rows.push([number_cell(int(y.to_i64())), project_cell(good[y], round)?, project_cell(bad[y], round)?, project_cell(nets[y], round)?, project_number(factor), project_cell(mul(nets[y], factor)?, round)?])
     }
@@ -109,7 +109,7 @@ pub fn social_cost_benefit(effects: [SocialEffect], percent: decimal.Decimal, ro
     }
     let _ = stock_put(mut w, "at market prices", project_text(market, percent)?, project_worth(market, v)?, round)?
     remark(mut w, "without the factors, as somebody sees it who only counts money")
-    let value: decimal.Decimal = stock_put(mut w, "net benefit", "${carried(gains)} - ${carried(losses)}", tidy(sub(gains, losses)?), round)?
+    let value: decimal.Decimal = stock_round(project_gap(mut w, "net benefit", gains, losses, round)?, round)?
     remark(mut w, if value.is_negative() { "below 0: it costs everybody more than it brings" } else if value.is_zero() { "benefits and costs are equal" } else { "above 0: good for everybody together, which does not say that it is good for each one" })
     t.rows.push([words_cell("total"), .Empty, .Empty, project_cell(sum_of(nets)?, round)?, .Empty, stock_cell(value, round)])
     t.total = true
