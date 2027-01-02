@@ -1,0 +1,222 @@
+/// Other kinds of bonds: without a coupon, paid back in parts, floating, linked to prices, without an end, and bonds that become shares.
+namespace finance
+
+/// The worth of `count` equal payments and of `last`, which comes with the last one.
+priv fn bond_row(each: decimal.Decimal, last: decimal.Decimal, percent: decimal.Decimal, m: u32, count: u32) -> decimal.Decimal fails { Trouble } {
+    let discount: decimal.Decimal = div(decimal.Decimal.ONE, curve_base(percent, m)?)?
+    let worth: decimal.Decimal = last
+    for _ in 0..count { worth = mul(add(worth, each)?, discount)? }
+    worth
+}
+
+/// `5 / 100 / 2`
+priv fn bond_rate_text(percent: decimal.Decimal, m: u32) -> str { "${typed(percent)} / 100${if m == 1 { "" } else { " / $m" }}" }
+
+/// How `bond_row` is written.
+priv fn bond_row_text(each: str, last: str, percent: decimal.Decimal, m: u32, count: u32) -> str {
+    if percent.is_zero() { return "$each x $count + $last" }
+    let i: str = bond_rate_text(percent, m)
+    "$each x (1 - 1 / (1 + $i)^$count) / ($i) + $last / (1 + $i)^$count"
+}
+
+priv fn bond_check_count(count: u32, most: u32, every: Every) fails { Trouble } {
+    if count == 0 || count > most { fail Trouble.Input("there must be from 1 to $most coupons") }
+    if every is .Week | .Fortnight { fail Trouble.Input("a bond pays its coupon every month, quarter, half-year or year") }
+}
+
+priv fn bond_check_yield(percent: decimal.Decimal, m: u32) fails { Trouble } {
+    if percent.gt(int(1000)) { fail Trouble.Input("a yield of ${plain(percent)}% is too high to make sense") }
+    let _ = curve_base(percent, m)?
+}
+
+/// What is a bond worth that pays no coupon?
+pub fn zero_coupon(amount: decimal.Decimal, percent: decimal.Decimal, years: decimal.Decimal, compounding: Compounding, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    curve_check_percent(percent, compounding)?
+    curve_check_years(years, "the years", false)?
+    let w: Worked = start("Price of a bond without a coupon, ${plain(amount)} after ${plain(years)} years, at ${plain(percent)}%")
+    let price: decimal.Decimal = put_money(mut w, "price", "${plain(amount)} / ${curve_growth_text(typed(percent), plain(years), compounding)}", mul(amount, curve_factor(percent, years, compounding)?)?, round)?
+    remark(mut w, compounding_words(compounding))
+    let gain: decimal.Decimal = sub(amount, price)?
+    put(mut w, "gain until the end", "${plain(amount)} - ${money(price, round)}", gain.normalize(), plain(gain))
+    let (modified, text) = match compounding {
+        .Continuous => (years, plain(years)),
+        .Times(n) => (div(years, curve_base(percent, n)?)?, "${plain(years)} / (1 + ${bond_rate_text(percent, n)})"),
+    }
+    put(mut w, "modified duration", text, kept(modified), carried(kept(modified)))
+    remark(mut w, "Macaulay's duration is the ${plain(years)} years, because there is one payment only")
+    w.value = price
+    w
+}
+
+/// What is a bond worth that is paid back in parts? On a coupon day, when its coupon is paid already.
+pub fn amortising_bond(parts: [decimal.Decimal], coupon: decimal.Decimal, percent: decimal.Decimal, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    if parts.len() == 0 || parts.len() > 600 { fail Trouble.Input("there must be from 1 to 600 parts") }
+    bond_check_count(parts.len().to_u32(), 600, every)?
+    stat_check(parts, 1)?
+    for p in parts { if p.is_negative() { fail Trouble.Input("a part that is paid back must not be below 0") } }
+    if parts[parts.len() - 1].is_zero() { fail Trouble.Input("the last part must be above 0") }
+    held_check_rate(coupon, "the coupon")?
+    let m: u32 = every.a_year()
+    bond_check_yield(percent, m)?
+    let base: decimal.Decimal = curve_base(percent, m)?
+    let face: decimal.Decimal = sum_of(parts)?
+    let w: Worked = start("Price of a ${plain(coupon)}% bond of ${plain(face)} that is paid back in ${count_of(parts.len(), "part")}, at a yield of ${plain(percent)}%")
+    let t: Table = new_table("Payments", ["number", "owed", "interest", "part", "payment", "worth today"])
+    let owed: decimal.Decimal = face
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    let timed: decimal.Decimal = decimal.Decimal.ZERO
+    let growth: decimal.Decimal = decimal.Decimal.ONE
+    for i in 0..parts.len() {
+        let number_of: i64 = i.to_i64() + 1
+        growth = mul(growth, base)?
+        let interest: decimal.Decimal = div(mul(owed, coupon)?, int(100 * m.to_i64()))?
+        let payment: decimal.Decimal = add(interest, parts[i])?
+        let worth: decimal.Decimal = div(payment, growth)?
+        t.rows.push([number_cell(int(number_of)), curve_cell(owed, 2), curve_cell(interest, 2), number_cell(parts[i]), curve_cell(payment, 2), curve_cell(worth, 2)])
+        put(mut w, "payment $number_of", "(${plain(owed)} x ${plain(coupon)} / 100${if m == 1 { "" } else { " / $m" }} + ${plain(parts[i])}) / (1 + ${bond_rate_text(percent, m)})^$number_of", tidy(worth), show(worth, 8))
+        total = add(total, worth)?
+        timed = add(timed, mul(parts[i], int(number_of))?)?
+        owed = sub(owed, parts[i])?
+    }
+    remark(mut w, "each line is the interest on what was still owed and the part, and what both are worth today")
+    let life: decimal.Decimal = kept(div(timed, mul(face, int(m.to_i64()))?)?)
+    put(mut w, "average life", "the years of each part, weighted with the part", life, "${carried(life)} years")
+    let _ = put_money(mut w, "price", if parts.len() == 1 { "the only payment" } else { "all ${parts.len()} payments added" }, total, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What is a floating-rate note worth? The reference rate is taken to stay as it is, as with the usual discount margin.
+pub fn floating_note(reference: decimal.Decimal, margin: decimal.Decimal, wanted_margin: decimal.Decimal, count: u32, every: Every, next_percent: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    bond_check_count(count, 1200, every)?
+    for x in [reference, margin, wanted_margin, next_percent.unwrap_or(reference)] { swap_check_rate(x, "a rate")? }
+    let m: u32 = every.a_year()
+    let pays: decimal.Decimal = add(reference, margin)?
+    let wanted: decimal.Decimal = add(reference, wanted_margin)?
+    bond_check_yield(wanted, m)?
+    let w: Worked = start("Price of a floating-rate note, ${plain(reference)}% with ${plain(margin)} points on top, when the market wants ${plain(wanted_margin)}")
+    let each: decimal.Decimal = div(pays, int(m.to_i64()))?
+    put(mut w, "coupon", "(${typed(reference)} + ${typed(margin)}) / $m", each, carried(each))
+    if each.is_negative() { remark(mut w, "strange: a coupon below 0; most notes do not let it fall below 0") }
+    let i: decimal.Decimal = div(wanted, int(m.to_i64()))?
+    put(mut w, "rate per period", "(${typed(reference)} + ${typed(wanted_margin)}) / $m", i, "${carried(i)}%")
+    let price: decimal.Decimal = bond_row(each, int(100), wanted, m, count)?
+    let text: str = bond_row_text(if each.is_negative() { in_brackets(carried(each)) } else { carried(each) }, "100", wanted, m, count)
+    if next_percent is .Some(next) {
+        price = add(price, div(div(sub(next, pays)?, int(m.to_i64()))?, curve_base(wanted, m)?)?)?
+        text.push(" + (${typed(next)} - ${typed(pays)}) / $m / (1 + ${bond_rate_text(wanted, m)})")
+    }
+    let _ = put_money(mut w, "price", text, price, round)?
+    remark(mut w, if next_percent is .Some(_) { "for a face value of 100 on a coupon day; the next coupon is known already" } else { "for a face value of 100 on a coupon day" })
+    w
+}
+
+/// What does a buyer pay for a bond that is linked to prices? The real price, and the accrued interest, times the index
+/// ratio. It is the way of the inflation-protected bonds of the United States, the United Kingdom since 2005, and others.
+pub fn inflation_bond(b: Bond, settle: std.time.Date, percent: decimal.Decimal, index_begin: decimal.Decimal, index_now: decimal.Decimal, ratio_round: Rounded, round: Rounded) -> Worked fails { Trouble } {
+    if !index_begin.is_positive() || !index_now.is_positive() { fail Trouble.Input("an index must be above 0") }
+    let real: BondPrice = bond_price(b, settle, percent, unrounded())?
+    let w: Worked = start("Price of a ${title_of(b)}, linked to prices, at a real yield of ${plain(percent)}% on ${date_text(settle)}")
+    for s in real.worked.steps {
+        if s.name == "rounded" || s.name == "check" { continue }
+        let line: Step = s.clone()
+        if line.name == "price" { line.name = "real price" }
+        w.steps.push(line)
+    }
+    let exact: decimal.Decimal = div(index_now, index_begin)?
+    if exact.gt(int(1_000_000)) { fail Trouble.Input("the index has grown more than a million times") }
+    let ratio: decimal.Decimal = settle_price(exact, ratio_round)?
+    if !ratio.is_positive() { fail Trouble.Input("the index ratio is rounded to 0") }
+    put(mut w, "index ratio", "${plain(index_now)} / ${plain(index_begin)}", tidy(exact), show(exact, 16))
+    if ratio_round.places <= 10 { put(mut w, "index ratio rounded", ratio_round.words(), ratio, plain(ratio)) }
+    let r: str = show(ratio, 16)
+    let c: Coupons = coupons(b, settle)?
+    let quoted_price: decimal.Decimal = mul(real.clean, ratio)?
+    put(mut w, "quoted price with inflation", "${show(real.clean, 12)} x $r", tidy(quoted_price), show(quoted_price, 8))
+    put(mut w, "face value now", "100 x $r", tidy(mul(int(100), ratio)?), show(mul(int(100), ratio)?, 12))
+    let next: decimal.Decimal = mul(c.each, ratio)?
+    put(mut w, "next coupon now", "${plain(b.coupon)} / ${b.every.a_year()} x $r", tidy(next), show(next, 10))
+    remark(mut w, "at the index of today; the real coupon grows until ${date_text(c.next)}")
+    let _ = put_money(mut w, "paid by the buyer", "(${show(real.clean, 12)} + ${show(real.accrued, 12)}) x $r", mul(add(real.clean, real.accrued)?, ratio)?, round)?
+    remark(mut w, "for a first face value of 100, with accrued interest")
+    w
+}
+
+/// What is a bond worth that is never paid back? Its interest divided by the yield.
+pub fn perpetual_bond(amount: decimal.Decimal, coupon: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    held_check_rate(coupon, "the coupon")?
+    held_check_rate(percent, "the yield")?
+    if percent.lt(one_at(6)) { fail Trouble.Input("the yield must be above 0%; without one, interest for ever is worth more than any amount") }
+    let w: Worked = start("Price of a ${plain(coupon)}% bond of ${plain(amount)} without an end, at a yield of ${plain(percent)}%")
+    let interest: decimal.Decimal = div(mul(amount, coupon)?, int(100))?
+    put(mut w, "interest a year", "${plain(amount)} x ${plain(coupon)} / 100", tidy(interest), plain(tidy(interest)))
+    let modified: decimal.Decimal = kept(div(int(100), percent)?)
+    put(mut w, "modified duration", "100 / ${plain(percent)}", modified, carried(modified))
+    let _ = put_money(mut w, "price", "${plain(amount)} x ${plain(coupon)} / ${plain(percent)}", div(mul(amount, coupon)?, percent)?, round)?
+    remark(mut w, "on a coupon day; between two of them the accrued interest comes on top")
+    w
+}
+
+/// What is a preference share worth? Its dividends for ever, or until it is paid back.
+pub fn preference_share(amount: decimal.Decimal, dividend_percent: decimal.Decimal, percent: decimal.Decimal, years: Option<u32>, paid_back: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    held_check_rate(dividend_percent, "the dividend")?
+    held_check_rate(percent, "the return that is wanted")?
+    if percent.lt(one_at(6)) { fail Trouble.Input("the return that is wanted must be above 0%") }
+    let w: Worked = start("Worth of a ${plain(dividend_percent)}% preference share of ${plain(amount)}, when ${plain(percent)}% is wanted")
+    let dividend: decimal.Decimal = div(mul(amount, dividend_percent)?, int(100))?
+    put(mut w, "dividend", "${plain(amount)} x ${plain(dividend_percent)} / 100", tidy(dividend), plain(tidy(dividend)))
+    let .Some(n) = years else {
+        if paid_back is .Some(_) { fail Trouble.Input("paid_back needs years; without years the share is never paid back") }
+        let _ = put_money(mut w, "worth", "${plain(tidy(dividend))} / (${plain(percent)} / 100)", div(mul(dividend, int(100))?, percent)?, round)?
+        remark(mut w, "a dividend every year without an end, the first one in a year")
+        return w
+    }
+    if n == 0 || n > 200 { fail Trouble.Input("the years must be from 1 to 200") }
+    let last: decimal.Decimal = paid_back.unwrap_or(amount)
+    if last.is_negative() || last.gt(stat_largest()) { fail Trouble.Input("what is paid back must be 0 or more, and 1000000000000 at most") }
+    let _ = put_money(mut w, "worth", bond_row_text(plain(tidy(dividend)), plain(last), percent, 1, n), bond_row(dividend, last, percent, 1, n)?, round)?
+    remark(mut w, "the dividends of ${count_of(n.to_u64(), "year")}, and ${plain(last)} at the end")
+    w
+}
+
+/// What is a bond worth at least that can be changed into shares? The larger one of two values. What the choice itself is
+/// worth comes on top, and it is not worked out here.
+pub fn convertible_bond(amount: decimal.Decimal, coupon: decimal.Decimal, percent: decimal.Decimal, count: u32, shares: decimal.Decimal, share_price: decimal.Decimal, price: decimal.Decimal, dividend: Option<decimal.Decimal>, every: Every, round: Rounded) -> Worked fails { Trouble } {
+    for x in [amount, shares, share_price, price] { swap_check_amount(x)? }
+    held_check_rate(coupon, "the coupon")?
+    bond_check_count(count, 1200, every)?
+    let m: u32 = every.a_year()
+    bond_check_yield(percent, m)?
+    let w: Worked = start("A ${plain(coupon)}% bond of ${plain(amount)} that can become ${plain(shares)} shares, at a price of ${plain(price)}")
+    let each: decimal.Decimal = div(mul(amount, coupon)?, int(100 * m.to_i64()))?
+    put(mut w, "coupon", "${plain(amount)} x ${plain(coupon)} / 100 / $m", tidy(each), carried(each))
+    let bond_exact: decimal.Decimal = bond_row(each, amount, percent, m, count)?
+    let bond_value: decimal.Decimal = settle(bond_exact, round)?
+    put(mut w, "bond value before rounding", bond_row_text(carried(each), plain(amount), percent, m, count), tidy(bond_exact), show(bond_exact, telling_places(tidy(bond_exact), bond_value, round)))
+    remark(mut w, "what it would be worth without the right to change it")
+    put(mut w, "bond value", round.words(), bond_value, money(bond_value, round))
+    let value: decimal.Decimal = settle(mul(shares, share_price)?, round)?
+    put(mut w, "conversion value", "${plain(shares)} x ${plain(share_price)}, rounded", value, money(value, round))
+    put(mut w, "conversion price", "${plain(amount)} / ${plain(shares)}", kept(div(amount, shares)?), carried(kept(div(amount, shares)?)))
+    remark(mut w, "what one share costs in face value")
+    put(mut w, "price paid for a share", "${plain(price)} / ${plain(shares)}", kept(div(price, shares)?), carried(kept(div(price, shares)?)))
+    for (name, x) in [("premium over conversion value", value), ("premium over bond value", bond_value)] {
+        if !x.is_positive() { continue }
+        put_percent(mut w, name, "(${plain(price)} - ${plain(x)}) / ${plain(x)} x 100", div(mul(sub(price, x)?, int(100))?, x)?)
+    }
+    if dividend is .Some(d) {
+        if d.is_negative() { fail Trouble.Input("the dividend must not be below 0") }
+        let more: decimal.Decimal = sub(div(mul(amount, coupon)?, int(100))?, mul(shares, d)?)?
+        if more.is_positive() {
+            let years: decimal.Decimal = kept(div(sub(price, value)?, more)?)
+            put(mut w, "years to earn the premium back", "(${plain(price)} - ${plain(value)}) / (${plain(amount)} x ${plain(coupon)} / 100 - ${plain(shares)} x ${plain(d)})", years, carried(years))
+            remark(mut w, "the coupon is more than the dividends of the shares, and pays for the premium over time")
+        }
+    }
+    let least: decimal.Decimal = std.num.max(bond_value, value)
+    put(mut w, "least value", "the larger one of ${money(bond_value, round)} and ${money(value, round)}", least, money(least, round))
+    if price.lt(least) { remark(mut w, "strange: the price is lower than that") }
+    w
+}

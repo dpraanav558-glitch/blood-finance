@@ -1,0 +1,168 @@
+/// Bonds that can be paid back early, and bonds of our own that are called back.
+namespace finance
+
+/// A day on which a bond may be paid back early.
+@derive(Copy)
+pub struct BondCall {
+    pub on: std.time.Date
+    /// For a face value of 100, without the coupon of that day.
+    pub price: decimal.Decimal
+}
+
+/// An old bond and the new one that would take its place.
+pub struct Refunding {
+    pub amount: decimal.Decimal
+    pub old_percent: decimal.Decimal
+    pub new_percent: decimal.Decimal
+    pub years: u32
+    pub premium_percent: decimal.Decimal
+    pub new_costs: decimal.Decimal
+    /// The costs of the old bond that the tax has not taken off yet.
+    pub old_costs: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+    pub overlap_months: decimal.Decimal
+}
+
+/// The coupons until a call, and what is paid back then.
+///
+/// A bond that pays back 103 with a coupon of 4 is the same as 1.03 bonds that pay back 100 with a coupon of 4 / 1.03. So
+/// the search for an ordinary bond finds this yield too.
+priv fn call_coupons(b: Bond, c: Coupons, settle: std.time.Date, call: BondCall) -> Coupons fails { Trouble } {
+    if !call.price.is_positive() || call.price.gt(int(1_000_000)) { fail Trouble.Input("what is paid back must be above 0, and 1000000 at most for a face value of 100") }
+    if !is_before(settle, call.on) { fail Trouble.Input("the call on ${date_text(call.on)} must come after ${date_text(settle)}") }
+    if is_before(b.maturity, call.on) { fail Trouble.Input("the call on ${date_text(call.on)} comes after the maturity") }
+    let months: i64 = (b.maturity.year.to_i64() - call.on.year.to_i64()) * 12 + b.maturity.month.to_i64() - call.on.month.to_i64()
+    let before: i64 = months * b.every.a_year().to_i64() / 12
+    let there: std.time.Date = shifted(b.maturity, b.every, -before, b.day)?
+    if std.time.days_from_civil(there) != std.time.days_from_civil(call.on) { fail Trouble.Input("${date_text(call.on)} is no coupon day of this bond; ${date_text(there)} is one") }
+    Coupons { count: c.count - before.to_u32(), each: div(mul(c.each, int(100))?, call.price)?, ..c }
+}
+
+/// The price with accrued interest at a yield, when the bond ends like this.
+priv fn call_dirty(b: Bond, k: Coupons, percent: decimal.Decimal, price: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    div(mul(dirty_price(b, k, percent)?, price)?, int(100))?
+}
+
+priv fn call_yield(b: Bond, k: Coupons, dirty: decimal.Decimal, price: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if k.left == 0 && k.count == 1 { fail Trouble.Input("no day is left until the last payment, so there is no yield") }
+    let growth: decimal.Decimal = growth_for(k, div(mul(dirty, int(100))?, price)?, is_simple(b, k))?
+    kept(mul(sub(growth, decimal.Decimal.ONE)?, int(100 * b.every.a_year().to_i64()))?)
+}
+
+/// What does a bond yield when the company pays it back early?
+pub fn yield_to_call(b: Bond, settle: std.time.Date, clean: decimal.Decimal, called: std.time.Date, call_price: decimal.Decimal) -> Worked fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let c: Coupons = coupons(b, settle)?
+    let k: Coupons = call_coupons(b, c, settle, BondCall { on: called, price: call_price })?
+    let w: Worked = start("Yield of a ${title_of(b)}, paid back at ${plain(call_price)} on ${date_text(called)}, at a price of ${plain(clean)} on ${date_text(settle)}")
+    let accrued: decimal.Decimal = put_accrued(mut w, b, c, settle)?
+    let dirty: decimal.Decimal = add(clean, accrued)?
+    put(mut w, "with interest", "${plain(clean)} + ${show(accrued, 10)}", dirty, show(dirty, 10))
+    let percent: decimal.Decimal = call_yield(b, k, dirty, call_price)?
+    put(mut w, "yield", "${count_of(k.count.to_u64(), "coupon")} of ${plain(c.each)} and ${plain(call_price)} are worth ${show(dirty, 10)} together", percent, "${show(percent, 10)}%")
+    remark(mut w, "compounded ${times_of(b.every.a_year())}; ${if is_simple(b, k) { "simple interest" } else { "interest on interest" }} in the broken period")
+    put_check(mut w, "the price at this yield, worked out from the start", clean, sub(call_dirty(b, k, percent, call_price)?, accrued)?)?
+    w
+}
+
+/// The calls in the order of time, with the maturity at the end.
+priv fn call_list(b: Bond, settle: std.time.Date, calls: [BondCall]) -> Vec<BondCall> fails { Trouble } {
+    if calls.len() == 0 || calls.len() > 200 { fail Trouble.Input("there must be from 1 to 200 calls") }
+    let all: Vec<BondCall> = calls.to_vec()
+    all.sort_by { x, y => std.time.days_from_civil(x.on).cmp(std.time.days_from_civil(y.on)) }
+    for i in 0..all.len() {
+        if !is_before(all[i].on, b.maturity) { fail Trouble.Input("the call on ${date_text(all[i].on)} must come before the maturity, which is counted anyway") }
+        if i > 0 && !is_before(all[i - 1].on, all[i].on) { fail Trouble.Input("the call on ${date_text(all[i].on)} is there twice") }
+    }
+    all.push(BondCall { on: b.maturity, price: decimal.Decimal.ONE_HUNDRED })
+    all
+}
+
+/// What is the least that a bond can yield when the company may pay it back early?
+pub fn yield_to_worst(b: Bond, settle: std.time.Date, clean: decimal.Decimal, calls: [BondCall]) -> Statement fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let c: Coupons = coupons(b, settle)?
+    let all: Vec<BondCall> = call_list(b, settle, calls)?
+    let w: Worked = start("Lowest yield of a ${title_of(b)}, with ${count_of(calls.len(), "call")}, at a price of ${plain(clean)} on ${date_text(settle)}")
+    let t: Table = new_table("Yields", ["date", "paid back", "yield"])
+    let accrued: decimal.Decimal = put_accrued(mut w, b, c, settle)?
+    let dirty: decimal.Decimal = add(clean, accrued)?
+    put(mut w, "with interest", "${plain(clean)} + ${show(accrued, 10)}", dirty, show(dirty, 10))
+    let lowest: Option<decimal.Decimal> = .None
+    let when: str = ""
+    for call in all {
+        let percent: decimal.Decimal = call_yield(b, call_coupons(b, c, settle, call)?, dirty, call.price)?
+        put(mut w, "yield to ${date_text(call.on)}", "the coupons until then and ${plain(call.price)} are worth ${show(dirty, 10)} together", percent, "${show(percent, 10)}%")
+        t.rows.push([words_cell(date_text(call.on)), number_cell(call.price), .Number { value: percent, places: .Some(6) }])
+        let lower: bool = match lowest { .Some(x) => percent.lt(x), .None => true }
+        if lower {
+            lowest = .Some(percent)
+            when = date_text(call.on)
+        }
+    }
+    let worst: decimal.Decimal = lowest.unwrap_or(decimal.Decimal.ZERO)
+    put(mut w, "lowest yield", "the lowest of all ${all.len()}", worst, "${show(worst, 10)}%")
+    remark(mut w, "when the bond ends on $when")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What may a bond cost that can be paid back early, when this yield is wanted at least? The lowest price of all endings.
+pub fn callable_price(b: Bond, settle: std.time.Date, percent: decimal.Decimal, calls: [BondCall], round: Rounded) -> Statement fails { Trouble } {
+    let c: Coupons = coupons(b, settle)?
+    let all: Vec<BondCall> = call_list(b, settle, calls)?
+    let w: Worked = start("Price of a ${title_of(b)}, with ${count_of(calls.len(), "call")}, that yields ${plain(percent)}% at least on ${date_text(settle)}")
+    let t: Table = new_table("Prices", ["date", "paid back", "price"])
+    let accrued: decimal.Decimal = put_accrued(mut w, b, c, settle)?
+    let lowest: Option<decimal.Decimal> = .None
+    let when: str = ""
+    for call in all {
+        let dirty: decimal.Decimal = call_dirty(b, call_coupons(b, c, settle, call)?, percent, call.price)?
+        let price: decimal.Decimal = settle_price(sub(dirty, accrued)?, round)?
+        put(mut w, "price to ${date_text(call.on)}", "${show(dirty, 10)} - ${show(accrued, 10)}, rounded", price, money(price, round))
+        t.rows.push([words_cell(date_text(call.on)), number_cell(call.price), money_cell(price, round)])
+        let lower: bool = match lowest { .Some(x) => price.lt(x), .None => true }
+        if lower {
+            lowest = .Some(price)
+            when = date_text(call.on)
+        }
+    }
+    let least: decimal.Decimal = lowest.unwrap_or(decimal.Decimal.ZERO)
+    put(mut w, "price", "the lowest of all ${all.len()}", least, money(least, round))
+    remark(mut w, "set by the ending on $when; at a higher price this ending would yield less than ${plain(percent)}%")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Is it worth it to call back our bond and to borrow again at a lower rate? As the textbooks on company finance do it, such
+/// as Brigham's: the savings after tax, discounted with what the new bond costs after tax, less what is paid now.
+pub fn refunding(r: Refunding, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(r.amount)?
+    for (x, what) in [(r.old_percent, "the old coupon"), (r.new_percent, "the new coupon"), (r.premium_percent, "what is paid on top")] { held_check_rate(x, what)? }
+    if !r.new_percent.is_positive() { fail Trouble.Input("the new coupon must be above 0%") }
+    if r.years == 0 || r.years > 100 { fail Trouble.Input("the years must be from 1 to 100") }
+    if r.tax_percent.is_negative() || !r.tax_percent.lt(int(100)) { fail Trouble.Input("the tax must be from 0% to below 100%") }
+    for (x, what) in [(r.new_costs, "the new costs"), (r.old_costs, "the old costs"), (r.overlap_months, "the months")] { if x.is_negative() || x.gt(stat_largest()) { fail Trouble.Input("$what must be 0 or more, and 1000000000000 at most") } }
+    let w: Worked = start("A bond of ${plain(r.amount)} at ${plain(r.old_percent)}% called back for one at ${plain(r.new_percent)}%, ${count_of(r.years.to_u64(), "year")} left")
+    let years: decimal.Decimal = int(r.years.to_i64())
+    let keeps: decimal.Decimal = div(sub(int(100), r.tax_percent)?, int(100))?
+    let tax: decimal.Decimal = div(r.tax_percent, int(100))?
+    let k: str = plain(keeps)
+    let premium: decimal.Decimal = mul(div(mul(r.amount, r.premium_percent)?, int(100))?, keeps)?
+    put(mut w, "premium after tax", "${plain(r.amount)} x ${plain(r.premium_percent)} / 100 x $k", tidy(premium), show(premium, 6))
+    let both: decimal.Decimal = mul(div(mul(mul(r.amount, r.old_percent)?, r.overlap_months)?, int(1200))?, keeps)?
+    put(mut w, "interest for two bonds", "${plain(r.amount)} x ${plain(r.old_percent)} / 1200 x ${plain(r.overlap_months)} x $k", tidy(both), show(both, 6))
+    let saved_tax: decimal.Decimal = mul(r.old_costs, tax)?
+    put(mut w, "tax saved on old costs", "${plain(r.old_costs)} x ${plain(tax)}", tidy(saved_tax), show(saved_tax, 6))
+    let now: decimal.Decimal = sub(add(add(premium, r.new_costs)?, both)?, saved_tax)?
+    put(mut w, "paid now", "${show(premium, 6)} + ${plain(r.new_costs)} + ${show(both, 6)} - ${show(saved_tax, 6)}", tidy(now), show(now, 6))
+    let interest: decimal.Decimal = mul(div(mul(r.amount, sub(r.old_percent, r.new_percent)?)?, int(100))?, keeps)?
+    let each: decimal.Decimal = add(interest, mul(div(sub(r.new_costs, r.old_costs)?, years)?, tax)?)?
+    put(mut w, "saved each year", "${plain(r.amount)} x (${plain(r.old_percent)} - ${plain(r.new_percent)}) / 100 x $k + (${plain(r.new_costs)} - ${plain(r.old_costs)}) / ${r.years} x ${plain(tax)}", tidy(each), show(each, 8))
+    remark(mut w, "interest after tax, and the tax on the costs that are spread over the years")
+    let rate: decimal.Decimal = mul(r.new_percent, keeps)?
+    put(mut w, "rate after tax", "${plain(r.new_percent)} x $k", rate, "${plain(rate)}%")
+    let worth: decimal.Decimal = bond_row(each, decimal.Decimal.ZERO, rate, 1, r.years)?
+    put(mut w, "worth of the savings", "${show(each, 8)} x (1 - 1 / (1 + ${plain(rate)} / 100)^${r.years}) / (${plain(rate)} / 100)", tidy(worth), show(worth, 6))
+    let gain: decimal.Decimal = put_money(mut w, "gain", "${in_brackets(show(worth, 6))} - ${in_brackets(show(now, 6))}", sub(worth, now)?, round)?
+    remark(mut w, if gain.is_positive() { "above 0, so it is worth it today; rates that fall further could make waiting better" } else { "not above 0, so it is not worth it" })
+    w
+}

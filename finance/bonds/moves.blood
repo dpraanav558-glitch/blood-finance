@@ -1,0 +1,189 @@
+/// How prices move when yields move: duration of any payments, of several bonds, and point by point of a curve.
+namespace finance
+
+/// A bond in a portfolio.
+pub struct BondHeld {
+    pub name: str
+    /// What it is worth now, with accrued interest.
+    pub amount: decimal.Decimal
+    pub duration: decimal.Decimal
+    pub convexity: Option<decimal.Decimal>
+}
+
+/// By how much does a bond price move when the yield moves? The first two terms of Taylor's series.
+pub fn bond_price_change(duration: decimal.Decimal, convexity: decimal.Decimal, points: decimal.Decimal, price: decimal.Decimal) -> Worked fails { Trouble } {
+    stat_check([duration, convexity, price], 1)?
+    if points.abs().gt(int(100)) { fail Trouble.Input("the move must be from -100 to 100 points") }
+    if !price.is_positive() { fail Trouble.Input("the price must be above 0") }
+    let w: Worked = start("Change of a price when the yield moves by ${plain(points)} points")
+    let first: decimal.Decimal = minus(mul(duration, points)?)
+    put(mut w, "from duration", "-${typed(duration)} x ${typed(points)}", first, "${plain(first)}%")
+    let second: decimal.Decimal = div(mul(mul(convexity, points)?, points)?, int(200))?
+    put(mut w, "from convexity", "${typed(convexity)} x ${typed(points)} x ${typed(points)} / 200", tidy(second), "${plain(tidy(second))}%")
+    let change: decimal.Decimal = kept(add(first, second)?)
+    put(mut w, "change", "${typed(first)} + ${typed(tidy(second))}", change, "${plain(change)}%")
+    if points.abs().gt(int(2)) { remark(mut w, "this is a large move, and the result is only near") }
+    let new: decimal.Decimal = mul(price, add(decimal.Decimal.ONE, div(change, int(100))?)?)?
+    put(mut w, "new price", "${plain(price)} x (1 + ${typed(change)} / 100)", tidy(new), show(new, 10))
+    if !new.is_positive() { remark(mut w, "not above 0, so the move is far too large for this method") }
+    w.value = change
+    w
+}
+
+/// After how many years does money come back on average? Macaulay's duration of any payments.
+pub fn duration_of_flows(flows: [TimedAmount], percent: decimal.Decimal, compounding: Compounding) -> Statement fails { Trouble } {
+    curve_check_flows(flows)?
+    curve_check_percent(percent, compounding)?
+    let w: Worked = start("Duration of ${count_of(flows.len(), "payment")} at ${plain(percent)}%, ${compounding_words(compounding)}")
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    let timed: decimal.Decimal = decimal.Decimal.ZERO
+    let curved: decimal.Decimal = decimal.Decimal.ZERO
+    // Between two dates on which interest is added lies 1 / n of a year.
+    let gap: decimal.Decimal = match compounding { .Times(n) => div(decimal.Decimal.ONE, int(n.to_i64()))?, .Continuous => decimal.Decimal.ZERO }
+    let worths: Vec<decimal.Decimal> = []
+    let sum: str = ""
+    for f in flows {
+        let worth: decimal.Decimal = mul(f.amount, curve_factor(percent, f.years, compounding)?)?
+        worths.push(worth)
+        put(mut w, "after ${option_years_words(f.years)}", "${typed(f.amount)} / ${curve_growth_text(typed(percent), plain(f.years), compounding)}", tidy(worth), show(worth, 12))
+        sum.push("${if sum.len() > 0 { " + " } else { "" }}${plain(f.years)} x ${in_brackets(show(worth, 12))}")
+        total = add(total, worth)?
+        timed = add(timed, mul(worth, f.years)?)?
+        curved = add(curved, mul(mul(worth, f.years)?, add(f.years, gap)?)?)?
+    }
+    if !total.gt(one_at(9)) { fail Trouble.Input("all payments together must be worth more than 0 today") }
+    let t: Table = new_table("Payments", ["years", "amount", "worth today", "share"])
+    for i in 0..flows.len() { t.rows.push([number_cell(flows[i].years), number_cell(flows[i].amount), curve_cell(worths[i], 4), .Number { value: kept(div(mul(worths[i], int(100))?, total)?), places: .Some(4) }]) }
+    t.rows.push([words_cell("total"), number_cell(tidy(amounts_of(flows)?)), curve_cell(total, 4), number_cell(int(100))])
+    t.total = true
+    put(mut w, "worth today", if flows.len() == 1 { "the only payment" } else { "all ${flows.len()} payments added" }, tidy(total), show(total, 12))
+    let duration: decimal.Decimal = kept(div(timed, total)?)
+    put(mut w, "duration", if flows.len() > TIME_MOST_WRITTEN { "the years of each payment, weighted with its worth" } else { "($sum) / ${show(total, 12)}" }, duration, "${show(duration, 8)} years")
+    let base: decimal.Decimal = match compounding { .Times(n) => curve_base(percent, n)?, .Continuous => decimal.Decimal.ONE }
+    let modified: decimal.Decimal = kept(div(div(timed, total)?, base)?)
+    put(mut w, "modified duration", match compounding { .Times(n) => "${show(duration, 12)} / (1 + ${bond_rate_text(percent, n)})", .Continuous => "${show(duration, 12)}" }, modified, show(modified, 8))
+    remark(mut w, "by how many percent the worth falls when the rate rises by one point, for small moves")
+    let convexity: decimal.Decimal = kept(div(div(div(curved, total)?, base)?, base)?)
+    put(mut w, "convexity", "how fast the duration changes, in years x years", convexity, show(convexity, 8))
+    w.value = duration
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+priv fn amounts_of(flows: [TimedAmount]) -> decimal.Decimal fails { Trouble } {
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for f in flows { total = add(total, f.amount)? }
+    total
+}
+
+/// How much money is lost when the yield rises by one basis point, which is 0.01 points?
+pub fn basis_point_value(amount: decimal.Decimal, duration: decimal.Decimal, points: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    stat_check([duration], 1)?
+    if points.abs().gt(int(100)) { fail Trouble.Input("the move must be from -100 to 100 points") }
+    let w: Worked = start("What ${plain(points)} points cost a holding of ${plain(amount)} with a duration of ${plain(duration)}")
+    let whole_money: decimal.Decimal = mul(amount, duration)?
+    put(mut w, "money duration", "${plain(amount)} x ${typed(duration)}", whole_money.normalize(), plain(whole_money))
+    let _ = put_money(mut w, "for ${plain(points)} points", "${typed(whole_money)} x ${typed(points)} / 100", div(mul(whole_money, points)?, int(100))?, round)?
+    remark(mut w, "lost when the yield rises, won when it falls")
+    if round.places > 4 { w.value = w.value.normalize() }
+    w
+}
+
+/// What is the duration of several bonds together? Their average, weighted with what each one is worth.
+pub fn portfolio_duration(bonds: [BondHeld]) -> Statement fails { Trouble } {
+    accounts_count(bonds.len(), 1000, "bonds")?
+    let names: Vec<str> = []
+    let amounts: Vec<decimal.Decimal> = []
+    let convex: bool = true
+    for b in bonds {
+        names.push(b.name.clone())
+        accounts_not_below_0(b.amount, "the amount of ${b.name}")?
+        stat_check([b.duration, b.convexity.unwrap_or(decimal.Decimal.ZERO)], 1)?
+        amounts.push(b.amount)
+        if b.convexity is .None { convex = false }
+    }
+    accounts_once(names, "bond")?
+    let w: Worked = start("Duration of ${count_of(bonds.len(), "bond")} together")
+    let total: decimal.Decimal = accounts_put(mut w, "amount", amounts)?
+    if !total.is_positive() { fail Trouble.Input("the amounts must not all be 0") }
+    let t: Table = new_table("Bonds", ["name", "amount", "share", "duration", "part"])
+    let places: u8 = accounts_places(amounts)
+    let timed: decimal.Decimal = decimal.Decimal.ZERO
+    let bent: decimal.Decimal = decimal.Decimal.ZERO
+    let text: str = ""
+    for b in bonds {
+        timed = add(timed, mul(b.amount, b.duration)?)?
+        bent = add(bent, mul(b.amount, b.convexity.unwrap_or(decimal.Decimal.ZERO))?)?
+        text.push("${if text.len() > 0 { " + " } else { "" }}${plain(b.amount)} x ${typed(b.duration)}")
+        t.rows.push([words_cell(b.name), accounts_cell(b.amount, places), accounts_percent(b.amount, total)?, number_cell(b.duration), .Number { value: kept(div(mul(b.amount, b.duration)?, total)?), places: .Some(6) }])
+    }
+    if convex { put_ratio(mut w, "convexity", "the convexity of each, weighted with its amount", div(bent, total)?) }
+    let duration: decimal.Decimal = kept(div(timed, total)?)
+    put_ratio(mut w, "duration", if bonds.len() > TIME_MOST_WRITTEN { "the duration of each, weighted with its amount" } else { "($text) / ${plain(total)}" }, duration)
+    remark(mut w, "right when all yields move by the same points")
+    t.rows.push([words_cell("total"), accounts_cell(total, places), number_cell(int(100)), .Number { value: duration, places: .None }, .Number { value: duration, places: .Some(6) }])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How strongly does a price move when the payments themselves can change? From three prices of a model.
+pub fn effective_duration(price: decimal.Decimal, price_down: decimal.Decimal, price_up: decimal.Decimal, points: decimal.Decimal) -> Worked fails { Trouble } {
+    for x in [price, price_down, price_up] { swap_check_amount(x)? }
+    if !points.is_positive() || points.gt(int(100)) { fail Trouble.Input("the move must be above 0, and 100 points at most") }
+    let w: Worked = start("Effective duration at a price of ${plain(price)}, when rates move by ${plain(points)} points")
+    let bend: decimal.Decimal = div(div(mul(sub(add(price_down, price_up)?, mul(int(2), price)?)?, int(10_000))?, price)?, mul(points, points)?)?
+    put_ratio(mut w, "effective convexity", "(${plain(price_down)} + ${plain(price_up)} - 2 x ${plain(price)}) / (${plain(price)} x (${plain(points)} / 100)^2)", bend)
+    if bend.is_negative() { remark(mut w, "below 0: the price rises less than it falls, as with a bond that can be called") }
+    put_ratio(mut w, "effective duration", "(${plain(price_down)} - ${plain(price_up)}) / (2 x ${plain(price)} x ${plain(points)} / 100)", div(mul(sub(price_down, price_up)?, int(50))?, mul(price, points)?)?)
+    w
+}
+
+/// How strongly does a price move when only one point of the rate curve moves? The key rate durations of Ho.
+///
+/// A point moves the rates between its two neighbours, and the first and the last point also all rates outside of them.
+/// So every rate is moved by all points together as much as by a move of the whole curve.
+pub fn key_rate_duration(flows: [TimedAmount], c: RateCurve, points: decimal.Decimal) -> Statement fails { Trouble } {
+    curve_check_flows(flows)?
+    if !points.is_positive() || points.gt(int(10)) { fail Trouble.Input("the move must be above 0, and 10 points at most") }
+    let rates_there: Vec<decimal.Decimal> = curve_percents(flows, c)?
+    let none: decimal.Decimal = decimal.Decimal.ZERO
+    let price: decimal.Decimal = curve_worth(flows, c, rates_there, none)?
+    if !price.gt(one_at(9)) { fail Trouble.Input("all payments together must be worth more than 0 today") }
+    let w: Worked = start("Key rate durations of ${count_of(flows.len(), "payment")}, each point moved by ${plain(points)} points")
+    put(mut w, "price", "every payment at the rate of the curve", tidy(price), show(price, 10))
+    let t: Table = new_table("Key rates", ["years", "percent", "price when down", "price when up", "duration"])
+    let n: u64 = c.points.len()
+    let total: decimal.Decimal = none
+    let found: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        // Only these payments feel the point.
+        let near: Vec<TimedAmount> = []
+        let near_rates: Vec<decimal.Decimal> = []
+        for k in 0..flows.len() {
+            let x: decimal.Decimal = flows[k].years
+            if (i > 0 && !x.gt(c.points[i - 1].years)) || (i + 1 < n && !x.lt(c.points[i + 1].years)) { continue }
+            near.push(flows[k])
+            near_rates.push(rates_there[k])
+        }
+        let moved: Vec<decimal.Decimal> = []
+        for down in [true, false] {
+            if near.len() == 0 { moved.push(price); continue }
+            let all: Vec<CurvePoint> = c.points.clone()
+            all[i].percent = if down { sub(all[i].percent, points)? } else { add(all[i].percent, points)? }
+            curve_check_percent(all[i].percent, c.compounding)?
+            let other: RateCurve = RateCurve { points: all, compounding: c.compounding, between: c.between }
+            moved.push(add(price, sub(curve_worth(near, other, curve_percents(near, other)?, none)?, curve_worth(near, c, near_rates, none)?)?)?)
+        }
+        let duration: decimal.Decimal = div(mul(sub(moved[0], moved[1])?, int(50))?, mul(price, points)?)?
+        total = add(total, duration)?
+        found.push(kept(duration))
+        t.rows.push([number_cell(c.points[i].years), number_cell(c.points[i].percent), curve_cell(moved[0], 6), curve_cell(moved[1], 6), .Number { value: kept(duration), places: .Some(6) }])
+        put(mut w, "duration at ${option_years_words(c.points[i].years)}", "(${show(moved[0], 18)} - ${show(moved[1], 18)}) / (2 x ${show(price, 18)} x ${plain(points)} / 100)", kept(duration), never_0(kept(duration), 6))
+    }
+    let sum: decimal.Decimal = kept(total)
+    put(mut w, "sum of all", if n > TIME_MOST_WRITTEN { "all $n durations added" } else { "the key rate durations added" }, sum, never_0(sum, 6))
+    remark(mut w, "close to the effective duration, when the whole curve moves")
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Number { value: sum, places: .Some(6) }])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

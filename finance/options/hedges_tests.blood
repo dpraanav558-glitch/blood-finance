@@ -1,0 +1,30 @@
+namespace finance
+
+test "currency options and forward prices of Hull's book" {
+    // Hull, Options, Futures, and Other Derivatives: 1.6000, strike 1.6000, 8% at home, 11% abroad, four months: 0.043 at a
+    // volatility of 14.1%.
+    let c: Contract = Contract { kind: .Call, spot: d("1.6")?, strike: d("1.6")?, years: d("0.333333333333")? }
+    let w: Worked = currency_option(c, int(8), int(11), d("14.1")?, int(1000), paise())?
+    assert fixed(w.value, 0) == "43" && !w.text(.Plain).contains("share")
+    // Call less put is the worth of the forward: S e^(-fT) - K e^(-rT).
+    let put: Worked = currency_option(Contract { kind: .Put, ..c }, int(8), int(11), d("14.1")?, int(1000), unrounded())?
+    let gap: decimal.Decimal = sub(currency_option(c, int(8), int(11), d("14.1")?, int(1000), unrounded())?.value, put.value)?
+    assert is_about(gap, "-15.50133")?
+    // A share at 50 with dividends of 0.75 after 3, 6 and 9 months, 8%, ten months: 51.14.
+    let f: Worked = forward_price(int(50), int(8), d("0.833333333333")?, .Continuous, int(0), timed_of("0.25=0.75;0.5=0.75;0.75=0.75")?, paise())?
+    assert f.value.to_str() == "51.14"
+    // An index at 1300, 5%, a dividend yield of 1%, three months: 1313.07.
+    assert forward_price(int(1300), int(5), d("0.25")?, .Continuous, int(1), [], paise())?.value.to_str() == "1313.07"
+    assert why_not(try forward_price(int(50), int(8), int(1), .Continuous, int(0), timed_of("2=1")?, paise())).contains("after the sale")
+    assert why_not(try currency_option(Contract { spot: int(0), ..c }, int(8), int(11), int(14), int(1), paise())).contains("exchange rate")
+}
+
+test "a share with a put, and with a collar" {
+    let low: Worked = protective_put(int(100), int(95), d("2.5")?, int(80), int(200))?
+    assert same(low.value, int(-1500)) && low.find("worst result") is .Some(x) && same(x.value, int(-1500)) && low.find("break-even") is .Some(x) && same(x.value, d("102.5")?)
+    assert same(protective_put(int(100), int(95), d("2.5")?, int(120), int(1))?.value, d("17.5")?) && protective_put(int(100), int(110), int(3), int(90), int(1))?.find("break-even") is .None
+    let high: Worked = collar(int(100), int(95), d("2.5")?, int(110), int(2), int(120), int(200))?
+    assert same(high.value, int(1900)) && high.find("best result") is .Some(x) && same(x.value, int(1900)) && high.find("worst result") is .Some(x) && same(x.value, int(-1100))
+    assert same(collar(int(100), int(95), d("2.5")?, int(110), int(2), int(50), int(200))?.value, int(-1100))
+    assert why_not(try collar(int(100), int(95), int(2), int(90), int(2), int(50), int(1))).contains("must not be below")
+}
