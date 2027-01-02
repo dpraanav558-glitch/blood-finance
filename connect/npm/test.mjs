@@ -362,7 +362,9 @@ else {
       await closed;
       server.closeAllConnections();
       server.close();
-      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {} // Windows may still hold a file of it. It is in the temporary folder.
     }
   });
 }

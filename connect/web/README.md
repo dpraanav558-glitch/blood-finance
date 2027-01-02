@@ -106,6 +106,8 @@ no session.
 - The service runs on Cloudflare's free plan. That gives each request about 10 ms of computing time, and 100,000
   requests a day. A very long calculation or a large report can be stopped. Use the package on your own computer
   for those.
+- Measured on a test computer, not on Cloudflare: a usual calculation takes about 1 ms or less. A report of 1 MB
+  takes about 60 ms, and one of 5 MB about 270 ms. Expect the free plan to stop reports of that size.
 
 ## What was not tested
 

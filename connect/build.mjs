@@ -238,7 +238,7 @@ if (check) {
   for (const [path, text] of files) writeFileSync(path, text);
   const work = mkdtempSync(join(tmpdir(), "blood-finance-pack-"));
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-  execFileSync(npm, ["pack", "--silent", "--pack-destination", work], {
+  execFileSync(npm, ["pack", "--silent", "--pack-destination", process.platform === "win32" ? `"${work}"` : work], {
     cwd: at("connect", "npm"),
     stdio: ["ignore", "ignore", "inherit"],
     shell: process.platform === "win32",
