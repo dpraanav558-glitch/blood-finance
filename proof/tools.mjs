@@ -45,7 +45,10 @@ for (let i = 0; i < 160; i++) {
   else if (t.chance(70)) { inputs.low = a = t.decimal(-500, 500, kind === "whole" ? 0 : 2); inputs.high = b = Q(a).add(t.decimal(0, t.one([0, 1, 10, 1e6]), kind === "whole" ? 0 : 2)).text(); }
   const all = new Draws(seed);
   const right = Array.from({ length: count }, () => draw[kind](all.u(), a, b));
-  t.table("random_numbers", inputs, { within: "0.00000000000001", tables: { Numbers: { columns: ["draw", "number"], rows: right.map((x, j) => [Q(j + 1), x]) } } });
+  // The reply has a list and no table. With --spoil one number of it is changed here.
+  const as = (reply) => { const got = reply.answer.values ?? []; return got.length === count && right.every((x, j) => close(got[j], x, "0.00000000000001")) ? "" : `the numbers are ${got.slice(0, 5).join(", ")}, and not ${right.slice(0, 5).join(", ")}`; };
+  const reply = t.check("random_numbers", inputs, { test: as });
+  if (reply && process.argv.includes("--spoil")) { const at = t.pick(0, count - 1), got = reply.answer.values; got[at] = Q(got[at]).mul("1.0001").add("0.01").text(); t.holds("random_numbers", inputs, as(reply) !== "", "a number was changed on purpose, and nobody saw it"); }
 }
 
 // Formulas ------------------------------------------------------------------------------------------------------------------------
@@ -104,11 +107,13 @@ function uncertain(name, good) {
 for (let i = 0; i < 170; i++) {
   const names = ["price", "units", "cost_2", "Rent", "a", "b1", "rate", "growth"].slice(0, t.pick(1, 5)).concat(t.chance(10) ? ["xy", "x2"] : []), good = names.filter(() => t.chance(60));
   const list = names.map((name) => uncertain(name, good.includes(name))), formula = any(names, good, t.pick(1, 3)), seed = t.pick(0, 1000000000);
-  const dice = t.chance(20), runs = t.chance(4) ? 1500 : t.pick(2, 60), limit = t.chance(50) ? "0" : t.decimal(-50, 200, 1), groups = t.one([10, 1, 2, 3, 6, 7, t.pick(1, 100)]);
+  const dice = t.chance(20), runs = t.chance(4) ? 1500 : t.pick(2, 60), limit = t.chance(50) ? "0" : dice ? String(t.pick(1, 12)) : t.decimal(-50, 200, 1), groups = t.one([10, 1, 2, 3, 6, 7, t.pick(1, 100)]);
   const inputs = { formula: formula.text, inputs: list.map((x) => x.asked), runs, seed };
   let how = formula;
   if (dice) { // sums of dice, where many results lie on the edges of the groups
-    how = both("+", named("one"), named("two")); inputs.formula = "one + two";
+    // A division that is undone again gives the same whole number, and it must not fall below it by noise.
+    const [text, of] = t.one([["one + two", (e) => e.one.add(e.two)], ["(one + two) / 3 x 3", (e) => e.one.add(e.two)], ["one / 7 x 7 + two / 3 x 3", (e) => e.one.add(e.two)], ["one / 6 + two / 6", (e) => e.one.add(e.two).div(6)], ["one / 3 x 3 - one", () => Q(0)]]);
+    how = { of }; inputs.formula = text;
     inputs.inputs = ["one", "two"].map((name) => ({ name, kind: "whole", first: "1", second: "6" }));
   }
   maybe(maybe(inputs, "limit", limit, "0"), "groups", groups, 10);
@@ -120,7 +125,7 @@ for (let i = 0; i < 170; i++) {
   }
   const right = results(made, limit, groups);
   if (right.low.eq(right.high)) { // nothing is uncertain after all: then there is no stretch to share into groups
-    t.table("simulate", inputs, { value: right.average, within: LOOSE, tables: { Results: right.Results } });
+    t.table("simulate", inputs, { value: right.average, within: LOOSE, tables: { Results: right.Results, Groups: { columns: right.Groups.columns, rows: [[Q(1), right.low, right.high, Q(runs), Q(100)]] } } });
     continue;
   }
   const largest = right.low.abs().max(right.high.abs());
@@ -232,6 +237,11 @@ for (let i = 0; i < 150; i++) {
   }
   const p = t.pick(1, 6), q = t.pick(1, 6), r = t.pick(1, 6), a = matrix(p, q), b = matrix(q, r);
   t.table("matrix_product", { a: asMatrix(a), b: asMatrix(b) }, { exact: true, tables: { Product: { columns: heads(r), rows: product(a, b).map((x, j) => [Q(j + 1), ...x]) } } });
+}
+// The determinant of these has 30 digits and more, and the solution only a few.
+for (const [n, size] of [[10, "1000"], [6, "1000000"], [15, "100"]]) {
+  const rows = Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => (a === b ? size : a + 1 === b ? "1" : "0"))), right = rows.map((_, a) => String(a + 1));
+  t.table("solve_equations", { matrix: asMatrix(rows), right: right.join(" ") }, { within: LOOSE, tables: { Solution: { columns: ["unknown", "value"], rows: solve(rows, right.map((x) => [x])).map(([x], j) => [Q(j + 1), x]) } } });
 }
 { // 20 rows and columns are allowed, 21 not
   const big = Array.from({ length: 20 }, (_, a) => Array.from({ length: 20 }, (_, b) => String(((a * 7 + b * b * 3 + a * b) % 11) - 4 + (a === b ? 30 : 0)))), right = big.map((_, a) => String(a - 7));
@@ -353,7 +363,7 @@ t.check("series_sum", { first: "1", rule: "add", by: "1", count: "100" }, { valu
 t.check("series_sum", { first: "1", rule: "multiply", by: "0.5" }, { value: Q(2) });
 
 // The edges and the refusals ------------------------------------------------------------------------------------------------------------------------------------------------
-for (const count of ["0", "10001", "-1", "2.5"]) t.refuses("random_numbers", { count, seed: 1 }, /count/);
+for (const count of ["0", "10001", "-1", "2.5"]) t.refuses("random_numbers", { count, seed: 1 }, /count|from 1 to 10000/);
 for (const seed of ["-1", "1000000001", "1.5"]) { t.refuses("random_numbers", { count: 3, seed }, /seed/); t.refuses("bootstrap", { values: "1 2 3", runs: 5, seed }, /seed/); t.refuses("simulate", { formula: "a", inputs: [{ name: "a", kind: "uniform", first: "1", second: "2" }], runs: 5, seed }, /seed/); }
 t.refuses("random_numbers", { count: 3 }, /seed/);
 t.refuses("random_numbers", { count: 3, seed: 1, low: "5", high: "4" }, /high|low/);
@@ -366,7 +376,7 @@ t.refuses("simulate", one({}, "a)"));
 t.refuses("simulate", one({}, ""));
 t.refuses("simulate", one({}, "a a"));
 t.refuses("simulate", one({}, "2 a"));
-t.refuses("simulate", one({}, "a ^ 2 ^ 3"), /bracket/);
+t.refuses("simulate", one({}, "a ^ 2 ^ 3"), /two ways/);
 t.refuses("simulate", one({}, "1 / (a - a)"), /0/);
 t.refuses("simulate", one({}, "(0 - a) ^ 0.5"), /above 0/);
 t.refuses("simulate", one({}, "a ^ 2000"));
@@ -408,7 +418,7 @@ t.refuses("interpolate", { x: "1 2", y: "1 2", at: "2.01" }, /2/);
 t.refuses("interpolate", { x: "1 2", y: "1 2", at: "0.99" }, /1/);
 t.refuses("interpolate", { x: "1 2", y: "0 2", at: "1.5", rule: "log" }, /above 0/);
 t.refuses("interpolate", { x: "", y: "", at: "1" });
-for (const count of ["0", "-1", "1000001", "1.5"]) t.refuses("series_sum", { first: "1", rule: "add", by: "1", count }, /count/);
+for (const count of ["0", "-1", "1000001", "1.5"]) t.refuses("series_sum", { first: "1", rule: "add", by: "1", count }, /count|from 1 to 1000000/);
 t.refuses("series_sum", { first: "1", rule: "add", by: "1" }, /count|end/);
 for (const by of ["1", "-1", "1.1", "-2"]) t.refuses("series_sum", { first: "1", rule: "multiply", by });
 t.refuses("series_sum", { first: "1", rule: "multiply", by: "2", count: "1000000" }); // a number with 301030 digits
@@ -426,9 +436,10 @@ t.refuses("matrix_product", { a: "1 b", b: "1;2" }, /b/);
 for (const name of ["split_rounded", "share_in_ratio"]) {
   const by = (list) => (name === "split_rounded" ? { weights: list.join(" ") } : { ratio: list.join(":") });
   t.refuses(name, { amount: "100.001", ...by([1, 1]) }, /place|decimal/);
-  t.refuses(name, { amount: "100", ...by([1, -1]) }, /below 0|above 0/);
+  t.refuses(name, { amount: "100", ...by([1, -1]) }, /less than 0/);
   t.refuses(name, { amount: "100", ...by([0, 0]) }, /0/);
-  for (const places of ["-1", "11"]) t.refuses(name, { amount: "100", ...by([1, 1]), places }, /places/);
+  t.refuses(name, { amount: "100", ...by([1, 1]), places: "-1" }, /places/);
+  t.refuses(name, { amount: "100", ...by([1, 1]), places: "11" }, /10 decimals/);
 }
 t.refuses("split_rounded", { amount: "100", weights: "" });
 t.refuses("split_rounded", { amount: "100", weights: Array(1001).fill(1).join(" ") }, /1,?000/);

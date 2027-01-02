@@ -16,7 +16,7 @@
 //   node forecasts.mjs             the same cases for everybody
 //   node forecasts.mjs 7           other cases
 //   node forecasts.mjs --spoil     changes a number in some replies, and must find all of these
-import { proof, Q, R, sum, mean } from "./kit.mjs";
+import { proof, ask, Q, R, sum, mean } from "./kit.mjs";
 import { tables, solve, tChance, tPlace, fChance } from "./chance.mjs";
 
 const t = tables(proof("forecasts"));
@@ -24,6 +24,15 @@ const QS = (list) => list.map((x) => Q(x));
 const maybe = (object, key, value, standard) => { if (value !== standard || t.chance(50)) object[key] = value; return object; };
 const asList = (list) => (t.chance(50) ? list.join(" ") : list);
 const FINE = "0.0000000000001", LOOSE = "0.000000000001";
+
+/** The library has 28 digits. Where a right number is so large that they are not enough, it may say no. */
+const LARGE = "1000000000000000";
+const table = (name, inputs, right, numbers) => {
+  if (!numbers.some((x) => x.abs().gt(LARGE))) return t.table(name, inputs, right);
+  const reply = ask(name, inputs);
+  t.holds(name, inputs, reply.ok || /28 digits/.test(reply.error), `it says ${reply.error}`);
+  return reply.ok ? t.table(name, inputs, right) : null;
+};
 
 // Least squares ------------------------------------------------------------------------------------------------------------
 /** The best equation through these points. `rows` has the causes of each point, with the 1 for the constant. */
@@ -148,7 +157,7 @@ for (let i = 0; i < 180; i++) {
     const at = curve === "exponential" ? t.decimal(-25, 25, 1) : above(() => t.decimal("0.1", wide * 2, 1)); inputs.at = at;
     steps[`y at ${Q(at)}`] = curve === "logarithmic" ? a.add(b.mul(ln(at))) : curve === "exponential" ? R.exp(f.b[0].add(b.mul(at))) : R.exp(f.b[0].add(b.mul(ln(at))));
   }
-  t.table("curve_fit", inputs, { value: b, steps, within: FINE });
+  table("curve_fit", inputs, { value: b, steps, within: FINE }, Object.values(steps));
 }
 
 // Trends -----------------------------------------------------------------------------------------------------------------------------
@@ -168,8 +177,8 @@ for (let i = 0; i < 150; i++) {
   if (same && slope !== undefined) t.holds("trend", inputs, Q(same.value).sub(slope).abs().lt(FINE), `the slope is ${slope}, and regression on 1, 2, 3 gives ${same.value}`);
 
   const grow = past(2, 24, true), m = grow.length, g = fit(withOne(grow.map((_, j) => Q(j + 1))), grow.map((v) => R.ln(Q(v)))), curve = (p) => R.exp(R.trim(g.line([Q(1), Q(p)])));
-  t.table("growth_trend", maybe({ values: asList(grow) }, "ahead", ahead, 1), { value: curve(m + ahead), steps: { growth: R.exp(R.trim(g.b[1])).sub(1).mul(100), start: R.exp(R.trim(g.b[0])) }, within: LOOSE,
-    tables: { Forecast: { columns: ["period", "forecast"], rows: Array.from({ length: ahead }, (_, j) => [Q(m + 1 + j), curve(m + 1 + j)]) } } });
+  table("growth_trend", maybe({ values: asList(grow) }, "ahead", ahead, 1), { value: curve(m + ahead), steps: { growth: R.exp(R.trim(g.b[1])).sub(1).mul(100), start: R.exp(R.trim(g.b[0])) }, within: LOOSE,
+    tables: { Forecast: { columns: ["period", "forecast"], rows: Array.from({ length: ahead }, (_, j) => [Q(m + 1 + j), curve(m + 1 + j)]) } } }, [curve(m + ahead)]);
 }
 
 // Averages that move --------------------------------------------------------------------------------------------------------------------
@@ -222,7 +231,8 @@ for (let i = 0; i < 220; i++) {
       const bare = !seasons ? y[p] : times ? y[p].div(season) : y[p].sub(season);
       L = trim(alpha.mul(bare).add(one.sub(alpha).mul(base)));
       if (T) T = trim(beta.mul(L.sub(old)).add(one.sub(beta).mul(T)));
-      if (seasons) { if (times && L.sign === 0) { strange = true; break; } S.push(trim(gamma.mul(times ? y[p].div(L) : y[p].sub(L)).add(one.sub(gamma).mul(season)))); }
+      if (seasons) { if (times && L.sign <= 0) { strange = true; break; } // seasons are not multiplied with a level below 0
+        S.push(trim(gamma.mul(times ? y[p].div(L) : y[p].sub(L)).add(one.sub(gamma).mul(season)))); }
     }
     rows.push([Q(p + 1), y[p], forecast, forecast && y[p].sub(forecast), L, T ?? null, seasons ? S[p] : null]);
   }
@@ -241,7 +251,8 @@ function seasonal(q, s, rule) {
     if (around) own[p % s].push(v.mul(100).div(around));
   }
   const averages = own.map((l) => trim(mean(l))), all = mean(averages);
-  return all.sign === 0 ? null : averages.map((a) => [a, trim(a.mul(100).div(all))]);
+  return all.sign <= 0 ? null : // nothing can lie 10% above an average of 0 or below
+    averages.map((a) => [a, trim(a.mul(100).div(all))]);
 }
 for (let i = 0; i < 150; i++) {
   const s = t.pick(2, t.chance(25) ? 12 : 6), rule = t.one(["ratio", "simple"]), ahead = t.one([1, 1, 2, 3, 9, 25]), list = past(2 * s, 4 * s, rule === "ratio" || t.chance(70)), q = QS(list), n = q.length;
@@ -266,7 +277,7 @@ for (let i = 0; i < 170; i++) {
   for (let m = 0; m < ahead; m++) all.push(trim(b[0].add(sum(b.slice(1).map((c, j) => c.mul(all[all.length - 1 - j]))))));
   const size = b.reduce((a, c) => a.max(c.abs()), Q(1));
   // With as many equations as unknowns a small difference of the past can become a large number. Then fewer digits are right.
-  t.table("autoregression", inputs, { value: all.at(-1), within: size.gt(1000) ? "0.00000001" : "0.0000000001", tables: { Equation: { columns: ["term", "coefficient"], rows: b.map((c, j) => [j ? `lag ${j}` : "constant", c]) },
+  t.table("autoregression", inputs, { value: all.at(-1), within: size.gt(1000) ? "0.00000001" : "0.0000000001", tables: { Equation: { columns: ["part", "coefficient"], rows: b.map((c, j) => [j ? `lag ${j}` : "constant", c]) },
     Forecast: { columns: ["period", "forecast"], rows: all.slice(n).map((v, j) => [Q(n + 1 + j), v]) } } });
 }
 
@@ -304,7 +315,7 @@ for (let i = 0; i < 100; i++) {
 for (const name of ["regression", "prediction_range", "curve_fit"]) {
   const more = { prediction_range: { at: "3" }, curve_fit: { curve: "power" } }[name] ?? {};
   t.refuses(name, { x: "1 2 3", y: "1 2", ...more });
-  t.refuses(name, { x: "5 5 5", y: "1 2 3", ...more }, /same|differ/);
+  t.refuses(name, { x: "5 5 5", y: "1 2 3", ...more }, /x never changes/);
   t.refuses(name, { x: "1", y: "2", ...more });
   t.refuses(name, { x: "", y: "", ...more });
 }
@@ -355,7 +366,7 @@ for (const name of ["seasonal_index", "seasonal_forecast"]) {
   t.refuses(name, { values: "1 2 3 4", season: 367 }, /366/);
   t.refuses(name, { values: "1 2 0 4", season: 2, rule: "ratio" }, /above 0/);
 }
-for (const lags of ["0", "11"]) t.refuses("autoregression", { values: "1 2 4 3 5 8 7 9", lags }, /lags/);
+for (const lags of ["0", "11"]) t.refuses("autoregression", { values: "1 2 4 3 5 8 7 9", lags }, /from 1 to 10/);
 t.refuses("autoregression", { values: "1 2" });
 t.refuses("autoregression", { values: "1 2 4 7", lags: 2 }, /5/);
 t.refuses("autoregression", { values: "3 3 3 3" });
