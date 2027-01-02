@@ -15,8 +15,8 @@ test "the real rate, as in the guidance to IFRS 9" {
     assert posted_at(s, "Periods", "5", "at the end")?.is_zero()
     assert effective_interest(int(100), amounts_of([50, 50]), .Month, paise())?.worked.value.is_zero()
     assert effective_interest(int(100), amounts_of([0, 90]), .Year, paise())?.worked.value.is_negative()
-    let many: Statement = effective_interest(int(1000), Vec.filled(1200, int(100)), .Month, paise())?
-    assert near_of(posted_line(many.worked, "real rate for a month")?, d("0.1")?)
+    let many: Statement = effective_interest(int(100_000), Vec.filled(360, int(1000)), .Month, paise())?
+    assert posted_at(many, "Periods", "360", "at the end")?.is_zero() && near_of(many.worked.value, d("12.27")?)
     assert (try effective_interest(int(100), amounts_of([50, 0]), .Month, paise())) is .Err(_)
 }
 
