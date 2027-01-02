@@ -50,3 +50,21 @@ test "the real rate of paying later" {
     assert why_not(try pay_later(int(1000), int(500), 2, int(0), int(1000), .Month, .End)).contains("nothing is lent")
     assert why_not(try pay_later(int(1000), int(1000), 1, int(0), int(0), .Month, .Beginning)).contains("no rate")
 }
+
+test "a tiny rate of a period keeps its digits" {
+    // 11 payments of 3112.37 are 0.07 more than 34236.
+    let w: Worked = pay_later(int(34236), number("3112.37")?, 11, int(0), int(0), .Week, .End)?
+    assert same(w.value, number("0.001772028256438")?)
+    assert why_not(try pay_later(int(1), int(1000000), 3, int(0), int(0), .Week, .End)).contains("nobody can print")
+}
+
+test "amounts that round to nothing, and parts that round to too much" {
+    let bill: CardBill = CardBill { balance: number("10.4")?, interest: number("5.2")?, fees: number("5.2")?, overdue: int(0) }
+    let w: Worked = card_minimum(bill, int(5), .Rest, int(0), whole_up())?
+    assert is_about(w.value, "11")? && w.steps[0].formula == "(11 - 12) x 5 / 100, and at least 0"
+    assert why_not(try card_payoff(number("0.3")?, int(12), .Fixed(int(5)), whole())).contains("rounds to 0")
+    assert why_not(try card_payoff(int(100), int(12), .Fixed(number("0.3")?), whole())).contains("rounds to 0")
+    assert why_not(try recurring_deposit(number("0.001")?, int(7), 12, .Month, .Simple, .End, paise())).contains("rounds to 0")
+    assert why_not(try sinking_fund(number("0.001")?, int(0), int(7), 12, .Root, .Month, .End, paise())).contains("rounds to 0")
+    assert why_not(try subscription_cost(number("0.001")?, .Month, 2, int(0), .None, .Root, .None, paise())).contains("rounds to 0")
+}

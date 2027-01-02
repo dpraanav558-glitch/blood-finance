@@ -102,7 +102,7 @@ pub fn net_worth(owned: [NamedAmount], owed: [NamedAmount], before: Option<decim
 /// The plan is a percentage of the income for each group. "50/30/20" for needs, wants and savings is the best known one (from
 /// the book All Your Worth by Warren and Tyagi).
 pub fn home_budget(income: decimal.Decimal, plan: [BudgetGroup], spending: [HomeCost], round: Rounded) -> Statement fails { Trouble } {
-    home_above_0(income, "the income")?
+    let comes: decimal.Decimal = home_rounded(income, round, "the income")?
     accounts_count(plan.len(), 50, "groups")?
     accounts_count(spending.len(), 500, "rows of spending")?
     let names: Vec<str> = []
@@ -114,8 +114,6 @@ pub fn home_budget(income: decimal.Decimal, plan: [BudgetGroup], spending: [Home
     }
     accounts_once(names, "group")?
     if all_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the groups of the plan have ${plain(all_percent)} percent together; 100 is the most, because more is not there") }
-    let comes: decimal.Decimal = stock_round(income, round)?
-    if comes.is_zero() { fail Trouble.Input("the income rounds to 0; round to more places") }
     let sums: Vec<decimal.Decimal> = Vec.filled(plan.len(), decimal.Decimal.ZERO)
     let list: Table = new_table("Spending", ["name", "group", "amount", "part in percent"])
     let spent: decimal.Decimal = decimal.Decimal.ZERO
@@ -328,6 +326,7 @@ pub fn subscription_cost(price: decimal.Decimal, every: Every, years: u32, rise_
     for y in 1..=years {
         if y > 1 { now = mul(now, rises)? }
         let each: decimal.Decimal = stock_round(now, round)?
+        if y == 1 && each.is_zero() { fail Trouble.Input("the price of ${plain(price)} rounds to 0 and must be above 0; round to more places") }
         let in_year: decimal.Decimal = mul(each, times)?
         if buy is .Some(b) {
             if cheaper == 0 && add(paid, in_year)?.gt(b) {

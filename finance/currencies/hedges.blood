@@ -195,7 +195,7 @@ pub fn hedge_ratio(own: [decimal.Decimal], futures: [decimal.Decimal], amount: O
         let _ = stock_put(mut w, "contracts", "${in_brackets(p)} / $q x ${plain(a)} / ${plain(c)}", div(mul(ratio, a)?, c)?, round)?
         remark(mut w, if products.is_negative() { "below 0: take the same side in the futures as in your own thing" } else { "sell them when you own the thing, and buy them when you need it later" })
     } else if contract_amount is .Some(_) { fail Trouble.Input("contract_amount needs amount, which is what you want to protect") }
-    let _ = fx_put(mut w, "hedge ratio", "${in_brackets(p)} / $q", ratio)
+    fx_last(mut w, "hedge ratio", "${in_brackets(p)} / $q", ratio)
     remark(mut w, "units of the futures for 1 unit of your own")
     w
 }

@@ -51,12 +51,15 @@ pub fn card_minimum(bill: CardBill, percent: decimal.Decimal, of: CardPart, leas
     let on_top: decimal.Decimal = sum_of(full)?
     let base: decimal.Decimal = balance
     let text: str = plain(balance)
+    // The rounded parts can be more than the rounded balance.
+    let under: bool = false
     if of == CardPart.Rest && !on_top.is_zero() {
         base = sub(balance, on_top)?.max(decimal.Decimal.ZERO)
         text = "(${plain(balance)} - ${plain(on_top)})"
+        under = on_top.gt(balance)
     }
     let w: Worked = start("Lowest payment for a balance of ${plain(balance)}")
-    let part: decimal.Decimal = stock_put(mut w, "percent part", "$text x ${plain(percent)} / 100", costing_hundred(base, percent)?, round)?
+    let part: decimal.Decimal = stock_put(mut w, "percent part", "$text x ${plain(percent)} / 100${if under { ", and at least 0" } else { "" }}", costing_hundred(base, percent)?, round)?
     let pays: decimal.Decimal = add(part, on_top)?
     put(mut w, "asked for", "${plain(part)} + ${plain(full[0])} + ${plain(full[1])} + ${plain(full[2])}", pays, money(pays, round))
     remark(mut w, "the percentage, then interest, fees and what is overdue")
@@ -79,13 +82,12 @@ priv fn debt_interest(owed: decimal.Decimal, percent: decimal.Decimal, round: Ro
 
 /// How long does it take to pay off my credit card, and what does it cost?
 pub fn card_payoff(balance: decimal.Decimal, percent: decimal.Decimal, pays: CardPays, round: Rounded) -> Statement fails { Trouble } {
-    home_above_0(balance, "the balance")?
+    let first: decimal.Decimal = home_rounded(balance, round, "the balance")?
     home_percent(percent, "the interest")?
     let fixed: decimal.Decimal = decimal.Decimal.ZERO
     match pays {
         .Fixed { payment } => {
-            home_above_0(payment, "the payment")?
-            fixed = stock_round(payment, round)?
+            fixed = home_rounded(payment, round, "the payment")?
         }
         .Least { part, least, .. } => {
             home_part(part, "the percentage of the lowest payment")?
@@ -93,7 +95,6 @@ pub fn card_payoff(balance: decimal.Decimal, percent: decimal.Decimal, pays: Car
             fixed = stock_round(least, round)?
         }
     }
-    let first: decimal.Decimal = stock_round(balance, round)?
     let owed: decimal.Decimal = first
     let all_interest: decimal.Decimal = decimal.Decimal.ZERO
     let paid: decimal.Decimal = decimal.Decimal.ZERO
@@ -218,13 +219,13 @@ pub fn debt_order(debts: [OwnDebt], extra: decimal.Decimal, by: DebtOrder, round
     let budget: decimal.Decimal = stock_round(extra, round)?
     let terms: Vec<decimal.Decimal> = []
     for x in debts {
-        home_above_0(x.balance, "the balance of ${x.name}")?
+        let balance: decimal.Decimal = home_rounded(x.balance, round, "the balance of ${x.name}")?
         if x.balance.gt(stat_largest()) { fail Trouble.Input("the balance of ${x.name} is too large; 1000000000000 is the most") }
         home_percent(x.percent, "the interest of ${x.name}")?
         accounts_not_below_0(x.payment, "the payment of ${x.name}")?
         names.push(x.name.clone())
         let payment: decimal.Decimal = stock_round(x.payment, round)?
-        own.push(OwnDebt { name: x.name.clone(), balance: stock_round(x.balance, round)?, percent: x.percent, payment })
+        own.push(OwnDebt { name: x.name.clone(), balance, percent: x.percent, payment })
         budget = add(budget, payment)?
         terms.push(payment)
     }
@@ -267,6 +268,30 @@ priv fn debt_way(name: str, run: Option<(u32, decimal.Decimal)>, owed: decimal.D
     [words_cell(name), home_number(r.0), stock_cell(r.1, round), stock_cell(add(owed, r.1)?, round)]
 }
 
+/// A rate of a period with all digits, from one that is right to about 15. Newton's step for what 1 that comes a period later
+/// is worth; each one doubles the right digits.
+priv fn later_rate(lent: decimal.Decimal, payment: decimal.Decimal, count: u32, when: When, near: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let v: decimal.Decimal = div(one, as_growth(near)?)?
+    for _ in 0..2 {
+        // All payments at once: their worth, and how fast it changes with `v`.
+        let worth: decimal.Decimal = decimal.Decimal.ZERO
+        let slope: decimal.Decimal = decimal.Decimal.ZERO
+        for _ in 0..count {
+            slope = add(mul(slope, v)?, worth)?
+            worth = add(mul(worth, v)?, one)?
+        }
+        if when is .End {
+            slope = add(mul(slope, v)?, worth)?
+            worth = mul(worth, v)?
+        }
+        if !slope.is_positive() { break }
+        v = sub(v, div(sub(worth, div(lent, payment)?)?, slope)?)?
+    }
+    let rate: decimal.Decimal = mul(sub(div(one, v)?, one)?, decimal.Decimal.ONE_HUNDRED)?
+    if cut(rate, 22).is_zero() { decimal.Decimal.ZERO } else { rate }
+}
+
 /// What does buy now, pay later really cost in a year?
 ///
 /// "Without interest" often hides a fee, or a discount that the one who pays at once gets. The real rate shows it, as for
@@ -289,13 +314,20 @@ pub fn pay_later(price: decimal.Decimal, payment: decimal.Decimal, count: u32, f
     let more: decimal.Decimal = sub(add(add(down, fee)?, all)?, price)?.normalize()
     put(mut w, "extra cost", "${plain(down)} + ${plain(fee)} + ${plain(all)} - ${plain(price)}", more, plain(more))
     let found: Found = rate_of_payments(lent, payment, decimal.Decimal.ZERO, count, .Loan, every, when)?
-    let .Some(rate) = found.value else { fail Trouble.Input("there is no single rate for these payments; look at the amounts again") }
+    let .Some(near) = found.value else { fail Trouble.Input("there is no single rate for these payments; look at the amounts again") }
+    let rate: decimal.Decimal = later_rate(lent, payment, count, when, near)?
     let m: u32 = every.a_year()
-    let shown: str = typed(rate)
-    put(mut w, "rate per period", "the rate at which all instalments are worth ${plain(lent)} on the first day", rate, "${plain(rate)}%")
+    let text: str = sharp(rate, 20)
+    let shown: str = in_brackets(text)
+    put(mut w, "rate per period", "the rate at which all instalments are worth ${plain(lent)} on the first day", home_value(rate, text), "$text%")
     put_percent(mut w, "rate a year", "$shown x $m", mul(rate, int(m.to_i64()))?)
     remark(mut w, "without interest on interest")
-    let growth: decimal.Decimal = raised(as_growth(rate)?, m)?
+    let too_high: str = "the instalments pay back so much that the rate of a period is ${show(rate, 2)}%; with interest on interest for a year nobody can print that"
+    let growth: decimal.Decimal = raised(as_growth(rate)?, m) catch {
+        Trouble.TooLarge => fail Trouble.Input(too_high),
+        other => fail other,
+    }
+    if growth.gt(stat_largest()) { fail Trouble.Input(too_high) }
     put_percent(mut w, "real rate a year", "((1 + $shown / 100)^$m - 1) x 100", mul(sub(growth, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?)
     if more.is_zero() { remark(mut w, "nothing is paid on top of the price") } else if more.is_negative() { remark(mut w, "less is paid than the price, so paying later is cheaper") }
     w

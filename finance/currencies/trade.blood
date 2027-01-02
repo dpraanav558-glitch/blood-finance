@@ -134,7 +134,7 @@ priv fn trade_duty(mut w: Worked, cif: decimal.Decimal, duty: Option<decimal.Dec
 /// FOB, CFR and CIF are the terms of the International Chamber of Commerce (Incoterms): on board; with freight; with freight
 /// and insurance. The insured value is usually 110% of CIF.
 pub fn export_price(cost: decimal.Decimal, rate: decimal.Decimal, goal: ExportGoal, on_price: bool, costs: ExportCosts, round: Rounded) -> Worked fails { Trouble } {
-    home_above_0(cost, "the cost")?
+    let goods: decimal.Decimal = home_rounded(cost, round, "the cost")?
     fx_rate_check(rate, "the rate")?
     for c in [(costs.to_port, "the way to the port"), (costs.refund, "the refund"), (costs.freight, "the freight")] { accounts_not_below_0(c.0, c.1)? }
     costing_percent(costs.commission_percent, 100, "the commission")?
@@ -142,8 +142,6 @@ pub fn export_price(cost: decimal.Decimal, rate: decimal.Decimal, goal: ExportGo
     costing_percent(costs.insurance_percent, 50, "the insurance")?
     costing_percent(costs.insured_percent, 150, "the insured value")?
     let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
-    let goods: decimal.Decimal = stock_round(cost, round)?
-    if goods.is_zero() { fail Trouble.Input("the cost rounds to 0; round to more places") }
     let port: decimal.Decimal = stock_round(costs.to_port, round)?
     let refund: decimal.Decimal = stock_round(costs.refund, round)?
     let freight: decimal.Decimal = stock_round(costs.freight, round)?
@@ -182,6 +180,7 @@ pub fn export_price(cost: decimal.Decimal, rate: decimal.Decimal, goal: ExportGo
             home_above_0(wanted, "the wanted price")?
             let w: Worked = start("Profit at a price of ${plain(wanted)} in the currency of the buyer, for goods that cost ${plain(goods)}")
             let cif: decimal.Decimal = stock_put(mut w, "CIF", "${plain(wanted)} x ${plain(rate)}", mul(wanted, rate)?, round)?
+            if cif.is_zero() { fail Trouble.Input("the wanted price of ${plain(wanted)} rounds to 0 in your own currency and must be above 0; round to more places") }
             let insurance: decimal.Decimal = stock_put(mut w, "insurance", "${plain(cif)} x $q", div(mul(cif, insured)?, myriad)?, round)?
             let cfr: decimal.Decimal = sub(cif, insurance)?
             trade_sum(mut w, "CFR", "${plain(cif)} - ${plain(insurance)}", cfr, round)?
