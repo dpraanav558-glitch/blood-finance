@@ -140,10 +140,11 @@ export function beta(a, b, y, z, way) {
   if (y.sign <= 0) return [0n, ONE]; if (z.sign <= 0) return [ONE, 0n];
   const A = fix(a), BB = fix(b), Y = fix(y), Z = fix(z), lny = lnQ(y), lnz = lnQ(z);
   const flip = ([p, q]) => [q, p];
+  const few = (q) => q.cmp(2000) <= 0; // more terms than this take longer than the area
   if (way !== "area") {
-    if (whole(b) && !(whole(a) && a.cmp(b) < 0)) { const p = betaSum(A, b.top, 0n, lny, Z, lnz); return [p, ONE - p]; }
-    if (whole(a)) { const p = betaSum(BB, a.top, 0n, lnz, Y, lny); return [ONE - p, p]; }
-    if (halfOf(a) && halfOf(b)) {
+    if (whole(b) && few(b) && !(whole(a) && a.cmp(b) < 0)) { const p = betaSum(A, b.top, 0n, lny, Z, lnz); return [p, ONE - p]; }
+    if (whole(a) && few(a)) { const p = betaSum(BB, a.top, 0n, lnz, Y, lny); return [ONE - p, p]; }
+    if (halfOf(a) && halfOf(b) && few(a) && few(b)) {
       // From I(1/2, 1/2) = 2/pi atan((y/z)^(1/2)), first a and then b in steps of 1. Each step is one term.
       let p = div(2n * atan(root(fix(y.div(z)))), PI), t = exp((lny + lnz) / 2n - lnGamma(HALF + ONE) - lnGamma(HALF));
       for (let i = HALF; i < A && t; i += ONE) { p -= t; t = (mul(t, Y) * (i + HALF)) / (i + ONE); }
@@ -184,19 +185,19 @@ export const trim = (x) => R.trim(x);
 export function inverse(both, height, p, guess, from) {
   p = Q(p); const P = fix(p), low = p.cmp(Q(1n, 2n)) <= 0, U = fix(Q(1).sub(p));
   const miss = (x) => { const [b, a] = both(x); return low ? b - P : U - a; };
-  // Next to nothing: everything below 10^-27 is 0 here.
-  if (from !== undefined && miss(Q(from).add(E(27))) >= 0n) return Q(from);
   let x = Q(guess ?? 1);
   const newton = (rounds) => {
     for (let i = 0; i < rounds; i++) {
       if (from !== undefined && x.cmp(from) <= 0) return null;
       const h = height(x); if (h <= 0n) return null;
       const by = Q(miss(x), h); x = trim(x.sub(by));
-      if (by.abs().cmp(x.abs().mul(E(20)).add(E(40))) <= 0) return x;
+      if (by.abs().cmp(x.abs().mul(E(13)).add(E(40))) <= 0) return x; // the next step would be about the square of this one
     }
     return null;
   };
   const quick = newton(4); if (quick) return quick;
+  // Next to nothing: everything below 10^-27 is 0 here.
+  if (from !== undefined && miss(Q(from).add(E(27))) >= 0n) return Q(from);
   // The guess was no good: a place on each side, halving, and Newton again.
   let a, b;
   if (from !== undefined) { a = Q(from).add(E(27)); b = Q(from).add(E(27)).mul(16); while (miss(b) < 0n) { a = b; b = b.sub(from).mul(16).add(from); } } else { a = Q(-1); b = Q(1); while (miss(a) > 0n) a = a.mul(16); while (miss(b) < 0n) b = b.mul(16); }
@@ -216,3 +217,16 @@ export function counted(mode, lowest, highest, ratio, from, to) {
   for (let k = mode, t = ONE; k > lowest && t > 0n; k -= 1n) { const [u, d] = ratio(k - 1n); t = (t * d) / u; all += t; if (inside(k - 1n)) part += t; }
   return Q(part, all);
 }
+
+// How near a reply must be ----------------------------------------------------------------------------------------------
+/**
+ * The descriptions promise 15 decimals, or 15 digits that count when a number is small. So a result may be off by half of
+ * the last one of these, and by 10^-26, because a number has 28 decimals here and a percent is 100 times a part of 1.
+ * `noise` is larger for the height of a curve on a small scale, which is divided by the scale, and for an inverse on a large one,
+ * which is multiplied by it. The inverse of a far chance can be a very large number, and has its 15 digits then, but not 15
+ * decimals.
+ */
+export const promised = (reply, right, noise = 1, large = 21) => {
+  const size = right.abs(), half = Q("0.50001").mul(E(15)), off = Q(String(reply.value).replace(/(\d),(?=\d)/g, "$1").replace(/%$/, "")).sub(right).abs();
+  return off.cmp(half.min(half.mul(10).mul(size)).add(E(26).mul(noise)).add(size.mul(E(large)))) <= 0 ? "" : `${reply.value} has not 15 digits of ${right.text(30)}: it is off by ${off.text(34)}`;
+};

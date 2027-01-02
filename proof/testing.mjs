@@ -24,23 +24,29 @@ const t = proof("testing");
 const E = (n) => Q(1n, 10n ** BigInt(n)), ONE = Q(1), HALF = Q("0.5"), HUNDRED = Q(100);
 const frac = (x) => C.out(x);
 const clean = (x) => String(x).replace(/(\d),(?=\d)/g, "$1").replace(/%$/, "");
+/** The whole text on one line. */
+const said = (reply) => `${reply.text} ${reply.steps ?? ""}`.replace(/\s+/g, " ");
 const num = (reply) => Q(clean(reply.value));
 const close = (a, b, within = E(14)) => { const off = a.sub(b).abs(); return off.cmp(within) <= 0 || off.cmp(b.abs().mul(within)) <= 0; };
 
 // The distributions as [below, above] in fractions, and their inverses (kept, because the same levels come often).
-const T = (n) => ({ both: (x) => C.student(n, x), height: (x) => C.studentHeight(n, x), guess: 2, name: `t${Q(n)}` });
-const Z = { both: C.gauss, height: C.gaussHeight, guess: 2, name: "z" };
-const X2 = (n) => ({ both: (x) => C.chi(n, x), height: (x) => C.chiHeight(n, x), guess: n, from: 0, name: `c${n}` });
-const F = (m, n) => ({ both: (x) => C.fisher(m, n, x), height: (x) => C.fisherHeight(m, n, x), guess: 1, from: 0, name: `f${m}/${n}` });
+const T = (n) => ({ both: (x) => C.student(n, x), height: (x) => C.studentHeight(n, x), guess: (z) => { const v = Q(n).toNumber(); return z + (z ** 3 + z) / (4 * v) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * v * v); }, name: `t${Q(n)}` });
+const Z = { both: C.gauss, height: C.gaussHeight, guess: () => 1, name: "z" };
+const X2 = (n) => ({ both: (x) => C.chi(n, x), height: (x) => C.chiHeight(n, x), guess: (z) => n * (1 - 2 / (9 * n) + z * Math.sqrt(2 / (9 * n))) ** 3, from: 0, name: `c${n}` });
+const F = (m, n) => ({ both: (x) => C.fisher(m, n, x), height: (x) => C.fisherHeight(m, n, x), guess: (z) => { const a = 2 / (9 * m), b = 2 / (9 * n), q = 1 - b, r = (1 - a) * q; return ((r + z * Math.sqrt(Math.abs((1 - a) ** 2 * b + q * q * a - z * z * a * b))) / (q * q - z * z * b)) ** 3; }, from: 0, name: `f${m}/${n}` });
 const at = (d, x) => d.both(x).map(frac);
 const found = new Map();
-const inverse = (d, p) => { const key = `${d.name} ${Q(p)}`; if (!found.has(key)) found.set(key, C.inverse(d.both, d.height, p, d.guess, d.from)); return found.get(key); };
+const inverse = (d, p) => { const key = `${d.name} ${Q(p)}`; if (!found.has(key)) found.set(key, C.inverse(d.both, d.height, p, guess(d, p), d.from)); return found.get(key); };
+/** A first guess, from the normal distribution. What comes out does not depend on it. */
+const guess = (d, p) => { const v = d.guess(d === Z ? 0 : inverse(Z, p).toNumber()); return Number.isFinite(v) && Math.abs(v) < 1e6 && (d.from === undefined || v > 1e-6) ? Q(v.toFixed(12)) : 1; };
 /** The p-value in percent of a statistic x, for a side. */
 const pValue = (d, x, side = "two-sided") => { const [below, above] = at(d, x); return (side === "less" ? below : side === "greater" ? above : below.min(above).mul(2).min(1)).mul(100); };
 
 // Samples -------------------------------------------------------------------------------------------------------------
+/** Numbers with up to 6 decimals as whole numbers, a million times as large. */
+const UNIT = 1000000n, scaled = (list) => list.map((x) => { const v = Q(x).mul(UNIT); if (v.bottom !== 1n) throw new Error("more than 6 decimals"); return v.top; });
 /** The sum of squares around the average, from all pairs: sum of (a - b)^2 / n. */
-const squares = (list) => { let all = Q(0); for (let i = 0; i < list.length; i++) for (let k = 0; k < i; k++) all = all.add(list[i].sub(list[k]).pow(2)); return all.div(list.length); };
+const squares = (list) => { const v = scaled(list); let all = 0n; for (let i = 0; i < v.length; i++) for (let k = 0; k < i; k++) { const d = v[i] - v[k]; all += d * d; } return Q(all, UNIT * UNIT).div(list.length); };
 const variance = (list) => squares(list).div(list.length - 1);
 const numbers = (n, middle, spread, places) => Array.from({ length: n }, () => Q(middle).add(Q(t.decimal(-1, 1, 6)).mul(spread)).round(places).text(places));
 const counts = () => t.one([() => t.pick(2, 12), () => t.pick(2, 12), () => t.pick(2, 40)])();
@@ -57,10 +63,12 @@ function sample(name, middle, spread, withMean = true) {
   const m = t.decimal(Q(middle).sub(spread), Q(middle).add(spread), 2), s = Q(t.decimal("0.05", "1.2", 2)).mul(spread).text(4), n = t.one([t.pick(2, 30), t.pick(20, 400), t.pick(1000, 100000)]);
   return { given: { ...(withMean ? { [`mean${suffix}`]: m } : {}), [`deviation${suffix}`]: s, [`count${suffix}`]: n }, n, mean: Q(m), variance: Q(s).pow(2) };
 }
-/** Is the sentence about more than chance right? It must be there, and fit to the p-value and the level. */
+/** Has the p-value all its digits, and is the sentence about more than chance right? It must be there, and fit to the p-value and the level. */
 const told = (p, lev) => (reply) => {
-  const text = `${reply.text}\n${reply.steps ?? ""}`, yes = /more than chance/i.test(text) && !/(not|no) (more|be more)|could be chance|may be chance|can be chance|not more than chance/i.test(text), want = p.cmp(Q(lev ?? 5)) <= 0;
-  return yes === want ? "" : `p is ${p.text(6)} and the level ${lev ?? 5}, and it says: ${text.slice(0, 400)}`;
+  const digits = C.promised(reply, p, 4); if (digits) return digits;
+const text = said(reply), yes = /More than chance: the p-value/.test(text), no = /could well be chance: the p-value/.test(text), want = p.cmp(Q(lev ?? 5)) <= 0;
+  if (yes === no) return "it does not say whether this is more than chance";
+  return yes === want ? "" : `p is ${p.text(6)} and the level ${lev ?? 5}, and it says that it is ${yes ? "" : "not "}more than chance`;
 };
 /** The critical value for a symmetric distribution: what has the level beyond it, on the side that is asked. */
 function critical(d, lev, sd) {
@@ -122,7 +130,7 @@ for (let i = 0; i < 180; i++) {
     given = { a: a.join(" "), b: b.join(" ") };
   } else { const c = t.decimal("-0.99", "0.99", 3); n = t.one([t.pick(3, 40), t.pick(3, 2000)]); r = Q(c); r2 = r.mul(r); given = { correlation: c, count: n }; }
   const x = R.trim(r.mul(R.sqrt(Q(n - 2).div(ONE.sub(r2))))), d = T(n - 2), p = pValue(d, x, sd);
-  t.check("test_correlation", { ...given, side: sd, level: lev }, { value: p, steps: { correlation: r, t: x, "degrees of freedom": Q(n - 2), "critical value": critical(d, lev, sd) }, test: told(p, lev) });
+  t.check("test_correlation", { ...given, side: sd, level: lev }, { value: p, steps: { ...(given.a ? { correlation: r } : {}), t: x, "degrees of freedom": Q(n - 2), "critical value": critical(d, lev, sd) }, test: told(p, lev) });
 }
 
 // A table of counts -------------------------------------------------------------------------------------------------------------------
@@ -137,7 +145,7 @@ for (let i = 0; i < 220; i++) {
   const r = t.chance(50) ? 2 : t.pick(2, 6), c = r === 2 && t.chance(60) ? 2 : t.pick(2, 6), high = t.one([10, 50, 1000]), table = Array.from({ length: r }, () => Array.from({ length: c }, () => t.pick(0, high)));
   if (table.some((x) => x.every((v) => !v)) || table[0].some((_, k) => table.every((x) => !x[k]))) continue;
   const yates = r === 2 && c === 2 ? t.one([undefined, "no", "yes", "yes"]) : t.one([undefined, "no"]), lev = level(), { right, few, p } = independence(table, yates, lev);
-  t.check("test_independence", { table: table.map((x) => x.join(" ")).join(t.one([";", "; "])), yates, level: lev }, { ...right, test: (reply) => told(p, lev)(reply) || (/fewer than 5|less than 5|below 5/i.test(`${reply.text}\n${reply.steps}`) === few ? "" : `fewer than 5 expected: ${few}, and the note does not fit`) });
+  t.check("test_independence", { table: table.map((x) => x.join(" ")).join(t.one([";", "; "])), yates, level: lev }, { ...right, test: (reply) => told(p, lev)(reply) || (/fewer than 5 are expected/.test(said(reply)) === few ? "" : `fewer than 5 expected: ${few}, and the note does not fit`) });
 }
 { // 50 rows and columns, the largest table.
   const table = Array.from({ length: 50 }, () => Array.from({ length: 50 }, () => t.pick(1, 30)));
@@ -147,9 +155,9 @@ for (let i = 0; i < 220; i++) {
 // Ranks ---------------------------------------------------------------------------------------------------------------------------------
 /** The rank of each value among all, equal ones with the average, and the sum of t^3 - t over equal values. */
 function ranks(list) {
-  const r = list.map((x) => { let less = 0, same = 0; for (const y of list) { const c = y.cmp(x); if (c < 0) less += 1; else if (c === 0) same += 1; } return Q(2 * less + same + 1).div(2); });
-  let ties = Q(0); for (const x of list) { const same = list.filter((y) => y.eq(x)).length; ties = ties.add(same * same - 1); }
-  return { r, ties };
+  const v = scaled(list); let ties = 0;
+  const r = v.map((x) => { let less = 0, same = 0; for (const y of v) if (y < x) less += 1; else if (y === x) same += 1; ties += same * same - 1; return Q(2 * less + same + 1).div(2); });
+  return { r, ties: Q(ties) };
 }
 /** How often each U comes among all ways to deal the ranks: by listing them, or from Gauss' product. */
 function listedU(m, n) {
@@ -198,7 +206,7 @@ function ranked(of, a, b, { method, continuity, sd, lev }) {
   if (exact && want !== "normal") { const p = exactP(all(), Number(x.text()), sd); return { right: { value: p, steps: lines, test: told(p, lev) }, exact: true }; }
   if (!s2.sign) return null;
   const { z, p, s } = normalP(x, middle, s2, sd, corrected);
-  return { right: { value: p, steps: { ...lines, mean: middle, "standard deviation": s, z }, test: told(p, lev) }, exact: false };
+  return { right: { value: p, steps: { ...lines, middle, "standard deviation": s, z, "critical value": critical(Z, lev, sd) }, test: told(p, lev) }, exact: false };
 }
 for (let i = 0; i < 420; i++) {
   const of = t.one(["apart", "pairs"]), n = t.one([t.pick(1, 8), t.pick(3, 12), t.pick(8, 25), t.pick(20, 40)]), m = of === "pairs" ? n : t.one([t.pick(1, 8), t.pick(3, 12), t.pick(8, 25), t.pick(20, 40)]), places = t.one([0, 1, 4, 4, 4]), shift = t.one([0, 0, 2, -3, 5, -6]);
@@ -227,7 +235,7 @@ for (let i = 0; i < 260; i++) {
   const of = t.one(["size", "power"]), means = t.one(["one", "two"]), deviation = t.decimal("0.5", 50, 1), ratio = t.one([() => t.decimal("0.1", 2, 2), () => t.decimal("0.02", "0.3", 3), () => t.decimal(1, 4, 1)])(), difference = Q(deviation).mul(ratio).mul(t.one([1, -1])).text(4), sd = t.one([undefined, "two-sided", "one-sided"]), lev = level();
   const two = (sd ?? "two-sided") === "two-sided", z = inverse(Z, ONE.sub(Q(lev ?? 5).div(two ? 200 : 100))), per = Q(difference).abs().div(deviation), inputs = { of, means, difference, deviation, side: sd, level: lev };
   const powerAt = (n) => at(Z, R.trim(per.mul(R.sqrt(means === "two" ? Q(n).div(2) : n)).sub(z)))[0].mul(100);
-  if (of === "power") { inputs.count = t.one([t.pick(1, 50), t.pick(2, 1000)]); t.check("test_power", inputs, { value: powerAt(inputs.count) }); continue; }
+  if (of === "power") { inputs.count = t.one([t.pick(1, 50), t.pick(2, 1000)]); t.check("test_power", inputs, { value: powerAt(inputs.count), test: (reply) => C.promised(reply, powerAt(inputs.count)) }); continue; }
   inputs.power = t.one(["80", "90", "95", "99", t.decimal(55, "99.9", 1)]);
   // The smallest count whose power is enough, by doubling and halving.
   let low = 0, high = 1; while (powerAt(high).lt(inputs.power)) { low = high; high *= 2; }

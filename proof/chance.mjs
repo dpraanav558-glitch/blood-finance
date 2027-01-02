@@ -32,17 +32,7 @@ const num = (reply) => Q(clean(reply.value));
 /** Near enough to each other: 10^-14, or 10^-14 of the size. */
 const close = (a, b, within = E(14)) => { const off = a.sub(b).abs(); return off.cmp(within) <= 0 || off.cmp(b.abs().mul(within)) <= 0; };
 
-/**
- * The descriptions promise 15 decimals, or 15 digits that count when a number is small. So a result may be off by half of
- * the last one of these, and by 10^-26, because a number has 28 decimals here and a percent is 100 times a part of 1.
- * `noise` is larger for the height of a curve on a small scale, which is divided by the scale, and for an inverse on a large one,
- * which is multiplied by it. The inverse of a far chance can be
- * a very large number, and has its 15 digits then, but not 15 decimals.
- */
-const promised = (reply, right, noise = ONE, large = 21) => {
-  const size = right.abs(), half = Q("0.50001").mul(E(15)), off = num(reply).sub(right).abs();
-  return off.cmp(half.min(half.mul(10).mul(size)).add(E(26).mul(noise)).add(size.mul(E(large)))) <= 0 ? "" : `${reply.value} has not 15 digits of ${right.text(30)}: it is off by ${off.text(34)}`;
-};
+const promised = C.promised;
 
 // The two ways of curves.mjs agree ------------------------------------------------------------------------------------
 {
