@@ -14,10 +14,153 @@ pub struct CustomerServed {
 }
 
 /// How large is the market, and which part of it do I have?
-pub fn market_share(sales: decimal.Decimal, size: MarketSize, rival: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn market_share(sales: decimal.Decimal, size: MarketSize, rival: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    accounts_not_below_0(sales, "the sales")?
+    let w: Worked = start("Part of the market")
+    let market: decimal.Decimal = match size {
+        .Sales(amount) => amount,
+        .Customers { count, each, price } => {
+            costing_above_0(count, "the number of customers")?
+            costing_above_0(each, "how many pieces one customer buys")?
+            costing_above_0(price, "the price")?
+            stock_put(mut w, "market", "${plain(count)} x ${plain(each)} x ${plain(price)}", mul(mul(count, each)?, price)?, round)?
+        }
+    }
+    accounts_not_below_0(market, "the market")?
+    if market.is_zero() { fail Trouble.Input("the market must be above 0") }
+    if sales.gt(market) { fail Trouble.Input("the sales of ${plain(sales)} are more than the whole market of ${plain(market)}; the market has your own sales in it") }
+    let open: decimal.Decimal = accounts_put(mut w, "still open", [market, minus(sales)])?
+    if rival is .Some(r) {
+        accounts_not_below_0(r, "the sales of the largest rival")?
+        if r.is_zero() { fail Trouble.Input("the sales of the largest rival must be above 0") }
+        if r.gt(open) { fail Trouble.Input("the sales of the rival are more than what is left of the market, which is ${plain(open)}") }
+        let _ = costing_put(mut w, "against the largest rival", "${plain(sales)} / ${plain(r)}", div(sales, r)?)
+        remark(mut w, if sales.gt(r) { "above 1: you are the largest" } else if same(sales, r) { "both are equally large" } else { "below 1: the rival is larger" })
+    }
+    put_percent(mut w, "market share", "${plain(sales)} / ${plain(market)} x 100", div(mul(sales, decimal.Decimal.ONE_HUNDRED)?, market)?)
+    w
+}
+
+/// The Herfindahl-Hirschman index of some sales. Everything is divided once.
+priv fn share_index(sales: [decimal.Decimal], all: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for s in sales {
+        let part: decimal.Decimal = div(mul(s, decimal.Decimal.ONE_HUNDRED)?, all)?
+        sum = add(sum, mul(part, part)?)?
+    }
+    kept(sum)
+}
+
+/// Shares in percent, squared and added, as a person would type them.
+priv fn share_squares(sales: [decimal.Decimal], all: decimal.Decimal) -> str {
+    sum_text(sales.len(), { i => "(${plain(sales[i])} / ${plain(all)} x 100)^2" }, "all ${sales.len()} shares in percent, squared and added")
+}
 
 /// Is a market in the hands of a few?
-pub fn market_concentration(firms: [NamedAmount], others: decimal.Decimal, merging: [str]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The Herfindahl-Hirschman index. Courts and offices use it to judge mergers, each country with limits of its own.
+pub fn market_concentration(firms: [NamedAmount], others: decimal.Decimal, merging: [str]) -> Statement fails { Trouble } {
+    let names: Vec<str> = costing_named(firms, ACCOUNTS_MOST, "firm")?
+    accounts_not_below_0(others, "the sales of the others")?
+    let sales: Vec<decimal.Decimal> = []
+    for f in firms { sales.push(f.amount) }
+    let places: u8 = std.num.max(accounts_places(sales), others.normalize().scale())
+    if !sum_of(sales)?.is_positive() { fail Trouble.Input("at least one firm must have sales above 0") }
+    let w: Worked = start("Concentration of a market with ${count_of(firms.len(), "firm")}")
+    let parts: Vec<decimal.Decimal> = sales.clone()
+    if others.is_positive() { parts.push(others) }
+    let all: decimal.Decimal = accounts_put(mut w, "all sales", parts)?
+    let sorted: Vec<decimal.Decimal> = sales.clone()
+    sorted.sort_by { a, b => b.cmp(a) }
+    sorted.truncate(4)
+    let four: decimal.Decimal = sum_of(sorted)?
+    put_percent(mut w, "four largest in percent", "${if sorted.len() == 1 { plain(four) } else { "(${accounts_terms(sorted)})" }} / ${plain(all)} x 100", div(mul(four, decimal.Decimal.ONE_HUNDRED)?, all)?)
+    let index: decimal.Decimal = share_index(sales, all)?
+    let _ = costing_put(mut w, "as many equal firms", "10000 / ${carried(index)}", div(int(10000), index)?)
+    let _ = costing_put(mut w, "HHI", share_squares(sales, all), index)
+    remark(mut w, "one firm alone gives 10000${if others.is_positive() { "; the others count as very many small firms" } else { "" }}")
+    if merging.len() > 0 {
+        if merging.len() == 1 { fail Trouble.Input("a merger needs two firms at least, with blanks between their names") }
+        accounts_once(merging, "firm")?
+        let one: Vec<decimal.Decimal> = []
+        let after: Vec<decimal.Decimal> = []
+        for m in merging {
+            let .Some(i) = accounts_place(names, m) else { fail Trouble.Input("there is no firm $m in the list") }
+            one.push(sales[i])
+        }
+        for i in 0..sales.len() { if accounts_place(merging, names[i]) is .None { after.push(sales[i]) } }
+        after.push(sum_of(one)?)
+        let later: decimal.Decimal = share_index(after, all)?
+        let _ = costing_put(mut w, "change by the merger", "${carried(later)} - ${carried(index)}", sub(later, index)?)
+        let _ = costing_put(mut w, "HHI after the merger", share_squares(after, all), later)
+    }
+    let t: Table = new_table("Firms", ["firm", "sales", "share in percent", "squared"])
+    for f in firms {
+        let share: decimal.Decimal = div(mul(f.amount, decimal.Decimal.ONE_HUNDRED)?, all)?
+        t.rows.push([words_cell(f.name), accounts_cell(f.amount, places), accounts_percent(f.amount, all)?, .Number { value: kept(mul(share, share)?), places: .Some(2) }])
+    }
+    if others.is_positive() { t.rows.push([words_cell("others"), accounts_cell(others, places), accounts_percent(others, all)?, .Empty]) }
+    t.rows.push([words_cell("total"), accounts_cell(all, places), accounts_percent(all, all)?, .Number { value: index, places: .Some(2) }])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// A customer with what is left of the sales.
+@derive(Copy)
+priv struct ShareLeft {
+    at: u64
+    served: decimal.Decimal
+    profit: decimal.Decimal
+}
 
 /// Which customers earn me money, and which ones cost me money?
-pub fn customer_profit(activities: [NamedAmount], customers: [CustomerServed], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Activity based costing, seen from the side of the customers: what each one needs is charged to each one.
+pub fn customer_profit(activities: [NamedAmount], customers: [CustomerServed], round: Rounded) -> Statement fails { Trouble } {
+    let _ = costing_named(activities, 50, "activity")?
+    accounts_count(customers.len(), ACCOUNTS_MOST, "customers")?
+    let names: Vec<str> = []
+    let amounts: Vec<decimal.Decimal> = []
+    let all: Vec<ShareLeft> = []
+    for i in 0..customers.len() {
+        let c: CustomerServed = customers[i].clone()
+        names.push(c.name.clone())
+        accounts_not_below_0(c.sales, "the sales of ${c.name}")?
+        accounts_not_below_0(c.goods, "the goods of ${c.name}")?
+        if c.uses.len() != activities.len() { fail Trouble.Input("${c.name} has ${count_of(c.uses.len(), "number")} in uses, and there are ${activities.len()} activities; write 0 where nothing was needed") }
+        let served: decimal.Decimal = decimal.Decimal.ZERO
+        for k in 0..activities.len() {
+            stock_check(c.uses[k], "how often ${c.name} needed ${activities[k].name}")?
+            served = add(served, mul(c.uses[k], activities[k].amount)?)?
+        }
+        served = stock_round(served, round)?
+        amounts.push(c.sales)
+        amounts.push(c.goods)
+        amounts.push(served)
+        all.push(ShareLeft { at: i, served, profit: sub(sub(c.sales, c.goods)?, served)?.normalize() })
+    }
+    accounts_once(names, "customer")?
+    let places: u8 = accounts_places(amounts)
+    all.sort_by { a, b => if same(a.profit, b.profit) { a.at.cmp(b.at) } else { b.profit.cmp(a.profit) } }
+    let t: Table = new_table("Customers", ["customer", "sales", "goods", "served", "profit", "in percent of sales", "running"])
+    let earned: Vec<decimal.Decimal> = []
+    let lost: Vec<decimal.Decimal> = []
+    let sums: [decimal.Decimal; 4] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for x in all {
+        let c: CustomerServed = customers[x.at].clone()
+        sums[0] = add(sums[0], c.sales)?
+        sums[1] = add(sums[1], c.goods)?
+        sums[2] = add(sums[2], x.served)?
+        sums[3] = add(sums[3], x.profit)?
+        if x.profit.is_negative() { lost.push(x.profit) } else if x.profit.is_positive() { earned.push(x.profit) }
+        t.rows.push([words_cell(c.name), accounts_cell(c.sales, places), accounts_cell(c.goods, places), accounts_cell(x.served, places), accounts_cell(x.profit, places), accounts_percent(x.profit, c.sales)?, accounts_cell(sums[3], places)])
+    }
+    t.rows.push([words_cell("total"), accounts_cell(sums[0], places), accounts_cell(sums[1], places), accounts_cell(sums[2], places), accounts_cell(sums[3], places), accounts_percent(sums[3], sums[0])?, .Empty])
+    t.total = true
+    let w: Worked = start("Profit of ${count_of(customers.len(), "customer")}")
+    let up: decimal.Decimal = accounts_put(mut w, "earned", earned)?
+    let down: decimal.Decimal = accounts_put(mut w, "lost", lost)?
+    put(mut w, "customers that cost money", "counted", int(lost.len().to_i64()), "${lost.len()}")
+    let _ = accounts_put(mut w, "profit", [up, down])?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

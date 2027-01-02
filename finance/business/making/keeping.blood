@@ -21,14 +21,298 @@ pub struct StandingCost {
     pub idle: decimal.Decimal
 }
 
+/// The constants for samples of 2 to 10 values, in thousandths: A2, D3 and D4. They stand in every table for control
+/// charts (ASTM, ISO 7870-2).
+priv const CHART_A2: [i64; 9] = [1880, 1023, 729, 577, 483, 419, 373, 337, 308]
+priv const CHART_D3: [i64; 9] = [0, 0, 0, 0, 0, 76, 136, 184, 223]
+priv const CHART_D4: [i64; 9] = [3267, 2574, 2282, 2114, 2004, 1924, 1864, 1816, 1777]
+
+priv fn chart_constant(thousandths: i64) -> decimal.Decimal fails { Trouble } { div(int(thousandths), int(1000))? }
+
+/// A point of a chart with its limits.
+@derive(Copy)
+priv struct ChartPoint {
+    value: decimal.Decimal
+    lower: decimal.Decimal
+    upper: decimal.Decimal
+}
+
 /// Is my process steady, or did something change?
-pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The charts of Shewhart. A point outside three standard deviations comes by chance about 3 times in 1000, so it is
+/// worth looking for a reason. Many points in a row on one side of the middle are a sign too, and are not counted here.
+pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Decimal]) -> Statement fails { Trouble } {
+    if values.len() < 2 || values.len() > 10_000 { fail Trouble.Input("there must be from 2 to 10000 values") }
+    let counts: bool = of != ChartOf.Mean && of != ChartOf.Range && of != ChartOf.Single
+    for i in 0..values.len() {
+        stock_check(if counts { values[i] } else { values[i].abs() }, "value ${i + 1}")?
+        if counts && !values[i].is_integer() { fail Trouble.Input("value ${i + 1} is ${plain(values[i])}; things that are counted are whole numbers") }
+    }
+    let no_size: bool = of == ChartOf.Single || of == ChartOf.Faults
+    if no_size && sizes.len() > 0 { fail Trouble.Input("size is not used for this chart") }
+    if !no_size && sizes.len() == 0 { fail Trouble.Input("this chart needs size") }
+    let many: bool = of == ChartOf.Part || of == ChartOf.FaultsEach
+    if sizes.len() > 1 && (!many || sizes.len() != values.len()) { fail Trouble.Input(if many { "size must have one number, or one for each of the ${values.len()} values, and it has ${sizes.len()}" } else { "size must have one number for this chart" }) }
+    for s in sizes {
+        costing_above_0(s, "a size")?
+        if of != ChartOf.FaultsEach && !s.is_integer() { fail Trouble.Input("a size must be a whole number") }
+    }
+    let three: decimal.Decimal = int(3)
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let points: Vec<ChartPoint> = []
+    let w: Worked = start(match of { .Mean => "Chart of averages", .Range => "Chart of ranges", .Single => "Chart of single values", .Part => "Chart of the faulty part (p)", .Number => "Chart of faulty pieces (np)", .Faults => "Chart of faults (c)", .FaultsEach => "Chart of faults for one unit (u)" })
+    let all: decimal.Decimal = sum_of(values)?
+    let middle: decimal.Decimal = zero
+    let lower_text: str = ""
+    let upper_text: str = ""
+    if of == ChartOf.Mean || of == ChartOf.Range {
+        let size: u64 = sizes[0].to_u64_trunc() catch { std.Overflow {} => 0 }
+        if size < 2 || size > 10 { fail Trouble.Input("a sample must have from 2 to 10 values") }
+        if values.len() % size != 0 || values.len() / size < 2 { fail Trouble.Input("${values.len()} values cannot be cut into samples of $size; there must be two samples at least, and no value left over") }
+        let n: u64 = values.len() / size
+        let ranges: Vec<decimal.Decimal> = []
+        let means: Vec<decimal.Decimal> = []
+        for k in 0..n {
+            let high: decimal.Decimal = values[k * size]
+            let low: decimal.Decimal = high
+            let sum: decimal.Decimal = zero
+            for i in k * size..(k + 1) * size {
+                high = high.max(values[i])
+                low = low.min(values[i])
+                sum = add(sum, values[i])?
+            }
+            ranges.push(sub(high, low)?.normalize())
+            means.push(kept(div(sum, sizes[0])?))
+        }
+        let range: decimal.Decimal = costing_put(mut w, "average range", "${plain(sum_of(ranges)?)} / $n", div(sum_of(ranges)?, int(n.to_i64()))?)
+        remark(mut w, "all ranges added / the number of samples")
+        let r: str = carried(range)
+        if of == ChartOf.Mean {
+            middle = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", div(all, int(values.len().to_i64()))?)
+            let a: decimal.Decimal = chart_constant(CHART_A2[size - 2])?
+            let way: decimal.Decimal = mul(a, range)?
+            for m in means { points.push(ChartPoint { value: m, lower: kept(sub(middle, way)?), upper: kept(add(middle, way)?) }) }
+            lower_text = "${typed(kept(middle))} - ${plain(a)} x $r"
+            upper_text = "${typed(kept(middle))} + ${plain(a)} x $r"
+        } else {
+            middle = range
+            put(mut w, "middle", "the average range", middle, r)
+            let d3: decimal.Decimal = chart_constant(CHART_D3[size - 2])?
+            let d4: decimal.Decimal = chart_constant(CHART_D4[size - 2])?
+            for m in ranges { points.push(ChartPoint { value: m, lower: kept(mul(d3, range)?), upper: kept(mul(d4, range)?) }) }
+            lower_text = "${plain(d3)} x $r"
+            upper_text = "${plain(d4)} x $r"
+        }
+    } else if of == ChartOf.Single {
+        let steps: decimal.Decimal = zero
+        for i in 1..values.len() { steps = add(steps, sub(values[i], values[i - 1])?.abs())? }
+        let range: decimal.Decimal = costing_put(mut w, "average difference", "${plain(steps)} / ${values.len() - 1}", div(steps, int((values.len() - 1).to_i64()))?)
+        remark(mut w, "between each value and the one before it, without the sign")
+        middle = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", div(all, int(values.len().to_i64()))?)
+        let way: decimal.Decimal = div(mul(three, range)?, chart_constant(1128)?)?
+        for v in values { points.push(ChartPoint { value: v.normalize(), lower: kept(sub(middle, way)?), upper: kept(add(middle, way)?) }) }
+        lower_text = "${typed(middle)} - 3 x ${carried(range)} / 1.128"
+        upper_text = "${typed(middle)} + 3 x ${carried(range)} / 1.128"
+    } else {
+        let under: decimal.Decimal = if of == ChartOf.Faults || of == ChartOf.Number { int(values.len().to_i64()) } else if sizes.len() == 1 { mul(sizes[0], int(values.len().to_i64()))? } else { sum_of(sizes)? }
+        middle = costing_put(mut w, "middle", "${plain(all)} / ${plain(under)}", div(all, under)?)
+        let m: str = carried(middle)
+        for i in 0..values.len() {
+            let size: decimal.Decimal = if sizes.len() == 0 { decimal.Decimal.ONE } else if sizes.len() == 1 { sizes[0] } else { sizes[i] }
+            let limit: Option<decimal.Decimal> = match of { .Part => .Some(size), .Number => .Some(size), _ => .None }
+            if limit is .Some(l) { if values[i].gt(l) { fail Trouble.Input("value ${i + 1} is ${plain(values[i])}, and there are only ${plain(l)} pieces") } }
+            // The square of one standard deviation, as it is seen on the chart.
+            let square: decimal.Decimal = match of {
+                .Part => div(mul(middle, sub(decimal.Decimal.ONE, middle)?)?, size)?,
+                .Number => mul(middle, sub(decimal.Decimal.ONE, div(middle, size)?)?)?,
+                .Faults => middle,
+                _ => div(middle, size)?,
+            }
+            let way: decimal.Decimal = mul(three, root(square, 2)?)?
+            let low: decimal.Decimal = sub(middle, way)?
+            let high: decimal.Decimal = add(middle, way)?
+            let highest: decimal.Decimal = if of == ChartOf.Part { decimal.Decimal.ONE } else if of == ChartOf.Number { size } else { high }
+            points.push(ChartPoint { value: if many { kept(div(values[i], size)?) } else { values[i].normalize() }, lower: kept(low.max(zero)), upper: kept(high.min(highest)) })
+            if i == 0 {
+                let s: str = match of { .Part => "($m x (1 - $m) / ${plain(size)})^(1/2)", .Number => "($m x (1 - $m / ${plain(size)}))^(1/2)", .Faults => "$m^(1/2)", _ => "($m / ${plain(size)})^(1/2)" }
+                lower_text = if low.is_negative() { "0, because $m - 3 x $s is below 0" } else { "$m - 3 x $s" }
+                upper_text = if high.gt(highest) { "${plain(highest)}, because $m + 3 x $s is above it" } else { "$m + 3 x $s" }
+            }
+        }
+    }
+    let equal: bool = true
+    for p in points { if !same(p.lower, points[0].lower) || !same(p.upper, points[0].upper) { equal = false } }
+    if equal {
+        put(mut w, "lower limit", lower_text, points[0].lower, carried(points[0].lower))
+        put(mut w, "upper limit", upper_text, points[0].upper, carried(points[0].upper))
+    } else { remark(mut w, "the limits of each point stand in the table, because the sizes are different") }
+    let t: Table = new_table("Points", ["point", "value", "lower", "middle", "upper", "outside"])
+    let outside: i64 = 0
+    for i in 0..points.len() {
+        let p: ChartPoint = points[i]
+        let out: bool = p.value.gt(p.upper) || p.value.lt(p.lower)
+        if out { outside += 1 }
+        t.rows.push([number_cell(int((i + 1).to_i64())), number_cell(p.value), number_cell(p.lower), number_cell(middle), number_cell(p.upper), words_cell(if out { "yes" } else { "" })])
+    }
+    put(mut w, "points outside", "counted in the table", int(outside), "$outside")
+    remark(mut w, if outside == 0 { "no point says that something changed" } else { "look for a reason at these points, and work out the limits again without them" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// How often should I service machines before they fail?
-pub fn maintenance_plan(machines: decimal.Decimal, chances: [decimal.Decimal], service: decimal.Decimal, failure: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Group replacement, as in textbooks of operations research: service for all at once is cheap for each one, and comes
+/// too early for many.
+pub fn maintenance_plan(machines: decimal.Decimal, chances: [decimal.Decimal], service: decimal.Decimal, failure: decimal.Decimal) -> Statement fails { Trouble } {
+    costing_above_0(machines, "the number of machines")?
+    costing_above_0(service, "the cost of a service")?
+    costing_above_0(failure, "the cost of a failure")?
+    accounts_count(chances.len(), 60, "chances")?
+    for c in chances { costing_percent(c, 100, "a chance")? }
+    let whole: decimal.Decimal = sum_of(chances)?
+    if !same(whole, decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the chances add up to ${plain(whole)}, and must be exactly 100 percent, because every machine fails at some time") }
+    let w: Worked = start("When to service ${plain(machines)} machines")
+    let life: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..chances.len() { life = add(life, div(mul(chances[i], int((i + 1).to_i64()))?, decimal.Decimal.ONE_HUNDRED)?)? }
+    life = life.normalize()
+    put(mut w, "average life", sum_text(chances.len(), { i => "${i + 1} x ${plain(chances[i])} / 100" }, "period x chance of all ${chances.len()} periods, added"), life, plain(life))
+    let wait: decimal.Decimal = costing_put(mut w, "cost when waiting", "${plain(machines)} / ${plain(life)} x ${plain(failure)}", div(mul(machines, failure)?, life)?)
+    remark(mut w, "for one period, when machines are only repaired after they failed")
+    let t: Table = new_table("Plans", ["service after", "failures", "service", "repairs", "cost of one period"])
+    let fails_in: Vec<decimal.Decimal> = [machines]
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let all_service: decimal.Decimal = mul(machines, service)?
+    let best: (u64, decimal.Decimal, decimal.Decimal) = (0, decimal.Decimal.ZERO, decimal.Decimal.ZERO)
+    for n in 1..chances.len() + 1 {
+        let now: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..n { now = add(now, div(mul(fails_in[i], chances[n - 1 - i])?, decimal.Decimal.ONE_HUNDRED)?)? }
+        fails_in.push(now)
+        sum = add(sum, now)?
+        let repairs: decimal.Decimal = mul(sum, failure)?
+        let cost: decimal.Decimal = kept(div(add(all_service, repairs)?, int(n.to_i64()))?)
+        if n == 1 || cost.lt(best.1) { best = (n, cost, sum) }
+        t.rows.push([number_cell(int(n.to_i64())), number_cell(kept(sum)), number_cell(all_service.normalize()), costing_one(repairs), costing_one(cost)])
+    }
+    t.rows.push([words_cell("never"), .Empty, .Empty, .Empty, costing_one(wait)])
+    put(mut w, "lowest cost with service", "(${plain(machines)} x ${plain(service)} + ${carried(kept(best.2))} x ${plain(failure)}) / ${best.0}", best.1, carried(best.1))
+    remark(mut w, "for one period, with service after ${count_of(best.0, "period")}")
+    let result: u64 = if wait.gt(best.1) { best.0 } else { 0 }
+    put(mut w, "service after", "the plan with the lowest cost", int(result.to_i64()), "$result")
+    remark(mut w, if result == 0 { "0: waiting for the failures is not dearer than any service" } else { "periods" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// How many spare parts must I keep?
-pub fn spare_parts(parts: decimal.Decimal, failures: decimal.Decimal, days: decimal.Decimal, a_year: decimal.Decimal, percent: decimal.Decimal, price: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// For parts that fail by chance and not by age, so that the number of failures follows the distribution of Poisson.
+pub fn spare_parts(parts: decimal.Decimal, failures: decimal.Decimal, days: decimal.Decimal, a_year: decimal.Decimal, percent: decimal.Decimal, price: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    for c in [(parts, "the number of parts"), (failures, "the failures in a year"), (days, "the days until new parts arrive"), (a_year, "the days of a year")] { costing_above_0(c.0, c.1)? }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    if !percent.is_positive() || mul(percent, int(10_000))?.gt(int(999_999)) { fail Trouble.Input("percent must be above 0 and 99.9999 at most; with 100 no number of parts is enough") }
+    if price is .Some(p) { stock_check(p, "the price")? }
+    let mean: decimal.Decimal = div(mul(mul(parts, failures)?, days)?, a_year)?
+    if mean.gt(int(1000)) { fail Trouble.Input("more than 1000 parts are expected to fail until new ones arrive; that is no longer a case for spare parts") }
+    let w: Worked = start("Spare parts")
+    let expected: decimal.Decimal = costing_put(mut w, "expected", "${plain(parts)} x ${plain(failures)} x ${plain(days)} / ${plain(a_year)}", mean)
+    remark(mut w, "failures until new parts arrive")
+    // All chances are first measured against the one in the middle, because the first ones can be too small to be written.
+    let top: u64 = mean.to_u64_trunc() catch { std.Overflow {} => 0 }
+    let chances: Vec<decimal.Decimal> = []
+    for _ in 0..top + 1 { chances.push(decimal.Decimal.ONE) }
+    for k in 0..top {
+        let at: u64 = top - 1 - k
+        chances[at] = div(mul(chances[at + 1], int((at + 1).to_i64()))?, mean)?
+    }
+    loop {
+        let next: decimal.Decimal = div(mul(chances[chances.len() - 1], mean)?, int(chances.len().to_i64()))?
+        if cut(next, 26).is_zero() { break }
+        chances.push(next)
+    }
+    let all: decimal.Decimal = sum_of(chances)?
+    let t: Table = new_table("Spare parts", ["stock", "enough in percent", "short on average"])
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let enough: decimal.Decimal = decimal.Decimal.ZERO
+    // What is short with one more part: the chance that it is needed is taken off.
+    let short: decimal.Decimal = mean
+    let count: u64 = 0
+    loop {
+        sum = add(sum, chances[count])?
+        enough = kept(div(mul(sum, hundred)?, all)?)
+        t.rows.push([number_cell(int(count.to_i64())), .Number { value: enough, places: .Some(4) }, .Number { value: cut(short, 12).normalize(), places: .Some(4) }])
+        if !enough.lt(percent) || count + 1 == chances.len() { break }
+        short = sub(short, div(sub(all, sum)?, all)?)?
+        count += 1
+    }
+    put_percent(mut w, "enough in percent", "the chance that $count or fewer fail, when ${carried(expected)} are expected (Poisson)", enough)
+    let stock: decimal.Decimal = int(count.to_i64())
+    if price is .Some(p) { let _ = stock_put(mut w, "money in spare parts", "$count x ${plain(p)}", mul(stock, p)?, round)? }
+    put(mut w, "spare parts", "the smallest stock that is enough in ${plain(percent)}% of all cases", stock, "$count")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The costs of one cause.
+@derive(Copy)
+priv struct StopCost {
+    at: u64
+    hours: decimal.Decimal
+    margin: decimal.Decimal
+    idle: decimal.Decimal
+    repairs: decimal.Decimal
+    cost: decimal.Decimal
+}
 
 /// What do stoppages cost me, and which cause costs most?
-pub fn downtime_cost(stops: [Stoppage], hour: StandingCost, planned_hours: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn downtime_cost(stops: [Stoppage], hour: StandingCost, planned_hours: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(stops.len(), ACCOUNTS_MOST, "causes")?
+    for c in [(hour.pieces, "the pieces of an hour"), (hour.margin, "the margin of a piece"), (hour.idle, "the cost of an idle hour")] { stock_check(c.0, c.1)? }
+    let names: Vec<str> = []
+    let all: Vec<StopCost> = []
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let times: decimal.Decimal = zero
+    let hours: decimal.Decimal = zero
+    for i in 0..stops.len() {
+        let s: Stoppage = stops[i].clone()
+        names.push(s.name.clone())
+        for c in [(s.times, "how often it happened"), (s.hours, "the hours"), (s.repair, "the repair")] { stock_check(c.0, "${c.1} of ${s.name}")? }
+        let lost: decimal.Decimal = mul(s.times, s.hours)?
+        let margin: decimal.Decimal = stock_round(mul(mul(lost, hour.pieces)?, hour.margin)?, round)?
+        let idle: decimal.Decimal = stock_round(mul(lost, hour.idle)?, round)?
+        let repairs: decimal.Decimal = stock_round(mul(s.times, s.repair)?, round)?
+        all.push(StopCost { at: i, hours: lost, margin, idle, repairs, cost: add(add(margin, idle)?, repairs)? })
+        times = add(times, s.times)?
+        hours = add(hours, lost)?
+    }
+    accounts_once(names, "cause")?
+    all.sort_by { a, b => if same(a.cost, b.cost) { a.at.cmp(b.at) } else { b.cost.cmp(a.cost) } }
+    let costs: Vec<decimal.Decimal> = []
+    let sums: [decimal.Decimal; 3] = [zero, zero, zero]
+    for x in all {
+        costs.push(x.cost)
+        sums[0] = add(sums[0], x.margin)?
+        sums[1] = add(sums[1], x.idle)?
+        sums[2] = add(sums[2], x.repairs)?
+    }
+    let w: Worked = start("Cost of stoppages")
+    let h: decimal.Decimal = hours.normalize()
+    put(mut w, "hours lost", "times x hours of all causes, added", h, plain(h))
+    let pieces: decimal.Decimal = mul(h, hour.pieces)?.normalize()
+    put(mut w, "pieces not made", "${plain(h)} x ${plain(hour.pieces)}", pieces, plain(pieces))
+    if planned_hours is .Some(p) {
+        costing_above_0(p, "the planned hours")?
+        if h.gt(p) { fail Trouble.Input("${plain(h)} hours were lost, and only ${plain(p)} were planned") }
+        let ran: decimal.Decimal = sub(p, h)?.normalize()
+        put_percent(mut w, "running in percent", "(${plain(p)} - ${plain(h)}) / ${plain(p)} x 100", div(mul(ran, decimal.Decimal.ONE_HUNDRED)?, p)?)
+        if times.is_positive() {
+            let _ = costing_put(mut w, "hours between two stops", "(${plain(p)} - ${plain(h)}) / ${plain(times)}", div(ran, times)?)
+            let _ = costing_put(mut w, "hours of one stop", "${plain(h)} / ${plain(times)}", div(h, times)?)
+        }
+    }
+    let cost: decimal.Decimal = accounts_put(mut w, "cost", costs)?
+    if all[0].cost.is_positive() { remark(mut w, "${names[all[0].at]} costs most") }
+    w.value = stock_round(cost, round)?
+    let t: Table = new_table("Stoppages", ["cause", "times", "hours lost", "lost margin", "idle", "repairs", "cost", "in percent"])
+    for x in all { t.rows.push([words_cell(names[x.at]), number_cell(stops[x.at].times.normalize()), number_cell(x.hours.normalize()), stock_cell(x.margin, round), stock_cell(x.idle, round), stock_cell(x.repairs, round), stock_cell(x.cost, round), accounts_percent(x.cost, cost)?]) }
+    t.rows.push([words_cell("total"), number_cell(times.normalize()), number_cell(h), stock_cell(sums[0], round), stock_cell(sums[1], round), stock_cell(sums[2], round), stock_cell(cost, round), accounts_percent(cost, cost)?])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

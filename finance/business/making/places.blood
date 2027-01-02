@@ -20,8 +20,237 @@ pub struct SameWork {
     pub gives: Vec<decimal.Decimal>
 }
 
+/// The way between two points.
+priv fn place_way(x: decimal.Decimal, y: decimal.Decimal, to: MapPlace, by: WayBy) -> decimal.Decimal fails { Trouble } {
+    let a: decimal.Decimal = sub(to.x, x)?.abs()
+    let b: decimal.Decimal = sub(to.y, y)?.abs()
+    if by == WayBy.Streets { return kept(add(a, b)?) }
+    if a.is_zero() || b.is_zero() { return kept(add(a, b)?) }
+    kept(root(add(mul(a, a)?, mul(b, b)?)?, 2)?)
+}
+
+/// The lowest place on a line at which half of the load is reached.
+priv fn place_median(places: [MapPlace], across: bool, all: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let line: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    for p in places { line.push((if across { p.x } else { p.y }, p.load)) }
+    line.sort_by { a, b => a.0.cmp(b.0) }
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for l in line {
+        sum = add(sum, l.1)?
+        if !mul(sum, decimal.Decimal.TWO)?.lt(all) { return l.0.normalize() }
+    }
+    line[line.len() - 1].0.normalize()
+}
+
+priv fn place_check(p: MapPlace) fails { Trouble } {
+    stock_check(p.x.abs(), "x of ${p.name}, without its sign,")?
+    stock_check(p.y.abs(), "y of ${p.name}, without its sign,")?
+    costing_above_0(p.load, "the load of ${p.name}")?
+}
+
 /// Where should a warehouse stand?
-pub fn best_location(places: [MapPlace], by: WayBy, choices: [MapPlace]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The centre of gravity for straight ways, and the weighted median for streets. Roads, rents and borders are not seen.
+pub fn best_location(places: [MapPlace], by: WayBy, choices: [MapPlace]) -> Statement fails { Trouble } {
+    accounts_count(places.len(), ACCOUNTS_MOST, "places")?
+    if choices.len() > 100 { fail Trouble.Input("there must be 100 choices at most") }
+    let names: Vec<str> = []
+    let loads: Vec<decimal.Decimal> = []
+    for p in places {
+        place_check(p)?
+        names.push(p.name.clone())
+        loads.push(p.load)
+    }
+    accounts_once(names, "place")?
+    let all: decimal.Decimal = sum_of(loads)?.normalize()
+    let w: Worked = start("A place for ${count_of(places.len(), "other place")}")
+    let x: decimal.Decimal = decimal.Decimal.ZERO
+    let y: decimal.Decimal = decimal.Decimal.ZERO
+    if by == WayBy.Straight {
+        for p in places {
+            x = add(x, mul(p.load, p.x)?)?
+            y = add(y, mul(p.load, p.y)?)?
+        }
+        let tops: [str; 2] = [sum_text(places.len(), { i => "${plain(places[i].load)} x ${typed(places[i].x)}" }, plain(x)), sum_text(places.len(), { i => "${plain(places[i].load)} x ${typed(places[i].y)}" }, plain(y))]
+        x = tidy(div(x, all)?)
+        y = tidy(div(y, all)?)
+        let _ = costing_put(mut w, "x", "(${tops[0]}) / ${plain(all)}", x)
+        let _ = costing_put(mut w, "y", "(${tops[1]}) / ${plain(all)}", y)
+        remark(mut w, "the centre of gravity of all loads; it is near the best point, and not always the best one")
+    } else {
+        x = place_median(places, true, all)?
+        y = place_median(places, false, all)?
+        put(mut w, "x", "where half of the load of ${plain(all)} is reached, from the left", x, plain(x))
+        put(mut w, "y", "where half of the load of ${plain(all)} is reached, from below", y, plain(y))
+    }
+    let t: Table = new_table("Ways", ["place", "load", "way", "load x way"])
+    let parts: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for p in places {
+        let way: decimal.Decimal = place_way(x, y, p, by)?
+        let cost: decimal.Decimal = mul(p.load, way)?
+        total = add(total, cost)?
+        parts.push((p.load, way))
+        t.rows.push([words_cell(p.name), number_cell(p.load.normalize()), costing_one(way), costing_one(cost)])
+    }
+    t.rows.push([words_cell("total"), number_cell(all), .Empty, costing_one(total)])
+    t.total = true
+    let tables: Vec<Table> = [move t]
+    if choices.len() > 0 {
+        let c: Table = new_table("Choices", ["choice", "load x way", "more than the point in percent"])
+        let seen: Vec<str> = []
+        let best: (u64, decimal.Decimal) = (0, decimal.Decimal.ZERO)
+        for i in 0..choices.len() {
+            place_check(choices[i])?
+            seen.push(choices[i].name.clone())
+            let sum: decimal.Decimal = decimal.Decimal.ZERO
+            for p in places { sum = add(sum, mul(p.load, place_way(choices[i].x, choices[i].y, p, by)?)?)? }
+            sum = kept(sum)
+            if i == 0 || sum.lt(best.1) { best = (i, sum) }
+            c.rows.push([words_cell(choices[i].name), costing_one(sum), if total.is_positive() { .Number { value: kept(div(mul(sub(sum, total)?, decimal.Decimal.ONE_HUNDRED)?, total)?), places: .Some(2) } } else { .Empty }])
+        }
+        accounts_once(seen, "choice")?
+        put(mut w, "best choice", "the lowest load x way of all choices", best.1, carried(best.1))
+        remark(mut w, seen[best.0])
+        tables.push(move c)
+    }
+    let _ = costing_put(mut w, "load x way", sum_text(parts.len(), { i => "${plain(parts[i].0)} x ${carried(parts[i].1)}" }, "load x way of all ${parts.len()} places, added"), total)
+    Statement { title: w.title.clone(), tables, worked: w }
+}
+
+/// Numbers below this are noise of the divisions.
+priv fn frontier_clean(x: decimal.Decimal) -> decimal.Decimal { if cut(x, 20).is_zero() { decimal.Decimal.ZERO } else { x } }
+
+/// One unit against all: its efficiency from 0 to 1, and the weight of each unit in the mix that it is compared with.
+priv struct FrontierFound {
+    part: decimal.Decimal
+    weights: Vec<decimal.Decimal>
+}
+
+/// Solves the problem of one unit with the simplex method.
+///
+/// It looks for prices: the output of the unit is worth as much as possible, its input costs 1 at most, and no unit may
+/// be worth more than it costs. All prices 0 is a start that is always allowed. The first column and the first row that
+/// fit are taken (the rule of Bland), so it cannot go round in a circle. The weights of the mix are the shadow prices.
+priv fn frontier_solve(uses: [Vec<decimal.Decimal>], gives: [Vec<decimal.Decimal>], at: u64, any_size: bool) -> FrontierFound fails { Trouble } {
+    let n: u64 = uses.len()
+    let outs: u64 = gives[0].len()
+    let ins: u64 = uses[0].len()
+    let free: u64 = if any_size { 2 } else { 0 }
+    let first: u64 = outs + ins + free
+    let wide: u64 = first + n + 1
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    // The last number of a row is its right side, and the last row is the goal.
+    let rows: Vec<Vec<decimal.Decimal>> = []
+    let basis: Vec<u64> = []
+    for r in 0..n + 2 {
+        let row: Vec<decimal.Decimal> = []
+        for _ in 0..wide + 1 { row.push(zero) }
+        if r < n {
+            for k in 0..outs { row[k] = gives[r][k] }
+            for k in 0..ins { row[outs + k] = uses[r][k].neg() }
+            if any_size { row[outs + ins] = one; row[outs + ins + 1] = one.neg() }
+        } else if r == n {
+            for k in 0..ins { row[outs + k] = uses[at][k] }
+            row[wide] = one
+        } else {
+            for k in 0..outs { row[k] = gives[at][k].neg() }
+            if any_size { row[outs + ins] = one.neg(); row[outs + ins + 1] = one }
+        }
+        if r <= n { row[first + r] = one; basis.push(first + r) }
+        rows.push(move row)
+    }
+    let turns: u64 = 0
+    loop {
+        let enter: Option<u64> = .None
+        for c in 0..wide { if rows[n + 1][c].is_negative() { enter = .Some(c); break } }
+        let .Some(c) = enter else { break }
+        let leave: Option<(u64, decimal.Decimal)> = .None
+        for r in 0..n + 1 {
+            if !rows[r][c].is_positive() { continue }
+            let ratio: decimal.Decimal = frontier_clean(div(rows[r][wide], rows[r][c])?)
+            if match leave { .None => true, .Some(l) => ratio.lt(l.1) || (same(ratio, l.1) && basis[r] < basis[l.0]) } { leave = .Some((r, ratio)) }
+        }
+        turns += 1
+        let .Some(l) = leave else { fail Trouble.Input("these numbers are too far apart to be compared; use units in which they are of a similar size") }
+        if turns > 5000 { fail Trouble.Input("these numbers are too far apart to be compared; use units in which they are of a similar size") }
+        let pivot: decimal.Decimal = rows[l.0][c]
+        for k in 0..wide + 1 { rows[l.0][k] = frontier_clean(div(rows[l.0][k], pivot)?) }
+        let line: Vec<decimal.Decimal> = rows[l.0].clone()
+        for r in 0..n + 2 {
+            let times: decimal.Decimal = rows[r][c]
+            if r == l.0 || times.is_zero() { continue }
+            for k in 0..wide + 1 { if !line[k].is_zero() { rows[r][k] = frontier_clean(sub(rows[r][k], mul(times, line[k])?)?) } }
+            rows[r][c] = zero
+        }
+        basis[l.0] = c
+    }
+    let weights: Vec<decimal.Decimal> = []
+    for k in 0..n { weights.push(rows[n + 1][first + k]) }
+    FrontierFound { part: rows[n + 1][wide], weights }
+}
+
+/// Every kind of input or output divided by its largest number, so that its unit does not matter.
+priv fn frontier_scaled(rows: [Vec<decimal.Decimal>]) -> Vec<Vec<decimal.Decimal>> fails { Trouble } {
+    let out: Vec<Vec<decimal.Decimal>> = []
+    for r in rows { out.push(r.clone()) }
+    for k in 0..rows[0].len() {
+        let most: decimal.Decimal = decimal.Decimal.ZERO
+        for r in rows { most = most.max(r[k]) }
+        if most.is_zero() { continue }
+        for i in 0..rows.len() { out[i][k] = div(rows[i][k], most)? }
+    }
+    out
+}
 
 /// Which of my shops get the most out of what they use, compared with each other?
-pub fn efficiency_frontier(units: [SameWork], any_size: bool) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Data envelopment analysis, from the side of the inputs: Charnes, Cooper and Rhodes (1978) when the size does not
+/// matter, and Banker, Charnes and Cooper (1984) when it does.
+pub fn efficiency_frontier(units: [SameWork], any_size: bool) -> Statement fails { Trouble } {
+    let n: u64 = units.len()
+    if n < 2 || n > 40 { fail Trouble.Input("there must be from 2 to 40 of them, because they are compared with each other") }
+    let names: Vec<str> = []
+    let uses: Vec<Vec<decimal.Decimal>> = []
+    let gives: Vec<Vec<decimal.Decimal>> = []
+    for u in units {
+        names.push(u.name.clone())
+        for c in [(u.uses.len(), units[0].uses.len(), "uses"), (u.gives.len(), units[0].gives.len(), "gives")] {
+            if c.0 == 0 || c.0 > 5 { fail Trouble.Input("${u.name} must have from 1 to 5 numbers in ${c.2}") }
+            if c.0 != c.1 { fail Trouble.Input("${u.name} has ${c.0} numbers in ${c.2}, and ${units[0].name} has ${c.1}; all need the same ones in the same order") }
+        }
+        for x in u.uses { costing_above_0(x, "what ${u.name} uses")? }
+        let some: bool = false
+        for x in u.gives {
+            stock_check(x, "what ${u.name} gives")?
+            if x.is_positive() { some = true }
+        }
+        if !some { fail Trouble.Input("${u.name} gives nothing at all, so it cannot be compared") }
+        uses.push(u.uses.clone())
+        gives.push(u.gives.clone())
+    }
+    accounts_once(names, "name")?
+    uses = frontier_scaled(uses)?
+    gives = frontier_scaled(gives)?
+    let t: Table = new_table("Shops", ["name", "efficiency in percent", "compared with"])
+    let full: i64 = 0
+    let found: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        let f: FrontierFound = frontier_solve(uses, gives, i, any_size)?
+        let percent: decimal.Decimal = cut(mul(f.part, decimal.Decimal.ONE_HUNDRED)?, 10).normalize()
+        found.push(percent)
+        let with: Vec<str> = []
+        if same(percent, decimal.Decimal.ONE_HUNDRED) { full += 1 } else { for k in 0..n { if !cut(f.weights[k], 10).is_zero() { with.push(names[k].clone()) } } }
+        t.rows.push([words_cell(names[i]), .Number { value: percent, places: .Some(2) }, words_cell(std.text.join(with, " "))])
+    }
+    let w: Worked = start("$n compared with each other, ${if any_size { "each with its own size" } else { "whatever their size is" }}")
+    let low: decimal.Decimal = found[0]
+    for x in found { low = low.min(x) }
+    put(mut w, "lowest efficiency in percent", "the lowest one in the table", low, "${plain(low)}%")
+    put_percent(mut w, "average efficiency in percent", "(${accounts_terms(found)}) / $n", div(sum_of(found)?, int(n.to_i64()))?)
+    put(mut w, "shops with 100 percent", "counted in the table", int(full), "$full")
+    remark(mut w, "nobody in this list shows that they could use less")
+    if n < 3 * (units[0].uses.len() + units[0].gives.len()) { remark(mut w, "there are few of them for so many numbers, so many get 100 percent easily") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

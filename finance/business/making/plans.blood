@@ -49,17 +49,330 @@ pub struct WorkInput {
     pub before: Option<decimal.Decimal>
 }
 
+/// The smallest whole number of steps of `step` that reach `x`. It is checked with products, so no division can spoil it.
+priv fn making_steps(x: decimal.Decimal, step: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !x.is_positive() { return decimal.Decimal.ZERO }
+    let n: decimal.Decimal = div(x, step)?.trunc()
+    if mul(n, step)?.lt(x) { return add(n, decimal.Decimal.ONE)?.normalize() }
+    let less: decimal.Decimal = sub(n, decimal.Decimal.ONE)?
+    if mul(less, step)?.lt(x) { n.normalize() } else { less.normalize() }
+}
+
+/// A percentage above 0.
+priv fn making_part(x: decimal.Decimal, most: i64, what: str) fails { Trouble } {
+    costing_percent(x, most, what)?
+    if x.is_zero() { fail Trouble.Input("$what must be above 0 percent") }
+}
+
 /// How much can I make?
-pub fn capacity(x: MakingTime, need: Option<decimal.Decimal>, made: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The usual split: what the machines could make without any loss, and what they really can.
+pub fn capacity(x: MakingTime, need: Option<decimal.Decimal>, made: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    for c in [(x.machines, "the number of machines"), (x.hours, "the hours of a shift"), (x.shifts, "the number of shifts"), (x.days, "the number of days"), (x.minutes, "the minutes for one piece")] { costing_above_0(c.0, c.1)? }
+    if mul(x.hours, x.shifts)?.gt(int(24)) { fail Trouble.Input("${plain(x.shifts)} shifts of ${plain(x.hours)} hours are more than the 24 hours of a day") }
+    making_part(x.running_percent, 100, "the time in which machines run")?
+    making_part(x.speed_percent, 200, "the speed")?
+    let w: Worked = start("What can be made")
+    let sixty: decimal.Decimal = int(60)
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let each: decimal.Decimal = mul(mul(x.hours, x.shifts)?, x.days)?
+    let there: decimal.Decimal = mul(x.machines, each)?
+    let h: decimal.Decimal = costing_put(mut w, "hours there", "${plain(x.machines)} x ${plain(x.hours)} x ${plain(x.shifts)} x ${plain(x.days)}", there)
+    let part: decimal.Decimal = mul(x.running_percent, x.speed_percent)?
+    let work: decimal.Decimal = div(mul(there, part)?, int(10000))?
+    let r: decimal.Decimal = costing_put(mut w, "hours that work", "${carried(h)} x ${plain(x.running_percent)} / 100 x ${plain(x.speed_percent)} / 100", work)
+    let most: decimal.Decimal = div(mul(there, sixty)?, x.minutes)?
+    let _ = costing_put(mut w, "at most", "${carried(h)} x 60 / ${plain(x.minutes)}", most)
+    remark(mut w, "without any break, and at full speed")
+    let can: decimal.Decimal = div(mul(work, sixty)?, x.minutes)?
+    let pieces: str = carried(kept(can))
+    put(mut w, "whole pieces", "$pieces, cut off", tidy(can).trunc().normalize(), plain(tidy(can).trunc()))
+    if need is .Some(n) {
+        stock_check(n, "the need")?
+        put_percent(mut w, "load in percent", "${plain(n)} / $pieces x 100", div(mul(n, hundred)?, can)?)
+        if n.gt(tidy(can)) { remark(mut w, "above 100: it cannot be made in this time") }
+        // need x minutes x 10000 against 60 x the hours of one machine x both percentages.
+        let machines: decimal.Decimal = making_steps(mul(mul(n, x.minutes)?, int(10000))?, mul(mul(each, part)?, sixty)?)?
+        put(mut w, "machines needed", "${plain(n)} / ($pieces / ${plain(x.machines)}), raised to a whole number", machines, plain(machines))
+    }
+    if made is .Some(n) {
+        stock_check(n, "what was made")?
+        put_percent(mut w, "used in percent", "${plain(n)} / ${carried(kept(most))} x 100", div(mul(n, hundred)?, most)?)
+        remark(mut w, "of what could be made without any break (utilisation)")
+        put_percent(mut w, "reached in percent", "${plain(n)} / $pieces x 100", div(mul(n, hundred)?, can)?)
+        remark(mut w, "of what can really be made (efficiency)")
+    }
+    let _ = costing_put(mut w, "capacity", "${carried(r)} x 60 / ${plain(x.minutes)}", can)
+    w
+}
 
 /// How many people do I need in each month, and what does the plan cost?
-pub fn production_plan(demand: [decimal.Decimal], terms: PlanTerms, by: StaffBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Aggregate planning: following the demand costs hiring and letting go, and staying level costs stock and waiting.
+pub fn production_plan(demand: [decimal.Decimal], terms: PlanTerms, by: StaffBy, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = demand.len()
+    accounts_count(n, 120, "months")?
+    for i in 0..n { stock_check(demand[i], "the demand of month ${i + 1}")? }
+    costing_above_0(terms.each, "what one person makes in a month")?
+    for c in [(terms.people, "the number of people"), (terms.stock, "the stock"), (terms.reserve, "the reserve"), (terms.wage, "the wage"), (terms.hire, "the cost of hiring"), (terms.let_go, "the cost of letting go"), (terms.hold, "the cost of holding"), (terms.short, "the cost of being late")] { stock_check(c.0, c.1)? }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let w: Worked = start("Plan for ${count_of(n, "month")}")
+    // The people who stay the same all the time, when the plan asks for that.
+    let level: Option<decimal.Decimal> = .None
+    if by is .Level || by is .NeverShort {
+        let all: decimal.Decimal = zero
+        let most: decimal.Decimal = zero
+        let month: u64 = n - 1
+        let goal: decimal.Decimal = zero
+        for i in 0..n {
+            all = add(all, demand[i])?
+            if by is .Level && i + 1 < n { continue }
+            let needed: decimal.Decimal = sub(add(all, terms.reserve)?, terms.stock)?
+            let people: decimal.Decimal = making_steps(needed, mul(terms.each, int((i + 1).to_i64()))?)?
+            if people.gt(most) || i == 0 || by is .Level { most = people; month = i; goal = all }
+        }
+        level = .Some(most)
+        put(mut w, "people", "(${plain(goal)} + ${plain(terms.reserve)} - ${plain(terms.stock)}) / (${month + 1} x ${plain(terms.each)}), raised to a whole number", most, plain(most))
+        remark(mut w, if by is .Level { "for all that is needed until the end" } else { "for all that is needed until month ${month + 1}, which asks for the most people" })
+    }
+    let staff: Vec<decimal.Decimal> = []
+    if by is .Own(list) {
+        if list.len() != n { fail Trouble.Input("there are ${list.len()} numbers in staff and $n months in demand; give one for each month") }
+        for p in list { stock_check(p, "the number of people")?; staff.push(p) }
+    }
+    let t: Table = new_table("Plan", ["month", "demand", "people", "hired", "let go", "made", "stock", "short"])
+    let before: decimal.Decimal = terms.people
+    let open: decimal.Decimal = terms.stock
+    // People, hired, let go, made, stock, short, demand: all months added.
+    let sums: Vec<decimal.Decimal> = [zero, zero, zero, zero, zero, zero, zero]
+    for i in 0..n {
+        let people: decimal.Decimal = if level is .Some(p) { p } else if staff.len() > 0 { staff[i] } else { making_steps(sub(add(demand[i], terms.reserve)?, open)?, terms.each)? }
+        let change: decimal.Decimal = sub(people, before)?
+        let made: decimal.Decimal = mul(people, terms.each)?
+        open = sub(add(open, made)?, demand[i])?
+        let row: [decimal.Decimal; 7] = [people, change.max(zero), minus(change.min(zero)), made, open.max(zero), minus(open.min(zero)), demand[i]]
+        for k in 0..7u64 { sums[k] = add(sums[k], row[k])? }
+        t.rows.push([number_cell(int((i + 1).to_i64())), number_cell(row[6].normalize()), number_cell(row[0].normalize()), number_cell(row[1].normalize()), number_cell(row[2].normalize()), number_cell(row[3].normalize()), number_cell(row[4].normalize()), number_cell(row[5].normalize())])
+        before = people
+    }
+    t.rows.push([words_cell("total"), number_cell(sums[6].normalize()), .Empty, number_cell(sums[1].normalize()), number_cell(sums[2].normalize()), number_cell(sums[3].normalize()), .Empty, .Empty])
+    t.total = true
+    let c: Table = new_table("Costs", ["cost", "amount"])
+    let parts: Vec<decimal.Decimal> = []
+    let notes: [str; 5] = ["the people of all months added x the wage", "all who are hired", "all who are let go", "the stock at the end of each month, added", "what is short at the end of each month, added"]
+    let lines: [(str, u64, decimal.Decimal); 5] = [("wages", 0, terms.wage), ("hiring", 1, terms.hire), ("letting go", 2, terms.let_go), ("holding", 4, terms.hold), ("late", 5, terms.short)]
+    for i in 0..5u64 {
+        let l: (str, u64, decimal.Decimal) = lines[i]
+        let cost: decimal.Decimal = stock_put(mut w, l.0, "${plain(sums[l.1])} x ${plain(l.2)}", mul(sums[l.1], l.2)?, round)?
+        remark(mut w, notes[i])
+        parts.push(cost)
+        c.rows.push([words_cell(l.0), stock_cell(cost, round)])
+    }
+    let total: decimal.Decimal = accounts_put(mut w, "cost of the plan", parts)?
+    if open.is_negative() { remark(mut w, "${plain(open.abs())} are still not delivered at the end") }
+    w.value = stock_round(total, round)?
+    c.rows.push([words_cell("total"), stock_cell(w.value, round)])
+    c.total = true
+    Statement { title: w.title.clone(), tables: [t, c], worked: w }
+}
+
+/// Puts things into an order in which everything comes before what stands in its own list. Of those that are free, the
+/// first one goes first. What can never be free is left out.
+priv fn making_order(after: [Vec<u64>]) -> Vec<u64> {
+    let n: u64 = after.len()
+    let placed: Vec<bool> = []
+    for _ in 0..n { placed.push(false) }
+    let out: Vec<u64> = []
+    loop {
+        let found: bool = false
+        for i in 0..n {
+            if placed[i] { continue }
+            let free: bool = true
+            for a in after[i] { if !placed[a] { free = false; break } }
+            if free { placed[i] = true; out.push(i); found = true }
+        }
+        if !found { break }
+    }
+    out
+}
 
 /// How do I share out the work of a line over its stations?
-pub fn line_balance(tasks: [LineTask], cycle: decimal.Decimal, by: LineBy) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Each rule is a guess that works well most of the time. The fewest stations that are thinkable stand beside the result.
+pub fn line_balance(tasks: [LineTask], cycle: decimal.Decimal, by: LineBy) -> Statement fails { Trouble } {
+    let n: u64 = tasks.len()
+    accounts_count(n, 500, "tasks")?
+    costing_above_0(cycle, "the time of a station")?
+    let names: Vec<str> = []
+    for t in tasks {
+        if t.name.contains(" ") { fail Trouble.Input("the name \"${t.name}\" has a blank in it; write it in one word, because blanks stand between the names in after") }
+        names.push(t.name.clone())
+    }
+    accounts_once(names, "task")?
+    let after: Vec<Vec<u64>> = []
+    let times: Vec<decimal.Decimal> = []
+    for t in tasks {
+        costing_above_0(t.time, "the time of ${t.name}")?
+        if t.time.gt(cycle) { fail Trouble.Input("${t.name} takes ${plain(t.time)}, and a station has ${plain(cycle)}; split the task, or put two stations side by side") }
+        let before: Vec<u64> = []
+        for a in t.after {
+            let .Some(i) = accounts_place(names, a) else { fail Trouble.Input("${t.name} comes after $a, and there is no task with this name") }
+            before.push(i)
+        }
+        after.push(move before)
+        times.push(t.time)
+    }
+    let order: Vec<u64> = making_order(after)
+    if order.len() < n {
+        for i in 0..n { if !order.contains(i) { fail Trouble.Input("${names[i]} waits for itself, through the tasks in after") } }
+    }
+    // Everything that comes after a task, directly or through others, from the last one to the first one.
+    let later: Vec<Vec<bool>> = []
+    for _ in 0..n {
+        let row: Vec<bool> = []
+        for _ in 0..n { row.push(false) }
+        later.push(move row)
+    }
+    for k in 0..n {
+        let i: u64 = order[n - 1 - k]
+        for a in after[i] {
+            later[a][i] = true
+            for j in 0..n { if later[i][j] { later[a][j] = true } }
+        }
+    }
+    let rank: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        let r: decimal.Decimal = if by == LineBy.Followers { decimal.Decimal.ZERO } else { times[i] }
+        if by != LineBy.Longest { for j in 0..n { if later[i][j] { r = add(r, if by == LineBy.Followers { decimal.Decimal.ONE } else { times[j] })? } } }
+        rank.push(r)
+    }
+    let t: Table = new_table("Stations", ["station", "tasks", "time", "idle"])
+    let placed: Vec<bool> = []
+    for _ in 0..n { placed.push(false) }
+    let done: u64 = 0
+    while done < n {
+        let left: decimal.Decimal = cycle
+        let here: Vec<str> = []
+        loop {
+            let best: Option<u64> = .None
+            for i in 0..n {
+                if placed[i] || times[i].gt(left) { continue }
+                let free: bool = true
+                for a in after[i] { if !placed[a] { free = false; break } }
+                if free && match best { .None => true, .Some(b) => rank[i].gt(rank[b]) } { best = .Some(i) }
+            }
+            let .Some(i) = best else { break }
+            placed[i] = true
+            done += 1
+            left = sub(left, times[i])?
+            here.push(names[i].clone())
+        }
+        t.rows.push([number_cell(int((t.rows.len() + 1).to_i64())), words_cell(std.text.join(here, " ")), number_cell(sub(cycle, left)?.normalize()), number_cell(left.normalize())])
+    }
+    let stations: decimal.Decimal = int(t.rows.len().to_i64())
+    let w: Worked = start("A line for ${count_of(n, "task")}, ${plain(cycle)} for each station")
+    let all: decimal.Decimal = accounts_put(mut w, "all work", times)?
+    let least: decimal.Decimal = making_steps(all, cycle)?
+    put(mut w, "stations at least", "${plain(all)} / ${plain(cycle)}, raised to a whole number", least, plain(least))
+    let room: decimal.Decimal = mul(stations, cycle)?
+    let idle: decimal.Decimal = sub(room, all)?.normalize()
+    put(mut w, "idle time", "${plain(stations)} x ${plain(cycle)} - ${plain(all)}", idle, plain(idle))
+    put_percent(mut w, "used in percent", "${plain(all)} / (${plain(stations)} x ${plain(cycle)}) x 100", div(mul(all, decimal.Decimal.ONE_HUNDRED)?, room)?)
+    put(mut w, "stations", "counted in the table", stations, plain(stations))
+    remark(mut w, if same(stations, least) { "fewer are not possible" } else { "perhaps another rule needs fewer; less than ${plain(least)} are not possible" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// How much do I get out of what I put in?
-pub fn productivity(output: decimal.Decimal, inputs: [WorkInput], output_before: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Each input by itself, and all together at their prices. The time before is counted with the prices of now.
+pub fn productivity(output: decimal.Decimal, inputs: [WorkInput], output_before: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    accounts_count(inputs.len(), 100, "inputs")?
+    accounts_not_below_0(output, "the output")?
+    if output.is_zero() { fail Trouble.Input("the output must be above 0") }
+    if output_before is .Some(x) {
+        accounts_not_below_0(x, "the output before")?
+        if x.is_zero() { fail Trouble.Input("the output before must be above 0") }
+    }
+    let names: Vec<str> = []
+    let now: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    let then: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    let cost: decimal.Decimal = decimal.Decimal.ZERO
+    let cost_before: decimal.Decimal = decimal.Decimal.ZERO
+    for x in inputs {
+        names.push(x.name.clone())
+        costing_above_0(x.quantity, "the quantity of ${x.name}")?
+        stock_check(x.price, "the price of ${x.name}")?
+        now.push((x.quantity, x.price))
+        cost = add(cost, mul(x.quantity, x.price)?)?
+        if (x.before is .Some(_)) != (output_before is .Some(_)) { fail Trouble.Input(if output_before is .Some(_) { "${x.name} has no number in before, and output_before is given; both times need all inputs" } else { "${x.name} has a number in before, so output_before is needed too" }) }
+        if x.before is .Some(b) {
+            costing_above_0(b, "${x.name} before")?
+            then.push((b, x.price))
+            cost_before = add(cost_before, mul(b, x.price)?)?
+        }
+    }
+    accounts_once(names, "input")?
+    if !cost.is_positive() { fail Trouble.Input("at least one input needs a price above 0") }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("Output for what goes in")
+    let all: decimal.Decimal = div(output, cost)?
+    put(mut w, "cost of all inputs", stock_products(now), cost.normalize(), plain(cost))
+    let t: Table = new_table("Inputs", ["input", "quantity", "cost", "output for one"])
+    if output_before is .Some(before) {
+        t.columns.push("before")
+        t.columns.push("change in percent")
+        put(mut w, "cost of all inputs before", stock_products(then), cost_before.normalize(), plain(cost_before))
+        remark(mut w, "at the prices of now")
+        let old: decimal.Decimal = div(before, cost_before)?
+        let _ = costing_put(mut w, "productivity before", "${plain(before)} / ${plain(cost_before)}", old)
+        put_percent(mut w, "change in percent", "(${plain(output)} / ${plain(cost)} / ${carried(kept(old))} - 1) x 100", making_change(output, cost, before, cost_before)?)
+    }
+    for x in inputs {
+        let row: Vec<Cell> = [words_cell(x.name), number_cell(x.quantity.normalize()), number_cell(mul(x.quantity, x.price)?.normalize()), costing_one(div(output, x.quantity)?)]
+        if output_before is .Some(before) {
+            let b: decimal.Decimal = x.before.unwrap_or(decimal.Decimal.ONE)
+            row.push(costing_one(div(before, b)?))
+            row.push(.Number { value: kept(making_change(output, x.quantity, before, b)?), places: .Some(2) })
+        }
+        t.rows.push(move row)
+    }
+    let last: Vec<Cell> = [words_cell("all"), .Empty, number_cell(cost.normalize()), costing_one(all)]
+    if output_before is .Some(before) {
+        last.push(costing_one(div(before, cost_before)?))
+        last.push(.Number { value: kept(making_change(output, cost, before, cost_before)?), places: .Some(2) })
+    }
+    t.rows.push(move last)
+    t.total = true
+    let _ = costing_put(mut w, "productivity", "${plain(output)} / ${plain(cost)}", all)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// By how many percent one ratio is above another one: (a / b) / (c / d) - 1.
+priv fn making_change(a: decimal.Decimal, b: decimal.Decimal, c: decimal.Decimal, d: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let up: decimal.Decimal = mul(div(a, b)?, div(d, c)?)?
+    tidy(mul(sub(up, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?)
+}
 
 /// How long does a job take when several work on it together?
-pub fn work_together(times: [decimal.Decimal], done: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Each one does a part of the job in an hour, and these parts are added.
+pub fn work_together(times: [decimal.Decimal], done: decimal.Decimal) -> Worked fails { Trouble } {
+    accounts_count(times.len(), 100, "times")?
+    costing_percent(done, 100, "what is done already")?
+    if same(done, int(100)) { fail Trouble.Input("all of the job is done already") }
+    let speed: decimal.Decimal = decimal.Decimal.ZERO
+    for t in times {
+        stock_check(t.abs(), "a time, without its sign,")?
+        if t.is_zero() { fail Trouble.Input("a time must not be 0; nobody does a job in no time") }
+        speed = add(speed, div(decimal.Decimal.ONE, t)?)?
+    }
+    if !cut(speed, 24).is_positive() { fail Trouble.Input("the job is never finished: what undoes it is as fast as the work, or faster") }
+    let w: Worked = start("A job that ${if times.len() == 1 { "one does" } else { "${times.len()} do together" }}")
+    let parts: str = sum_text(times.len(), { i => "1 / ${typed(times[i])}" }, "1 / time of all ${times.len()}, added")
+    let s: decimal.Decimal = costing_put(mut w, "done in one unit of time", parts, speed)
+    remark(mut w, "a part of the whole job")
+    let left: decimal.Decimal = div(sub(decimal.Decimal.ONE_HUNDRED, done)?, decimal.Decimal.ONE_HUNDRED)?
+    let _ = costing_put(mut w, "time", if done.is_zero() { "1 / ${carried(s)}" } else { "(1 - ${plain(done)} / 100) / ${carried(s)}" }, div(left, speed)?)
+    w
+}

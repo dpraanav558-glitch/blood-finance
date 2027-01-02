@@ -39,11 +39,263 @@ pub struct OrderLine {
     pub price: decimal.Decimal
 }
 
+/// Checks the list of what goes into what, and gives for each thing the places of the larger things it goes into.
+priv fn bom_parents(names: [str], uses: [PartUse]) -> Vec<Vec<u64>> fails { Trouble } {
+    let out: Vec<Vec<u64>> = []
+    for _ in names { out.push([]) }
+    for u in uses {
+        let .Some(into) = accounts_place(names, u.into) else { fail Trouble.Input("${u.into} stands in uses and not in parts; every thing needs a row in parts") }
+        let .Some(part) = accounts_place(names, u.part) else { fail Trouble.Input("${u.part} stands in uses and not in parts; every thing needs a row in parts") }
+        costing_above_0(u.quantity, "the quantity of ${u.part} in ${u.into}")?
+        costing_percent(u.extra, 1000, "extra of ${u.part} in ${u.into}")?
+        if out[part].contains(into) { fail Trouble.Input("${u.part} goes into ${u.into} twice; add the two quantities") }
+        out[part].push(into)
+    }
+    out
+}
+
+/// An order in which every thing comes before its parts.
+priv fn bom_order(names: [str], parents: [Vec<u64>]) -> Vec<u64> fails { Trouble } {
+    let order: Vec<u64> = making_order(parents)
+    if order.len() == names.len() { return order }
+    // From a thing that could not be placed, up to the larger things that could not be placed: one of them comes again.
+    let at: u64 = 0
+    for i in 0..names.len() { if !order.contains(i) { at = i; break } }
+    let seen: Vec<u64> = []
+    while !seen.contains(at) {
+        seen.push(at)
+        for p in parents[at] { if !order.contains(p) { at = p; break } }
+    }
+    fail Trouble.Input("${names[at]} goes into itself, directly or through other parts; take out one of these rows")
+}
+
+/// How much of a part goes into one, with what is used up on top.
+priv fn bom_quantity(u: PartUse) -> decimal.Decimal fails { Trouble } { mul(u.quantity, add(decimal.Decimal.ONE, div(u.extra, decimal.Decimal.ONE_HUNDRED)?)?)?.normalize() }
+
+priv struct PlannedOrder {
+    part: u64
+    begins: i64
+    arrives: i64
+    quantity: decimal.Decimal
+}
+
 /// Which parts must I order, how many, and when?
-pub fn material_plan(parts: [PlannedPart], uses: [PartUse], needs: [InPlan], coming: [InPlan], periods: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Material requirements planning: the plan of the product is taken apart level by level, the stock is used first, and
+/// each order begins early enough.
+pub fn material_plan(parts: [PlannedPart], uses: [PartUse], needs: [InPlan], coming: [InPlan], periods: u32) -> Statement fails { Trouble } {
+    accounts_count(parts.len(), 200, "parts")?
+    if uses.len() > 1000 { fail Trouble.Input("there must be 1000 rows in uses at most") }
+    accounts_count(needs.len(), 2000, "needs")?
+    if coming.len() > 2000 { fail Trouble.Input("there must be 2000 rows in coming at most") }
+    if periods == 0 || periods > 104 { fail Trouble.Input("periods must be from 1 to 104") }
+    let names: Vec<str> = []
+    for p in parts {
+        names.push(p.name.clone())
+        for c in [(p.stock, "the stock"), (p.lot, "the lot"), (p.least, "the smallest order"), (p.reserve, "the reserve")] { stock_check(c.0, "${c.1} of ${p.name}")? }
+        if p.lead > 100 { fail Trouble.Input("the lead of ${p.name} must be 100 periods at most") }
+    }
+    accounts_once(names, "part")?
+    let parents: Vec<Vec<u64>> = bom_parents(names, uses)?
+    let order: Vec<u64> = bom_order(names, parents)?
+    let many: u64 = periods.to_u64()
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let needed: Vec<Vec<decimal.Decimal>> = []
+    let comes: Vec<Vec<decimal.Decimal>> = []
+    let arrives: Vec<Vec<decimal.Decimal>> = []
+    let stock: Vec<Vec<decimal.Decimal>> = []
+    for _ in parts {
+        let row: Vec<decimal.Decimal> = []
+        for _ in 0..many { row.push(zero) }
+        needed.push(row.clone())
+        comes.push(row.clone())
+        arrives.push(row.clone())
+        stock.push(move row)
+    }
+    for x in needs {
+        let i: u64 = bom_place(names, x, periods, "needs")?
+        let t: u64 = x.period.to_u64() - 1
+        needed[i][t] = add(needed[i][t], x.quantity)?
+    }
+    for x in coming {
+        let i: u64 = bom_place(names, x, periods, "coming")?
+        let t: u64 = x.period.to_u64() - 1
+        comes[i][t] = add(comes[i][t], x.quantity)?
+    }
+    let all: Vec<PlannedOrder> = []
+    for i in order {
+        let p: PlannedPart = parts[i].clone()
+        let open: decimal.Decimal = p.stock
+        for t in 0..many {
+            open = sub(add(open, comes[i][t])?, needed[i][t])?
+            if open.lt(p.reserve) {
+                let q: decimal.Decimal = sub(p.reserve, open)?.max(p.least)
+                if p.lot.is_positive() { q = mul(making_steps(q, p.lot)?, p.lot)? }
+                q = q.normalize()
+                arrives[i][t] = q
+                open = add(open, q)?
+                let begins: i64 = t.to_i64() + 1 - p.lead.to_i64()
+                all.push(PlannedOrder { part: i, begins, arrives: t.to_i64() + 1, quantity: q })
+                let when: u64 = if begins < 1 { 0 } else { (begins - 1).to_u64() }
+                for u in uses {
+                    if u.into != p.name { continue }
+                    let .Some(k) = accounts_place(names, u.part) else { continue }
+                    needed[k][when] = add(needed[k][when], mul(q, bom_quantity(u)?)?)?
+                }
+            }
+            stock[i][t] = open
+        }
+    }
+    let w: Worked = start("Parts for ${count_of(many, "period")}")
+    let orders: Table = new_table("Orders", ["part", "begins", "arrives", "quantity", "note"])
+    let late: i64 = 0
+    for i in 0..parts.len() {
+        let mine: Vec<decimal.Decimal> = []
+        for o in all {
+            if o.part != i { continue }
+            mine.push(o.quantity)
+            if o.begins < 1 { late += 1 }
+            orders.rows.push([words_cell(names[i]), number_cell(int(o.begins)), number_cell(int(o.arrives)), number_cell(o.quantity), words_cell(if o.begins < 1 { "late" } else { "" })])
+        }
+        if mine.len() > 0 { let _ = accounts_put(mut w, "${names[i]} ordered", mine)? }
+    }
+    let heads: Vec<str> = ["part", "line"]
+    for t in 1..many + 1 { heads.push("$t") }
+    let plan: Table = new_table("Plan", heads)
+    for i in 0..parts.len() {
+        for line in [("needed", 0u64), ("coming", 1), ("arrives", 2), ("stock", 3)] {
+            let row: Vec<Cell> = [words_cell(names[i]), words_cell(line.0)]
+            for t in 0..many { row.push(number_cell((match line.1 { 0 => needed[i][t], 1 => comes[i][t], 2 => arrives[i][t], _ => stock[i][t] }).normalize())) }
+            plan.rows.push(move row)
+        }
+    }
+    put(mut w, "late orders", "counted", int(late), "$late")
+    if late > 0 { remark(mut w, "these should have begun before period 1; buy faster, or deliver later") }
+    put(mut w, "orders", "counted in the table", int(all.len().to_i64()), "${all.len()}")
+    Statement { title: w.title.clone(), tables: [orders, plan], worked: w }
+}
+
+/// The place of the part of a row, after its period and its quantity were checked.
+priv fn bom_place(names: [str], x: InPlan, periods: u32, what: str) -> u64 fails { Trouble } {
+    let .Some(i) = accounts_place(names, x.part) else { fail Trouble.Input("${x.part} stands in $what and not in parts; every thing needs a row in parts") }
+    if x.period == 0 || x.period > periods { fail Trouble.Input("the period ${x.period} of ${x.part} in $what must be from 1 to $periods") }
+    stock_check(x.quantity, "the quantity of ${x.part} in $what")?
+    i
+}
+
+priv const BOM_ROWS: u64 = 2000
+
+/// A part with everything below it, as rows of the table.
+priv fn bom_rows(mut t: Table, parts: [NamedAmount], uses: [PartUse], ones: [decimal.Decimal], at: u64, level: i64, quantity: decimal.Decimal) fails { Trouble } {
+    if t.rows.len() >= BOM_ROWS { fail Trouble.Input("the product has more than $BOM_ROWS rows when it is taken apart; work out a large part by itself first, and put its cost in") }
+    t.rows.push([number_cell(int(level)), words_cell(parts[at].name), number_cell(kept(quantity)), costing_one(ones[at]), costing_one(mul(quantity, ones[at])?)])
+    for u in uses {
+        if u.into != parts[at].name { continue }
+        for k in 0..parts.len() { if parts[k].name == u.part { bom_rows(mut t, parts, uses, ones, k, level + 1, mul(quantity, bom_quantity(u)?)?)? } }
+    }
+}
 
 /// What does a product cost that is made of parts, which are made of parts themselves?
-pub fn parts_list_cost(product: str, parts: [NamedAmount], uses: [PartUse], units: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The costs are rolled up from the lowest level to the product.
+pub fn parts_list_cost(product: str, parts: [NamedAmount], uses: [PartUse], units: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let names: Vec<str> = costing_named(parts, 500, "part")?
+    accounts_count(uses.len(), 2000, "rows in uses")?
+    costing_above_0(units, "the number of products")?
+    let .Some(top) = accounts_place(names, product) else { fail Trouble.Input("the product $product is not in parts") }
+    let order: Vec<u64> = bom_order(names, bom_parents(names, uses)?)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    // How many of each thing one product needs, from the product down. What the product does not need stays at 0.
+    let inside: Vec<decimal.Decimal> = []
+    let ones: Vec<decimal.Decimal> = []
+    let bought: Vec<bool> = []
+    for i in 0..parts.len() {
+        inside.push(if i == top { decimal.Decimal.ONE } else { zero })
+        ones.push(parts[i].amount)
+        bought.push(true)
+    }
+    for i in order {
+        for u in uses {
+            if u.into != names[i] { continue }
+            bought[i] = false
+            let .Some(k) = accounts_place(names, u.part) else { continue }
+            if inside[i].is_positive() { inside[k] = add(inside[k], mul(inside[i], bom_quantity(u)?)?)? }
+        }
+    }
+    let w: Worked = start("Cost of ${plain(units)} x $product")
+    for n in 0..order.len() {
+        let i: u64 = order[order.len() - 1 - n]
+        if bought[i] || inside[i].is_zero() { continue }
+        let terms: Vec<str> = [plain(parts[i].amount)]
+        for u in uses {
+            if u.into != names[i] { continue }
+            let .Some(k) = accounts_place(names, u.part) else { continue }
+            ones[i] = add(ones[i], mul(bom_quantity(u)?, ones[k])?)?
+            terms.push("${plain(u.quantity)}${if u.extra.is_zero() { "" } else { " x (1 + ${plain(u.extra)} / 100)" }} x ${carried(ones[k])}")
+        }
+        let _ = costing_put(mut w, "one ${names[i]}", if terms.len() > TIME_MOST_WRITTEN { "its own cost, and quantity x cost of all ${terms.len() - 1} parts, added" } else { std.text.join(terms, " + ") }, ones[i])
+    }
+    let levels: Table = new_table("Levels", ["level", "part", "quantity", "cost of one", "cost"])
+    bom_rows(mut levels, parts, uses, ones, top, 0, decimal.Decimal.ONE)?
+    let t: Table = new_table("Parts", ["part", "in one product", "own cost", "cost of one", "own cost in one product"])
+    let sums: [decimal.Decimal; 2] = [zero, zero]
+    for i in 0..parts.len() {
+        if inside[i].is_zero() { continue }
+        let cost: decimal.Decimal = mul(inside[i], parts[i].amount)?
+        let at: u64 = if bought[i] { 0 } else { 1 }
+        sums[at] = add(sums[at], cost)?
+        t.rows.push([words_cell(names[i]), number_cell(kept(inside[i])), costing_one(parts[i].amount), costing_one(ones[i]), costing_one(cost)])
+    }
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, costing_one(ones[top])])
+    t.total = true
+    let _ = costing_put(mut w, "bought parts in one", "own cost x how many are in one product, of all things without parts", sums[0])
+    let _ = costing_put(mut w, "own work in one", "own cost x how many are in one product, of all things with parts", sums[1])
+    let _ = stock_put(mut w, "cost", "${plain(units)} x ${carried(ones[top])}", mul(units, ones[top])?, round)?
+    Statement { title: w.title.clone(), tables: [levels, t], worked: w }
+}
 
 /// What did an order cost, against its plan?
-pub fn work_order_cost(lines: [OrderLine], units: decimal.Decimal, made: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The plan is first brought to the pieces that were really made; otherwise a small order would always look cheap.
+pub fn work_order_cost(lines: [OrderLine], units: decimal.Decimal, made: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    costing_above_0(units, "the number of planned pieces")?
+    stock_check(made, "the number of pieces that were made")?
+    let names: Vec<str> = []
+    let t: Table = new_table("Order", ["line", "plan", "allowed", "real", "difference", "by price", "by quantity"])
+    let all: Vec<Vec<decimal.Decimal>> = [[], [], [], [], [], []]
+    for l in lines {
+        names.push(l.name.clone())
+        for c in [(l.planned, "the planned quantity"), (l.planned_price, "the planned price"), (l.used, "the used quantity"), (l.price, "the price")] { stock_check(c.0, "${c.1} of ${l.name}")? }
+        let plan: decimal.Decimal = stock_round(mul(l.planned, l.planned_price)?, round)?
+        let allowed: decimal.Decimal = stock_round(div(mul(mul(l.planned, l.planned_price)?, made)?, units)?, round)?
+        let real: decimal.Decimal = stock_round(mul(l.used, l.price)?, round)?
+        let change: decimal.Decimal = sub(real, allowed)?
+        let price: decimal.Decimal = stock_round(mul(l.used, sub(l.price, l.planned_price)?)?, round)?
+        let row: Vec<decimal.Decimal> = [plan, allowed, real, change, price, sub(change, price)?]
+        let cells: Vec<Cell> = [words_cell(l.name)]
+        for k in 0..row.len() {
+            all[k].push(row[k])
+            cells.push(stock_cell(row[k], round))
+        }
+        t.rows.push(move cells)
+    }
+    accounts_once(names, "line")?
+    let w: Worked = start("Order for ${plain(units)}, ${plain(made)} made")
+    let plan: decimal.Decimal = accounts_put(mut w, "plan", all[0])?
+    let allowed: decimal.Decimal = accounts_put(mut w, "allowed", all[1])?
+    remark(mut w, "the plan for what was really made, each line x ${plain(made)} / ${plain(units)}")
+    let real: decimal.Decimal = sum_of(all[2])?.normalize()
+    let change: decimal.Decimal = accounts_put(mut w, "difference", [real, minus(allowed)])?
+    remark(mut w, if change.is_positive() { "dearer than the plan" } else if change.is_negative() { "cheaper than the plan" } else { "as planned" })
+    let price: decimal.Decimal = accounts_put(mut w, "by price", all[4])?
+    remark(mut w, "used x (price - planned price)")
+    let quantity: decimal.Decimal = accounts_put(mut w, "by quantity", [change, minus(price)])?
+    let _ = costing_put(mut w, "planned cost of one", "${plain(plan)} / ${plain(units)}", div(plan, units)?)
+    if made.is_positive() { let _ = costing_put(mut w, "real cost of one", "${plain(real)} / ${plain(made)}", div(real, made)?) }
+    let _ = accounts_put(mut w, "real cost", all[2])?
+    w.value = stock_round(real, round)?
+    t.rows.push([words_cell("total"), stock_cell(plan, round), stock_cell(allowed, round), stock_cell(real, round), stock_cell(change, round), stock_cell(price, round), stock_cell(quantity, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

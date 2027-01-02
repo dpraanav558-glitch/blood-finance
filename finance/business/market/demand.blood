@@ -14,17 +14,108 @@ pub struct TwoPoints {
     pub quantity_after: decimal.Decimal
 }
 
+/// One number against another: both changes in percent, and the one divided by the other.
+priv fn demand_elasticity(title: str, x: TwoPoints, by: ElasticityBy, what: str, with_sales: bool) -> Worked fails { Trouble } {
+    costing_above_0(x.before, "the $what before")?
+    costing_above_0(x.after, "the $what after")?
+    stock_check(x.quantity_before, "the quantity before")?
+    stock_check(x.quantity_after, "the quantity after")?
+    if same(x.before, x.after) { fail Trouble.Input("the $what is the same before and after, so nobody can see a reaction to it") }
+    if x.quantity_before.is_zero() && (by == ElasticityBy.Point || x.quantity_after.is_zero()) { fail Trouble.Input(if by == ElasticityBy.Point { "the quantity before must be above 0, because the change is measured against it; arc works without that" } else { "the quantity must be above 0 before or after" }) }
+    let w: Worked = start("$title, ${if by == ElasticityBy.Arc { "against the average of before and after" } else { "against the value before" }}")
+    let quantity: decimal.Decimal = demand_change(mut w, "change of quantity in percent", x.quantity_before, x.quantity_after, by)?
+    let other: decimal.Decimal = demand_change(mut w, "change of $what in percent", x.before, x.after, by)?
+    if with_sales {
+        for s in [("sales before", x.before, x.quantity_before), ("sales after", x.after, x.quantity_after)] {
+            let amount: decimal.Decimal = mul(s.1, s.2)?
+            put(mut w, s.0, "${plain(s.1)} x ${plain(s.2)}", amount.normalize(), plain(amount))
+        }
+    }
+    let bases: (decimal.Decimal, decimal.Decimal) = if by == ElasticityBy.Arc { (add(x.quantity_before, x.quantity_after)?, add(x.before, x.after)?) } else { (x.quantity_before, x.before) }
+    // The two changes divided by each other, with one division less than their printed values.
+    let exact: decimal.Decimal = mul(div(sub(x.quantity_after, x.quantity_before)?, sub(x.after, x.before)?)?, div(bases.1, bases.0)?)?
+    let _ = costing_put(mut w, "elasticity", "${in_brackets(carried(quantity))} / ${in_brackets(carried(other))}", exact)
+    w
+}
+
+priv fn demand_change(mut w: Worked, name: str, before: decimal.Decimal, after: decimal.Decimal, by: ElasticityBy) -> decimal.Decimal fails { Trouble } {
+    let base: decimal.Decimal = if by == ElasticityBy.Arc { div(add(before, after)?, decimal.Decimal.TWO)? } else { before }
+    let under: str = if by == ElasticityBy.Arc { "((${plain(before)} + ${plain(after)}) / 2)" } else { plain(before) }
+    costing_put(mut w, name, "(${plain(after)} - ${plain(before)}) / $under x 100", div(mul(sub(after, before)?, decimal.Decimal.ONE_HUNDRED)?, base)?)
+}
+
 /// How strongly do my customers react to a price?
-pub fn price_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The price elasticity of demand, as in every textbook of economics. Nothing else may have changed between the two
+/// prices; the function cannot know that.
+pub fn price_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } {
+    let w: Worked = demand_elasticity("Reaction to the price", x, by, "price", true)?
+    let e: decimal.Decimal = w.value
+    let one: decimal.Decimal = decimal.Decimal.ONE.neg()
+    remark(mut w, if e.lt(one) { "elastic: the quantity moves more than the price, so a lower price brings more sales" } else if same(e, one) { "in step: the quantity moves as much as the price" } else if e.is_negative() { "inelastic: the quantity moves less than the price, so a higher price brings more sales" } else if e.is_zero() { "no reaction to the price" } else { "unusual: more is bought at a higher price, so something else may have changed too" })
+    w
+}
 
 /// How does demand change with the income of the buyers?
-pub fn income_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn income_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } {
+    let w: Worked = demand_elasticity("Reaction to the income", x, by, "income", false)?
+    let e: decimal.Decimal = w.value
+    remark(mut w, if e.is_negative() { "an inferior good: people buy less of it when they earn more" } else if e.is_zero() { "no reaction to the income" } else if e.gt(decimal.Decimal.ONE) { "a luxury: demand moves more than the income" } else { "a necessity: demand does not move more than the income" })
+    w
+}
 
 /// Does the price of another product change my sales?
-pub fn cross_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn cross_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } {
+    let w: Worked = demand_elasticity("Reaction to the price of another product", x, by, "other price", false)?
+    let e: decimal.Decimal = w.value
+    remark(mut w, if e.is_negative() { "the two are used together (complements)" } else if e.is_zero() { "the two have nothing to do with each other" } else { "the two replace each other (substitutes)" })
+    w
+}
 
 /// How much more is offered when the price rises?
-pub fn supply_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn supply_elasticity(x: TwoPoints, by: ElasticityBy) -> Worked fails { Trouble } {
+    let w: Worked = demand_elasticity("Reaction of the supply to the price", x, by, "price", false)?
+    let e: decimal.Decimal = w.value
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    remark(mut w, if e.gt(one) { "elastic: the quantity moves more than the price" } else if same(e, one) { "in step: the quantity moves as much as the price" } else if e.is_positive() { "inelastic: the quantity moves less than the price" } else if e.is_zero() { "no reaction to the price" } else { "unusual: less is offered at a higher price, so something else may have changed too" })
+    w
+}
 
 /// How much more must I sell after a lower price, or how much may I lose after a higher one?
-pub fn price_change_break_even(price: decimal.Decimal, cost: decimal.Decimal, change: decimal.Decimal, units: Option<decimal.Decimal>, extra: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The profit stays the same when units x margin stays the same, and when new fixed costs are earned as well.
+pub fn price_change_break_even(price: decimal.Decimal, cost: decimal.Decimal, change: decimal.Decimal, units: Option<decimal.Decimal>, extra: decimal.Decimal) -> Worked fails { Trouble } {
+    costing_above_0(price, "the price")?
+    stock_check(cost, "the cost of one")?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    if change.is_zero() || !change.gt(hundred.neg()) || change.gt(int(1000)) { fail Trouble.Input("the change of the price must be above -100 and 1000 percent at most, and not 0; -10 is 10% cheaper") }
+    if change.normalize().scale() > 10 { fail Trouble.Input("the change of the price has more than 10 decimals; round it first") }
+    accounts_check(extra, "extra")?
+    let w: Worked = start("Price of ${plain(price)} changed by ${plain(change)}%")
+    let new_price: decimal.Decimal = div(mul(price, add(hundred, change)?)?, hundred)?.normalize()
+    put(mut w, "new price", "${plain(price)} x (1 + ${typed(change)} / 100)", new_price, plain(new_price))
+    let old: decimal.Decimal = sub(price, cost)?.normalize()
+    put(mut w, "old margin", "${plain(price)} - ${plain(cost)}", old, plain(old))
+    if !old.is_positive() { fail Trouble.Input("the price must be above the cost of one, because there is no profit to keep otherwise") }
+    let new: decimal.Decimal = sub(new_price, cost)?.normalize()
+    put(mut w, "new margin", "${plain(new_price)} - ${plain(cost)}", new, plain(new))
+    if !new.is_positive() { fail Trouble.Input("the new price of ${plain(new_price)} is not above the cost of ${plain(cost)}, so no quantity can bring the profit back") }
+    let result: decimal.Decimal = decimal.Decimal.ZERO
+    let formula: str = "(${plain(old)} / ${plain(new)} - 1) x 100"
+    if units is .Some(n) {
+        costing_above_0(n, "the number of units")?
+        let goal: decimal.Decimal = add(mul(n, old)?, extra)?
+        if goal.is_negative() { fail Trouble.Input("the fixed costs fall by more than the whole margin, so the profit is higher without any sales") }
+        let needed: decimal.Decimal = costing_put(mut w, "units needed", if extra.is_zero() { "${plain(n)} x ${plain(old)} / ${plain(new)}" } else { "(${plain(n)} x ${plain(old)} + ${typed(extra)}) / ${plain(new)}" }, div(goal, new)?)
+        result = div(mul(sub(goal, mul(n, new)?)?, hundred)?, mul(n, new)?)?
+        formula = "(${carried(needed)} / ${plain(n)} - 1) x 100"
+    } else {
+        if !extra.is_zero() { fail Trouble.Input("with extra fixed costs the number of units is needed, because they are spread over them") }
+        result = div(mul(sub(old, new)?, hundred)?, new)?
+    }
+    let _ = costing_put(mut w, "elasticity at which it is equal", "$formula / ${typed(change)}", div(result, change)?)
+    remark(mut w, if change.is_negative() { "the lower price pays when customers react more strongly than this" } else { "the higher price pays when customers react less strongly than this" })
+    let _ = costing_put(mut w, "change of units in percent", formula, result)
+    remark(mut w, if result.is_negative() { "so many units may be lost, and the profit is the same" } else { "so many units more must be sold, and the profit is the same" })
+    w
+}
