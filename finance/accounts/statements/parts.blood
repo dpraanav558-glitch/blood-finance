@@ -10,7 +10,54 @@ pub struct Segment {
     pub assets: decimal.Decimal
 }
 
-pub fn segment_report(segments: [Segment]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Is it 10% of the whole or more? Nothing is 10% of nothing.
+priv fn tenth(x: decimal.Decimal, whole_of: decimal.Decimal) -> bool fails { Trouble } { whole_of.is_positive() && mul(x, decimal.Decimal.TEN)?.ge(whole_of) }
+
+/// Which parts of a company must be reported by themselves?
+///
+/// IFRS 8, paragraphs 13 to 15, and ASC 280 have the same three tests of 10%, and the rule that the reported segments must
+/// have 75% of the sales to others. A company may report more segments than it must.
+pub fn segment_report(segments: [Segment]) -> Statement fails { Trouble } {
+    accounts_count(segments.len(), 200, "segments")?
+    let names: Vec<str> = []
+    let sales: Vec<decimal.Decimal> = []
+    let assets: Vec<decimal.Decimal> = []
+    let outside: Vec<decimal.Decimal> = []
+    let gains: decimal.Decimal = decimal.Decimal.ZERO
+    let losses: decimal.Decimal = decimal.Decimal.ZERO
+    for s in segments {
+        names.push(s.name.clone())
+        accounts_not_below_0(s.outside, "the sales of ${s.name} to others")?
+        accounts_not_below_0(s.inside, "the sales of ${s.name} to other segments")?
+        accounts_not_below_0(s.assets, "the assets of ${s.name}")?
+        accounts_check(s.profit, s.name)?
+        sales.push(add(s.outside, s.inside)?)
+        outside.push(s.outside)
+        assets.push(s.assets)
+        if s.profit.is_negative() { losses = add(losses, s.profit.abs())? } else { gains = add(gains, s.profit)? }
+    }
+    accounts_once(names, "segment")?
+    let w: Worked = start("Segments that must be reported")
+    let all_sales: decimal.Decimal = accounts_put(mut w, "sales of all segments", sales)?
+    remark(mut w, "outside and inside together")
+    put(mut w, "profit to measure against", "the larger one of ${plain(gains)} (all profits) and ${plain(losses)} (all losses)", gains.max(losses).normalize(), plain(gains.max(losses)))
+    let size: decimal.Decimal = gains.max(losses)
+    let all_assets: decimal.Decimal = accounts_put(mut w, "assets of all segments", assets)?
+    let all_outside: decimal.Decimal = accounts_put(mut w, "sales to others", outside)?
+    if all_outside.is_zero() { fail Trouble.Input("the segments have no sales to others, so the test of 75% has no meaning") }
+    let t: Table = new_table("Segments", ["segment", "sales in percent", "profit in percent", "assets in percent", "report"])
+    let shown: Vec<decimal.Decimal> = []
+    for i in 0..segments.len() {
+        let s: Segment = segments[i].clone()
+        let must: bool = tenth(sales[i], all_sales)? || tenth(s.profit.abs(), size)? || tenth(s.assets, all_assets)?
+        if must { shown.push(s.outside) }
+        t.rows.push([words_cell(s.name), accounts_percent(sales[i], all_sales)?, accounts_percent(s.profit.abs(), size)?, accounts_percent(s.assets, all_assets)?, words_cell(if must { "yes" } else { "no" })])
+    }
+    let reported: decimal.Decimal = accounts_put(mut w, "sales to others of the segments to report", shown)?
+    put_percent(mut w, "reported", "${plain(reported)} / ${plain(all_outside)} x 100", div(mul(reported, decimal.Decimal.ONE_HUNDRED)?, all_outside)?)
+    remark(mut w, if mul(reported, int(4))?.lt(mul(all_outside, int(3))?) { "less than 75%, so more segments must be reported until 75% is reached" } else { "75% or more, so these are enough" })
+    Statement { title: "Segments that must be reported", tables: [t], worked: w }
+}
 
 /// A branch, a project, a customer or a product.
 pub struct ProfitPart {
@@ -24,7 +71,58 @@ pub struct ProfitPart {
 @derive(Copy, std.Eq)
 pub enum SharedBy { Sales, Key, Equal }
 
-pub fn profit_by_part(parts: [ProfitPart], shared: decimal.Decimal, by: SharedBy, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What does each branch, project, customer or product earn?
+///
+/// The column before shared costs says what would be missing without the part. The profit after them depends on how they are
+/// shared out, which is a choice and no fact.
+pub fn profit_by_part(parts: [ProfitPart], shared: decimal.Decimal, by: SharedBy, places: u8) -> Statement fails { Trouble } {
+    accounts_count(parts.len(), ACCOUNTS_MOST, "parts")?
+    accounts_not_below_0(shared, "the shared costs")?
+    if places > 10 { fail Trouble.Input("a share can have 10 decimals at most") }
+    let weights: Vec<decimal.Decimal> = []
+    let most: u8 = places
+    for p in parts {
+        accounts_check(p.sales, p.name)?
+        accounts_check(p.costs, p.name)?
+        most = std.num.max(most, accounts_places([p.sales, p.costs]))
+        weights.push(match by {
+            .Sales => p.sales,
+            .Equal => decimal.Decimal.ONE,
+            .Key => {
+                let .Some(k) = p.key else { fail Trouble.Input("${p.name} needs a key") }
+                k
+            },
+        })
+    }
+    let shares: Vec<decimal.Decimal> = Vec.filled(parts.len(), decimal.Decimal.ZERO)
+    if !shared.is_zero() {
+        for i in 0..parts.len() { if weights[i].is_negative() { fail Trouble.Input("the ${if by == SharedBy.Sales { "sales" } else { "key" }} of ${parts[i].name} must not be below 0, because the shared costs go by it") } }
+        shares = accounts_shares(shared, weights, places)?
+    }
+    let t: Table = new_table("Profit by part", ["part", "sales", "own costs", "before shared costs", "shared costs", "profit", "profit in percent"])
+    let w: Worked = start("Profit by part")
+    let sums: Vec<decimal.Decimal> = Vec.filled(5, decimal.Decimal.ZERO)
+    for i in 0..parts.len() {
+        let p: ProfitPart = parts[i].clone()
+        let margin: decimal.Decimal = sub(p.sales, p.costs)?
+        let profit: decimal.Decimal = accounts_put(mut w, p.name, [p.sales, minus(p.costs), minus(shares[i])])?
+        let row: Vec<Cell> = [words_cell(p.name)]
+        let xs: Vec<decimal.Decimal> = [p.sales, p.costs, margin, shares[i], profit]
+        for k in 0..5 {
+            row.push(accounts_cell(xs[k], most))
+            sums[k] = add(sums[k], xs[k])?
+        }
+        row.push(accounts_percent(profit, p.sales)?)
+        t.rows.push(row)
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for x in sums { last.push(accounts_cell(x, most)) }
+    last.push(accounts_percent(sums[4], sums[0])?)
+    t.rows.push(last)
+    t.total = true
+    let _ = accounts_put(mut w, "profit of all parts", [sums[0], minus(sums[1]), minus(sums[3])])?
+    Statement { title: "Profit by part", tables: [t], worked: w }
+}
 
 /// What a line does to a fund.
 @derive(Copy, std.Eq)
@@ -38,4 +136,61 @@ pub struct FundLine {
     pub amount: decimal.Decimal
 }
 
-pub fn government_funds(opening: [NamedAmount], lines: [FundLine]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What did each fund of a town or a state receive and spend, and what is left in it?
+///
+/// Public money is kept in funds, because much of it may be spent for one purpose only. Loans taken are not revenue, and
+/// money that one fund gives to another is neither revenue nor spending.
+pub fn government_funds(opening: [NamedAmount], lines: [FundLine]) -> Statement fails { Trouble } {
+    accounts_count(opening.len(), 50, "funds")?
+    if lines.len() > ACCOUNTS_MOST { fail Trouble.Input("there must be $ACCOUNTS_MOST lines at most") }
+    let names: Vec<str> = []
+    let all: Vec<decimal.Decimal> = []
+    for o in opening {
+        accounts_check(o.amount, o.name)?
+        names.push(o.name.clone())
+        all.push(o.amount)
+    }
+    accounts_once(names, "fund")?
+    let list: Table = new_table("Lines", ["line", "fund", "amount"])
+    for l in lines {
+        accounts_check(l.amount, l.name)?
+        if accounts_place(names, l.fund) is .None { fail Trouble.Input("the fund ${l.fund} of ${l.name} is not in opening; give it there, with 0 when it is new") }
+        all.push(l.amount)
+    }
+    let places: u8 = accounts_places(all)
+    let heads: Vec<str> = ["what"]
+    for n in names { heads.push(n.clone()) }
+    heads.push("total")
+    let t: Table = new_table("Funds", heads)
+    let w: Worked = start("Funds")
+    let change: Vec<decimal.Decimal> = Vec.filled(names.len(), decimal.Decimal.ZERO)
+    for g in [(PublicGroup.Revenue, "revenue"), (PublicGroup.Spending, "spending"), (PublicGroup.Transfer, "transfers"), (PublicGroup.Borrowing, "borrowing")] {
+        let row: Vec<decimal.Decimal> = Vec.filled(names.len(), decimal.Decimal.ZERO)
+        for l in lines {
+            if l.group != g.0 { continue }
+            let at: u64 = accounts_place(names, l.fund).unwrap_or(0)
+            let x: decimal.Decimal = if g.0 == PublicGroup.Spending { minus(l.amount) } else { l.amount }
+            row[at] = add(row[at], x)?
+            change[at] = add(change[at], x)?
+            list.rows.push([words_cell(l.name), words_cell(l.fund), accounts_cell(x, places)])
+        }
+        let sum: decimal.Decimal = accounts_put(mut w, g.1, row)?
+        if g.0 == PublicGroup.Transfer && !sum.is_zero() { fail Trouble.Input("transfers between funds must add up to 0, and these add up to ${plain(sum)}") }
+        t.rows.push(equity_row(g.1, row, places)?)
+        if g.0 == PublicGroup.Spending { t.rows.push(equity_row("revenue less spending", change, places)?) }
+    }
+    t.rows.push(equity_row("change", change, places)?)
+    let start_of: Vec<decimal.Decimal> = []
+    let end: Vec<decimal.Decimal> = []
+    for i in 0..names.len() {
+        start_of.push(opening[i].amount)
+        end.push(add(opening[i].amount, change[i])?)
+    }
+    t.rows.push(equity_row("at the start", start_of, places)?)
+    t.rows.push(equity_row("at the end", end, places)?)
+    let _ = accounts_put(mut w, "change", change)?
+    let _ = accounts_put(mut w, "at the start", start_of)?
+    let _ = accounts_put(mut w, "at the end", end)?
+    for i in 0..names.len() { if end[i].is_negative() { remark(mut w, "${names[i]} ends below 0") } }
+    Statement { title: "Funds", tables: [t, list], worked: w }
+}

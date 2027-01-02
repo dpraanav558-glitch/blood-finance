@@ -9,7 +9,74 @@ pub enum TraderGroup { OpeningStock, Purchases, PurchaseReturns, DirectExpense, 
 @derive(Copy, std.Eq)
 pub enum AdjustGroup { Unpaid, Prepaid, IncomeDue, IncomeEarly, Depreciation, Doubtful }
 
-pub fn trader_accounts(trial: [AccountLine<TraderGroup>], closing_stock: decimal.Decimal, adjustments: [AccountLine<AdjustGroup>]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What did a trader earn, and what do the books look like at the end of the year?
+///
+/// The final accounts as they are taught: trading account, profit and loss account and balance sheet, with the adjustments
+/// that the trial balance does not have yet. Each adjustment stands in two places, so the balance sheet balances.
+pub fn trader_accounts(trial: [AccountLine<TraderGroup>], closing_stock: decimal.Decimal, adjustments: [AccountLine<AdjustGroup>]) -> Statement fails { Trouble } {
+    let places: u8 = std.num.max(accounts_lines(trial)?, accounts_places([closing_stock]))
+    accounts_not_below_0(closing_stock, "the closing stock")?
+    if adjustments.len() > 0 { places = std.num.max(places, accounts_lines(adjustments)?) }
+    let debit: decimal.Decimal = decimal.Decimal.ZERO
+    let credit: decimal.Decimal = decimal.Decimal.ZERO
+    for l in trial {
+        match l.group {
+            .PurchaseReturns | .Sales | .Income | .Capital | .Loan | .Liability => { credit = add(credit, l.amount)? },
+            _ => { debit = add(debit, l.amount)? },
+        }
+    }
+    if !same(debit, credit) { fail Trouble.Input("the trial balance does not balance: debits are ${plain(debit)} and credits are ${plain(credit)}; the closing stock does not belong into it") }
+    let w: Worked = start("Final accounts of a trader")
+    let s: AccountSheet = accounts_sheet("Trading account", places)
+    let sales: decimal.Decimal = accounts_group(mut s, mut w, trial, .Sales, "sales", false)?
+    let returned: decimal.Decimal = accounts_group(mut s, mut w, trial, .SalesReturns, "returns of customers", true)?
+    let first: decimal.Decimal = accounts_group(mut s, mut w, trial, .OpeningStock, "opening stock", true)?
+    let bought: decimal.Decimal = accounts_group(mut s, mut w, trial, .Purchases, "purchases", true)?
+    let sent_back: decimal.Decimal = accounts_group(mut s, mut w, trial, .PurchaseReturns, "returns to suppliers", false)?
+    let direct: decimal.Decimal = accounts_group(mut s, mut w, trial, .DirectExpense, "direct expenses", true)?
+    accounts_line(mut s, "closing stock", closing_stock)
+    let goods: decimal.Decimal = accounts_put(mut w, "cost of goods sold", [minus(first), minus(bought), minus(sent_back), minus(direct), minus(closing_stock)])?
+    accounts_line(mut s, "cost of goods sold", minus(goods))
+    let gross: decimal.Decimal = accounts_total(mut s, mut w, "gross profit", [sales, returned, minus(goods)])?
+    let trading: Table = s.table.clone()
+
+    s = accounts_sheet("Profit and loss", places)
+    accounts_line(mut s, "gross profit", gross)
+    let income: decimal.Decimal = accounts_group(mut s, mut w, trial, .Income, "other income", false)?
+    let due: decimal.Decimal = accounts_group(mut s, mut w, adjustments, .IncomeDue, "income due", false)?
+    let early: decimal.Decimal = accounts_group(mut s, mut w, adjustments, .IncomeEarly, "income for the next year", true)?
+    let expense: decimal.Decimal = accounts_group(mut s, mut w, trial, .Expense, "expenses", true)?
+    let unpaid: decimal.Decimal = accounts_group(mut s, mut w, adjustments, .Unpaid, "unpaid expenses", true)?
+    let prepaid: decimal.Decimal = accounts_group(mut s, mut w, adjustments, .Prepaid, "prepaid expenses", false)?
+    let worn: decimal.Decimal = accounts_group(mut s, mut w, adjustments, .Depreciation, "depreciation", true)?
+    let doubtful: decimal.Decimal = accounts_group(mut s, mut w, adjustments, .Doubtful, "doubtful debts", true)?
+    let net: decimal.Decimal = accounts_total(mut s, mut w, "net profit", [gross, income, due, early, expense, unpaid, prepaid, worn, doubtful])?
+    let profit_loss: Table = s.table.clone()
+
+    // The sums of these groups are in the working already, so a second working takes the lines.
+    let again: Worked = start("")
+    s = accounts_sheet("Balance sheet", places)
+    let fixed: decimal.Decimal = accounts_group(mut s, mut w, trial, .FixedAsset, "fixed assets", false)?
+    let _ = accounts_group(mut s, mut again, adjustments, .Depreciation, "", true)?
+    let current: decimal.Decimal = accounts_group(mut s, mut w, trial, .CurrentAsset, "current assets", false)?
+    let _ = accounts_group(mut s, mut again, adjustments, .Doubtful, "", true)?
+    accounts_line(mut s, "closing stock", closing_stock)
+    let _ = accounts_group(mut s, mut again, adjustments, .Prepaid, "", false)?
+    let _ = accounts_group(mut s, mut again, adjustments, .IncomeDue, "", false)?
+    let assets: decimal.Decimal = accounts_total(mut s, mut w, "total assets", [fixed, worn, current, doubtful, closing_stock, prepaid, due])?
+    let capital: decimal.Decimal = accounts_group(mut s, mut w, trial, .Capital, "capital", false)?
+    accounts_line(mut s, "net profit", net)
+    let drawings: decimal.Decimal = accounts_group(mut s, mut w, trial, .Drawings, "drawings", true)?
+    let owner: decimal.Decimal = accounts_total(mut s, mut w, "capital at the end", [capital, net, drawings])?
+    let loans: decimal.Decimal = accounts_group(mut s, mut w, trial, .Loan, "loans", false)?
+    let owed: decimal.Decimal = accounts_group(mut s, mut w, trial, .Liability, "liabilities", false)?
+    let _ = accounts_group(mut s, mut again, adjustments, .Unpaid, "", false)?
+    let _ = accounts_group(mut s, mut again, adjustments, .IncomeEarly, "", false)?
+    let other: decimal.Decimal = accounts_total(mut s, mut w, "capital and liabilities", [owner, loans, owed, minus(unpaid), minus(early)])?
+    if !same(assets, other) { fail Trouble.TooLarge }
+    w.value = net
+    Statement { title: "Final accounts of a trader", tables: [trading, profit_loss, s.table.clone()], worked: w }
+}
 
 /// Where value comes from, and who gets it.
 @derive(Copy, std.Eq)
@@ -19,4 +86,39 @@ pub enum ValueGroup { Sales, Income, Bought, Depreciation, Employees, Government
 @derive(Copy, std.Eq)
 pub enum ValueAddedBy { Gross, Net }
 
-pub fn value_added_statement(lines: [AccountLine<ValueGroup>], by: ValueAddedBy) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much value did a company add, and who got it?
+///
+/// Value added is what customers pay for above what was bought from others. Staff, the state, lenders and owners share it.
+/// No standard says how the statement must look, and both ways to treat depreciation are used.
+pub fn value_added_statement(lines: [AccountLine<ValueGroup>], by: ValueAddedBy) -> Statement fails { Trouble } {
+    let places: u8 = accounts_lines(lines)?
+    let w: Worked = start("Value added, ${if by == ValueAddedBy.Gross { "gross" } else { "net" }}")
+    let s: AccountSheet = accounts_sheet("Value added", places)
+    let sales: decimal.Decimal = accounts_group(mut s, mut w, lines, .Sales, "sales", false)?
+    let income: decimal.Decimal = accounts_group(mut s, mut w, lines, .Income, "other income", false)?
+    let bought: decimal.Decimal = accounts_group(mut s, mut w, lines, .Bought, "bought from others", true)?
+    let value: decimal.Decimal = accounts_total(mut s, mut w, "gross value added", [sales, income, bought])?
+    if by == ValueAddedBy.Net {
+        let worn: decimal.Decimal = accounts_group(mut s, mut w, lines, .Depreciation, "depreciation", true)?
+        value = accounts_total(mut s, mut w, "net value added", [value, worn])?
+    }
+    let t: Table = new_table("Who got it", ["line", "amount", "percent"])
+    let sums: Vec<decimal.Decimal> = []
+    for g in [(ValueGroup.Employees, "employees"), (ValueGroup.Government, "government"), (ValueGroup.Lenders, "lenders"), (ValueGroup.Owners, "owners"), (ValueGroup.Depreciation, "depreciation"), (ValueGroup.Kept, "kept")] {
+        if g.0 == ValueGroup.Depreciation && by == ValueAddedBy.Net { continue }
+        let own: Vec<decimal.Decimal> = []
+        for l in lines {
+            if l.group != g.0 { continue }
+            own.push(l.amount)
+            t.rows.push([words_cell(l.name), accounts_cell(l.amount, places), accounts_percent(l.amount, value)?])
+        }
+        if own.len() > 0 { sums.push(accounts_put(mut w, g.1, own)?) }
+    }
+    let shared: decimal.Decimal = accounts_put(mut w, "shared out", sums)?
+    t.rows.push([words_cell("total"), accounts_cell(shared, places), accounts_percent(shared, value)?])
+    t.total = true
+    let off: decimal.Decimal = accounts_put(mut w, "difference", [value, minus(shared)])?
+    remark(mut w, if off.is_zero() { "all of it was shared out" } else { "what was shared out should be the value added, so a line is missing or wrong" })
+    w.value = value
+    Statement { title: w.title.clone(), tables: [s.table.clone(), t], worked: w }
+}

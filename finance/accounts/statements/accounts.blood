@@ -136,3 +136,11 @@ priv fn accounts_tax(mut w: Worked, name: str, amount: decimal.Decimal, percent:
     remark(mut w, "rounded ${round.words()}")
     rounded
 }
+
+/// Rounded shares of an amount that add up to it, as in `split_rounded`.
+priv fn accounts_shares(amount: decimal.Decimal, weights: [decimal.Decimal], places: u8) -> Vec<decimal.Decimal> fails { Trouble } {
+    let split: Statement = split_rounded(amount, weights, places)?
+    let out: Vec<decimal.Decimal> = []
+    for i in 0..weights.len() { if split.tables[0].rows[i][2] is .Number { value, .. } { out.push(value) } }
+    out
+}
