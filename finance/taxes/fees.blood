@@ -1,9 +1,13 @@
 /// Fees and interest for taxes: in steps, by the month, by the day, and tax that is paid in parts through the year.
 namespace finance
 
+/// More steps or parts than this are refused.
+priv const FEES_MOST: u64 = 50
+
 /// One step of a fee.
 @derive(Copy)
 pub struct FeeStep {
+    /// It holds for amounts above this, up to the start of the next step.
     pub above: decimal.Decimal
     pub fixed: decimal.Decimal
     pub percent: decimal.Decimal
@@ -11,28 +15,143 @@ pub struct FeeStep {
 
 /// On which amount the percentage of a step counts.
 @derive(Copy)
-pub enum FeeOn { Part, Whole }
+pub enum FeeOn {
+    /// The part above the start of the step.
+    Part
+    /// The whole amount.
+    Whole
+}
 
+/// A fee by steps, as courts and registers ask for it: a fixed amount and a percentage, which both depend on the step in which
+/// the amount lies. Unlike a tax by slabs, only one step counts.
 pub fn stepped_fee(amount: decimal.Decimal, steps: [FeeStep], on: FeeOn, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    rules_not_below_0(amount, "the amount")?
+    if steps.len() == 0 || steps.len() > FEES_MOST { fail Trouble.Input("there must be from 1 to $FEES_MOST steps") }
+    if !steps[0].above.is_zero() { fail Trouble.Input("the first step must start at 0") }
+    let at: FeeStep = steps[0]
+    for i in 0..steps.len() {
+        rules_not_below_0(steps[i].fixed, "a fixed amount")?
+        rules_not_below_0(steps[i].percent, "a percentage")?
+        if i > 0 && !steps[i].above.gt(steps[i - 1].above) { fail Trouble.Input("each step must start above the one before it") }
+        if amount.gt(steps[i].above) { at = steps[i] }
+    }
+    let w: Worked = start("Fee by steps for ${plain(amount)}")
+    put(mut w, "fixed amount", "of the step for amounts above ${plain(at.above)}", at.fixed, plain(at.fixed))
+    let base: decimal.Decimal = if on is .Part { sub(amount, at.above)? } else { amount }
+    let text: str = if on is .Part { "(${plain(amount)} - ${plain(at.above)})" } else { plain(amount) }
+    let _ = put_money(mut w, "fee", "${plain(at.fixed)} + $text x ${plain(at.percent)} / 100", add(at.fixed, div(mul(base, at.percent)?, int(100))?)?, round)?
+    w
 }
 
 /// What one month is.
 @derive(Copy)
-pub enum MonthBy { Dates, Calendar }
+pub enum MonthBy {
+    /// From a day to the same day of the next month.
+    Dates
+    /// Each month of the calendar that the time touches.
+    Calendar
+}
 
+/// The longest time here, in months.
+priv const FEES_MOST_MONTHS: i64 = 1200
+
+/// Simple interest for each month or part of a month. A part counts as a whole one, so one day can cost a month.
 pub fn interest_by_months(amount: decimal.Decimal, percent_month: decimal.Decimal, from: std.time.Date, to: std.time.Date, month: MonthBy, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    rules_not_below_0(amount, "the amount")?
+    rules_not_below_0(percent_month, "the rate")?
+    if is_before(to, from) { fail Trouble.Input("the end ${date_text(to)} lies before the start ${date_text(from)}") }
+    let months: i64 = (to.year.to_i64() - from.year.to_i64()) * 12 + to.month.to_i64() - from.month.to_i64()
+    if months > FEES_MOST_MONTHS { fail Trouble.Input("$FEES_MOST_MONTHS months are the longest time here") }
+    let w: Worked = start("Interest of ${plain(percent_month)}% for each month or part of it, on ${plain(amount)}")
+    let formula: str = "from ${date_text(from)} to ${date_text(to)}"
+    if !is_before(from, to) {
+        months = 0
+        formula.push(", the same day")
+    } else if month is .Calendar {
+        months += 1
+        formula.push(", each month of the calendar that the time touches")
+    } else {
+        // The last whole month can end before the day; then one more has begun.
+        if is_before(shifted(from, .Month, months, .SameDay)?, to) { months += 1 }
+        formula.push(", a part of a month as a whole one")
+    }
+    put(mut w, "months", formula, int(months), "$months")
+    let _ = put_money(mut w, "interest", "${plain(amount)} x ${plain(percent_month)} / 100 x $months", div(mul(mul(amount, percent_month)?, int(months))?, int(100))?, round)?
+    w
 }
 
+/// A fee for each day that something is late, with a top.
 pub fn late_fee(a_day: decimal.Decimal, due: std.time.Date, done: std.time.Date, most: Option<decimal.Decimal>, free_days: u32) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    rules_not_below_0(a_day, "the fee of a day")?
+    if most is .Some(x) { rules_not_below_0(x, "the highest fee")? }
+    let late: i64 = std.num.max(std.time.days_from_civil(done) - std.time.days_from_civil(due), 0)
+    let w: Worked = start("Late fee of ${plain(a_day)} a day, due on ${date_text(due)} and done on ${date_text(done)}")
+    put(mut w, "days late", "${date_text(due)} to ${date_text(done)}", int(late), "$late")
+    remark(mut w, if late == 0 { "it was done in time" } else { "the day on which it was due is not late" })
+    let count: i64 = std.num.max(late - free_days.to_i64(), 0)
+    if free_days > 0 { put(mut w, "days that cost", if count == 0 { "no day after the first $free_days" } else { "$late - $free_days" }, int(count), "$count") }
+    let fee: decimal.Decimal = mul(a_day, int(count))?
+    put(mut w, "fee", "${plain(a_day)} x $count", fee.normalize(), plain(fee))
+    if most is .Some(top) && fee.gt(top) { put(mut w, "highest fee", "not more than ${plain(top)}", top.normalize(), plain(top)) }
+    w
 }
 
+/// Tax that is paid in parts through the year. By each date a percentage of the tax must have been paid in all.
+///
+/// What must be paid in all until then is rounded, and each payment is the difference to the one before. So nothing gets lost
+/// by rounding, and the last payment takes the rest.
 pub fn advance_tax_plan(tax: decimal.Decimal, parts: [Dated], round: Rounded) -> Statement fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    rules_not_below_0(tax, "the tax")?
+    if parts.len() == 0 || parts.len() > FEES_MOST { fail Trouble.Input("there must be from 1 to $FEES_MOST dates") }
+    let title: str = "Tax of ${plain(tax)} in ${count_of(parts.len(), "part")}"
+    let w: Worked = start(title)
+    let t: Table = new_table("parts", ["due on", "percent until then", "until then", "to pay"])
+    let before: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..parts.len() {
+        let p: Dated = parts[i]
+        rules_percent(p.amount, "a percentage")?
+        if i > 0 && !is_before(parts[i - 1].on, p.on) { fail Trouble.Input("the dates must rise, and ${date_text(p.on)} does not come after ${date_text(parts[i - 1].on)}") }
+        if i > 0 && p.amount.lt(parts[i - 1].amount) { fail Trouble.Input("the percentages are those in all until each date, so they must not fall; that of ${date_text(p.on)} does") }
+        let exact: decimal.Decimal = div(mul(tax, p.amount)?, int(100))?
+        let until: decimal.Decimal = settle(exact, round)?
+        let pays: decimal.Decimal = sub(until, before)?
+        put(mut w, "until ${date_text(p.on)}", "${plain(tax)} x ${plain(p.amount)} / 100", tidy(exact), never_0(tidy(exact), saving_places(exact, round)?))
+        put(mut w, "to pay on ${date_text(p.on)}", "${money(until, round)} - ${money(before, round)}", pays, plain(pays))
+        t.rows.push([words_cell(date_text(p.on)), number_cell(p.amount), money_cell(until, round), money_cell(pays, round)])
+        before = until
+    }
+    put(mut w, "all parts", "what must be paid until the last date", before, money(before, round))
+    let open: decimal.Decimal = sub(tax, before)?
+    if parts[parts.len() - 1].amount.lt(int(100)) { remark(mut w, "${plain(open)} of the tax is still open after that") }
+    Statement { title, tables: [t], worked: w }
 }
 
+/// The yearly charges of an asset by a table of percentages of its cost, as some tax laws print them.
+///
+/// Each charge is rounded. When the percentages are 100 together, the last year takes what is left.
 pub fn depreciation_by_table(cost: decimal.Decimal, percents: [decimal.Decimal], round: Rounded) -> Schedule fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    if !cost.is_positive() { fail Trouble.Input("the cost must be above 0") }
+    let n: u64 = percents.len()
+    if n == 0 || n > 100 { fail Trouble.Input("there must be from 1 to 100 percentages") }
+    for p in percents { rules_percent(p, "a percentage")? }
+    let all: decimal.Decimal = sum_of(percents)?
+    if all.gt(int(100)) { fail Trouble.Input("the percentages are ${plain(all)} together, and not more than 100 can be written off") }
+    let whole: bool = same(all, int(100))
+    let w: Worked = start("Written off by a table: cost ${plain(cost)}, ${count_of(n, "year")}")
+    let rows: Vec<Charge> = []
+    let value: decimal.Decimal = cost
+    for i in 0..n {
+        let exact: decimal.Decimal = div(mul(cost, percents[i])?, int(100))?
+        let charge: decimal.Decimal = std.num.min(settle(exact, round)?, value)
+        put(mut w, "year ${i + 1}", "${plain(cost)} x ${plain(percents[i])} / 100", tidy(exact), never_0(tidy(exact), saving_places(exact, round)?))
+        if whole && i + 1 == n {
+            charge = value
+            put(mut w, "last year", "what is left of the cost", charge, money(charge, round))
+        }
+        let closing: decimal.Decimal = sub(value, charge)?
+        rows.push(Charge { year: (i + 1).to_u32(), opening: value, charge, closing })
+        value = closing
+    }
+    if !whole { put(mut w, "left at the end", "the percentages are ${plain(all)} together", value, plain(value)) }
+    Schedule { title: w.title.clone(), rows, steps: w.steps.clone() }
 }

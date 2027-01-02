@@ -1,38 +1,289 @@
 /// Payments in every period: level, rising, for ever, continuous, and more often than interest is added.
+///
+/// The first day is the start of the first period. A rate per period is `i`, and money grows by `g = 1 + i` in a period.
+/// `savings_plan` has what payments grow to with a start amount, `payment` the payment of a loan, and `withdrawal` the
+/// amount that can be taken out. Here stands what payments are worth, on the first day and at the end.
 namespace finance
 
+/// Adds the line with what the payments are worth at the end of the last period. It is left out when it is too large.
+priv fn annuity_at_end(mut w: Worked, formula: str, exact: Option<decimal.Decimal>, round: Rounded) {
+    let .Some(x) = exact else { return }
+    if saving_whole(x) > MOST_WHOLE { return }
+    let places: Option<u8> = (try saving_places(x, round)).ok()
+    put_beside(mut w, "worth at the end", formula, tidy(x), never_0(tidy(x), places.unwrap_or(6)))
+}
+
+/// How many digits more a rate needs when something almost as large is taken from it.
+priv fn annuity_extra(left: decimal.Decimal) -> u8 {
+    let one_part: Option<decimal.Decimal> = (try div(decimal.Decimal.ONE, left.abs())).ok()
+    match one_part { .Some(x) => std.num.min(saving_whole(x), 20).to_u8(), .None => 20 }
+}
+
+priv fn annuity_check(payment: decimal.Decimal, count: u32) fails { Trouble } {
+    if !payment.is_positive() { fail Trouble.Input("the payment must be above 0") }
+    check_saving_count(count, "payment")?
+}
+
+priv fn annuity_title(what: str, percent: decimal.Decimal, count: u32, every: Every, when: When) -> str {
+    "$what, ${count_of(count.to_u64(), "payment")}, one at the ${when_word(when)} of each ${every.words()}, at ${plain(percent)}% a year"
+}
+
+priv fn annuity_flipped(when: When) -> When { if when is .End { .Beginning } else { .End } }
+
+/// The growth over `n` periods, refused when it is too large or too small to be worked with.
+priv fn annuity_growth(g: decimal.Decimal, n: u32) -> decimal.Decimal fails { Trouble } {
+    let growth: decimal.Decimal = saving_raised(g, n)?
+    if growth.is_zero() { fail too_small() }
+    growth
+}
+
+/// What equal payments are worth on the first day: `payment x (1 - 1 / g^n) / i`. Payments at the start of each period are
+/// each worth one period more, so that times `g`. When `wait` periods pass first, it is divided by `g^wait`.
 pub fn annuity(payment: decimal.Decimal, percent: decimal.Decimal, count: u32, split: RateSplit, wait: u32, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    annuity_check(payment, count)?
+    if wait > MOST_PAYMENTS { fail Trouble.Input("there can be $MOST_PAYMENTS periods of waiting at most") }
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let growth: decimal.Decimal = annuity_growth(r.g, count)?
+    let waited: decimal.Decimal = annuity_growth(r.g, wait)?
+    let back: decimal.Decimal = div(decimal.Decimal.ONE, r.g)?
+    let first: decimal.Decimal = mul(payment, equal_payments(back, count, annuity_flipped(when))?)?
+    let exact: decimal.Decimal = if r.g.lt(decimal.Decimal.ONE) { mul(first, raised(back, wait)?)? } else { div(first, waited)? }
+    let paid: decimal.Decimal = mul(payment, int(count.to_i64()))?
+    let end: Option<decimal.Decimal> = (try { mul(payment, equal_payments(r.g, count, when)?)? }).ok()
+    let digits: u8 = saving_digits(std.num.max(std.num.max(exact, first), paid), saving_places(exact, round)?)?
+    let more: str = if wait == 0 { "" } else { ", after ${count_of(wait.to_u64(), "period")} of waiting" }
+    let w: Worked = start("${annuity_title("Worth of payments of ${plain(payment)}", percent, count, every, when)}$more")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, std.num.max(growth, waited))?
+    let power: str = put_saving_growth(mut w, "growth", i, r, count, growth, digits)
+    let formula: str = if r.i.is_zero() { "${plain(payment)} x $count" } else { "${plain(payment)} x (1 - 1 / $power) / ${i.divisor}" }
+    if when is .Beginning && !r.i.is_zero() { formula.push(" x (1 + ${i.value})") }
+    if wait > 0 { formula.push(" / (1 + ${i.value})^$wait") }
+    let _ = put_money(mut w, "worth on the first day", formula, exact, round)?
+    put_beside(mut w, "paid in all", "${plain(payment)} x $count", paid, plain(paid))
+    annuity_at_end(mut w, "${plain(payment)} x ${saving_factor(i, r, count, when, power)}", end, round)
+    w
 }
 
+/// What payments for ever are worth on the first day: `payment / (i - r)`, where each payment is larger by `r` than the one
+/// before it (Gordon's formula). At the start of each period it is that times `1 + i`.
 pub fn perpetuity(payment: decimal.Decimal, percent: decimal.Decimal, split: RateSplit, rise_percent: decimal.Decimal, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    if !payment.is_positive() { fail Trouble.Input("the payment must be above 0") }
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let rise: decimal.Decimal = sub(as_growth(rise_percent)?, decimal.Decimal.ONE)?
+    let left: decimal.Decimal = sub(r.i, rise)?
+    if !left.is_positive() || left.lt(one_at(20)) {
+        fail Trouble.Input(if rise.is_zero() { "the rate must be above 0%, or payments for ever are worth more than any number" } else { "the rate for a ${every.words()} of ${show(mul(r.i, int(100))?, 6)}% must be above the rise of ${plain(rise_percent)}%, or the payments are worth more than any number" })
+    }
+    let exact: decimal.Decimal = div(payment, left)?
+    if when is .Beginning { exact = mul(exact, r.g)? }
+    let digits: u8 = std.num.min(saving_digits(exact, saving_places(exact, round)?)? + annuity_extra(left), 26)
+    let w: Worked = start("Worth of a payment of ${plain(payment)} at the ${when_word(when)} of each ${every.words()} for ever${if rise.is_zero() { "" } else { ", each one ${plain(rise_percent)}% larger" }}, at ${plain(percent)}% a year")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, decimal.Decimal.ONE)?
+    let formula: str = if rise.is_zero() { "${plain(payment)} / ${i.divisor}" } else { "${plain(payment)} / (${i.value} - ${typed(rise)})" }
+    if when is .Beginning { formula.push(" x (1 + ${i.value})") }
+    let _ = put_money(mut w, "worth on the first day", formula, exact, round)?
+    w
 }
 
+/// What payments are worth on the first day when each one is larger by `rise_percent` than the one before it:
+/// `payment x (1 - ((1 + r) / g)^n) / (i - r)`, and `payment x n / g` when the rise is the rate.
 pub fn growing_annuity(payment: decimal.Decimal, percent: decimal.Decimal, rise_percent: decimal.Decimal, count: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    annuity_check(payment, count)?
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let growth: decimal.Decimal = annuity_growth(r.g, count)?
+    let rise: decimal.Decimal = as_growth(rise_percent)?
+    let larger: decimal.Decimal = saving_raised(rise, count - 1)?
+    // One payment after the other, as if the rate were the one that is left after the rise.
+    let first: decimal.Decimal = mul(payment, equal_payments(div(rise, r.g)?, count, .End)?)?
+    let exact: decimal.Decimal = if when is .End { div(first, r.g)? } else { first }
+    let end: Option<decimal.Decimal> = (try { mul(exact, growth)? }).ok()
+    let left: decimal.Decimal = sub(r.g, rise)?
+    let alike: bool = left.abs().lt(one_at(20))
+    let digits: u8 = std.num.min(saving_digits(exact, saving_places(exact, round)?)? + if alike { 2 } else { annuity_extra(left) }, 26)
+    let w: Worked = start("${annuity_title("Worth of payments that begin with ${plain(payment)}, each one ${plain(rise_percent)}% larger", percent, count, every, when)}")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let last: decimal.Decimal = mul(payment, larger)?
+    put(mut w, "last payment", "${plain(payment)} x ${plain(rise)}^${count - 1}", tidy(last), never_0(tidy(last), 6))
+    let base: str = "(1 + ${i.value})"
+    let formula: str = ""
+    let later: str = ""
+    if alike {
+        formula = if when is .End { "${plain(payment)} x $count / $base" } else { "${plain(payment)} x $count" }
+        later = "${plain(payment)} x $count x $base^${if when is .End { count - 1 } else { count }}"
+    } else {
+        let apart: str = "(${i.value} - ${typed(sub(rise, decimal.Decimal.ONE)?)})"
+        formula = "${plain(payment)} x (1 - (${plain(rise)} / $base)^$count) / $apart"
+        later = "${plain(payment)} x ($base^$count - ${plain(rise)}^$count) / $apart"
+        if when is .Beginning {
+            formula.push(" x $base")
+            later.push(" x $base")
+        }
+    }
+    let _ = put_money(mut w, "worth on the first day", formula, exact, round)?
+    if alike { remark(mut w, "the payments grow as fast as the money, so each one is worth the same") }
+    annuity_at_end(mut w, later, end, round)
+    w
 }
 
+/// What payments are worth on the first day when each one is larger by `step` than the one before it, or smaller when `step`
+/// is below 0: `payment x a + step x (a - n / g^n) / i` with `a = (1 - 1 / g^n) / i`.
 pub fn stepped_annuity(payment: decimal.Decimal, percent: decimal.Decimal, step: decimal.Decimal, count: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    if payment.is_negative() { fail Trouble.Input("the first payment must not be below 0") }
+    check_saving_count(count, "payment")?
+    let last: decimal.Decimal = add(payment, mul(step, int(count.to_i64() - 1))?)?
+    if last.is_negative() { fail Trouble.Input("the last payment would be ${plain(last)}, and no payment may fall below 0") }
+    if payment.is_zero() && last.is_zero() { fail Trouble.Input("all payments are 0, so there is nothing to value") }
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let growth: decimal.Decimal = annuity_growth(r.g, count)?
+    // From the last payment back to the first day, one period after the other.
+    let exact: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..count {
+        let pays: decimal.Decimal = sub(last, mul(step, int(k.to_i64()))?)?
+        exact = if when is .End { div(add(exact, pays)?, r.g)? } else { add(div(exact, r.g)?, pays)? }
+    }
+    let end: Option<decimal.Decimal> = (try { mul(exact, growth)? }).ok()
+    let digits: u8 = std.num.min(saving_digits(exact, saving_places(exact, round)?)? + if r.i.is_zero() { 0 } else { annuity_extra(r.i) }, 26)
+    let w: Worked = start("${annuity_title("Worth of payments that begin with ${plain(payment)}, each one ${plain(step.abs())} ${if step.is_negative() { "smaller" } else { "larger" }}", percent, count, every, when)}")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    put(mut w, "last payment", "${plain(payment)} + ${typed(step)} x ${count - 1}", last, plain(last))
+    let formula: str = "${plain(payment)} x $count + ${typed(step)} x $count x ${count - 1} / 2"
+    let later: str = formula.clone()
+    if !r.i.is_zero() {
+        let power: str = "(1 + ${i.value})^$count"
+        let one_each: str = "(1 - 1 / $power) / ${i.divisor}"
+        let grown_each: str = "($power - 1) / ${i.divisor}"
+        formula = "${plain(payment)} x $one_each + ${typed(step)} x ($one_each - $count / $power) / ${i.divisor}"
+        later = "${plain(payment)} x $grown_each + ${typed(step)} x ($grown_each - $count) / ${i.divisor}"
+        if when is .Beginning {
+            formula = "($formula) x (1 + ${i.value})"
+            later = "($later) x (1 + ${i.value})"
+        }
+    }
+    let _ = put_money(mut w, "worth on the first day", formula, exact, round)?
+    annuity_at_end(mut w, later, end, round)
+    w
 }
 
 /// What a rate for continuous payments means.
 @derive(Copy)
-pub enum RateKind { Yearly, Continuous }
+pub enum RateKind {
+    /// Money grows by this much in a year, so the continuous rate is `ln(1 + percent / 100)`.
+    Yearly
+    /// It is the continuous rate itself: money grows by `e^(percent / 100)` in a year.
+    Continuous
+}
 
+/// The longest time of continuous payments, in years.
+priv const ANNUITY_LONGEST: i64 = 200
+
+/// `(1 - e^(-x)) / x`, and 1 at 0. Close to 0 it is the series `1 - x/2 + x^2/6 - ...`, which loses no digits.
+priv fn annuity_evenly(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !x.abs().lt(one_at(1)) { return div(sub(decimal.Decimal.ONE, exp(x.neg())?)?, x)? }
+    let term: decimal.Decimal = decimal.Decimal.ONE
+    let total: decimal.Decimal = decimal.Decimal.ONE
+    let k: i64 = 1
+    while !term.is_zero() {
+        k += 1
+        term = div(mul(term, x.neg())?, int(k))?
+        total = add(total, term)?
+    }
+    total
+}
+
+/// What money is worth on the first day that comes in evenly all the time, `payment` in a year:
+/// `payment x (1 - e^(-c x years)) / c` with the continuous rate `c`.
 pub fn continuous_annuity(payment: decimal.Decimal, percent: decimal.Decimal, years: decimal.Decimal, kind: RateKind, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    if !payment.is_positive() { fail Trouble.Input("the payment of a year must be above 0") }
+    if !years.is_positive() || years.gt(int(ANNUITY_LONGEST)) { fail Trouble.Input("the years must be above 0, and $ANNUITY_LONGEST at most") }
+    let c: decimal.Decimal = if kind is .Yearly { ln(as_growth(percent)?)? } else { div(percent, int(100))? }
+    let x: decimal.Decimal = mul(c, years)?
+    if x.abs().gt(int(45)) { fail Trouble.TooLarge }
+    let in_all: decimal.Decimal = mul(payment, years)?
+    let exact: decimal.Decimal = mul(in_all, annuity_evenly(x)?)?
+    let end: Option<decimal.Decimal> = (try { mul(in_all, annuity_evenly(x.neg())?)? }).ok()
+    let digits: u8 = std.num.min(saving_digits(std.num.max(exact, in_all), saving_places(exact, round)?)? + 2, 24)
+    let w: Worked = start("Worth of ${plain(payment)} a year that comes in evenly for ${plain(years)} years, at ${plain(percent)}% a year${if kind is .Continuous { ", a continuous rate" } else { "" }}")
+    let rate: str = ""
+    if kind is .Yearly {
+        rate = show(c, places_for(c, digits))
+        put(mut w, "continuous rate", "ln(1 + ${typed(percent)} / 100)", c, rate)
+    } else {
+        rate = plain(c)
+        put(mut w, "continuous rate", "${typed(percent)} / 100", c, rate)
+    }
+    let r: str = in_brackets(rate)
+    let length: str = plain(years)
+    let _ = put_money(mut w, "worth on the first day", if c.is_zero() { "${plain(payment)} x $length" } else { "${plain(payment)} x (1 - e^(-$r x $length)) / $r" }, exact, round)?
+    put_beside(mut w, "paid in all", "${plain(payment)} x $length", in_all, plain(in_all))
+    annuity_at_end(mut w, if c.is_zero() { "${plain(payment)} x $length" } else { "${plain(payment)} x (e^($r x $length) - 1) / $r" }, end, round)
+    w
 }
 
 /// What a payment earns before the next time interest is added.
 @derive(Copy)
-pub enum Between { Compound, Simple }
+pub enum Between {
+    /// The growth of an interest period, spread over its parts: a third of it has `(1 + j)^(1/3)`.
+    Compound
+    /// Simple interest until interest is added, as many banks do it: after a third of it `1 + j / 3`.
+    Simple
+}
 
 /// On which day payments are valued.
 @derive(Copy)
-pub enum ValuedAt { Start, End }
+pub enum ValuedAt {
+    /// On the first day.
+    Start
+    /// At the end of the last period.
+    End
+}
 
+/// Equal payments when interest is added in other periods than those of the payments (a general annuity).
+///
+/// `percent` is a stated rate: divided by the interest periods in a year, it is the rate `j` of one of them.
 pub fn annuity_often(payment: decimal.Decimal, percent: decimal.Decimal, count: u32, added: Every, between: Between, at: ValuedAt, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    annuity_check(payment, count)?
+    let whole: SavingRate = saving_rate(percent, added, .Divided)?
+    let m: u32 = added.a_year()
+    let k: u32 = every.a_year()
+    let title: str = "${annuity_title("Payments of ${plain(payment)}", percent, count, every, when)}, with interest added every ${added.words()}, ${if at is .Start { "valued on the first day" } else { "valued at the end" }}"
+    let w: Worked = start(title)
+    let name: str = if at is .Start { "worth on the first day" } else { "worth at the end" }
+    if between is .Simple {
+        if k % m != 0 { fail Trouble.Input("with simple interest in between, every ${added.words()} must hold a whole number of payments, and one every ${every.words()} does not fit; take compound") }
+        let inside: u32 = k / m
+        if count % inside != 0 { fail Trouble.Input("with simple interest in between, the payments must fill whole periods: $inside of them make a ${added.words()}, and $count do not fit") }
+        let n: u32 = count / inside
+        // The payments of one interest period wait for 0, 1, 2, ... parts of it, and for one part more at the start.
+        let waits: i64 = if when is .End { inside.to_i64() - 1 } else { inside.to_i64() + 1 }
+        let gathered: decimal.Decimal = mul(payment, add(int(inside.to_i64()), div(mul(whole.i, int(waits))?, int(2))?)?)?
+        let growth: decimal.Decimal = annuity_growth(whole.g, n)?
+        let back: decimal.Decimal = div(decimal.Decimal.ONE, whole.g)?
+        let exact: decimal.Decimal = mul(gathered, if at is .Start { equal_payments(back, n, .Beginning)? } else { equal_payments(whole.g, n, .End)? })?
+        let digits: u8 = saving_digits(std.num.max(exact, mul(payment, int(count.to_i64()))?), saving_places(exact, round)?)?
+        let j: RateText = put_saving_rate(mut w, percent, whole, digits, growth)?
+        let sum: str = "${plain(payment)} x ($inside + ${j.value} x $waits / 2)"
+        put(mut w, "payments of a ${added.words()}", sum, gathered, saving_text(gathered, digits))
+        remark(mut w, "$inside of them, each with simple interest until the end of the ${added.words()}")
+        let power: str = put_saving_growth(mut w, "growth", j, whole, n, growth, digits)
+        let each: str = if whole.i.is_zero() { "$n" } else if at is .Start { "(1 - 1 / $power) / ${j.divisor}" } else { "($power - 1) / ${j.divisor}" }
+        let _ = put_money(mut w, name, "$sum x $each", exact, round)?
+        return w
+    }
+    let shared: u32 = common(m.to_i64(), k.to_i64()).to_u32()
+    let g: decimal.Decimal = if whole.i.is_zero() { decimal.Decimal.ONE } else { raised(root(whole.g, k / shared)?, m / shared)? }
+    let r: SavingRate = SavingRate { every, i: sub(g, decimal.Decimal.ONE)?, g, is_root: true }
+    let growth: decimal.Decimal = annuity_growth(g, count)?
+    let back: decimal.Decimal = div(decimal.Decimal.ONE, g)?
+    let exact: decimal.Decimal = mul(payment, if at is .Start { equal_payments(back, count, annuity_flipped(when))? } else { equal_payments(g, count, when)? })?
+    let digits: u8 = saving_digits(std.num.max(exact, mul(payment, int(count.to_i64()))?), saving_places(exact, round)?)?
+    let j: RateText = put_saving_rate(mut w, percent, whole, digits, growth)?
+    let large: u8 = std.num.min(saving_whole(growth) + 8, 26).to_u8()
+    let text: str = show(r.i, places_for(r.i, std.num.max(16, std.num.max(digits + 2, large))))
+    put(mut w, "rate per payment", "(1 + ${j.value})^(${m / shared}/${k / shared}) - 1", r.i, text)
+    remark(mut w, "the rate for one ${every.words()} that grows as fast, with interest on interest")
+    let i: RateText = RateText { value: in_brackets(text), divisor: in_brackets(text) }
+    let power: str = put_saving_growth(mut w, "growth", i, r, count, growth, digits)
+    let each: str = if r.i.is_zero() { "$count" } else if at is .Start { "(1 - 1 / $power) / ${i.divisor}${if when is .Beginning { " x (1 + ${i.value})" } else { "" }}" } else { saving_factor(i, r, count, when, power) }
+    let _ = put_money(mut w, name, "${plain(payment)} x $each", exact, round)?
+    w
 }

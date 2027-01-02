@@ -1,8 +1,12 @@
 /// Parts of a total, and the price, cost, margin and markup of a thing that is sold.
 namespace finance
 
+/// Which part of `total` is `amount`, in percent?
 pub fn percent_of_total(amount: decimal.Decimal, total: decimal.Decimal) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    if total.is_zero() { fail Trouble.Input("the total must not be 0") }
+    let w: Worked = start("${plain(amount)} in percent of ${plain(total)}")
+    put_percent(mut w, "percent of the total", "${typed(amount)} / ${typed(total)} x 100", div(mul(amount, decimal.Decimal.ONE_HUNDRED)?, total)?)
+    w
 }
 
 /// What is known about a sale. Two of the four are enough.
@@ -10,10 +14,71 @@ pub fn percent_of_total(amount: decimal.Decimal, total: decimal.Decimal) -> Work
 pub struct Sale {
     pub price: Option<decimal.Decimal>
     pub cost: Option<decimal.Decimal>
+    /// The profit in percent of the price.
     pub margin_percent: Option<decimal.Decimal>
+    /// The profit in percent of the cost.
     pub markup_percent: Option<decimal.Decimal>
 }
 
+/// Price, cost, margin and markup from two of them. The margin is the profit in percent of the price, and the markup the
+/// profit in percent of the cost; the two are often mixed up, and the markup is the larger one.
+///
+/// The result is the price when it was not known, then the cost, and otherwise the margin.
 pub fn margin_markup(known: Sale, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    let given: u32 = 0
+    for there in [known.price is .Some(_), known.cost is .Some(_), known.margin_percent is .Some(_), known.markup_percent is .Some(_)] { if there { given += 1 } }
+    if given != 2 { fail Trouble.Input("give two of price, cost, margin_percent and markup_percent, and the other two come out; $given are there") }
+    if known.price is .Some(x) && !x.is_positive() { fail Trouble.Input("the price must be above 0") }
+    if known.cost is .Some(x) && !x.is_positive() { fail Trouble.Input("the cost must be above 0") }
+    if known.margin_percent is .Some(x) && !x.lt(int(100)) { fail Trouble.Input("a margin must be below 100%, because the thing costs something") }
+    if known.markup_percent is .Some(x) && !x.gt(int(-100)) { fail Trouble.Input("a markup must be above -100%, because the price must be above 0") }
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("Price, cost, margin and markup")
+    // The cost in parts of the price.
+    let share: decimal.Decimal = one
+    let margin: decimal.Decimal = decimal.Decimal.ZERO
+    let markup: decimal.Decimal = decimal.Decimal.ZERO
+    let margin_from: str = ""
+    let markup_from: str = ""
+    let part: str = ""
+    if known.margin_percent is .Some(m) {
+        share = sub(one, div(m, hundred)?)?
+        margin = m
+        markup = div(m, share)?
+        markup_from = "${typed(m)} / (1 - ${typed(m)} / 100)"
+        part = "(1 - ${typed(m)} / 100)"
+    } else if known.markup_percent is .Some(u) {
+        let over: decimal.Decimal = add(one, div(u, hundred)?)?
+        markup = u
+        margin = div(u, over)?
+        margin_from = "${typed(u)} / (1 + ${typed(u)} / 100)"
+        part = "(1 + ${typed(u)} / 100)"
+        share = over
+    }
+    let by_margin: bool = known.margin_percent is .Some(_)
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    let price: decimal.Decimal = known.price.unwrap_or(decimal.Decimal.ZERO)
+    let cost: decimal.Decimal = known.cost.unwrap_or(decimal.Decimal.ZERO)
+    if given == 2 && known.price is .None && known.cost is .None { fail Trouble.Input("a margin and a markup say nothing about the money; give the price or the cost with one of them") }
+    if known.price is .None {
+        price = put_money(mut w, "price", if by_margin { "${plain(cost)} / $part" } else { "${plain(cost)} x $part" }, if by_margin { div(cost, share)? } else { mul(cost, share)? }, round)?
+        value = price
+    } else if known.cost is .None {
+        cost = put_money(mut w, "cost", if by_margin { "${plain(price)} x $part" } else { "${plain(price)} / $part" }, if by_margin { mul(price, share)? } else { div(price, share)? }, round)?
+        value = cost
+    } else {
+        let gain: decimal.Decimal = sub(price, cost)?
+        margin = div(mul(gain, hundred)?, price)?
+        markup = div(mul(gain, hundred)?, cost)?
+        margin_from = "(${plain(price)} - ${plain(cost)}) / ${plain(price)} x 100"
+        markup_from = "(${plain(price)} - ${plain(cost)}) / ${plain(cost)} x 100"
+        value = kept(margin)
+    }
+    let profit: decimal.Decimal = sub(price, cost)?
+    put(mut w, "profit", "${plain(price)} - ${plain(cost)}", profit, plain(profit))
+    put_percent(mut w, "margin", if margin_from.len() == 0 { plain(margin) } else { margin_from }, margin)
+    put_percent(mut w, "markup", if markup_from.len() == 0 { plain(markup) } else { markup_from }, markup)
+    w.value = value
+    w
 }
