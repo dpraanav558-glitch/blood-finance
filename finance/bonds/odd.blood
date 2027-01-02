@@ -1,10 +1,242 @@
 /// Bonds whose first or last coupon period is shorter or longer than the others.
 namespace finance
 
-pub fn odd_first_price(b: Bond, settle: std.time.Date, issued: std.time.Date, first_coupon: std.time.Date, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A normal coupon period, of which a part can lie outside of the odd one.
+@derive(Copy)
+priv struct OddPeriod {
+    first: std.time.Date
+    last: std.time.Date
+    whole: i64
+}
 
-pub fn odd_first_yield(b: Bond, settle: std.time.Date, issued: std.time.Date, first_coupon: std.time.Date, clean: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How many days of a normal period are over on a day. The same limits hold as in `coupons`.
+priv fn odd_gone(p: OddPeriod, on: std.time.Date, rule: BondDays) -> i64 fails { Trouble } {
+    if !is_before(p.first, on) { return 0 }
+    if !is_before(on, p.last) { return p.whole }
+    std.num.min(match rule {
+        .ActualPeriod => std.time.days_from_civil(on) - std.time.days_from_civil(p.first),
+        .Euro30 => days(p.first, on, .Euro30)?.days,
+        .BondBasis30 => days(p.first, on, .BondBasis30)?.days,
+    }, p.whole)
+}
 
-pub fn odd_last_price(b: Bond, settle: std.time.Date, last_coupon: std.time.Date, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn odd_period(b: Bond, first: std.time.Date, last: std.time.Date) -> OddPeriod {
+    OddPeriod { first, last, whole: if b.days is .ActualPeriod { std.time.days_from_civil(last) - std.time.days_from_civil(first) } else { 360 / b.every.a_year().to_i64() } }
+}
 
-pub fn odd_last_yield(b: Bond, settle: std.time.Date, last_coupon: std.time.Date, clean: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The normal periods between two days: their number with its parts, and how it is written.
+priv fn odd_between(periods: [OddPeriod], from: std.time.Date, to: std.time.Date, rule: BondDays) -> (decimal.Decimal, str) fails { Trouble } {
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    let text: str = ""
+    for p in periods {
+        let many: i64 = odd_gone(p, to, rule)? - odd_gone(p, from, rule)?
+        if many == 0 { continue }
+        total = add(total, if many == p.whole { decimal.Decimal.ONE } else { div(int(many), int(p.whole))? })?
+        text.push("${if text.len() > 0 { " + " } else { "" }}$many/${p.whole}")
+    }
+    (total, if text.len() == 0 { "0" } else { text })
+}
+
+priv fn odd_check(b: Bond) fails { Trouble } {
+    if b.every is .Week | .Fortnight { fail Trouble.Input("a bond pays its coupon every month, quarter, half-year or year") }
+    if b.coupon.is_negative() || b.coupon.gt(int(1000)) { fail Trouble.Input("the coupon must be from 0% to 1000%") }
+}
+
+/// The accrued interest with its lines.
+priv fn odd_accrued(mut w: Worked, b: Bond, part: decimal.Decimal, text: str) -> decimal.Decimal fails { Trouble } {
+    let exact: decimal.Decimal = div(mul(b.coupon, part)?, int(b.every.a_year().to_i64()))?
+    let accrued: decimal.Decimal = settle_price(exact, b.accrued)?
+    put(mut w, "accrued interest", "${plain(b.coupon)} / ${b.every.a_year()} x ($text)", tidy(exact), show(exact, 12))
+    remark(mut w, "${b.days.words()}, the days of each normal coupon period over its length")
+    if b.accrued.places <= 10 { put(mut w, "accrued rounded", b.accrued.words(), accrued, money(accrued, b.accrued)) }
+    accrued
+}
+
+/// A bond with an odd first period, seen from a day before the first coupon.
+priv struct OddFirst {
+    first_coupon: decimal.Decimal
+    accrued: decimal.Decimal
+    /// Whole normal periods until the first coupon, and the place in the one before them.
+    nearer: u32
+    place: Coupons
+    /// Normal coupons after the first one.
+    after: u32
+}
+
+priv fn odd_first(mut w: Worked, b: Bond, settle: std.time.Date, issued: std.time.Date, first_coupon: std.time.Date) -> OddFirst fails { Trouble } {
+    odd_check(b)?
+    check_day(b.maturity, b.every, b.day)?
+    if is_before(settle, issued) { fail Trouble.Input("${date_text(settle)} lies before the day of issue, ${date_text(issued)}") }
+    if !is_before(settle, first_coupon) { fail Trouble.Input("${date_text(settle)} must be earlier than the first coupon on ${date_text(first_coupon)}; after it, bond_price is right") }
+    if !is_before(first_coupon, b.maturity) { fail Trouble.Input("the first coupon must be earlier than the maturity") }
+    let months: i64 = (b.maturity.year.to_i64() - first_coupon.year.to_i64()) * 12 + b.maturity.month.to_i64() - first_coupon.month.to_i64()
+    if months > LONGEST_YEARS.to_i64() * 12 { fail Trouble.Input("a bond can run for $LONGEST_YEARS years at most") }
+    let step: i64 = 12 / b.every.a_year().to_i64()
+    let after: i64 = months / step
+    let there: std.time.Date = shifted(b.maturity, b.every, -after, b.day)?
+    if std.time.days_from_civil(there) != std.time.days_from_civil(first_coupon) { fail Trouble.Input("${date_text(first_coupon)} is no coupon day; counted back from the maturity, ${date_text(there)} is one") }
+    let periods: Vec<OddPeriod> = []
+    let last: std.time.Date = first_coupon
+    let back: i64 = after
+    let place: u64 = 0
+    while is_before(issued, last) {
+        if periods.len() > 1200 { fail Trouble.Input("the first period is too long") }
+        back += 1
+        let first: std.time.Date = shifted(b.maturity, b.every, -back, b.day)?
+        periods.push(odd_period(b, first, last))
+        if is_before(settle, last) { place = periods.len() - 1 }
+        last = first
+    }
+    // In the order of time, as people read it.
+    let here: OddPeriod = periods[place]
+    periods.reverse()
+    let (all, all_text) = odd_between(periods, issued, first_coupon, b.days)?
+    let each: decimal.Decimal = div(b.coupon, int(b.every.a_year().to_i64()))?
+    let first_amount: decimal.Decimal = mul(each, all)?
+    put(mut w, "first coupon", "${plain(b.coupon)} / ${b.every.a_year()} x ($all_text)", tidy(first_amount), show(first_amount, 12))
+    remark(mut w, "on ${date_text(first_coupon)}; ${count_of(after.to_u64(), "normal coupon")} of ${plain(each)} ${if after == 1 { "follows" } else { "follow" }}")
+    let (gone, gone_text) = odd_between(periods, issued, settle, b.days)?
+    let accrued: decimal.Decimal = odd_accrued(mut w, b, gone, gone_text)?
+    let over: i64 = odd_gone(here, settle, b.days)?
+    OddFirst { first_coupon: first_amount, accrued, nearer: place.to_u32(), place: Coupons { last: here.first, next: here.last, gone: over, counted: over, whole: here.whole, left: here.whole - over, count: after.to_u32() + 1, each }, after: after.to_u32() }
+}
+
+/// What all payments are worth on the day of the first coupon.
+priv fn odd_first_worth(o: OddFirst, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let discount: decimal.Decimal = div(decimal.Decimal.ONE, growth)?
+    let worth: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    for _ in 0..o.after { worth = mul(add(worth, o.place.each)?, discount)? }
+    add(worth, o.first_coupon)?
+}
+
+/// How much money grows until the first coupon.
+priv fn odd_first_until(o: OddFirst, growth: decimal.Decimal, simple: bool) -> decimal.Decimal fails { Trouble } {
+    mul(raised(growth, o.nearer)?, part_growth(o.place, growth, simple)?)?
+}
+
+/// What is a bond worth whose first coupon period is shorter or longer than the others? The formulas of ODDFPRICE.
+pub fn odd_first_price(b: Bond, settle: std.time.Date, issued: std.time.Date, first_coupon: std.time.Date, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    let w: Worked = start("Price of a ${title_of(b)}, with an odd first period, at a yield of ${plain(percent)}% on ${date_text(settle)}")
+    let o: OddFirst = odd_first(mut w, b, settle, issued, first_coupon)?
+    let growth: decimal.Decimal = growth_of(b, percent)?
+    let simple: bool = b.part_period is .Simple
+    let until: decimal.Decimal = odd_first_until(o, growth, simple)?
+    let m: u32 = b.every.a_year()
+    let g: str = show(growth, 16)
+    put(mut w, "growth", "1 + ${typed(percent)} / ${100 * m}", growth, g)
+    remark(mut w, "for one ${b.every.words()}")
+    let wholes: str = if o.nearer == 0 { "" } else { "$g^${o.nearer} x " }
+    put(mut w, "until first coupon", "$wholes${if simple { "(1 + ($g - 1) x ${o.place.left} / ${o.place.whole})" } else { "$g^(${o.place.left}/${o.place.whole})" }}", until, show(until, 16))
+    remark(mut w, if simple { "simple interest in the broken period" } else { "interest on interest in the broken period too" })
+    let dirty: decimal.Decimal = div(odd_first_worth(o, growth)?, until)?
+    let each: str = carried(o.place.each)
+    let row: str = if same(growth, decimal.Decimal.ONE) { "$each x ${o.after}" } else { "$each x (1 - 1 / $g^${o.after}) / ($g - 1)" }
+    put(mut w, "with interest", "(${show(o.first_coupon, 12)} + $row + 100 / $g^${o.after}) / ${show(until, 16)}", dirty, show(dirty, 10))
+    let _ = put_money(mut w, "price", "${show(dirty, 10)} - ${show(o.accrued, 10)}", sub(dirty, o.accrued)?, round)?
+    w
+}
+
+/// Looks for the growth a period at which something that falls with it is worth `dirty`.
+priv fn odd_growth_for(dirty: decimal.Decimal, worth: (decimal.Decimal) -> Result<decimal.Decimal, Trouble>) -> decimal.Decimal fails { Trouble } {
+    let high: decimal.Decimal = int(WIDEST)
+    let low: decimal.Decimal = div(decimal.Decimal.ONE, high)?
+    let dear: bool = match worth(low) { .Ok(x) => x.gt(dirty), .Err(_) => true }
+    let cheap: bool = match worth(high) { .Ok(x) => x.gt(dirty), .Err(_) => false }
+    if !dear || cheap { fail Trouble.Input("no yield that makes sense gives this price") }
+    loop {
+        let middle: decimal.Decimal = div(add(low, high)?, decimal.Decimal.TWO)?
+        if !middle.gt(low) || !middle.lt(high) { break }
+        // Only at a very low yield the payments are worth more than there is room for.
+        let above: bool = match worth(middle) { .Ok(x) => x.gt(dirty), .Err(_) => middle.lt(decimal.Decimal.ONE) }
+        if above { low = middle } else { high = middle }
+    }
+    low
+}
+
+/// Adds the line with the yield.
+priv fn odd_put_yield(mut w: Worked, b: Bond, growth: decimal.Decimal, formula: str) -> decimal.Decimal fails { Trouble } {
+    let m: u32 = b.every.a_year()
+    let percent: decimal.Decimal = kept(mul(sub(growth, decimal.Decimal.ONE)?, int(100 * m.to_i64()))?)
+    put(mut w, "yield", formula, percent, "${show(percent, 10)}%")
+    remark(mut w, "compounded ${times_of(m)}; a higher yield makes every payment worth less, so there is only one")
+    percent
+}
+
+/// What does a bond yield whose first coupon period is shorter or longer than the others? As ODDFYIELD.
+pub fn odd_first_yield(b: Bond, settle: std.time.Date, issued: std.time.Date, first_coupon: std.time.Date, clean: decimal.Decimal) -> Worked fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let w: Worked = start("Yield of a ${title_of(b)}, with an odd first period, at a price of ${plain(clean)} on ${date_text(settle)}")
+    let o: OddFirst = odd_first(mut w, b, settle, issued, first_coupon)?
+    let simple: bool = b.part_period is .Simple
+    let dirty: decimal.Decimal = add(clean, o.accrued)?
+    put(mut w, "with interest", "${plain(clean)} + ${show(o.accrued, 10)}", dirty, show(dirty, 10))
+    let growth: decimal.Decimal = odd_growth_for(dirty, { g => try { div(odd_first_worth(o, g)?, odd_first_until(o, g, simple)?)? } })?
+    let percent: decimal.Decimal = odd_put_yield(mut w, b, growth, "the payments that are left are worth ${show(dirty, 10)} together")?
+    let again: decimal.Decimal = growth_of(b, percent)?
+    put_check(mut w, "the price at this yield, worked out from the start", clean, sub(div(odd_first_worth(o, again)?, odd_first_until(o, again, simple)?)?, o.accrued)?)?
+    w
+}
+
+/// A bond in its odd last period: the last payment, the accrued interest, and the periods that are left.
+priv struct OddLast {
+    payment: decimal.Decimal
+    accrued: decimal.Decimal
+    left: decimal.Decimal
+    left_text: str
+}
+
+priv fn odd_last(mut w: Worked, b: Bond, settle: std.time.Date, last_coupon: std.time.Date) -> OddLast fails { Trouble } {
+    odd_check(b)?
+    check_day(last_coupon, b.every, b.day)?
+    if is_before(settle, last_coupon) { fail Trouble.Input("${date_text(settle)} lies before the last coupon on ${date_text(last_coupon)}; only the time after it is worked out here") }
+    if !is_before(settle, b.maturity) { fail Trouble.Input("${date_text(settle)} is not before the maturity on ${date_text(b.maturity)}") }
+    let periods: Vec<OddPeriod> = []
+    let first: std.time.Date = last_coupon
+    while is_before(first, b.maturity) {
+        if periods.len() > 1200 { fail Trouble.Input("the last period is too long") }
+        let next: std.time.Date = shifted(last_coupon, b.every, periods.len().to_i64() + 1, b.day)?
+        periods.push(odd_period(b, first, next))
+        first = next
+    }
+    let (all, all_text) = odd_between(periods, last_coupon, b.maturity, b.days)?
+    let (gone, gone_text) = odd_between(periods, last_coupon, settle, b.days)?
+    let (left, left_text) = odd_between(periods, settle, b.maturity, b.days)?
+    let payment: decimal.Decimal = add(int(100), div(mul(b.coupon, all)?, int(b.every.a_year().to_i64()))?)?
+    put(mut w, "last payment", "100 + ${plain(b.coupon)} / ${b.every.a_year()} x ($all_text)", tidy(payment), show(payment, 12))
+    let accrued: decimal.Decimal = odd_accrued(mut w, b, gone, gone_text)?
+    put(mut w, "periods left", left_text, kept(left), carried(kept(left)))
+    OddLast { payment, accrued, left, left_text }
+}
+
+/// What is a bond worth whose last coupon period is shorter or longer than the others? The formulas of ODDLPRICE.
+pub fn odd_last_price(b: Bond, settle: std.time.Date, last_coupon: std.time.Date, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    let w: Worked = start("Price of a ${title_of(b)}, in its odd last period, at a yield of ${plain(percent)}% on ${date_text(settle)}")
+    let o: OddLast = odd_last(mut w, b, settle, last_coupon)?
+    let growth: decimal.Decimal = growth_of(b, percent)?
+    let m: u32 = b.every.a_year()
+    let i: str = "${typed(percent)} / ${100 * m}"
+    let compound: bool = b.part_period is .Compound
+    let until: decimal.Decimal = if compound { exp(mul(ln(growth)?, o.left)?)? } else { add(decimal.Decimal.ONE, mul(sub(growth, decimal.Decimal.ONE)?, o.left)?)? }
+    if !until.is_positive() { fail Trouble.Input("at a yield of ${plain(percent)}% there is no price") }
+    let dirty: decimal.Decimal = div(o.payment, until)?
+    put(mut w, "with interest", if compound { "${show(o.payment, 12)} / (1 + $i)^(${o.left_text})" } else { "${show(o.payment, 12)} / (1 + $i x (${o.left_text}))" }, dirty, show(dirty, 10))
+    remark(mut w, if compound { "interest on interest" } else { "simple interest, because one payment is left" })
+    let _ = put_money(mut w, "price", "${show(dirty, 10)} - ${show(o.accrued, 10)}", sub(dirty, o.accrued)?, round)?
+    w
+}
+
+/// What does a bond yield whose last coupon period is shorter or longer than the others? As ODDLYIELD.
+pub fn odd_last_yield(b: Bond, settle: std.time.Date, last_coupon: std.time.Date, clean: decimal.Decimal) -> Worked fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let w: Worked = start("Yield of a ${title_of(b)}, in its odd last period, at a price of ${plain(clean)} on ${date_text(settle)}")
+    let o: OddLast = odd_last(mut w, b, settle, last_coupon)?
+    if !o.left.is_positive() { fail held_no_days() }
+    let dirty: decimal.Decimal = add(clean, o.accrued)?
+    put(mut w, "with interest", "${plain(clean)} + ${show(o.accrued, 12)}", dirty, show(dirty, 12))
+    let ratio: decimal.Decimal = div(o.payment, dirty)?
+    let compound: bool = b.part_period is .Compound
+    let growth: decimal.Decimal = if compound { exp(div(ln(ratio)?, o.left)?)? } else { add(decimal.Decimal.ONE, div(sub(ratio, decimal.Decimal.ONE)?, o.left)?)? }
+    let text: str = "${show(o.payment, 12)} / ${show(dirty, 12)}"
+    let _ = odd_put_yield(mut w, b, growth, if compound { "(($text)^(1 / (${o.left_text})) - 1) x ${100 * b.every.a_year()}" } else { "($text - 1) / (${o.left_text}) x ${100 * b.every.a_year()}" })?
+    w
+}

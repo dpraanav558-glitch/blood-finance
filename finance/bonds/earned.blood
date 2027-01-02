@@ -10,10 +10,135 @@ pub enum SpreadOver {
     Straight
 }
 
-pub fn bond_book_value(amount: decimal.Decimal, coupon: decimal.Decimal, percent: decimal.Decimal, count: u32, after: u32, way: SpreadOver, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// At what value does a bond stand in the books over time? Amortised cost, as IFRS 9 and US GAAP call it.
+pub fn bond_book_value(amount: decimal.Decimal, coupon: decimal.Decimal, percent: decimal.Decimal, count: u32, after: u32, way: SpreadOver, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    swap_check_amount(amount)?
+    held_check_rate(coupon, "the coupon")?
+    bond_check_count(count, 600, every)?
+    if after > count { fail Trouble.Input("after must be from 0 to $count, the number of coupons") }
+    let m: u32 = every.a_year()
+    bond_check_yield(percent, m)?
+    let effective_way: bool = way is .Effective
+    let w: Worked = start("Book value of a ${plain(coupon)}% bond of ${plain(amount)} after ${count_of(after.to_u64(), "coupon")}, at ${plain(percent)}%, ${if effective_way { "effective interest" } else { "the same sum each time" }}")
+    let whole_each: decimal.Decimal = div(mul(amount, coupon)?, int(100 * m.to_i64()))?
+    let each: decimal.Decimal = settle(whole_each, round)?
+    let exact: decimal.Decimal = bond_row(whole_each, amount, percent, m, count)?
+    let first: decimal.Decimal = settle(exact, round)?
+    put(mut w, "first book value", "${bond_row_text("${plain(amount)} x ${plain(coupon)} / 100 / $m", plain(amount), percent, m, count)}, rounded", first, money(first, round))
+    remark(mut w, "the price at which the yield is ${plain(percent)}%")
+    put(mut w, "coupon", "${plain(amount)} x ${plain(coupon)} / 100 / $m, rounded", each, money(each, round))
+    let same_sum: decimal.Decimal = settle(div(sub(amount, first)?, int(count.to_i64()))?, round)?
+    if !effective_way { put(mut w, "change each time", "(${plain(amount)} - ${plain(first)}) / $count, rounded", same_sum, money(same_sum, round)) }
+    let t: Table = new_table("Book value", ["number", "before", "interest", "coupon", "change", "after"])
+    let book: decimal.Decimal = first
+    let asked: decimal.Decimal = first
+    for k in 1..count + 1 {
+        let change: decimal.Decimal = if k == count { sub(amount, book)? } else if effective_way { sub(settle(div(mul(book, percent)?, int(100 * m.to_i64()))?, round)?, each)? } else { same_sum }
+        let interest: decimal.Decimal = add(each, change)?
+        let next: decimal.Decimal = add(book, change)?
+        t.rows.push([number_cell(int(k.to_i64())), money_cell(book, round), money_cell(interest, round), money_cell(each, round), money_cell(change, round), money_cell(next, round)])
+        if k <= after {
+            put(mut w, "interest $k", if k == count { "what is left until ${plain(amount)}, and the coupon" } else if effective_way { "${plain(book)} x ${bond_rate_text(percent, m)}, rounded" } else { "${plain(each)} + ${typed(same_sum)}" }, interest, money(interest, round))
+            put(mut w, "book value after $k", "${plain(book)} + ${typed(interest)} - ${plain(each)}", next, money(next, round))
+        }
+        book = next
+        if k == after { asked = next }
+    }
+    put(mut w, "book value", if after == 0 { "at the start" } else { "after ${count_of(after.to_u64(), "coupon")}" }, asked, money(asked, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn bond_return_sources(price: decimal.Decimal, coupon: decimal.Decimal, reinvest_percent: decimal.Decimal, sold: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What coupons have grown to on the day of the last one, when each one is put away.
+priv fn earned_coupons(each: decimal.Decimal, percent: decimal.Decimal, m: u32, count: u32) -> decimal.Decimal fails { Trouble } {
+    let base: decimal.Decimal = curve_base(percent, m)?
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for _ in 0..count { total = add(mul(total, base)?, each)? }
+    total
+}
 
-pub fn bond_holding_return(b: Bond, settle: std.time.Date, clean: decimal.Decimal, sold_on: std.time.Date, sold_clean: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn earned_coupons_text(each: str, percent: decimal.Decimal, m: u32, count: u32) -> str {
+    if percent.is_zero() { return "$each x $count" }
+    let i: str = bond_rate_text(percent, m)
+    "$each x ((1 + $i)^$count - 1) / ($i)"
+}
 
-pub fn bond_total_return(price: decimal.Decimal, coupon: decimal.Decimal, reinvest_percent: decimal.Decimal, sold: decimal.Decimal, count: u32, every: Every) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn earned_check(price: decimal.Decimal, coupon: decimal.Decimal, reinvest_percent: decimal.Decimal, sold: decimal.Decimal, count: u32, every: Every) fails { Trouble } {
+    if !price.is_positive() || price.gt(int(1_000_000)) { fail Trouble.Input("the price must be above 0, and 1000000 at most for a face value of 100") }
+    if sold.is_negative() || sold.gt(int(1_000_000)) { fail Trouble.Input("the price at the end must be from 0 to 1000000") }
+    held_check_rate(coupon, "the coupon")?
+    bond_check_count(count, 1200, every)?
+    bond_check_yield(reinvest_percent, every.a_year())?
+}
+
+/// Where does the return of a bond come from: coupons, interest on them, or its price?
+pub fn bond_return_sources(price: decimal.Decimal, coupon: decimal.Decimal, reinvest_percent: decimal.Decimal, sold: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    earned_check(price, coupon, reinvest_percent, sold, count, every)?
+    let m: u32 = every.a_year()
+    let each: decimal.Decimal = div(coupon, int(m.to_i64()))?
+    let w: Worked = start("Where the return of a ${plain(coupon)}% bond comes from, bought at ${plain(price)} and ended at ${plain(sold)} after ${count_of(count.to_u64(), "coupon")}")
+    let plain_sum: decimal.Decimal = mul(each, int(count.to_i64()))?
+    let coupons_sum: decimal.Decimal = settle(plain_sum, round)?
+    put(mut w, "coupons", "${plain(coupon)} / $m x $count, rounded", coupons_sum, money(coupons_sum, round))
+    let grown: decimal.Decimal = settle(sub(earned_coupons(each, reinvest_percent, m, count)?, plain_sum)?, round)?
+    put(mut w, "interest on coupons", "${earned_coupons_text("${plain(coupon)} / $m", reinvest_percent, m, count)} - ${plain(coupon)} / $m x $count, rounded", grown, money(grown, round))
+    let gain: decimal.Decimal = settle(sub(sold, price)?, round)?
+    put(mut w, "price", "${plain(sold)} - ${plain(price)}, rounded", gain, money(gain, round))
+    let total: decimal.Decimal = add(add(coupons_sum, grown)?, gain)?
+    put(mut w, "gain", "${plain(coupons_sum)} + ${typed(grown)} + ${typed(gain)}", total, money(total, round))
+    let t: Table = new_table("Sources", ["source", "money", "share"])
+    for (name, x) in [("coupons", coupons_sum), ("interest on coupons", grown), ("price", gain), ("total", total)] { t.rows.push([words_cell(name), money_cell(x, round), accounts_percent(x, total)?]) }
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What did a bond earn that was held for a while? For the whole time, without interest on the coupons.
+pub fn bond_holding_return(b: Bond, settle: std.time.Date, clean: decimal.Decimal, sold_on: std.time.Date, sold_clean: decimal.Decimal) -> Worked fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    if sold_clean.is_negative() { fail Trouble.Input("the price at the end must not be below 0") }
+    if !is_before(settle, sold_on) { fail Trouble.Input("the day of the sale must be later than ${date_text(settle)}") }
+    if is_before(b.maturity, sold_on) { fail Trouble.Input("the day of the sale must not be later than the maturity on ${date_text(b.maturity)}") }
+    let w: Worked = start("Return of a ${title_of(b)}, from ${date_text(settle)} to ${date_text(sold_on)}")
+    let c: Coupons = coupons(b, settle)?
+    let accrued: decimal.Decimal = accrued_of(c, b)?
+    let paid: decimal.Decimal = add(clean, accrued)?
+    put(mut w, "paid", "${plain(clean)} + ${show(accrued, 12)}", tidy(paid), show(paid, 12))
+    remark(mut w, "the price and ${c.gone} of ${c.whole} days of accrued interest")
+    let many: u32 = c.count
+    let then: decimal.Decimal = decimal.Decimal.ZERO
+    if is_before(sold_on, b.maturity) {
+        let e: Coupons = coupons(b, sold_on)?
+        many = c.count - e.count
+        then = accrued_of(e, b)?
+    }
+    let coupons_sum: decimal.Decimal = mul(c.each, int(many.to_i64()))?
+    put(mut w, "coupons", "$many x ${plain(c.each)}", tidy(coupons_sum), carried(coupons_sum))
+    let back: decimal.Decimal = add(add(sold_clean, then)?, coupons_sum)?
+    put(mut w, "received", "${plain(sold_clean)} + ${show(then, 12)} + ${carried(coupons_sum)}", tidy(back), show(back, 12))
+    remark(mut w, "the price at the end, the accrued interest then, and the coupons")
+    let result: decimal.Decimal = kept(div(mul(sub(back, paid)?, int(100))?, paid)?)
+    put_percent(mut w, "return", "${show(back, 12)} / ${show(paid, 12)} x 100 - 100", result)
+    let real: i64 = std.time.days_from_civil(sold_on) - std.time.days_from_civil(settle)
+    put_percent(mut w, "return a year", "${in_brackets(show(result, 12))} x 365 / $real", div(mul(result, int(365))?, int(real))?)
+    remark(mut w, "without interest on interest")
+    w.value = result
+    w
+}
+
+/// What does a bond earn a year when its coupons are put away at another rate? Often called the horizon yield.
+pub fn bond_total_return(price: decimal.Decimal, coupon: decimal.Decimal, reinvest_percent: decimal.Decimal, sold: decimal.Decimal, count: u32, every: Every) -> Worked fails { Trouble } {
+    earned_check(price, coupon, reinvest_percent, sold, count, every)?
+    let m: u32 = every.a_year()
+    let w: Worked = start("Return a year of a ${plain(coupon)}% bond from ${plain(price)} to ${plain(sold)} after ${count_of(count.to_u64(), "coupon")}, with the coupons put away at ${plain(reinvest_percent)}%")
+    let grown: decimal.Decimal = earned_coupons(div(coupon, int(m.to_i64()))?, reinvest_percent, m, count)?
+    put(mut w, "coupons at the end", earned_coupons_text("${plain(coupon)} / $m", reinvest_percent, m, count), tidy(grown), show(grown, 12))
+    let end: decimal.Decimal = add(sold, grown)?
+    put(mut w, "money at the end", "${plain(sold)} + ${show(grown, 12)}", tidy(end), show(end, 12))
+    if !end.is_positive() { fail Trouble.Input("nothing comes back, so the loss is 100%") }
+    let base: decimal.Decimal = root(div(end, price)?, count)?
+    let result: decimal.Decimal = kept(mul(sub(base, decimal.Decimal.ONE)?, int(100 * m.to_i64()))?)
+    put(mut w, "return", "((${show(end, 12)} / ${plain(price)})^(1/$count) - 1) x ${100 * m}", result, "${show(result, 8)}%")
+    remark(mut w, "a year, compounded ${times_of(m)}")
+    if m > 1 { put(mut w, "once a year", "((${show(end, 12)} / ${plain(price)})^($m/$count) - 1) x 100", as_percent(raised(base, m)?)?, "${show(as_percent(raised(base, m)?)?, 8)}%") }
+    w.value = result
+    w
+}

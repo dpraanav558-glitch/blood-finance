@@ -46,7 +46,7 @@ fn bond_more_funs() -> Vec<Fun> {
         fun("odd_first_yield", "What does a bond yield whose first coupon period is shorter or longer than the others?",
             "the yield in percent a year, compounded as often as the coupon is paid: the one at which odd_first_price, before rounding, gives this price. As ODDFYIELD in Excel",
             bond_in([date_in("issued", "the day of issue, from which interest is counted; on or before settle"), date_in("first_coupon", "the day of the first coupon, after settle and before the maturity; it must be $ON_COUPON_DAY"), clean_in()]),
-            "bond=own|every=half-year|days=actual|part_period=compound|maturity=2021-03-01|coupon=5.75|settle=2008-11-11|issued=2008-10-15|first_coupon=2009-03-01|clean=84.5", "0",
+            "bond=own|every=half-year|days=bond|part_period=compound|maturity=2021-03-01|coupon=5.75|settle=2008-11-11|issued=2008-10-15|first_coupon=2009-03-01|clean=84.5", "0",
             { a => try { worked(finance.odd_first_yield(a.bond()?, a.date("settle")?, a.date("issued")?, a.date("first_coupon")?, a.num("clean")?)?, a) } }).known_as("oddfyield"),
         fun("odd_last_price", "What is a bond worth whose last coupon period is shorter or longer than the others?",
             "the quoted price for a face value of 100, without accrued interest. $LAST_DAYS. With p = the periods from settle to maturity, which are the periods from last_coupon to maturity less those from last_coupon to settle, and i = percent / 100 / coupons a year, the last payment is divided by 1 + i x p, because only one payment is left. Spreadsheets do it like this (ODDLPRICE). Only with part_period=compound it is divided by (1 + i)^p. The working has \"last payment\", \"accrued interest\" and \"with interest\"",
