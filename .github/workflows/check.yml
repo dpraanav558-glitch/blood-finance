@@ -19,7 +19,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
@@ -42,11 +42,13 @@ jobs:
       - name: All proofs, and once more with faults on purpose
         run: |
           blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
+          blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --dev -o tool/finance.wasm
           cat proof/names.txt | xargs -P 4 -I {} sh -c 'node proof/{}.mjs > {}.txt || touch red'
           for s in $(cat proof/names.txt); do echo "== $s"; tail -4 $s.txt; done
           test ! -e red
           cat proof/names.txt | xargs -P 4 -I {} sh -c 'if node proof/{}.mjs --spoil > {}-spoil.txt; then touch blind; fi'
           tail -n 2 ./*-spoil.txt
+          for s in $(cat proof/names.txt); do grep -q ' cases, ' $s-spoil.txt || { echo "$s stopped before its end"; touch blind; }; done
           test ! -e blind
       - name: The browser build
         run: |
@@ -175,7 +177,7 @@ jobs:
   more:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
@@ -184,8 +186,11 @@ jobs:
       - run: |
           blood pkg fetch
           blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
+          blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --dev -o tool/finance.wasm
           for s in $(grep -v published proof/names.txt); do
-            node proof/again.mjs "$s" $((GITHUB_RUN_NUMBER * 20)) $((GITHUB_RUN_NUMBER * 20 + 19)) || touch red
+            # The proofs of 2.0 are longer, and the library has many more functions now: five sets a day for these.
+            sets=19; if grep -q kit.mjs "proof/$s.mjs"; then sets=4; fi
+            node proof/again.mjs "$s" $((GITHUB_RUN_NUMBER * 20)) $((GITHUB_RUN_NUMBER * 20 + sets)) || touch red
           done
           test ! -e red
 
