@@ -157,10 +157,11 @@ for (let i = 0; i < 200; i++) {
     () => [both("-", raised(u, number("3")), both("*", A, B)), -100, 100],                           // u ^ 3 - a x b
     () => [raised(both("+", u, A), number("0.5")), 0, 500],                                          // a root
     () => [turned(both("*", u, raised(A, number("2")))), -300, 300],                                 // -u x a ^ 2
+    () => [raised(both("-", u, B), number("3")), 0, 600],                                            // (u - b) ^ 3, which is flat where it is 0
     () => [raised(number("1.5"), u), -10, 20],                                                       // 1.5 ^ u
   ])();
   const env = (x) => ({ u: Q(x), a, b }), f = (x) => R.trim(formula.of(env(x)));
-  const place = Q(low).add(Q(high).sub(low).mul(t.pick(3, 9997)).div(10000)).round(t.one([0, 2, 4]), "down").max(low), exact = f(place), goal = exact.round(t.one([2, 6, 10])), given = { formula: formula.text, goal, find: "u", low, high };
+  const place = Q(low).add(Q(high).sub(low).mul(t.pick(3, 9997)).div(10000)).round(t.one([0, 2, 4]), "down").max(low), exact = t.chance(10) ? Q(0) : f(place), goal = exact.round(t.one([2, 6, 10])), given = { formula: formula.text, goal, find: "u", low, high };
   const others = [["a", a], ["b", b]].filter(([name]) => new RegExp(`\\b${name}\\b`).test(formula.text)).map(([name, value]) => ({ name, value: value.text() }));
   if (others.length) given.others = others;
   const from = f(low).sub(goal).sign, to = f(high).sub(goal).sign;
@@ -409,6 +410,7 @@ t.refuses("goal_seek", seek("v + 1", "5", "0", "10"), /u|v/);
 t.refuses("goal_seek", seek("u + v", "5", "0", "10"), /v/);
 t.refuses("goal_seek", seek("u + 1", "5", "0", "10", { others: [{ name: "u", value: "2" }] }), /u/);
 t.refuses("goal_seek", seek("5", "5", "0", "10"));
+t.check("goal_seek", seek("(u - 5.01) ^ 3", "0", "0", "10"), { value: Q("5.01"), within: "0.00000001" }); // flat where it is 0
 t.check("goal_seek", seek("u x 2", "0", "0", "10"), { value: Q(0) }); // at the lower end
 t.check("goal_seek", seek("u x 2", "20", "0", "10"), { value: Q(10) }); // at the upper end
 t.check("goal_seek", seek("u x 2", "10", "0", "10"), { value: Q(5) }); // on one of the 200 places

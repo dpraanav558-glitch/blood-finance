@@ -160,6 +160,13 @@ for (let i = 0; i < 180; i++) {
   table("curve_fit", inputs, { value: b, steps, within: FINE }, Object.values(steps));
 }
 
+// Years as x: then ln(a) is far from 0, and a has more zeros or digits than a number can have. b and y are plain numbers.
+for (let i = 0; i < 40; i++) {
+  const curve = t.one(["exponential", "power"]), from = t.pick(1990, 2030), n = t.pick(3, 8), growth = t.one(["0.9", "0.8", "0.97", "1.05", "1.1", "1.3"]), x = Array.from({ length: n }, (_, j) => String(from + j));
+  const y = x.map((_, j) => Q(growth).pow(j).mul(t.pick(95, 105)).round(1).text()), u = x.map((v) => (curve === "power" ? R.ln(Q(v)) : Q(v))), f = fit(withOne(u), y.map((v) => R.ln(Q(v)))), at = from + n + 1;
+  t.table("curve_fit", { x: x.join(" "), y: y.join(" "), curve, at }, { value: R.trim(f.b[1]), within: "0.000000001", steps: { b: R.trim(f.b[1]), R2: R.trim(f.R2), [`y at ${at}`]: R.exp(R.trim(f.b[0].add(f.b[1].mul(curve === "power" ? R.ln(Q(at)) : Q(at))))) } });
+}
+
 // Trends -----------------------------------------------------------------------------------------------------------------------------
 /** Numbers of the past: few or many, around a line, sometimes all alike. */
 const past = (least, most, above0) => {
@@ -309,6 +316,16 @@ for (let i = 0; i < 100; i++) {
   const step = (reply, name) => Q(reply.answer.steps.find((s) => s.name === name).value);
   if (r && m) t.holds("multiple_regression", { x, y }, Q(m.value).sub(step(r, "R2")).abs().lt(FINE), `with one cause R2 is ${m.value}, and in regression ${step(r, "R2")}`);
   if (r && p) t.holds("prediction_range", { x, y }, Q(p.value).sub(step(r, "intercept")).abs().cmp(Q(p.value).abs().max(1).mul(FINE)) <= 0, `at 0 it is ${p.value}, and the intercept is ${step(r, "intercept")}`);
+}
+
+// 10000 numbers are allowed, and no more.
+{
+  const many = Array.from({ length: 10000 }, (_, j) => Q(((j * 7919) % 10007) + 1)), time = many.map((_, j) => Q(j + 1)), f = fit(withOne(time), many), text = many.join(" "), other = many.map((_, j) => Q((j * 31) % 97));
+  t.table("trend", { values: text }, { value: f.line([Q(1), Q(10001)]), within: LOOSE });
+  t.table("regression", { x: time.join(" "), y: text }, { value: f.b[1], steps: { R2: f.R2, "standard error": R.sqrt(f.rest.div(f.free)) }, within: "0.00000000001" });
+  t.check("moving_average", { values: text, periods: 5000 }, { value: mean(many.slice(5000)) });
+  t.check("forecast_errors", { actual: text, forecast: other.join(" ") }, { value: R.sqrt(mean(many.map((v, j) => v.sub(other[j]).pow(2)))) });
+  for (const [name, more] of [["trend", {}], ["growth_trend", {}], ["moving_average", { periods: 2 }], ["smoothing", { kind: "simple", alpha: "0.5" }], ["seasonal_index", { season: 2 }], ["seasonal_forecast", { season: 2 }], ["autoregression", {}]]) t.refuses(name, { values: `${text} 1`, ...more }, /10,?000/);
 }
 
 // The edges and the refusals -------------------------------------------------------------------------------------------------------------------------------------

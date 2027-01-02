@@ -167,6 +167,7 @@ function cell(given, want, within) {
   if (want === null) return given === null || given === undefined || given === "";
   if (!isQ(want)) return String(given) === String(want);
   if (!numeric(given)) return false;
+  if (want.sign === 0) return Q(plain(given)).sign === 0; // 0 is 0, and not the noise of the last digits
   const off = Q(plain(given)).sub(want).abs();
   return off.cmp(within) <= 0 || off.cmp(want.abs().mul(within)) <= 0;
 }
@@ -192,7 +193,10 @@ export function tables(t) {
         for (const [r, row] of want.rows.entries()) for (const [c, w] of row.entries())
           if (!cell(at.rows[r][c], w, right.exact ? Q(0) : within)) return `${title}, row ${r + 1}, ${want.columns[c]} is ${at.rows[r][c]}, not ${isQ(w) ? w.text(18) : w}`;
       }
-      for (const line of right.none ?? []) if ((reply.answer?.steps ?? []).some((s) => s.name === line)) return `there is a line "${line}", and it should not be there`;
+      const lines = reply.answer?.steps ?? [];
+      if (right.value && isQ(right.value) && right.value.sign === 0 && Q(plain(reply.value)).sign !== 0) return `the value is ${reply.value}, and not 0`;
+      for (const [name, want] of Object.entries(right.steps ?? {})) if (want.sign === 0 && lines.some((s) => s.name === name && Q(plain(s.value)).sign !== 0)) return `the line "${name}" has ${lines.find((s) => s.name === name).value}, and not 0`;
+      for (const line of right.none ?? []) if (lines.some((s) => s.name === line)) return `there is a line "${line}", and it should not be there`;
       return right.more ? right.more(reply) : "";
     };
     const all = { ...right, test };
