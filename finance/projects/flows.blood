@@ -1,0 +1,113 @@
+/// What all files about projects share: amounts that are one period apart, and what they are worth today.
+namespace finance
+
+/// A project has this many periods after today at most.
+priv const PROJECT_LONGEST: u64 = 200
+
+/// The amounts of a project: one for today, and one for each period after it.
+priv fn project_check(flows: [decimal.Decimal], most: u64) fails { Trouble } {
+    if flows.len() < 2 || flows.len() > most + 1 { fail Trouble.Input("there must be from 2 to ${most + 1} amounts: one for today, and one for each period after it") }
+    for i in 0..flows.len() { accounts_check(flows[i], if i == 0 { "today" } else { "period $i" })? }
+}
+
+/// A rate by which prices rise or fall.
+priv fn project_rise(x: decimal.Decimal, what: str) -> decimal.Decimal fails { Trouble } {
+    if !x.gt(int(-100)) || x.gt(int(1000)) { fail Trouble.Input("$what must be above -100 and 1000 percent at most; 5 means 5%") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("$what has more than 10 decimals; round it first") }
+    as_growth(x)?
+}
+
+/// One number for all years, or one for each year.
+priv fn project_spread(xs: [decimal.Decimal], years: u64, what: str) -> Vec<decimal.Decimal> fails { Trouble } {
+    if xs.len() != 1 && xs.len() != years { fail Trouble.Input("$what: there are ${xs.len()} numbers and ${count_of(years, "year")}; give one number for all years, or one for each year") }
+    let out: Vec<decimal.Decimal> = []
+    for t in 0..years {
+        let x: decimal.Decimal = if xs.len() == 1 { xs[0] } else { xs[t] }
+        accounts_not_below_0(x, "$what of year ${t + 1}")?
+        out.push(x)
+    }
+    out
+}
+
+/// Everything in money of today, when 1 that comes a period later is worth `v`. It goes from the last amount to the first
+/// one, so that no small power is needed.
+priv fn project_worth(flows: [decimal.Decimal], v: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..flows.len() { sum = add(mul(sum, v)?, flows[flows.len() - 1 - k])? }
+    tidy(sum)
+}
+
+/// The annuity factor: 1 in each of `n` periods, in money of today.
+priv fn project_annuity(v: decimal.Decimal, n: u64) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for _ in 0..n { sum = mul(add(sum, decimal.Decimal.ONE)?, v)? }
+    sum
+}
+
+/// A number on the way as a later line writes it.
+priv fn project_typed(x: decimal.Decimal) -> str { in_brackets(carried(tidy(x))) }
+
+/// `1.1^3`, and `1.1` for the first power.
+priv fn project_power(growth: str, t: u64) -> str { if t == 1 { growth.clone() } else { "$growth^$t" } }
+
+/// `-1000 + 400 / 1.1 + 400 / 1.1^2`, without the amounts that are 0, or a few words when there are many.
+priv fn project_text(flows: [decimal.Decimal], percent: decimal.Decimal) -> str fails { Trouble } {
+    project_text_as(flows, if percent.is_zero() { "" } else { plain(as_growth(percent)?) })
+}
+
+/// The same with the growth of a period as text. Empty when nothing is divided.
+priv fn project_text_as(flows: [decimal.Decimal], growth: str) -> str {
+    let out: str = ""
+    let terms: u64 = 0
+    for t in 0..flows.len() {
+        let x: decimal.Decimal = tidy(flows[t])
+        if x.is_zero() { continue }
+        terms += 1
+        let size: str = carried(x.abs())
+        if out.len() == 0 { out.push(if x.is_negative() { "-$size" } else { size }) } else { out.push("${if x.is_negative() { " - " } else { " + " }}$size") }
+        if t > 0 && growth.len() > 0 { out.push(" / ${project_power(growth, t)}") }
+    }
+    if terms == 0 { return "0" }
+    if terms > TIME_MOST_WRITTEN { return if growth.len() == 0 { "all ${flows.len()} amounts added" } else { "each amount / $growth^period, added" } }
+    out
+}
+
+/// The formula of `project_annuity`.
+priv fn project_annuity_text(percent: decimal.Decimal, n: u64) -> str fails { Trouble } {
+    if percent.is_zero() { return "$n" }
+    if n <= TIME_MOST_WRITTEN { return project_text(project_ones(n), percent)? }
+    let growth: str = plain(as_growth(percent)?)
+    // With a very small rate the short formula takes two numbers from each other that are almost the same.
+    if percent.lt(one_at(2)) { return "1 / $growth^year for the years 1 to $n, added" }
+    "(1 - 1 / $growth^$n) / (${plain(percent)} / 100)"
+}
+
+/// Nothing today, and 1 in each of `n` periods.
+priv fn project_ones(n: u64) -> Vec<decimal.Decimal> {
+    let out: Vec<decimal.Decimal> = Vec.filled(n + 1, decimal.Decimal.ONE)
+    out[0] = decimal.Decimal.ZERO
+    out
+}
+
+/// A factor of a line whose result has this size.
+priv fn project_factor(x: decimal.Decimal, result: decimal.Decimal) -> str { used(x, digits_for(result)) }
+
+/// An exact amount in a table, rounded for this cell only.
+priv fn project_cell(x: decimal.Decimal, round: Rounded) -> Cell fails { Trouble } { stock_cell(stock_round(x, round)?, round) }
+
+/// A number in a table that is not rounded.
+priv fn project_number(x: decimal.Decimal) -> Cell { number_cell(costing_kept(x)) }
+
+/// The places of a list from the lowest number to the highest one, or the other way round. Of equal ones the first goes first.
+priv fn project_order(xs: [decimal.Decimal], highest: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..xs.len() { out.push(i) }
+    out.sort_by { a, b =>
+        match if highest { xs[b].cmp(xs[a]) } else { xs[a].cmp(xs[b]) } {
+            .Equal => a.cmp(b),
+            .Less => std.Ordering.Less,
+            .Greater => std.Ordering.Greater,
+        }
+    }
+    out
+}

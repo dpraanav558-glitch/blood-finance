@@ -25,13 +25,249 @@ pub struct RationProject {
 pub enum RationBy { Whole, Parts }
 
 /// Which machine costs least a year, when they last for different times?
-pub fn equivalent_yearly_cost(machines: [LastingMachine], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The equivalent annual cost: the same amount every year that is worth as much as all costs of one machine.
+pub fn equivalent_yearly_cost(machines: [LastingMachine], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(machines.len(), 100, "machines")?
+    let v: decimal.Decimal = years_factor(percent)?
+    let names: Vec<str> = []
+    for m in machines { names.push(m.name.clone()) }
+    accounts_once(names, "machine")?
+    let w: Worked = start("Cost a year of ${count_of(machines.len(), "machine")}, at ${plain(percent)}%")
+    let todays: Vec<decimal.Decimal> = []
+    let factors: Vec<decimal.Decimal> = []
+    let yearly: Vec<decimal.Decimal> = []
+    for m in machines {
+        accounts_not_below_0(m.price, "the price of ${m.name}")?
+        accounts_not_below_0(m.cost, "the yearly cost of ${m.name}")?
+        accounts_not_below_0(m.end_value, "the value at the end of ${m.name}")?
+        if m.years == 0 || m.years.to_u64() > PROJECT_LONGEST { fail Trouble.Input("${m.name} must last from 1 to $PROJECT_LONGEST years") }
+        let n: u64 = m.years.to_u64()
+        let costs: Vec<decimal.Decimal> = Vec.filled(n + 1, m.cost)
+        costs[0] = m.price
+        costs[n] = sub(costs[n], m.end_value)?
+        let today: decimal.Decimal = project_worth(costs, v)?
+        let factor: decimal.Decimal = project_annuity(v, n)?
+        let each: decimal.Decimal = tidy(div(today, factor)?)
+        let _ = stock_put(mut w, "${m.name} today", project_text(costs, percent)?, today, round)?
+        let text: str = project_factor(factor, each)
+        put(mut w, "${m.name} factor", project_annuity_text(percent, n)?, costing_kept(factor), text)
+        let _ = stock_put(mut w, "${m.name} a year", "${project_typed(today)} / $text", each, round)?
+        todays.push(today)
+        factors.push(factor)
+        yearly.push(each)
+    }
+    let order: Vec<u64> = project_order(yearly, false)
+    let t: Table = new_table("Machines", ["rank", "machine", "years", "cost today", "factor", "cost a year"])
+    for k in 0..order.len() {
+        let i: u64 = order[k]
+        t.rows.push([number_cell(int((k + 1).to_i64())), words_cell(names[i]), number_cell(int(machines[i].years.to_i64())), project_cell(todays[i], round)?, project_number(factors[i]), project_cell(yearly[i], round)?])
+    }
+    let _ = stock_put(mut w, "lowest cost a year", if yearly.len() == 1 { project_typed(yearly[0]) } else { "the lowest of all ${yearly.len()}: ${project_typed(yearly[order[0]])}" }, yearly[order[0]], round)?
+    remark(mut w, "${names[order[0]]} costs least")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// After how many years is it best to replace a machine with a new one of the same kind?
-pub fn replacement_time(price: decimal.Decimal, costs: [decimal.Decimal], values: [decimal.Decimal], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The economic life. Each time is turned into a cost for a year, so that short and long times can be compared.
+pub fn replacement_time(price: decimal.Decimal, costs: [decimal.Decimal], values: [decimal.Decimal], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = costs.len()
+    accounts_count(n, 100, "yearly costs")?
+    if values.len() != n { fail Trouble.Input("there are ${count_of(n, "yearly cost")} and ${count_of(values.len(), "value")}; give one value for each year") }
+    accounts_not_below_0(price, "the price")?
+    for i in 0..n {
+        accounts_not_below_0(costs[i], "the cost of year ${i + 1}")?
+        accounts_not_below_0(values[i], "the value of year ${i + 1}")?
+    }
+    let v: decimal.Decimal = years_factor(percent)?
+    let t: Table = new_table("Years", ["years", "value then", "cost today", "factor", "cost a year"])
+    let yearly: Vec<decimal.Decimal> = []
+    for k in 1..n + 1 {
+        let factor: decimal.Decimal = project_annuity(v, k)?
+        let today: decimal.Decimal = project_worth(replacement_costs(price, costs, values[k - 1], k)?, v)?
+        yearly.push(tidy(div(today, factor)?))
+        t.rows.push([number_cell(int(k.to_i64())), number_cell(values[k - 1].normalize()), project_cell(today, round)?, project_number(factor), project_cell(yearly[k - 1], round)?])
+    }
+    let best: u64 = project_order(yearly, false)[0] + 1
+    let list: Vec<decimal.Decimal> = replacement_costs(price, costs, values[best - 1], best)?
+    let today: decimal.Decimal = project_worth(list, v)?
+    let factor: decimal.Decimal = project_annuity(v, best)?
+    let text: str = project_factor(factor, yearly[best - 1])
+    let w: Worked = start("When to replace a machine, at ${plain(percent)}%")
+    let _ = stock_put(mut w, "cost today", project_text(list, percent)?, today, round)?
+    remark(mut w, "when it is replaced after ${count_of(best, "year")}: the price, the costs until then, less its value then")
+    put(mut w, "annuity factor", project_annuity_text(percent, best)?, costing_kept(factor), text)
+    let _ = stock_put(mut w, "cost a year", "${project_typed(today)} / $text", yearly[best - 1], round)?
+    put(mut w, "replace after", "the time with the lowest cost a year", int(best.to_i64()), "$best")
+    remark(mut w, if best == n { "in years; it is the last one that was given, so a longer time could be better still" } else { "in years" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The price, the costs of `years` years, and in the last one less what the machine brings.
+priv fn replacement_costs(price: decimal.Decimal, costs: [decimal.Decimal], value: decimal.Decimal, years: u64) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = [price]
+    for i in 0..years { out.push(if i + 1 == years { sub(costs[i], value)? } else { costs[i] }) }
+    out
+}
 
 /// After how many years is it best to stop a project?
-pub fn abandonment(flows: [decimal.Decimal], values: [decimal.Decimal], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// A project can be worth more when it is sold before its end, even when every later year still brings something.
+pub fn abandonment(flows: [decimal.Decimal], values: [decimal.Decimal], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    project_check(flows, PROJECT_LONGEST)?
+    let n: u64 = flows.len() - 1
+    if values.len() != n { fail Trouble.Input("there are ${count_of(n, "year")} after today and ${count_of(values.len(), "value")}; give one value for each year") }
+    for i in 0..n { accounts_not_below_0(values[i], "the value of year ${i + 1}")? }
+    let v: decimal.Decimal = years_factor(percent)?
+    let t: Table = new_table("Stops", ["stop after", "until then", "sale today", "net present value"])
+    let alls: Vec<decimal.Decimal> = []
+    for k in 1..n + 1 {
+        let held: decimal.Decimal = project_worth(flows[0..k + 1], v)?
+        let sale: decimal.Decimal = mul(values[k - 1], raised(v, k.to_u32())?)?
+        let all: decimal.Decimal = project_worth(stop_flows(flows, values[k - 1], k)?, v)?
+        alls.push(all)
+        t.rows.push([number_cell(int(k.to_i64())), project_cell(held, round)?, project_cell(sale, round)?, project_cell(all, round)?])
+    }
+    let best: u64 = project_order(alls, true)[0] + 1
+    let w: Worked = start("When to stop a project, at ${plain(percent)}%")
+    let _ = stock_put(mut w, "stopped at the end", project_text(stop_flows(flows, values[n - 1], n)?, percent)?, alls[n - 1], round)?
+    let _ = stock_put(mut w, "stopped at the best time", project_text(stop_flows(flows, values[best - 1], best)?, percent)?, alls[best - 1], round)?
+    if !alls[best - 1].is_positive() { remark(mut w, if alls[best - 1].is_negative() { "below 0: the project should not begin at all" } else { "exactly 0: it is the same to begin or not" }) }
+    let _ = stock_put(mut w, "gained by stopping early", "${project_typed(alls[best - 1])} - ${project_typed(alls[n - 1])}", sub(alls[best - 1], alls[n - 1])?, round)?
+    put(mut w, "stop after", "the year with the highest net present value", int(best.to_i64()), "$best")
+    remark(mut w, if best == n { "in years; it goes on to its end" } else { "in years" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The amounts until year `k`, with the sale in that year.
+priv fn stop_flows(flows: [decimal.Decimal], value: decimal.Decimal, k: u64) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = flows[0..k + 1].to_vec()
+    out[k] = add(out[k], value)?
+    out
+}
+
+/// A choice of projects: what it costs, what it brings, and which ones they are. The first project has the highest bit.
+@derive(Copy)
+priv struct RationSet {
+    cost: decimal.Decimal
+    worth: decimal.Decimal
+    taken: u64
+}
 
 /// Which projects bring the most when there is not money for all of them?
-pub fn capital_rationing(projects: [RationProject], budget: decimal.Decimal, by: RationBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Parts go by the index of Lorie and Savage. For whole projects that is only a rule of thumb, so here every choice is
+/// looked at that no other one beats.
+pub fn capital_rationing(projects: [RationProject], budget: decimal.Decimal, by: RationBy, round: Rounded) -> Statement fails { Trouble } {
+    let whole_ones: bool = by == RationBy.Whole
+    let n: u64 = projects.len()
+    accounts_count(n, if whole_ones { 20 } else { 1000 }, "projects")?
+    accounts_not_below_0(budget, "the money that is there")?
+    let names: Vec<str> = []
+    let indexes: Vec<decimal.Decimal> = []
+    for p in projects {
+        names.push(p.name.clone())
+        accounts_not_below_0(p.cost, "the cost of ${p.name}")?
+        if p.cost.is_zero() { fail Trouble.Input("the cost of ${p.name} must be above 0") }
+        accounts_check(p.worth, p.name)?
+        if !whole_ones && p.one_of.len() > 0 { fail Trouble.Input("one_of is only for whole projects; ${p.name} has it") }
+        indexes.push(div(p.worth, p.cost)?)
+    }
+    accounts_once(names, "project")?
+    let order: Vec<u64> = project_order(indexes, true)
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let spent: Vec<decimal.Decimal> = Vec.filled(n, zero)
+    let brings: Vec<decimal.Decimal> = Vec.filled(n, zero)
+    let sum: str = ""
+    let terms: u64 = 0
+    if whole_ones {
+        let best: RationSet = ration_best(projects, budget)?
+        for i in 0..n {
+            if (best.taken >> (63 - i)) & 1 == 1 {
+                spent[i] = projects[i].cost
+                brings[i] = projects[i].worth
+            }
+        }
+    } else {
+        let left: decimal.Decimal = budget
+        for i in order {
+            if !projects[i].worth.is_positive() || !left.is_positive() { continue }
+            spent[i] = left.min(projects[i].cost)
+            left = sub(left, spent[i])?
+            brings[i] = if same(spent[i], projects[i].cost) { projects[i].worth } else { div(mul(projects[i].worth, spent[i])?, projects[i].cost)? }
+        }
+    }
+    let t: Table = new_table("Projects", ["project", "cost", "net present value", "index", "taken", "spent", "brings"])
+    let costs: Vec<decimal.Decimal> = []
+    for i in order {
+        let p: view RationProject = projects[i]
+        let part: decimal.Decimal = if same(spent[i], p.cost) { hundred } else { div(mul(spent[i], hundred)?, p.cost)? }
+        t.rows.push([words_cell(p.name), number_cell(p.cost.normalize()), number_cell(p.worth.normalize()), project_number(indexes[i]), project_number(part), project_cell(spent[i], round)?, project_cell(brings[i], round)?])
+        if !spent[i].is_positive() { continue }
+        costs.push(spent[i])
+        terms += 1
+        sum.push("${if sum.len() > 0 { " + " } else { "" }}${plain(p.worth)}${if same(spent[i], p.cost) { "" } else { " x ${plain(spent[i])} / ${plain(p.cost)}" }}")
+    }
+    let all: decimal.Decimal = sum_of(brings)?
+    let used_up: decimal.Decimal = sum_of(costs)?
+    let w: Worked = start("The best projects for ${plain(budget)}${if whole_ones { ", each as a whole or not at all" } else { ", also in parts" }}")
+    let _ = stock_put(mut w, "spent", accounts_terms(costs), used_up, round)?
+    let _ = stock_put(mut w, "left over", "${plain(budget)} - ${plain(used_up)}", sub(budget, used_up)?, round)?
+    let value: decimal.Decimal = stock_put(mut w, "net present value", if terms == 0 { "0" } else if terms > TIME_MOST_WRITTEN { "what all ${costs.len()} chosen projects bring, added" } else { sum }, all, round)?
+    remark(mut w, if terms == 0 { "no project is taken" } else if whole_ones { "no other choice brings more" } else { "taken by what each unit of money brings" })
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, project_cell(used_up, round)?, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The best choice of whole projects.
+///
+/// Project by project it keeps every choice that no other one beats, which means: no other one costs no more and brings no
+/// less. What is thrown away could never become the best, because the same projects could be added to the better choice.
+priv fn ration_best(projects: [RationProject], budget: decimal.Decimal) -> RationSet fails { Trouble } {
+    let kept_sets: Vec<RationSet> = [RationSet { cost: decimal.Decimal.ZERO, worth: decimal.Decimal.ZERO, taken: 0 }]
+    let done: Vec<bool> = Vec.filled(projects.len(), false)
+    for i in 0..projects.len() {
+        if done[i] { continue }
+        // Of the projects with the same word only one can be added to a choice, so all of them begin from the same list.
+        let before: Vec<RationSet> = kept_sets.clone()
+        for k in i..projects.len() {
+            if k > i && (projects[i].one_of.len() == 0 || projects[k].one_of != projects[i].one_of) { continue }
+            done[k] = true
+            if !projects[k].worth.is_positive() { continue }
+            let more: Vec<RationSet> = []
+            for s in before {
+                let cost: decimal.Decimal = add(s.cost, projects[k].cost)?
+                if cost.gt(budget) { break }
+                more.push(RationSet { cost, worth: add(s.worth, projects[k].worth)?, taken: s.taken | (1u64 << (63 - k)) })
+            }
+            kept_sets = ration_merged(kept_sets, more)
+        }
+    }
+    kept_sets[kept_sets.len() - 1]
+}
+
+/// Two lists by rising cost in one, without the choices that another one beats. So the worth rises in it too.
+priv fn ration_merged(a: [RationSet], b: [RationSet]) -> Vec<RationSet> {
+    let out: Vec<RationSet> = Vec.with_capacity(a.len() + b.len())
+    let i: u64 = 0
+    let k: u64 = 0
+    while i < a.len() || k < b.len() {
+        let from_a: bool = if k == b.len() { true } else if i == a.len() { false } else { ration_first(a[i], b[k]) }
+        let next: RationSet = if from_a { a[i] } else { b[k] }
+        if from_a { i += 1 } else { k += 1 }
+        if out.len() == 0 || next.worth.gt(out[out.len() - 1].worth) { out.push(next) }
+    }
+    out
+}
+
+/// Does `a` go before `b`? The cheaper one, then the one that brings more, then the one with the project that stands first.
+priv fn ration_first(a: RationSet, b: RationSet) -> bool {
+    match a.cost.cmp(b.cost) {
+        .Less => true,
+        .Greater => false,
+        .Equal => match a.worth.cmp(b.worth) { .Greater => true, .Less => false, .Equal => a.taken > b.taken },
+    }
+}
