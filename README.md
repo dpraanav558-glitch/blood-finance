@@ -6,7 +6,7 @@ A finance library for the language [Blood](https://github.com/anomalyco/blood). 
 
 <p align="center"><img src="docs/page.png" width="820" alt="A page like a school exercise book. Loan 10,00,000, 9 percent, 12 months. The answer is 87,451.48, and below it stand four lines of working. In the payment plan the interest of month 2 is opened and shows how it was worked out."></p>
 
-<p align="center"><sub>The library at work in a small page. The page is in the folder <a href="page">page</a>, and it is not online yet.</sub></p>
+<p align="center"><sub>The library at work in a small page. <a href="https://pranav123342-blood-finance.static.hf.space">Try it here</a>. Its code is in the folder <a href="page">page</a>.</sub></p>
 
 ## Install it
 
