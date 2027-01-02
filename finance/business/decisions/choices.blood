@@ -227,11 +227,11 @@ pub fn scarce_resource(products: [ScarceProduct], available: decimal.Decimal, fi
     let terms: Vec<str> = []
     for k in 0..order.len() {
         let i: u64 = order[k]
-        t.rows.push([number_cell(int(k.to_i64() + 1)), words_cell(names[i]), number_cell(tops[i].normalize()), number_cell(needs[i].normalize()), costing_one(div(tops[i], needs[i])?), number_cell(kept(units[i])), number_cell(used[i].normalize()), number_cell(kept(earned[i]))])
+        t.rows.push([number_cell(int(k.to_i64() + 1)), words_cell(names[i]), number_cell(tops[i].normalize()), number_cell(needs[i].normalize()), costing_one(div(tops[i], needs[i])?), number_cell(costing_kept(units[i])), number_cell(used[i].normalize()), number_cell(costing_kept(earned[i]))])
         put_ratio(mut w, "${names[i]} for one unit of what is short", "${typed(tops[i])} / ${plain(needs[i])}", div(tops[i], needs[i])?)
         if !units[i].is_zero() { terms.push("${carried(units[i])} x ${typed(tops[i])}") }
     }
-    let all: decimal.Decimal = kept(tidy(sum_of(earned)?))
+    let all: decimal.Decimal = costing_kept(tidy(sum_of(earned)?))
     let all_used: decimal.Decimal = sub(available, left)?
     t.rows.push([.Empty, words_cell("total"), .Empty, .Empty, .Empty, .Empty, number_cell(all_used.normalize()), number_cell(all)])
     t.total = true
@@ -326,7 +326,7 @@ pub fn throughput(products: [ThroughputProduct], available: decimal.Decimal, cos
     if hours.gt(available) { fail Trouble.Input("these units need ${plain(hours)} hours, and there are only ${plain(available)}; scarce_resource finds the best plan") }
     let many: bool = products.len() > TIME_MOST_WRITTEN
     let w: Worked = start("Throughput")
-    let hour: decimal.Decimal = costing_put(mut w, "cost of one hour", "${plain(costs)} / ${plain(available)}", div(costs, available)?)
+    let _ = costing_put(mut w, "cost of one hour", "${plain(costs)} / ${plain(available)}", div(costs, available)?)
     put(mut w, "hours used", if many { "units x time of all products, added" } else { std.text.join(hour_terms, " + ") }, hours.normalize(), plain(hours))
     put(mut w, "throughput", if many { "units x (price - material) of all products, added" } else { std.text.join(terms, " + ") }, all.normalize(), plain(all))
     let t: Table = new_table("Products", ["rank", "product", "throughput of one", "throughput of one hour", "ratio", "units", "hours", "throughput"])
@@ -334,7 +334,7 @@ pub fn throughput(products: [ThroughputProduct], available: decimal.Decimal, cos
     for k in 0..order.len() {
         let i: u64 = order[k]
         let ratio: decimal.Decimal = div(div(mul(tops[i], available)?, times[i])?, costs)?
-        put_ratio(mut w, "ratio of ${names[i]}", "${typed(tops[i])} / ${plain(times[i])} / ${carried(hour)}", ratio)
+        put_ratio(mut w, "ratio of ${names[i]}", "${typed(tops[i])} x ${plain(available)} / (${plain(times[i])} x ${plain(costs)})", ratio)
         t.rows.push([number_cell(int(k.to_i64() + 1)), words_cell(names[i]), number_cell(tops[i].normalize()), costing_one(div(tops[i], times[i])?), costing_one(ratio), number_cell(products[i].units.normalize()), number_cell(mul(products[i].units, times[i])?.normalize()), number_cell(mul(products[i].units, tops[i])?.normalize())])
     }
     t.rows.push([.Empty, words_cell("total"), .Empty, .Empty, costing_one(div(all, costs)?), .Empty, number_cell(hours.normalize()), number_cell(all.normalize())])

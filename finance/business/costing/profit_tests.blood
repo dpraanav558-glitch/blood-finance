@@ -42,6 +42,15 @@ test "profit with and without fixed costs in the stock" {
     assert why_not(try marginal_profit(m, paise())).contains("only 11000 are there")
 }
 
+test "stock is rounded once, and every rounded line says so" {
+    let m: MadeAndSold = MadeAndSold { opening: int(0), made: int(4), sold: int(1), price: int(20), variable: d("0.5")?, fixed: int(10), normal: int(4), selling: int(0), other_fixed: int(0), opening_fixed: .None }
+    // 3 x (0.5 + 2.5) is 9. Rounding 7.5 first would make 10 of it.
+    let s: Statement = absorption_profit(m, whole())?
+    assert has_step(s, "stock at the end", "9")? && is_value(s, "17")?
+    m.price = d("20.4")?
+    for x in [absorption_profit(m, whole())?, marginal_profit(m, whole())?] { assert x.worked.find("sales") is .Some(l) && l.note.contains("before that it is 20.4") }
+}
+
 test "fixed and moving part, scale, and closing for some time" {
     let levels: Vec<CostLevel> = []
     for x in [(1000i64, 52000i64), (1500, 61000), (1200, 55000), (2000, 72000)] { levels.push(CostLevel { units: int(x.0), cost: int(x.1) }) }
@@ -50,6 +59,8 @@ test "fixed and moving part, scale, and closing for some time" {
     // By hand: 11500000 / 567500. The line goes through the averages 1425 and 60000.
     let l: Worked = cost_behaviour(levels, .Line, .None)?
     assert l.find("fixed cost") is .Some(c) && is_about(add(c.value, mul(l.value, int(1425))?)?, "60000")? && is_about(l.value, "20.264317")?
+    // Nothing has to be explained when the cost never moves.
+    assert cost_behaviour([CostLevel { units: int(0), cost: int(5) }, CostLevel { units: int(10), cost: int(5) }], .Line, .None)?.find("explained in percent") is .None
     assert why_not(try cost_behaviour([levels[0], levels[0]], .HighLow, .None)).contains("same number of units")
     let big: Vec<CostLevel> = []
     for x in [(1000i64, 50000i64), (2000, 80000), (4000, 140000), (8000, 300000)] { big.push(CostLevel { units: int(x.0), cost: int(x.1) }) }
