@@ -2,7 +2,7 @@
 
 <!-- Made by docs/make/functions.mjs. -->
 
-170 functions in 18 groups. Each one answers a question, shows its working, and has the same name in every way in. How to call them: [all ways in](../connect.md).
+296 functions in 27 groups. Each one answers a question, shows its working, and has the same name in every way in. How to call them: [all ways in](../connect.md).
 
 ## [Loans](loans.md)
 
@@ -53,6 +53,15 @@
 | [`cagr_dates`](returns.md#cagr_dates) | By how much did it grow a year, between two dates? |
 | [`payback`](returns.md#payback) | When do I have my money back? |
 | [`payback_discounted`](returns.md#payback_discounted) | When do I have my money back, if later money counts for less? |
+| [`future_value_of_flows`](returns.md#future_value_of_flows) (nfv) | What do amounts come to at the end, when each one earns interest until then? |
+| [`future_value_on_dates`](returns.md#future_value_on_dates) | What do amounts on dates come to on the last of these dates? |
+| [`holding_return`](returns.md#holding_return) (hpr) | What did it bring in all while I held it, with price and income? |
+| [`return_on_investment`](returns.md#return_on_investment) (roi) | How much did an investment bring for the money that went in (ROI)? |
+| [`yearly_from_short`](returns.md#yearly_from_short) | What is a return of some days as a return of a year? |
+| [`log_returns`](returns.md#log_returns) | What are the continuous (log) returns behind a list of prices? |
+| [`dietz_return`](returns.md#dietz_return) | What was the return between two valuations when money went in and out (Dietz)? |
+| [`return_after_fees`](returns.md#return_after_fees) | What is left of a yearly return after fees? |
+| [`return_after_tax`](returns.md#return_after_tax) | What is left of a yearly return after tax? |
 
 ## [Saving and inflation](saving-and-inflation.md)
 
@@ -67,6 +76,69 @@
 | [`real_return`](saving-and-inflation.md#real_return) | What is left of a return after inflation? |
 | [`future_cost`](saving-and-inflation.md#future_cost) | What will something cost after some years of inflation? |
 | [`todays_money`](saving-and-inflation.md#todays_money) | What can money that comes later buy, in the money of today? |
+
+## [Time value of money](time-value-of-money.md)
+
+| | |
+|---|---|
+| [`time_value`](time-value-of-money.md#time_value) (tvm, pv, nper) | Which one of payment, value now, value later, rate and number of periods belongs to the other four? |
+| [`rate_of_payments`](time-value-of-money.md#rate_of_payments) (rate) | Which rate is behind the payments of a loan or of a saving plan? |
+| [`time_to_reach`](time-value-of-money.md#time_to_reach) (pduration) | How long does it take until an amount has grown to a goal? |
+| [`growth_by_rates`](time-value-of-money.md#growth_by_rates) (fvschedule) | What does an amount grow to when every year has its own rate? |
+| [`discount_rate_of`](time-value-of-money.md#discount_rate_of) | What is a rate worth when the interest is taken off in advance, and the other way round? |
+| [`interest_by_rates`](time-value-of-money.md#interest_by_rates) | How much simple interest is there when the rate changes on the way? |
+| [`annuity`](time-value-of-money.md#annuity) | What are equal payments in every period worth today? |
+| [`perpetuity`](time-value-of-money.md#perpetuity) | What are payments that never end worth today? |
+| [`growing_annuity`](time-value-of-money.md#growing_annuity) | What are payments worth today when each one is larger by a percentage? |
+| [`stepped_annuity`](time-value-of-money.md#stepped_annuity) | What are payments worth today when each one is larger or smaller by a fixed amount? |
+| [`continuous_annuity`](time-value-of-money.md#continuous_annuity) | What is money worth today that comes in evenly all the time? |
+| [`annuity_often`](time-value-of-money.md#annuity_often) | What are payments worth when they are made more often than interest is added, such as every month with interest every quarter? |
+| [`equation_of_value`](time-value-of-money.md#equation_of_value) | Which one payment settles several debts that are due at different times? |
+| [`value_at`](time-value-of-money.md#value_at) | What are amounts on different dates worth on any day that I choose? |
+
+## [Prices over time](prices-over-time.md)
+
+| | |
+|---|---|
+| [`price_index`](prices-over-time.md#price_index) | How do prices become an index with a base year? |
+| [`rebase_index`](prices-over-time.md#rebase_index) | How do index numbers look with another base year? |
+| [`basket_index`](prices-over-time.md#basket_index) | By how much did the price of a whole basket of goods change? |
+| [`inflation_rate`](prices-over-time.md#inflation_rate) | What was the inflation a year between two dates? |
+| [`price_from_fraction`](prices-over-time.md#price_from_fraction) (dollarde) | What is a price such as 101.16, where 16 means 16 parts of 32, as a decimal number? |
+| [`price_to_fraction`](prices-over-time.md#price_to_fraction) (dollarfr) | How is a decimal price written with a fraction, such as 101.5 as 101.16 with 32 parts? |
+
+## [Working days and coupon dates](working-days-and-coupon-dates.md)
+
+| | |
+|---|---|
+| [`working_days`](working-days-and-coupon-dates.md#working_days) (networkdays) | How many working days lie between two dates? |
+| [`add_working_days`](working-days-and-coupon-dates.md#add_working_days) (workday) | Which day is so many working days later, or earlier? |
+| [`business_day`](working-days-and-coupon-dates.md#business_day) | On which working day is something due when its date is a holiday? |
+| [`date_after`](working-days-and-coupon-dates.md#date_after) | Which date is so many days, weeks, months or years later, or earlier? |
+| [`day_of_week`](working-days-and-coupon-dates.md#day_of_week) | Which day of the week is a date? |
+| [`financial_year`](working-days-and-coupon-dates.md#financial_year) | In which financial year, quarter and month does a day lie? |
+| [`periods_of_year`](working-days-and-coupon-dates.md#periods_of_year) | On which days do the months or quarters of a financial year begin and end? |
+| [`coupon_dates`](working-days-and-coupon-dates.md#coupon_dates) (coupncd) | When was the last coupon of a bond, and when is the next one? |
+| [`coupon_days`](working-days-and-coupon-dates.md#coupon_days) (coupdaybs) | How many days of this coupon period are over, and how many are left? |
+| [`coupon_count`](working-days-and-coupon-dates.md#coupon_count) (coupnum) | How many coupons are still to come until a bond is paid back? |
+
+## [Taxes without any country](taxes-without-any-country.md)
+
+| | |
+|---|---|
+| [`marginal_relief`](taxes-without-any-country.md#marginal_relief) | How much tax is taken off when an income is only just above a limit? |
+| [`surcharge`](taxes-without-any-country.md#surcharge) | What does a tax come to with a surcharge for high incomes and a cess on top? |
+| [`tax_credit`](taxes-without-any-country.md#tax_credit) | What tax is left after credits that are used in an order? |
+| [`losses_carried`](taxes-without-any-country.md#losses_carried) | How much of this year's income do losses of earlier years take away, and what is left of them? |
+| [`stepped_fee`](taxes-without-any-country.md#stepped_fee) | What is a fee that grows in steps with the amount? |
+| [`interest_by_months`](taxes-without-any-country.md#interest_by_months) | What is the interest when every part of a month counts as a whole month? |
+| [`late_fee`](taxes-without-any-country.md#late_fee) | What does it cost when something is handed in or paid so many days late? |
+| [`minimum_tax`](taxes-without-any-country.md#minimum_tax) | What is the tax when it must be a part of the profit at least? |
+| [`advance_tax_plan`](taxes-without-any-country.md#advance_tax_plan) | How much tax must be paid on each date of the year? |
+| [`tax_withheld`](taxes-without-any-country.md#tax_withheld) | How much tax is held back from a payment? |
+| [`foreign_tax_credit`](taxes-without-any-country.md#foreign_tax_credit) | How much of the tax paid abroad counts against the tax at home? |
+| [`tax_rates_of`](taxes-without-any-country.md#tax_rates_of) | Which part of my income is tax, and what is the tax on the next amount that I earn? |
+| [`depreciation_by_table`](taxes-without-any-country.md#depreciation_by_table) | How much value does an asset lose each year by a table of percentages? |
 
 ## [Bonds and bills](bonds-and-bills.md)
 
@@ -184,6 +256,45 @@
 | [`concentration`](risk-and-portfolios.md#concentration) | To how many holdings of equal size does my portfolio compare? |
 | [`rebalance`](risk-and-portfolios.md#rebalance) | What must I buy or sell to get back to my plan? |
 
+## [Chance](chance.md)
+
+| | |
+|---|---|
+| [`normal_inverse`](chance.md#normal_inverse) (normsinv) | Below which number does this part of the normal distribution lie? |
+| [`lognormal`](chance.md#lognormal) | How likely is a number whose logarithm is normal, such as a price? |
+| [`student_t`](chance.md#student_t) | How likely is a number of the Student t distribution? |
+| [`chi_square`](chance.md#chi_square) | How likely is a number of the chi-square distribution? |
+| [`f_distribution`](chance.md#f_distribution) | How likely is a number of the F distribution? |
+| [`binomial`](chance.md#binomial) | How likely are so many successes in a number of trials? |
+| [`poisson`](chance.md#poisson) | How likely are so many events, when only their average number is known? |
+| [`negative_binomial`](chance.md#negative_binomial) | How long does it take until there are so many successes? |
+| [`geometric`](chance.md#geometric) | How long does it take until the first success? |
+| [`exponential`](chance.md#exponential) | How likely is such a wait until the next event? |
+| [`gamma_distribution`](chance.md#gamma_distribution) | How likely is a number of the gamma distribution, such as the wait for several events? |
+| [`pareto`](chance.md#pareto) | How likely is a very large number, such as a large loss or income (Pareto)? |
+| [`weibull`](chance.md#weibull) | How likely does something last for less than this time (Weibull)? |
+| [`expected_value`](chance.md#expected_value) | What do I get on average, and how far can it be off? |
+| [`bayes`](chance.md#bayes) | How likely is it now, after this news? |
+| [`chance_tree`](chance.md#chance_tree) | How likely is each end of a chain of chances? |
+| [`permutations`](chance.md#permutations) (npr) | In how many orders can things be taken? |
+| [`combinations`](chance.md#combinations) (ncr) | In how many ways can things be chosen, whatever the order? |
+| [`sample_size`](chance.md#sample_size) | How many must I ask or measure? |
+
+## [Tests](tests.md)
+
+| | |
+|---|---|
+| [`confidence_interval`](tests.md#confidence_interval) | In which range does the true average lie? |
+| [`test_mean`](tests.md#test_mean) (t_test) | Is the true average different from this number, or could that be chance? |
+| [`test_two_means`](tests.md#test_two_means) | Do two separate groups have different averages, or could that be chance? |
+| [`test_variance`](tests.md#test_variance) | Is the spread different from this one, or could that be chance? |
+| [`test_two_variances`](tests.md#test_two_variances) (f_test) | Are two groups spread differently, or could that be chance? |
+| [`test_correlation`](tests.md#test_correlation) | Do two things really move together, or could that be chance? |
+| [`test_independence`](tests.md#test_independence) (chi_square_test) | Do two ways to sort people or things have to do with each other, or could that be chance? |
+| [`test_ranks`](tests.md#test_ranks) (mann_whitney, wilcoxon) | Is one group higher than the other, when only the order of the values counts? |
+| [`test_signs`](tests.md#test_signs) (sign_test) | Are more values above this number than below it, or could that be chance? |
+| [`test_power`](tests.md#test_power) | How many do I need to see a difference, and how likely does a test see it? |
+
 ## [Startups](startups.md)
 
 | | |
@@ -253,6 +364,64 @@
 | [`check_report_own`](sums-and-reports.md#check_report_own) | Do the sums that I write myself hold in a company report in XBRL? |
 | [`report_sum`](sums-and-reports.md#report_sum) | How is one sum of a report worked out? |
 
+## [Statistics](statistics.md)
+
+| | |
+|---|---|
+| [`harmonic_mean`](statistics.md#harmonic_mean) (harmean) | What is the average of prices, speeds or ratios when the same amount goes into each (harmonic mean)? |
+| [`weighted_mean`](statistics.md#weighted_mean) | What is the average when some numbers count more than others? |
+| [`median`](statistics.md#median) | Which number lies in the middle? |
+| [`mode`](statistics.md#mode) | Which number is there most often? |
+| [`trimmed_mean`](statistics.md#trimmed_mean) (trimmean) | What is the average without the extreme numbers? |
+| [`percentile`](statistics.md#percentile) | Below which number lies this part of all numbers (percentile, quartile)? |
+| [`variance`](statistics.md#variance) (var) | How far do the numbers spread, in squares (variance)? |
+| [`mean_deviation`](statistics.md#mean_deviation) (avedev) | How far are the numbers from their middle on average (mean deviation)? |
+| [`variation`](statistics.md#variation) (cv) | How large is the spread against the average (coefficient of variation)? |
+| [`quartile_deviation`](statistics.md#quartile_deviation) | How wide is half of the middle half of the numbers (quartile deviation)? |
+| [`skewness`](statistics.md#skewness) (skew) | Do the numbers lean to one side (skewness)? |
+| [`quartile_skewness`](statistics.md#quartile_skewness) | Do the numbers lean to one side, judged by their quartiles (Bowley)? |
+| [`kurtosis`](statistics.md#kurtosis) (kurt) | Are there more extreme numbers than in a normal distribution (kurtosis)? |
+| [`covariance`](statistics.md#covariance) | Do two lists of numbers move together, in their own units (covariance)? |
+| [`rank_correlation`](statistics.md#rank_correlation) | Do two lists put things into the same order (rank correlation)? |
+| [`z_score`](statistics.md#z_score) (standardize) | How many standard deviations is a number away from the average (z-score)? |
+| [`outliers`](statistics.md#outliers) | Which numbers do not fit in with the others? |
+| [`frequency_table`](statistics.md#frequency_table) | How many numbers are in each group? |
+
+## [Lines and forecasts](lines-and-forecasts.md)
+
+| | |
+|---|---|
+| [`regression`](lines-and-forecasts.md#regression) (slope, linest) | Which straight line lies closest to the points (linear regression)? |
+| [`multiple_regression`](lines-and-forecasts.md#multiple_regression) | How do several causes together explain a number (multiple regression)? |
+| [`anova`](lines-and-forecasts.md#anova) | Do groups really differ, or how good is the fit of a line (analysis of variance)? |
+| [`prediction_range`](lines-and-forecasts.md#prediction_range) | In which range will y lie for a new x? |
+| [`curve_fit`](lines-and-forecasts.md#curve_fit) | Which curved line lies closest to the points? |
+| [`trend`](lines-and-forecasts.md#trend) | How do numbers go on that rise or fall by about the same amount each time (straight trend)? |
+| [`growth_trend`](lines-and-forecasts.md#growth_trend) (logest) | How do numbers go on that grow by about the same percentage each time (growing trend)? |
+| [`moving_average`](lines-and-forecasts.md#moving_average) | What is the average of the last few periods (moving average)? |
+| [`smoothing`](lines-and-forecasts.md#smoothing) | What comes next when new numbers count more than old ones (exponential smoothing)? |
+| [`seasonal_index`](lines-and-forecasts.md#seasonal_index) | How strong is each season against the average (seasonal index)? |
+| [`seasonal_forecast`](lines-and-forecasts.md#seasonal_forecast) | How do numbers with seasons go on? |
+| [`autoregression`](lines-and-forecasts.md#autoregression) | What comes next when each number depends on the ones before it (autoregression, AR)? |
+| [`forecast_errors`](lines-and-forecasts.md#forecast_errors) (rmse) | How wrong were my forecasts (RMSE, MAE, MAPE)? |
+
+## [Tools underneath](tools-underneath.md)
+
+| | |
+|---|---|
+| [`random_numbers`](tools-underneath.md#random_numbers) | Can I have random numbers that come out the same every time? |
+| [`simulate`](tools-underneath.md#simulate) | What can come out when several things are uncertain (Monte Carlo)? |
+| [`bootstrap`](tools-underneath.md#bootstrap) | How sure is my average or my median (bootstrap)? |
+| [`goal_seek`](tools-underneath.md#goal_seek) | Which input makes the result what I want (goal seek)? |
+| [`interpolate`](tools-underneath.md#interpolate) | What is the value between two known points (interpolation)? |
+| [`series_sum`](tools-underneath.md#series_sum) | What do numbers add up to that follow a rule (arithmetic or geometric series)? |
+| [`solve_equations`](tools-underneath.md#solve_equations) | Which numbers fit several equations at once? |
+| [`matrix_product`](tools-underneath.md#matrix_product) (mmult) | What is the product of two matrices? |
+| [`matrix_inverse`](tools-underneath.md#matrix_inverse) (minverse) | What is the inverse of a matrix? |
+| [`split_rounded`](tools-underneath.md#split_rounded) | How do I split an amount so that the rounded parts add up to it? |
+| [`share_in_ratio`](tools-underneath.md#share_in_ratio) | How do I share out an amount in a ratio such as 3:2:1? |
+| [`amount_in_words`](tools-underneath.md#amount_in_words) (spell_number) | How is this amount written in words? |
+
 ## [Numbers and currencies](numbers-and-currencies.md)
 
 | | |
@@ -263,3 +432,5 @@
 | [`exp`](numbers-and-currencies.md#exp) | What is e to this power? |
 | [`ln`](numbers-and-currencies.md#ln) | What is the natural logarithm? |
 | [`normal`](numbers-and-currencies.md#normal) | Which part of the normal distribution lies below this number? |
+| [`percent_of_total`](numbers-and-currencies.md#percent_of_total) | Which part of a total is an amount, in percent? |
+| [`margin_markup`](numbers-and-currencies.md#margin_markup) | What are the price, the cost, the margin and the markup, when two of them are known? |

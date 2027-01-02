@@ -1427,6 +1427,325 @@
    }
   },
   {
+   "id": "FUTURE_VALUE_OF_FLOWS",
+   "name": "FUTURE_VALUE_OF_FLOWS",
+   "description": "What do amounts come to at the end, when each one earns interest until then? Gives the net future value on the day of the last amount, rounded once: each amount x (1 + percent / 100)^(periods until the last amount).",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "percent",
+     "description": "the rate in percent for one period, above -100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "flows",
+     "description": "the amounts in order, one period apart; money you pay out is below 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "FUTURE_VALUE_ON_DATES",
+   "name": "FUTURE_VALUE_ON_DATES",
+   "description": "What do amounts on dates come to on the last of these dates? Gives the net future value on the latest date in the list, rounded once: each amount x (1 + percent / 100)^(days until then / 365). value_at takes any other day.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "percent",
+     "description": "the rate in percent a year, above -100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "flows",
+     "description": "each date with its amount, in any order; money you pay out is below 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "HOLDING_RETURN",
+   "name": "HOLDING_RETURN",
+   "description": "What did it bring in all while I held it, with price and income? Gives the return of the whole time in percent: (end - begin + income) / begin x 100. It is not a rate for a year.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "begin",
+     "description": "what was paid for it, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "end",
+     "description": "what it is worth or was sold for, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "income",
+     "description": "what it paid out in the time, such as dividends, interest or rent (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "RETURN_ON_INVESTMENT",
+   "name": "RETURN_ON_INVESTMENT",
+   "description": "How much did an investment bring for the money that went in (ROI)? Gives the gain in percent of the cost: (returned - cost) / cost x 100. The time plays no part.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "cost",
+     "description": "all that was spent on it, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "returned",
+     "description": "all that came back from it, with what it is still worth",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "YEARLY_FROM_SHORT",
+   "name": "YEARLY_FROM_SHORT",
+   "description": "What is a return of some days as a return of a year? Gives the return in percent a year, up to 15 decimals. compound: ((1 + percent / 100)^(year_days / count) - 1) x 100. simple: percent x year_days / count.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "percent",
+     "description": "the return of the whole time, in percent",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "how many days the time has, 36600 at most; or months, with year_days=12",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "by",
+     "description": "how the short time is repeated: compound = with interest on interest; simple = without interest on interest",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "year_days",
+     "description": "how many of these days a year has: 365, 360, or 252 trading days; 366 at most (if left out: 365)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "LOG_RETURNS",
+   "name": "LOG_RETURNS",
+   "description": "What are the continuous (log) returns behind a list of prices? Gives the log return from the first price to the last one in percent, which is the sum of all of them. The working has each one: ln(price / price before) x 100.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "prices",
+     "description": "the prices in the order of time, each one above 0; from 2 to 5000 of them",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "DIETZ_RETURN",
+   "name": "DIETZ_RETURN",
+   "description": "What was the return between two valuations when money went in and out (Dietz)? Gives the return of the whole time in percent, not of a year: (end - begin - F) / (begin + D) x 100, where F is the sum of the deposits. modified: D is the sum of each ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "begin",
+     "description": "the value at the end of the first day, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "end",
+     "description": "the value at the end of the last day, with all deposits",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "from",
+     "description": "the day of the first valuation",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "to",
+     "description": "the day of the last valuation",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "way",
+     "description": "how deposits are weighted: modified = by the days that each one was there; it counts from the end of its day; simple = as if all came in the middle of the time",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "deposits",
+     "description": "what was put in on each date; what was taken out is below 0. The dates are from the first day to the last day",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "RETURN_AFTER_FEES",
+   "name": "RETURN_AFTER_FEES",
+   "description": "What is left of a yearly return after fees? Gives the return in percent a year after all fees, up to 15 decimals: what gives the same end with interest on interest. In all: (1 - entry) x ((1 + return) x (1 - fee))^years x (1 - exit).",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "percent",
+     "description": "the return before fees in percent a year, above -100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "fee_percent",
+     "description": "the fee of each year in percent, taken at the end of the year from the value that is there then; from 0 to below 100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "years",
+     "description": "for how many years the money stays; from 1 to 200",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "entry_percent",
+     "description": "taken off once at the start, in percent of what is paid in; from 0 to below 100 (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "exit_percent",
+     "description": "taken off once at the end, in percent of the value; from 0 to below 100 (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "RETURN_AFTER_TAX",
+   "name": "RETURN_AFTER_TAX",
+   "description": "What is left of a yearly return after tax? Gives the return in percent a year after tax, up to 15 decimals. yearly: return x (1 - tax). end: the whole gain is taxed once, so it is (G - (G - 1) x tax)^(1 / years) - 1 with G = (1 + return)^years. A ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "percent",
+     "description": "the return before tax in percent a year, above -100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "tax_percent",
+     "description": "the tax on the gain in percent, from 0 to 100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "years",
+     "description": "for how many years the money stays; from 1 to 200. It changes nothing when the tax is paid every year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "taxed",
+     "description": "when the gain is taxed: yearly = every year, out of the money that is invested; end = once, when everything is sold after the last year",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
    "id": "SAVINGS_PLAN",
    "name": "SAVINGS_PLAN",
    "description": "What do my regular savings (such as a SIP) grow to? Gives the value at the end.",
@@ -1902,6 +2221,1868 @@
      "description": "after how many years it comes",
      "type": "any",
      "dimensionality": "scalar"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TIME_VALUE",
+   "name": "TIME_VALUE",
+   "description": "Which one of payment, value now, value later, rate and number of periods belongs to the other four? Gives the one that is left out. Money that you get is above 0 and money that you pay is below 0, so with g = 1 + percent_period / 100 this is 0: va...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "payment",
+     "description": "the same amount in every period; 0 when there is none",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "value_now",
+     "description": "the amount on the first day; 0 when there is none",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "value_later",
+     "description": "the amount at the end of the last period; 0 when there is none",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "percent_period",
+     "description": "the rate in percent for one period and not for a year: 1 for a loan at 12% a year that is paid every month",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count",
+     "description": "the number of periods, a whole number, 5200 at most",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "when",
+     "description": "where in its period a payment is made; the first day is the start of the first period (if left out: end): end = at the end of each period, so the first payment comes one period after the first day; beginning = at the start of each period, so the f...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "RATE_OF_PAYMENTS",
+   "name": "RATE_OF_PAYMENTS",
+   "description": "Which rate is behind the payments of a loan or of a saving plan? Gives the rate in percent for one period, up to 15 decimals; no value when several rates fit or none does. The working also has the rate for a year in two ways: the rate of a period ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "for a loan: what is paid out on the first day. For saving: what is put in on the first day, or 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "payment",
+     "description": "what is paid in every period. An amount below 0 goes the other way: for saving it is taken out",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of payments, 5200 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "what",
+     "description": "which way the money goes: loan = you get the amount, and then you pay the payments and the last sum; saving = you pay the amount and the payments, and at the end you get the last sum",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "last",
+     "description": "for a loan: a sum that is still to be paid at the end of the last period. For saving: what is there at the end of the last period (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "every",
+     "description": "how often a payment is made (if left out: month): week = 52 times a year; fortnight = 26 times a year; month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "when",
+     "description": "where in its period a payment is made; the first day is the start of the first period (if left out: end): end = at the end of each period, so the first payment comes one period after the first day; beginning = at the start of each period, so the f...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TIME_TO_REACH",
+   "name": "TIME_TO_REACH",
+   "description": "How long does it take until an amount has grown to a goal? Gives the number of years with a part of a year: ln(goal / amount) / ln(1 + percent / 100), up to 15 decimals. The working also has the first whole year in which the goal is reached.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount today, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "goal",
+     "description": "the amount that it should become, above 0; below the amount when the rate is below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the growth in percent a year, with interest on interest once a year. Give the rate of another period, and the answer counts those periods",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "GROWTH_BY_RATES",
+   "name": "GROWTH_BY_RATES",
+   "description": "What does an amount grow to when every year has its own rate? Gives the amount at the end, rounded once. The working also has the one rate that would give the same in every year.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount at the start",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rates",
+     "description": "the rate of each year in percent, in order, each one above -100; 5200 at most",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "DISCOUNT_RATE_OF",
+   "name": "DISCOUNT_RATE_OF",
+   "description": "What is a rate worth when the interest is taken off in advance, and the other way round? Gives the other rate in percent for the same time, up to 15 decimals. Interest i is paid at the end on what was received, and a discount d is taken off at the...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "percent",
+     "description": "the rate that is known, in percent, for the whole time of the loan",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "known",
+     "description": "what this rate is: interest = interest at the end, and the discount rate is asked for; above -100; discount = taken off in advance, and the interest rate is asked for; below 100",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "INTEREST_BY_RATES",
+   "name": "INTEREST_BY_RATES",
+   "description": "How much simple interest is there when the rate changes on the way? Gives the interest of all parts together, rounded once at the end. It is simple interest: no interest on interest. Each part has amount x rate / 100 x its part of a year by the da...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount that earns interest",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rates",
+     "description": "each rate in percent a year with the day from which it holds, such as 2026-01-01=8 2026-07-01=8.5; the first one must hold on the first day or before it. The day of a change has the new rate",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "from",
+     "description": "the first day; it counts",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "to",
+     "description": "the last day; it does not count",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rule",
+     "description": "how days are counted; the contract says it: act365 = real days over 365; act360 = real days over 360; actact = real days, split at 1 January, over 366 or 365 (ISDA actual/actual); bond = months of 30 days, bond basis 30/360; us = months of 30 days...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "matures",
+     "description": "only for the rule isda: the day on which the contract ends",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "ANNUITY",
+   "name": "ANNUITY",
+   "description": "What are equal payments in every period worth today? Gives the value on the first day, rounded once; the working also says what the payments are worth at the end of the last period, unless that has more than 19 digits before the point.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "payment",
+     "description": "what is paid in every period, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the rate in percent a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of payments, 5200 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "split",
+     "description": "how a yearly rate becomes a rate for one period; the two ways give different results: divided = the yearly rate divided by the number of periods, so 12% a year is 1% a month; root = the rate that gives exactly the yearly rate after a year of inter...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "wait",
+     "description": "how many whole periods pass before the first period of the payments begins; 0 for none (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "every",
+     "description": "how often a payment is made (if left out: month): week = 52 times a year; fortnight = 26 times a year; month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "when",
+     "description": "where in its period a payment is made; the first day is the start of the first period (if left out: end): end = at the end of each period, so the first payment comes one period after the first day; beginning = at the start of each period, so the f...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PERPETUITY",
+   "name": "PERPETUITY",
+   "description": "What are payments that never end worth today? Gives the value on the first day, rounded once: payment / (i - r) with the rate i and the rise r for one period, and with when=beginning that times 1 + i. The rate must be above the rise.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "payment",
+     "description": "the first payment, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the rate in percent a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "split",
+     "description": "how a yearly rate becomes a rate for one period; the two ways give different results: divided = the yearly rate divided by the number of periods, so 12% a year is 1% a month; root = the rate that gives exactly the yearly rate after a year of inter...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rise_percent",
+     "description": "by how much each payment is larger than the one before it, in percent for one period; 0 when all are equal (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "every",
+     "description": "how often a payment is made (if left out: month): week = 52 times a year; fortnight = 26 times a year; month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "when",
+     "description": "where in its period a payment is made; the first day is the start of the first period (if left out: end): end = at the end of each period, so the first payment comes one period after the first day; beginning = at the start of each period, so the f...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "GROWING_ANNUITY",
+   "name": "GROWING_ANNUITY",
+   "description": "What are payments worth today when each one is larger by a percentage? Gives the value on the first day, rounded once; the working also says what the payments are worth at the end of the last period, unless that has more than 19 digits before the ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "payment",
+     "description": "the first payment, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the rate in percent a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rise_percent",
+     "description": "by how much each payment is larger than the one before it, in percent; below 0 when they get smaller",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of payments, 5200 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "split",
+     "description": "how a yearly rate becomes a rate for one period; the two ways give different results: divided = the yearly rate divided by the number of periods, so 12% a year is 1% a month; root = the rate that gives exactly the yearly rate after a year of inter...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "every",
+     "description": "how often a payment is made (if left out: month): week = 52 times a year; fortnight = 26 times a year; month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "when",
+     "description": "where in its period a payment is made; the first day is the start of the first period (if left out: end): end = at the end of each period, so the first payment comes one period after the first day; beginning = at the start of each period, so the f...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "STEPPED_ANNUITY",
+   "name": "STEPPED_ANNUITY",
+   "description": "What are payments worth today when each one is larger or smaller by a fixed amount? Gives the value on the first day, rounded once; the working also says what the payments are worth at the end of the last period, unless that has more than 19 digit...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "payment",
+     "description": "the first payment, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the rate in percent a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "step",
+     "description": "what each payment has more than the one before it; below 0 when they get smaller",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of payments, 5200 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "split",
+     "description": "how a yearly rate becomes a rate for one period; the two ways give different results: divided = the yearly rate divided by the number of periods, so 12% a year is 1% a month; root = the rate that gives exactly the yearly rate after a year of inter...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "every",
+     "description": "how often a payment is made (if left out: month): week = 52 times a year; fortnight = 26 times a year; month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "when",
+     "description": "where in its period a payment is made; the first day is the start of the first period (if left out: end): end = at the end of each period, so the first payment comes one period after the first day; beginning = at the start of each period, so the f...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "CONTINUOUS_ANNUITY",
+   "name": "CONTINUOUS_ANNUITY",
+   "description": "What is money worth today that comes in evenly all the time? Gives the value on the first day, rounded once: payment x (1 - e^(-c x years)) / c with the continuous rate c, and payment x years at a rate of 0; the working also says what the money is...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "payment",
+     "description": "how much comes in during a whole year, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the rate in percent a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "years",
+     "description": "the number of years, also with a part such as 2.5; 200 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rate",
+     "description": "what the rate is; the two give different results: yearly = money grows by this much in a year, so c = ln(1 + percent / 100); continuous = it is the continuous rate itself, so c = percent / 100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "ANNUITY_OFTEN",
+   "name": "ANNUITY_OFTEN",
+   "description": "What are payments worth when they are made more often than interest is added, such as every month with interest every quarter? Gives the value on the day that at asks for, rounded once.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "payment",
+     "description": "what is paid in every period, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the stated rate in percent a year; divided by the number of times that interest is added in a year it is the rate j of one interest period",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of payments, 5200 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "added",
+     "description": "how often interest is added: week = 52 times a year; fortnight = 26 times a year; month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "between",
+     "description": "what a payment earns until interest is added the next time: compound = a payment period that is the part t of an interest period has the growth (1 + j)^t; payments can also come less often than interest; simple = simple interest, so a payment that...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "at",
+     "description": "on which day the payments are valued: start = on the first day, so what they are worth today; end = at the end of the last payment period, so what they have grown to",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "every",
+     "description": "how often a payment is made (if left out: month): week = 52 times a year; fortnight = 26 times a year; month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "when",
+     "description": "where in its period a payment is made; the first day is the start of the first period (if left out: end): end = at the end of each period, so the first payment comes one period after the first day; beginning = at the start of each period, so the f...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "EQUATION_OF_VALUE",
+   "name": "EQUATION_OF_VALUE",
+   "description": "Which one payment settles several debts that are due at different times? Gives the missing payment, rounded once: all that is owed less all that is paid, each amount brought to the period settle_at with interest on interest, forward or back. Below...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "owed",
+     "description": "what is owed, each amount with its time: column period = after how many whole periods, 0 for today, 5200 at most; column amount = the amount, not below 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "percent_period",
+     "description": "the rate in percent for one period",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "settle_at",
+     "description": "after how many whole periods the missing payment is made; 0 for today, 5200 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "paid",
+     "description": "other payments that are agreed already, each with its time: column period = after how many whole periods, 0 for today, 5200 at most; column amount = the amount, not below 0",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "VALUE_AT",
+   "name": "VALUE_AT",
+   "description": "What are amounts on different dates worth on any day that I choose? Gives the value on that day, rounded once: each amount x (1 + percent / 100)^(days / 365), with the days from its own date to that day, which are below 0 for amounts that come lat...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "percent",
+     "description": "the rate in percent a year, above -100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "flows",
+     "description": "each date with its amount; money that goes the other way is below 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "on",
+     "description": "the day on which everything is valued",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PRICE_INDEX",
+   "name": "PRICE_INDEX",
+   "description": "How do prices become an index with a base year? Gives the index number of the last period: price / price of the base period x base_value. The table has all periods, each one with its change against the one before in percent, worked out from the pr...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "prices",
+     "description": "the prices in the order of time: column period = the name of the period, such as 2024; each name once; column amount = the price, above 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "base",
+     "description": "the period that gets the base value, written as in the list",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "base_value",
+     "description": "the index number of the base period, above 0 (if left out: 100)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how the index numbers are rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: none)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "REBASE_INDEX",
+   "name": "REBASE_INDEX",
+   "description": "How do index numbers look with another base year? Gives the index number of the last period on the new base: number x base_value / number of the new base period. The table has all periods, each one with its change against the one before in percent...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "numbers",
+     "description": "the index numbers on the old base, in the order of time: column period = the name of the period, such as 2024; each name once; column amount = the index number, above 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "base",
+     "description": "the new base period, written as in the list",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "base_value",
+     "description": "the index number of the base period, above 0 (if left out: 100)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how the index numbers are rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: none)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "BASKET_INDEX",
+   "name": "BASKET_INDEX",
+   "description": "By how much did the price of a whole basket of goods change? Gives the index, where 100 means no change. laspeyres: all prices now x quantities before / all prices before x quantities before x 100. paasche: the same with the quantities now. fisher...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "goods",
+     "description": "the goods in the basket; 200 at most: column name = what it is; column price_before = its price in the base period, above 0; column price_now = its price now, above 0; column quantity_before = how much of it was bought in the base period; for lasp...",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "by",
+     "description": "whose quantities count: laspeyres = those of the base period, as in most consumer price indexes; paasche = those of today; fisher = both",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "INFLATION_RATE",
+   "name": "INFLATION_RATE",
+   "description": "What was the inflation a year between two dates? Gives the inflation in percent a year, with interest on interest: ((end / begin)^(12 / months) - 1) x 100. The months are counted from the month of the first date to the month of the last one, becau...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "begin",
+     "description": "the price index, or the price of the same thing, in the first month; above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "end",
+     "description": "the same index in the last month; above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "from",
+     "description": "any day in the first month",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "to",
+     "description": "any day in the last month, which must be a later one",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PRICE_FROM_FRACTION",
+   "name": "PRICE_FROM_FRACTION",
+   "description": "What is a price such as 101.16, where 16 means 16 parts of 32, as a decimal number? Gives the price as a decimal number: the digits after the point are divided by parts. They are read with as many digits as parts - 1 has, so with 32 parts 1.02 is ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "price",
+     "description": "the price with its fraction behind the point",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "parts",
+     "description": "how many parts a whole has, such as 8, 16, 32 or 64; from 2 to 1000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PRICE_TO_FRACTION",
+   "name": "PRICE_TO_FRACTION",
+   "description": "How is a decimal price written with a fraction, such as 101.5 as 101.16 with 32 parts? Gives the price with the number of parts behind the point, written with as many digits as parts - 1 has: with 32 parts 1.0625 is 1.02. It is not rounded to whol...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "price",
+     "description": "the price as a decimal number",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "parts",
+     "description": "how many parts a whole has, such as 8, 16, 32 or 64; from 2 to 1000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "WORKING_DAYS",
+   "name": "WORKING_DAYS",
+   "description": "How many working days lie between two dates? Gives the number of days that are no weekend and no holiday. The first day counts, and the last one too unless last_counts is no.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "from",
+     "description": "the first day; it counts",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "to",
+     "description": "the last day, not before the first one",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "weekend",
+     "description": "the days of the week on which nobody works, such as saturday sunday, or friday saturday, or none",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "holidays",
+     "description": "the holidays, with blanks between the dates, such as 2026-01-26 2026-08-15. One on a weekend, or one that stands there twice, takes nothing away a second time",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "last_counts",
+     "description": "does the last day count? Spreadsheets say yes (if left out: yes)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "ADD_WORKING_DAYS",
+   "name": "ADD_WORKING_DAYS",
+   "description": "Which day is so many working days later, or earlier? Gives the date. The first day itself never counts, so 1 is the next working day after it. With 0 it is the first day itself, whatever day that is.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "from",
+     "description": "the day from which the count starts",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "how many working days later, a whole number; below 0 for earlier; 100000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "weekend",
+     "description": "the days of the week on which nobody works, such as saturday sunday, or friday saturday, or none",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "holidays",
+     "description": "the holidays, with blanks between the dates, such as 2026-01-26 2026-08-15. One on a weekend, or one that stands there twice, takes nothing away a second time",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "BUSINESS_DAY",
+   "name": "BUSINESS_DAY",
+   "description": "On which working day is something due when its date is a holiday? Gives the date. A date that is a working day stays as it is.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "on",
+     "description": "the date in the contract",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "roll",
+     "description": "where a date goes that is no working day: following = to the next working day; modified-following = to the next one, but back to the one before when the next one is in another month; preceding = to the working day before it; modified-preceding = t...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "weekend",
+     "description": "the days of the week on which nobody works, such as saturday sunday, or friday saturday, or none",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "holidays",
+     "description": "the holidays, with blanks between the dates, such as 2026-01-26 2026-08-15. One on a weekend, or one that stands there twice, takes nothing away a second time",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "DATE_AFTER",
+   "name": "DATE_AFTER",
+   "description": "Which date is so many days, weeks, months or years later, or earlier? Gives the date. The first day does not count, so 1 day after 31 January is 1 February.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "from",
+     "description": "the day from which the count starts",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "how many, a whole number; below 0 for earlier; 1000000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "unit",
+     "description": "what is counted (if left out: day): day = days of the calendar; week = 7 days; month = to the same day of a later month; year = 12 months",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "day",
+     "description": "for months and years: where in its month the new date is (if left out: same): same = the same day, or the last day of a month that is too short; last = the last day of the month, whatever the first day is",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "DAY_OF_WEEK",
+   "name": "DAY_OF_WEEK",
+   "description": "Which day of the week is a date? Gives a number from 1 for Monday to 7 for Sunday, as WEEKDAY(date, 2) in a spreadsheet; the working has the name.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "on",
+     "description": "the date",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "FINANCIAL_YEAR",
+   "name": "FINANCIAL_YEAR",
+   "description": "In which financial year, quarter and month does a day lie? Gives the first day of the financial year, as a date. The working has its last day, its number of days, and which quarter, month and day of the year it is. A month of the year begins on th...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "on",
+     "description": "the day",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "start_month",
+     "description": "the month in which a financial year begins, from 1 to 12",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "start_day",
+     "description": "the day of that month on which it begins, from 1 to 28 (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PERIODS_OF_YEAR",
+   "name": "PERIODS_OF_YEAR",
+   "description": "On which days do the months or quarters of a financial year begin and end? Gives the number of days of the year. The table has each period with its first day, its last day and its number of days.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "first",
+     "description": "the first day of the financial year; its day of the month is 28 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "every",
+     "description": "which periods: month = 12 of them; quarter = 4; half-year = 2; year = the whole year",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "COUPON_DATES",
+   "name": "COUPON_DATES",
+   "description": "When was the last coupon of a bond, and when is the next one? Gives the date of the next coupon after the day settle (COUPNCD), or with which=last the one on or before it (COUPPCD). The text has both, and all that are still to come.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "settle",
+     "description": "the day on which the bond is bought; it must be before the maturity",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "maturity",
+     "description": "the day on which the bond is paid back; all coupon dates are counted back from it",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "every",
+     "description": "how often a coupon is paid: month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "day",
+     "description": "what every month means when the maturity is at the end of its month (if left out: same): same = the same day, or the last day of a month that is too short; last = always the last day of the month, as spreadsheets do it",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "which",
+     "description": "which date is the value (if left out: next): next = the first coupon after the day; last = the last coupon on that day or before it",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "COUPON_DAYS",
+   "name": "COUPON_DAYS",
+   "description": "How many days of this coupon period are over, and how many are left? Gives the number of days that which asks for. gone: from the last coupon to the day settle (COUPDAYBS). whole: the whole coupon period (COUPDAYS). left: from the day settle to th...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "settle",
+     "description": "the day on which the bond is bought; it must be before the maturity",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "maturity",
+     "description": "the day on which the bond is paid back; all coupon dates are counted back from it",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "every",
+     "description": "how often a coupon is paid: month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count_by",
+     "description": "how days are counted; the number in brackets is the basis of a spreadsheet: actual = real days, and the whole period has its real days (1); act360 = real days, and a whole period has 360 / coupons a year (2); act365 = real days, and a whole period...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "which",
+     "description": "which number is the value (if left out: gone): gone = days since the last coupon; whole = days of the whole period; left = days until the next coupon",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "day",
+     "description": "what every month means when the maturity is at the end of its month (if left out: same): same = the same day, or the last day of a month that is too short; last = always the last day of the month, as spreadsheets do it",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "COUPON_COUNT",
+   "name": "COUPON_COUNT",
+   "description": "How many coupons are still to come until a bond is paid back? Gives the number of coupons after the day settle, with the last one at the maturity.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "settle",
+     "description": "the day on which the bond is bought; it must be before the maturity",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "maturity",
+     "description": "the day on which the bond is paid back; all coupon dates are counted back from it",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "every",
+     "description": "how often a coupon is paid: month = 12 times a year; quarter = 4 times a year; half-year = twice a year; year = once a year",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "day",
+     "description": "what every month means when the maturity is at the end of its month (if left out: same): same = the same day, or the last day of a month that is too short; last = always the last day of the month, as spreadsheets do it",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MARGINAL_RELIEF",
+   "name": "MARGINAL_RELIEF",
+   "description": "How much tax is taken off when an income is only just above a limit? Gives the relief, rounded: what the tax is more than tax_at_limit + (income - limit), and 0 when it is not more or when the income is not above the limit. The working also has th...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "income",
+     "description": "the whole income of the year, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "tax",
+     "description": "the tax on this income without the relief, with any surcharge that the limit brings",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "limit",
+     "description": "the limit above which the tax jumps",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "tax_at_limit",
+     "description": "the tax on an income of exactly the limit",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SURCHARGE",
+   "name": "SURCHARGE",
+   "description": "What does a tax come to with a surcharge for high incomes and a cess on top? Gives the tax with the surcharge and the cess, rounded once at the end. The surcharge is one percentage of the whole tax: that of the highest limit which the income is ab...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "tax",
+     "description": "the tax before the surcharge",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "income",
+     "description": "the whole income of the year, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "limits",
+     "description": "the surcharge by income, from the lowest limit up; below the first limit there is none: column above = the percentage holds for incomes above this; column percent = the surcharge in percent of the tax, from 0 to 100",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "cess_percent",
+     "description": "one more tax, in percent of tax and surcharge together (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TAX_CREDIT",
+   "name": "TAX_CREDIT",
+   "description": "What tax is left after credits that are used in an order? Gives the tax that is still to be paid. The credits are used in the order of the list, each one until nothing of the tax or of the credit is left. The table has what is used of each one and...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "tax",
+     "description": "the tax before the credits, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "credits",
+     "description": "the credits in the order in which they are used; 50 at most: column name = what the credit is; column amount = how much of it there is, not below 0; column rest = what happens to what is left of it",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "LOSSES_CARRIED",
+   "name": "LOSSES_CARRIED",
+   "description": "How much of this year's income do losses of earlier years take away, and what is left of them? Gives the income of the year after the losses. Together the losses take away most_percent of the income at most, and that limit is rounded. A loss count...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "income",
+     "description": "the income of this year before these losses, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "year",
+     "description": "this year, such as 2026",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "losses",
+     "description": "the losses of earlier years; 50 at most: column year = the year of the loss, before this year; each year once; column amount = what is still left of the loss, above 0; column last = the last year in which it can be used; left out, there is no end",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "most_percent",
+     "description": "how much of the income the losses may take away, in percent, from 0 to 100 (if left out: 100)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "order",
+     "description": "which loss is used first (if left out: oldest): oldest = that of the earliest year; given = in the order of the list",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "STEPPED_FEE",
+   "name": "STEPPED_FEE",
+   "description": "What is a fee that grows in steps with the amount? Gives the fee, rounded: the fixed amount of the step in which the amount lies, and its percentage. A step holds for amounts above its start, up to and including the start of the next one. An amoun...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount on which the fee depends, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "steps",
+     "description": "the steps from the lowest up; the first one starts at 0; 50 at most: column above = the step holds for amounts above this; column fixed = the fixed amount of this step, not below 0; column percent = the percentage of this step, not below 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "on",
+     "description": "on what the percentage counts (if left out: part): part = on the part of the amount above the start of the step; whole = on the whole amount",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "INTEREST_BY_MONTHS",
+   "name": "INTEREST_BY_MONTHS",
+   "description": "What is the interest when every part of a month counts as a whole month? Gives the interest, rounded: amount x percent_month / 100 x months. It is simple interest. dates: the smallest number of months with which the date from, moved on by so many ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount that is paid late, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent_month",
+     "description": "the interest in percent for one month",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "from",
+     "description": "the day from which interest runs",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "to",
+     "description": "the day on which it is paid, not before the first one",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "month",
+     "description": "what a month is: dates = from a day to the same day of the next month; calendar = each month of the calendar that the time touches",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "LATE_FEE",
+   "name": "LATE_FEE",
+   "description": "What does it cost when something is handed in or paid so many days late? Gives the fee: a_day x days late, and not more than most. The day on which it was due is not late, and the day on which it is done is. The first free_days days late cost noth...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "a_day",
+     "description": "the fee for each day, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "due",
+     "description": "the last day in time",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "done",
+     "description": "the day on which it is done",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "most",
+     "description": "the fee is never more than this",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "free_days",
+     "description": "how many days late cost nothing (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MINIMUM_TAX",
+   "name": "MINIMUM_TAX",
+   "description": "What is the tax when it must be a part of the profit at least? Gives the tax to pay: the larger one of the normal tax and profit x percent / 100; the second one is rounded. The working also says how much more than the normal tax it is, which many ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "tax",
+     "description": "the normal tax, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "profit",
+     "description": "the profit on which the smallest tax is worked out; below 0 it brings no smallest tax",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the smallest tax in percent of that profit, from 0 to 100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "ADVANCE_TAX_PLAN",
+   "name": "ADVANCE_TAX_PLAN",
+   "description": "How much tax must be paid on each date of the year? Gives all parts together. The table has each date with the percentage that must be paid by then, the amount in all until then, which is rounded, and the amount to pay on that date, which is that ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "tax",
+     "description": "the tax of the whole year that is to be paid in parts, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "parts",
+     "description": "each date with the percentage of the tax that must be paid in all by then, such as 2026-06-15=15 2026-09-15=45; each date is later than the one before it, and the percentages do not fall and are 100 at most",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TAX_WITHHELD",
+   "name": "TAX_WITHHELD",
+   "description": "How much tax is held back from a payment? Gives the tax that is held back, rounded, and never more than the payment. Nothing is held back as long as the sum is not above the limit; at exactly the limit nothing is held back either. The sum is the p...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the payment before tax, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percent",
+     "description": "the rate in percent, from 0 to 100",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "limit",
+     "description": "up to this amount nothing is held back (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "by",
+     "description": "what is compared with the limit (if left out: payment): payment = each payment alone; year = all payments of the year so far, with this one",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "on",
+     "description": "what the percentage is taken of once the sum is above the limit (if left out: all): all = the whole sum; this = this payment only; above = the part of the sum above the limit",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "paid_before",
+     "description": "only for by=year: what was paid in this year before this payment (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "held_before",
+     "description": "only for by=year: the tax that was held back in this year before (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "FOREIGN_TAX_CREDIT",
+   "name": "FOREIGN_TAX_CREDIT",
+   "description": "How much of the tax paid abroad counts against the tax at home? Gives the credit, rounded: the smaller one of the tax paid abroad and the tax at home on that income, which is tax x foreign_income / income. The working also has the tax that is left...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "foreign_income",
+     "description": "the income from abroad, not below 0 and not above the whole income",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "foreign_tax",
+     "description": "the tax that was paid abroad on it, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "income",
+     "description": "the whole income, with that from abroad; above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "tax",
+     "description": "the tax at home on the whole income, before the credit; not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TAX_RATES_OF",
+   "name": "TAX_RATES_OF",
+   "description": "Which part of my income is tax, and what is the tax on the next amount that I earn? Gives the average rate in percent: tax / income x 100, and 0 for an income of 0. The working also has the rate on the next amount, which is that of the slab that b...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "income",
+     "description": "the income, not below 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "slabs",
+     "description": "the slabs from the lowest up; the first one starts at 0: column above = the rate counts on the part above this; column percent = the rate in percent",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "DEPRECIATION_BY_TABLE",
+   "name": "DEPRECIATION_BY_TABLE",
+   "description": "How much value does an asset lose each year by a table of percentages? Gives no single value; the table of the years. Each year is cost x percentage / 100, rounded. When the percentages add up to 100, the last year takes what is left, so that noth...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "cost",
+     "description": "what the asset cost, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "percents",
+     "description": "the percentage of the cost for each year, in order; none below 0, and not more than 100 together; 100 at most",
+     "type": "any",
+     "dimensionality": "matrix"
     },
     {
      "name": "round",
@@ -5301,6 +7482,1352 @@
    }
   },
   {
+   "id": "NORMAL_INVERSE",
+   "name": "NORMAL_INVERSE",
+   "description": "Below which number does this part of the normal distribution lie? Gives the number of standard deviations from the average, with 15 decimals, and not rounded in any other way; below 0 for a part below 0.5. It is the opposite of normal, and so it t...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "part",
+     "description": "the part below the wanted number: above 0 and below 1, such as 0.975 for 97.5%",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "LOGNORMAL",
+   "name": "LOGNORMAL",
+   "description": "How likely is a number whose logarithm is normal, such as a price? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has t...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "mean_log",
+     "description": "the average of the natural logarithm of the number, and not of the number itself; from -30 to 30",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "deviation_log",
+     "description": "the standard deviation of the natural logarithm; from 0.000001 to 5",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "STUDENT_T",
+   "name": "STUDENT_T",
+   "description": "How likely is a number of the Student t distribution? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "degrees",
+     "description": "the degrees of freedom: from 1 to 1000000, and not always a whole number",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "CHI_SQUARE",
+   "name": "CHI_SQUARE",
+   "description": "How likely is a number of the chi-square distribution? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mea...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "degrees",
+     "description": "the degrees of freedom: from 1 to 1000000, and not always a whole number",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "F_DISTRIBUTION",
+   "name": "F_DISTRIBUTION",
+   "description": "How likely is a number of the F distribution? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and var...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "degrees_1",
+     "description": "the degrees of freedom of the number above the line: from 1 to 1000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "degrees_2",
+     "description": "the degrees of freedom of the number below the line: from 1 to 1000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "BINOMIAL",
+   "name": "BINOMIAL",
+   "description": "How likely are so many successes in a number of trials? Gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "trials",
+     "description": "the number of trials, from 1 to 1000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "chance",
+     "description": "the chance of a success in each trial, in percent; the same in all trials, which do not touch each other; 0, or from 0.000001 to 100, and above 0 where a success is waited for",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "which numbers are meant: exactly = this count; at-most = this count or fewer; at-least = this count or more; between = from count to up_to, both of them counted",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of successes; not more than there are trials",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "up_to",
+     "description": "only for between: the largest count that is meant",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "POISSON",
+   "name": "POISSON",
+   "description": "How likely are so many events, when only their average number is known? Gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "mean",
+     "description": "how many events there are on average in the same time; from 0.000001 to 100000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "which numbers are meant: exactly = this count; at-most = this count or fewer; at-least = this count or more; between = from count to up_to, both of them counted",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of events; 1000000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "up_to",
+     "description": "only for between: the largest count that is meant",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "NEGATIVE_BINOMIAL",
+   "name": "NEGATIVE_BINOMIAL",
+   "description": "How long does it take until there are so many successes? Gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "successes",
+     "description": "how many successes are needed, from 1 to 100000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "chance",
+     "description": "the chance of a success in each trial, in percent; the same in all trials, which do not touch each other; 0, or from 0.000001 to 100, and above 0 where a success is waited for",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "counts",
+     "description": "what is counted; books differ: failures = the failures before the last success that is needed; trials = all trials up to it, with the successes",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "which numbers are meant: exactly = this count; at-most = this count or fewer; at-least = this count or more; between = from count to up_to, both of them counted",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of failures or of trials, as `counts` says; 1000000 at most; trials are never fewer than successes",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "up_to",
+     "description": "only for between: the largest count that is meant",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "GEOMETRIC",
+   "name": "GEOMETRIC",
+   "description": "How long does it take until the first success? Gives the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "chance",
+     "description": "the chance of a success in each trial, in percent; the same in all trials, which do not touch each other; 0, or from 0.000001 to 100, and above 0 where a success is waited for",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "counts",
+     "description": "what is counted; books differ: failures = the failures before the last success that is needed; trials = all trials up to it, with the successes",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "which numbers are meant: exactly = this count; at-most = this count or fewer; at-least = this count or more; between = from count to up_to, both of them counted",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "the number of failures or of trials, as `counts` says; 1000000 at most; there is at least 1 trial",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "up_to",
+     "description": "only for between: the largest count that is meant",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "EXPONENTIAL",
+   "name": "EXPONENTIAL",
+   "description": "How likely is such a wait until the next event? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and v...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "mean",
+     "description": "the average wait, which is 1 divided by the number of events for each unit of time; from 0.000001 to 1000000000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "GAMMA_DISTRIBUTION",
+   "name": "GAMMA_DISTRIBUTION",
+   "description": "How likely is a number of the gamma distribution, such as the wait for several events? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. Th...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "shape",
+     "description": "the shape, often k or alpha: from 0.01 to 1000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "scale",
+     "description": "the scale, often theta or beta; from 0.000001 to 1000000000000. The average is shape x scale. Where a book gives a rate, the scale is 1 / rate",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PARETO",
+   "name": "PARETO",
+   "description": "How likely is a very large number, such as a large loss or income (Pareto)? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working a...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "shape",
+     "description": "how fast large numbers become rare, often alpha: from 0.01 to 1000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "least",
+     "description": "the smallest number that there can be; from 0.000001 to 1000000000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "WEIBULL",
+   "name": "WEIBULL",
+   "description": "How likely does something last for less than this time (Weibull)? Gives the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has th...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "shape",
+     "description": "the shape, often k or beta: from 0.05 to 1000; below 1 failures become rarer with age, above 1 more frequent",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "scale",
+     "description": "the scale, often lambda or eta: the time by which 63.2% have failed; from 0.000001 to 1000000000000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is asked: below = the chance in percent of a number below x; above = the chance in percent of a number above x; density = the height of the curve at x, which is a plain number and no chance; value = the number that has the chance `chance` bel...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "x",
+     "description": "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "chance",
+     "description": "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "EXPECTED_VALUE",
+   "name": "EXPECTED_VALUE",
+   "description": "What do I get on average, and how far can it be off? Gives the expected value. The working also has the lines variance and standard deviation (of all outcomes, each square weighed with its chance).",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "outcomes",
+     "description": "everything that can happen; 1000 rows at most: column value = what this outcome brings; below 0 for a loss; column chance = its chance in percent, from 0 to 100; all of them together must give exactly 100",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "BAYES",
+   "name": "BAYES",
+   "description": "How likely is it now, after this news? Gives the chance in percent after the news has come. The working also has the line `without the news`: the chance when it is known that the news did not come.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "before",
+     "description": "how likely it was before, in percent, such as 1 for 1 firm in 100 that fails",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "if_true",
+     "description": "how often the news comes when it is true, in percent, such as 90",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "if_false",
+     "description": "how often the news comes although it is not true, in percent, such as 5",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "CHANCE_TREE",
+   "name": "CHANCE_TREE",
+   "description": "How likely is each end of a chain of chances? Gives the expected value when every end has a value, and otherwise no single value. The table has the chance of every end in percent: all chances on its way multiplied.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "branches",
+     "description": "each branch of the tree once, in any order; 1000 at most, and 20 on one way: column path = the names from the start to this branch with > between them: `up` starts at the root, and `up > down` starts where `up` ends. Each name on the way needs a r...",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PERMUTATIONS",
+   "name": "PERMUTATIONS",
+   "description": "In how many orders can things be taken? Gives the number of ways, exact; the order counts, so first A and then B is another way than first B and then A.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "things",
+     "description": "how many things there are; 1000000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "taken",
+     "description": "how many of them are taken; 1000000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "again",
+     "description": "may the same thing be taken more than once? (if left out: no)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "COMBINATIONS",
+   "name": "COMBINATIONS",
+   "description": "In how many ways can things be chosen, whatever the order? Gives the number of ways, exact; the order does not count.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "things",
+     "description": "how many things there are; 1000000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "taken",
+     "description": "how many of them are taken; 1000000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "again",
+     "description": "may the same thing be taken more than once? (if left out: no)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SAMPLE_SIZE",
+   "name": "SAMPLE_SIZE",
+   "description": "How many must I ask or measure? Gives the number, always rounded up. It is z^2 x deviation^2 / margin^2 for an average and z^2 x share x (1 - share) / margin^2 for a share, where z is the number of standard deviations for the confidence with all i...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "of",
+     "description": "what the sample should tell: mean = the average of a number; share = how large a part of all is, such as the customers who pay late",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "margin",
+     "description": "how far the answer may be off on each side: in the unit of the number for an average, and in percentage points for a share, such as 5",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "deviation",
+     "description": "only for a mean: the standard deviation of the number",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "share",
+     "description": "only for a share: what the share is likely to be, in percent; 50 is the careful choice, because it gives the largest sample",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "confidence",
+     "description": "how sure the answer should be, in percent: from 1 to 99.999999 (if left out: 95)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "population",
+     "description": "how many there are in all, when they are few; left out, there are very many",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "CONFIDENCE_INTERVAL",
+   "name": "CONFIDENCE_INTERVAL",
+   "description": "In which range does the true average lie? Gives the margin: half of the range. The working has the lines low and high, which are the average of the sample less the margin and with it. The margin is t x deviation / count^(1/2), with the Student t a...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the values of the sample, at least 2 and 10000 at most; or give mean, deviation and count",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "mean",
+     "description": "instead of the values: their average",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "deviation",
+     "description": "instead of the values: their standard deviation, divided by n - 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count",
+     "description": "instead of the values: how many there are, from 2 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "confidence",
+     "description": "how often such a range holds the true average, in percent: from 1 to 99.999999 (if left out: 95)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "known",
+     "description": "the standard deviation of all, when it is known from elsewhere, from 0.000001 to 1000000000000; then the normal distribution is used and not the Student t",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_MEAN",
+   "name": "TEST_MEAN",
+   "description": "Is the true average different from this number, or could that be chance? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The difference ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "compare",
+     "description": "the average to compare with",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "values",
+     "description": "the values of the sample, at least 2 and 10000 at most; or give mean, deviation and count",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "mean",
+     "description": "instead of the values: their average",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "deviation",
+     "description": "instead of the values: their standard deviation, divided by n - 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count",
+     "description": "instead of the values: how many there are, from 2 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = another average in any direction; less = only below; greater = only above",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "known",
+     "description": "the standard deviation of all, when it is known from elsewhere, from 0.000001 to 1000000000000; then the normal distribution is used and not the Student t",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_TWO_MEANS",
+   "name": "TEST_TWO_MEANS",
+   "description": "Do two separate groups have different averages, or could that be chance? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The difference ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "spreads",
+     "description": "are both groups spread alike? It changes the result: equal = yes, one spread is taken from both together (pooled), with n1 + n2 - 2 degrees of freedom; unequal = not for sure, each group has its own (Welch)",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "a",
+     "description": "the values of the first group, at least 2 and 10000 at most; or give mean_a, deviation_a and count_a",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "b",
+     "description": "the values of the second group; or give mean_b, deviation_b and count_b",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "mean_a",
+     "description": "instead of the values of the first group: their average",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "deviation_a",
+     "description": "instead of the values of the first group: their standard deviation, divided by n - 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count_a",
+     "description": "instead of the values of the first group: how many there are, from 2 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "mean_b",
+     "description": "instead of the values of the second group: their average",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "deviation_b",
+     "description": "instead of the values of the second group: their standard deviation, divided by n - 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count_b",
+     "description": "instead of the values of the second group: how many there are, from 2 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "difference",
+     "description": "the difference, first less second, that the test starts from (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = another difference in any direction; less = only below; greater = only above",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_VARIANCE",
+   "name": "TEST_VARIANCE",
+   "description": "Is the spread different from this one, or could that be chance? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The difference is called...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "compare",
+     "description": "the standard deviation to compare with; above 0. For a variance give its root",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "values",
+     "description": "the values of the sample, at least 2 and 10000 at most; or give deviation and count",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "deviation",
+     "description": "instead of the values: their standard deviation, divided by n - 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count",
+     "description": "instead of the values: how many there are, from 2 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = another spread in any direction; less = only below; greater = only above",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_TWO_VARIANCES",
+   "name": "TEST_TWO_VARIANCES",
+   "description": "Are two groups spread differently, or could that be chance? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The difference is called mor...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "a",
+     "description": "the values of the first group, at least 2 and 10000 at most; or give deviation_a and count_a",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "b",
+     "description": "the values of the second group; or give deviation_b and count_b",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "deviation_a",
+     "description": "instead of the values of the first group: their standard deviation, divided by n - 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count_a",
+     "description": "instead of the values of the first group: how many there are, from 2 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "deviation_b",
+     "description": "instead of the values of the second group: their standard deviation, divided by n - 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count_b",
+     "description": "instead of the values of the second group: how many there are, from 2 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = another spread in any direction; less = only below; greater = only above",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_CORRELATION",
+   "name": "TEST_CORRELATION",
+   "description": "Do two things really move together, or could that be chance? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The difference is called mo...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "a",
+     "description": "the first numbers, at least 3 and 10000 at most; or give correlation and count",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "b",
+     "description": "the second numbers, one for each of the first",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    },
+    {
+     "name": "correlation",
+     "description": "instead of a and b: their correlation, above -1 and below 1",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count",
+     "description": "instead of a and b: how many pairs there are, from 3 to 500000",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = another correlation than 0 in any direction; less = only below; greater = only above",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_INDEPENDENCE",
+   "name": "TEST_INDEPENDENCE",
+   "description": "Do two ways to sort people or things have to do with each other, or could that be chance? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "table",
+     "description": "how many there are of each kind: a row with blanks between the numbers, and ; between the rows, such as 30 10;20 40, without totals. Whole numbers from 0; 2 to 50 rows and columns; no row and no column with only 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "yates",
+     "description": "only for 2 rows and 2 columns: take 0.5 from every difference before it is squared, or the whole difference when that is smaller (Yates)? (if left out: no)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_RANKS",
+   "name": "TEST_RANKS",
+   "description": "Is one group higher than the other, when only the order of the values counts? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The differ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "of",
+     "description": "how the two lists belong together: apart = two separate groups (Wilcoxon rank sum, Mann-Whitney U); pairs = two numbers for each thing, in the same order (Wilcoxon signed ranks); the test looks at a - b",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "a",
+     "description": "the first numbers; 1000 at most",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "b",
+     "description": "the second numbers; 1000 at most",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "method",
+     "description": "how the p-value is found (if left out: usual): usual = exact when no values are equal and each group has 25 values at most, or for pairs 25 differences that are not 0, and otherwise normal; exact = always exact, and refused where the usual way wou...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "continuity",
+     "description": "only with the normal distribution: move U or W by 0.5 before z is found, because they move in steps? Two-sided 0.5 nearer to the middle and never past it, for less 0.5 is added, for greater 0.5 is taken away (if left out: yes)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = another level in any direction; less = only below; greater = only above",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_SIGNS",
+   "name": "TEST_SIGNS",
+   "description": "Are more values above this number than below it, or could that be chance? Gives the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The difference...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the values, or the differences of pairs; 10000 at most",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "compare",
+     "description": "the middle value (median) to compare with (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = another middle value in any direction; less = only below; greater = only above",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TEST_POWER",
+   "name": "TEST_POWER",
+   "description": "How many do I need to see a difference, and how likely does a test see it? Gives for size the count, rounded up, and for two averages it is the count in each group; for power the chance in percent that the test sees the difference. By the normal d...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "of",
+     "description": "what is asked: size = how many are needed for a power; power = how likely a test with this count sees the difference",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "means",
+     "description": "what is compared: one = one average with a fixed number, or pairs; two = the averages of two groups of the same size",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "difference",
+     "description": "the difference that should be seen; its sign does not matter",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "deviation",
+     "description": "the standard deviation of the values, or of the differences for pairs; the same in both groups",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "power",
+     "description": "only for size: how likely the test should see the difference, in percent, such as 80; above the level, and 99.999999 at most",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "count",
+     "description": "only for power: how many there are, and for two averages how many in each group; 1000000 at most",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "side",
+     "description": "what the test looks for (if left out: two-sided): two-sided = a difference in any direction; one-sided = only in one direction",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "level",
+     "description": "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50 (if left out: 5)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
    "id": "CAP_TABLE",
    "name": "CAP_TABLE",
    "description": "Who owns how much of the company? Gives all shares together.",
@@ -6880,6 +10407,1471 @@
    }
   },
   {
+   "id": "HARMONIC_MEAN",
+   "name": "HARMONIC_MEAN",
+   "description": "What is the average of prices, speeds or ratios when the same amount goes into each (harmonic mean)? Gives the harmonic mean: the number of values divided by the sum of 1 / value; with weights, the sum of the weights divided by the sum of weight /...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, all above 0; 10000 at most",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "weights",
+     "description": "how much goes into each one, all above 0 and as many as there are values; left out, all count the same",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "WEIGHTED_MEAN",
+   "name": "WEIGHTED_MEAN",
+   "description": "What is the average when some numbers count more than others? Gives the weighted average: the sum of value x weight, divided by the sum of the weights.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "weights",
+     "description": "how much each one counts, in the same order; amounts, percents or plain numbers, none below 0, and not all 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MEDIAN",
+   "name": "MEDIAN",
+   "description": "Which number lies in the middle? Gives the median: the number in the middle of the sorted list, or the average of the two in the middle when there is an even number of them.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MODE",
+   "name": "MODE",
+   "description": "Which number is there most often? Gives the most common number. When several are equally common, it is the one that stands first in the list, and the working names all of them, in the order in which they first stand there. When no number is there ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TRIMMED_MEAN",
+   "name": "TRIMMED_MEAN",
+   "description": "What is the average without the extreme numbers? Gives the average. From n numbers, k are taken at the lower end and k at the upper end, with k = n x percent / 200, cut off to a whole number.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "percent",
+     "description": "the part of all numbers that is taken, both ends together, from 0 to below 100; 20 takes the lowest tenth and the highest tenth, as TRIMMEAN in Excel does with 0.2",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "ends",
+     "description": "what happens with the numbers at the ends (if left out: leave): leave = they are left out (trimmed); cap = each one is replaced by the nearest number that stays (winsorized), and the average is taken of all n",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PERCENTILE",
+   "name": "PERCENTILE",
+   "description": "Below which number lies this part of all numbers (percentile, quartile)? Gives the percentile.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "percent",
+     "description": "the part that lies below, from 0 to 100: 50 is the median, 25 and 75 are the lower and the upper quartile, 90 is the ninth decile",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rule",
+     "description": "how a percentile is found in the sorted list of n numbers; quartile 1 is the percentile of 25, quartile 2 that of 50, and quartile 3 that of 75 (if left out: inclusive): inclusive = the place 1 + (n - 1) x percent / 100 in the sorted list, and bet...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "VARIANCE",
+   "name": "VARIANCE",
+   "description": "How far do the numbers spread, in squares (variance)? Gives the variance: the squared distances from the average, added up and divided by n - 1 or n. The working also has its root, the \"standard deviation\".",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "spread",
+     "description": "are the numbers a part of more numbers, or all there are?: sample = a part of more numbers, divided by n - 1; population = all there are, divided by n",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MEAN_DEVIATION",
+   "name": "MEAN_DEVIATION",
+   "description": "How far are the numbers from their middle on average (mean deviation)? Gives the average distance, always counted above 0 and divided by n.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "around",
+     "description": "the middle that the distances are taken from (if left out: mean): mean = the average, as AVEDEV in Excel does; median = the median",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "VARIATION",
+   "name": "VARIATION",
+   "description": "How large is the spread against the average (coefficient of variation)? Gives the standard deviation in percent of the average. When the average is below 0, its size without the minus is used. An average of 0 is refused.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "spread",
+     "description": "are the numbers a part of more numbers, or all there are?: sample = a part of more numbers, divided by n - 1; population = all there are, divided by n",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "QUARTILE_DEVIATION",
+   "name": "QUARTILE_DEVIATION",
+   "description": "How wide is half of the middle half of the numbers (quartile deviation)? Gives (quartile 3 - quartile 1) / 2. The working also has the \"coefficient\", (quartile 3 - quartile 1) / (quartile 3 + quartile 1), unless the two together are 0.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "rule",
+     "description": "how a percentile is found in the sorted list of n numbers; quartile 1 is the percentile of 25, quartile 2 that of 50, and quartile 3 that of 75 (if left out: inclusive): inclusive = the place 1 + (n - 1) x percent / 100 in the sorted list, and bet...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SKEWNESS",
+   "name": "SKEWNESS",
+   "description": "Do the numbers lean to one side (skewness)? Gives the skewness: 0 when both sides are alike, above 0 with a long tail of high numbers, below 0 with a long tail of low ones. It is made from z = (value - average) / standard deviation.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "spread",
+     "description": "are the numbers a part of more numbers, or all there are?: sample = n / ((n - 1)(n - 2)) x the sum of z^3, with the standard deviation of a sample, as SKEW in Excel; at least 3 numbers; population = the sum of z^3 / n, with the standard deviation ...",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "QUARTILE_SKEWNESS",
+   "name": "QUARTILE_SKEWNESS",
+   "description": "Do the numbers lean to one side, judged by their quartiles (Bowley)? Gives (quartile 3 + quartile 1 - 2 x median) / (quartile 3 - quartile 1), from -1 to 1. The median is quartile 2 by the same rule. Equal quartiles are refused.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "rule",
+     "description": "how a percentile is found in the sorted list of n numbers; quartile 1 is the percentile of 25, quartile 2 that of 50, and quartile 3 that of 75 (if left out: inclusive): inclusive = the place 1 + (n - 1) x percent / 100 in the sorted list, and bet...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "KURTOSIS",
+   "name": "KURTOSIS",
+   "description": "Are there more extreme numbers than in a normal distribution (kurtosis)? Gives the excess kurtosis: 0 for a normal distribution, above 0 with more extreme numbers, below 0 with fewer. 3 is already taken away; add 3 for the kurtosis itself. It is m...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "spread",
+     "description": "are the numbers a part of more numbers, or all there are?: sample = n (n + 1) / ((n - 1)(n - 2)(n - 3)) x the sum of z^4 - 3 (n - 1)^2 / ((n - 2)(n - 3)), with the standard deviation of a sample, as KURT in Excel; at least 4 numbers; population = ...",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "COVARIANCE",
+   "name": "COVARIANCE",
+   "description": "Do two lists of numbers move together, in their own units (covariance)? Gives the covariance: the products of the distances from the two averages, added up and divided by n - 1 or n. The library has the correlation as a function of its own.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "a",
+     "description": "the first numbers",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "b",
+     "description": "the second numbers, one for each of the first",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "spread",
+     "description": "are the numbers a part of more numbers, or all there are?: sample = a part of more numbers, divided by n - 1; population = all there are, divided by n",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "RANK_CORRELATION",
+   "name": "RANK_CORRELATION",
+   "description": "Do two lists put things into the same order (rank correlation)? Gives the rank correlation, from -1 to 1.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "a",
+     "description": "the first numbers; only their order counts",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "b",
+     "description": "the second numbers, one for each of the first",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "rule",
+     "description": "how the two orders are compared (if left out: spearman): spearman = the correlation of the ranks, where equal numbers share the average of their places; without equal numbers this is 1 - 6 x the sum of d^2 / (n (n^2 - 1)); kendall = tau-b, which i...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "Z_SCORE",
+   "name": "Z_SCORE",
+   "description": "How many standard deviations is a number away from the average (z-score)? Gives (value - mean) / deviation: above 0 when the number is above the average, below 0 when it is below.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "value",
+     "description": "the number",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "mean",
+     "description": "the average",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "deviation",
+     "description": "the standard deviation, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "OUTLIERS",
+   "name": "OUTLIERS",
+   "description": "Which numbers do not fit in with the others? Gives how many outliers there are. The working has both limits, and a line \"outlier\" for each one, in the order of the list. A number that lies exactly on a limit is no outlier.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "how",
+     "description": "where the limits are (if left out: fences): fences = quartile 1 - times x (quartile 3 - quartile 1), and quartile 3 + times x (quartile 3 - quartile 1) (Tukey); deviations = the average - times x the standard deviation, and the average + times x t...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "times",
+     "description": "how far the limits are, above 0; left out, 1.5 for fences and 3 for deviations",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "rule",
+     "description": "only for fences: how a quartile is found in the sorted list (if left out: inclusive): inclusive = the place 1 + (n - 1) x percent / 100 in the sorted list, and between two numbers on the straight line (PERCENTILE.INC and QUARTILE.INC in Excel); ex...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "spread",
+     "description": "only for deviations: are the numbers a part of more numbers, or all there are? (if left out: sample): sample = a part of more numbers, divided by n - 1; population = all there are, divided by n",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "FREQUENCY_TABLE",
+   "name": "FREQUENCY_TABLE",
+   "description": "How many numbers are in each group? Gives no single value; the table \"Groups\" with a row for each group from the first one to the one with the largest number, also for empty ones. Its columns are group (such as 10 to 20), from, to, count, percent ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "width",
+     "description": "how wide each group is, above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "first",
+     "description": "where the first group begins; left out, the largest multiple of the width that leaves no number out. No number may lie below the first group",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "edge",
+     "description": "which edge belongs to a group (if left out: lower): lower = 10 to 20 has 10 but not 20; upper = 10 to 20 has 20 but not 10, as FREQUENCY in Excel counts",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "REGRESSION",
+   "name": "REGRESSION",
+   "description": "Which straight line lies closest to the points (linear regression)? Gives the slope of the line y = intercept + slope x x, by least squares. The working has \"slope\", \"intercept\" and \"R2\" (the part of the movement of y that the line explains, from ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "x",
+     "description": "the numbers that explain (the cause), such as what was spent on advertising; they must not all be the same. SLOPE and LINEST in Excel have y first",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "y",
+     "description": "the numbers that are explained (the effect), one for each x",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MULTIPLE_REGRESSION",
+   "name": "MULTIPLE_REGRESSION",
+   "description": "How do several causes together explain a number (multiple regression)? Gives R2, the part of the movement of y that all causes together explain. The equation is y = constant + b1 x cause 1 + b2 x cause 2 + ..., by least squares. The table \"Causes\"...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "y",
+     "description": "the numbers that are explained",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "causes",
+     "description": "a row for each y, in the same order, with the value of every cause: blanks between the numbers and ; between the rows, such as 1 2;2 1;3 4. 1 to 10 causes, 1000 rows at most, and at least 2 rows more than causes",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "ANOVA",
+   "name": "ANOVA",
+   "description": "Do groups really differ, or how good is the fit of a line (analysis of variance)? Gives F: the mean square between groups (or of the line) divided by the mean square within groups (or of the rest). The table \"ANOVA\" has the rows \"between groups\", ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "rows",
+     "description": "for groups: a row for each group with its numbers, such as 6 8 4;8 12 9;13 9 11. For a line: a row for each point, the explained number first and then its causes, such as 3 1 1;5 2 1;8 3 2",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what the rows are: groups = groups of numbers, which may have different lengths (one-way ANOVA); line = points of a regression with one cause or several",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PREDICTION_RANGE",
+   "name": "PREDICTION_RANGE",
+   "description": "In which range will y lie for a new x? Gives the forecast, the y of the straight line at this x. The working has \"low\" and \"high\", the two ends of the range: forecast - t x error and forecast + t x error. t is the value of Student's t with n - 2 d...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "x",
+     "description": "the numbers that explain (the cause), such as what was spent on advertising; they must not all be the same. SLOPE and LINEST in Excel have y first",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "y",
+     "description": "the numbers that are explained (the effect), one for each x",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "at",
+     "description": "the x for which y is wanted",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "confidence",
+     "description": "how sure the range shall be, in percent, above 0 and below 100 (if left out: 95)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "range_for",
+     "description": "what shall lie in the range (if left out: one): one = a single new y; average = the average of all y that belong to this x",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "CURVE_FIT",
+   "name": "CURVE_FIT",
+   "description": "Which curved line lies closest to the points? Gives b, the number that says how the curve bends. The working also has \"a\", \"b\" and \"R2\", and \"y at ...\" when `at` is given. The curve is a straight line by least squares through the logarithms, as a ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "x",
+     "description": "the numbers that explain (the cause), such as what was spent on advertising; they must not all be the same. SLOPE and LINEST in Excel have y first",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "y",
+     "description": "the numbers that are explained (the effect), one for each x",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "curve",
+     "description": "the shape: logarithmic = y = a + b x ln(x); every x must be above 0; exponential = y = a x e^(b x x), by a line through x and ln(y); every y must be above 0; power = y = a x x^b, by a line through ln(x) and ln(y); every x and y must be above 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "at",
+     "description": "an x for which y is wanted",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "TREND",
+   "name": "TREND",
+   "description": "How do numbers go on that rise or fall by about the same amount each time (straight trend)? Gives the forecast for the last period that is asked for. The straight line by least squares runs through the points (1, first value), (2, second value) an...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers of the past, the oldest one first, one for each period without a gap; the first one is period 1",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "ahead",
+     "description": "for how many periods after the last one a forecast is made, from 1 to 100 (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "GROWTH_TREND",
+   "name": "GROWTH_TREND",
+   "description": "How do numbers go on that grow by about the same percentage each time (growing trend)? Gives the forecast for the last period that is asked for. The straight line by least squares runs through (period, ln(value)), and its numbers become values aga...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers of the past, all above 0, the oldest one first, one for each period without a gap",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "ahead",
+     "description": "for how many periods after the last one a forecast is made, from 1 to 100 (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MOVING_AVERAGE",
+   "name": "MOVING_AVERAGE",
+   "description": "What is the average of the last few periods (moving average)? Gives the last moving average. The table \"Averages\" has the columns period, value and average; the average is empty where there are not enough periods for it.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers of the past, the oldest one first, one for each period without a gap; the first one is period 1",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "periods",
+     "description": "how many periods go into each average, from 1 to as many as there are values",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rule",
+     "description": "where an average stands (if left out: trailing): trailing = at the last of its periods, so that the last one is a forecast for the next period; centred = at the middle one of its periods; for an even number it is the average of two neighbouring av...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "weights",
+     "description": "how much each period counts, the oldest one first; as many as there are periods, none below 0, not all 0, and only with the rule trailing. Left out, all count the same",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SMOOTHING",
+   "name": "SMOOTHING",
+   "description": "What comes next when new numbers count more than old ones (exponential smoothing)? Gives the forecast for the last period that is asked for. The table \"Past\" has the columns period, value, forecast (made one period before), error (value - forecast...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers of the past, the oldest one first, one for each period without a gap; the first one is period 1",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "kind",
+     "description": "what is followed. L is the level, T the trend, S the season, y the value, t the period, s the number of seasons: simple = L1 = y1, or `first` is the forecast for period 1 and L1 = alpha x y1 + (1 - alpha) x first. Then L(t) = alpha x y(t) + (1 - a...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "alpha",
+     "description": "how much the newest value counts for the level, from 0 to 1, such as 0.3",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "beta",
+     "description": "how much the newest change counts for the trend, from 0 to 1; needed for all kinds but simple",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "gamma",
+     "description": "how much the newest value counts for its season, from 0 to 1; needed for additive and multiplicative",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "season",
+     "description": "how many periods a round of seasons has, from 2 to 366; needed for additive and multiplicative. At least two full rounds of values are needed",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "first",
+     "description": "only for simple: the forecast for period 1, when there was one",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "ahead",
+     "description": "for how many periods after the last one a forecast is made, from 1 to 100 (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SEASONAL_INDEX",
+   "name": "SEASONAL_INDEX",
+   "description": "How strong is each season against the average (seasonal index)? Gives no single value; the table \"Index\" with the columns season, average (of the ratios in percent, or of the values) and index. An index of 110 is a season that lies 10% above the a...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers of the past, the oldest one first, one for each period without a gap; for the rule ratio all above 0",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "season",
+     "description": "how many periods a round of seasons has: 4 for quarters, 12 for months; from 2 to 366. Period 1 belongs to season 1. At least two full rounds of numbers are needed",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rule",
+     "description": "how the index of a season is found (if left out: ratio): ratio = ratio to the moving average. The moving average of one round stands at the middle of its periods; for an even season it is the average of two neighbours (centred). Each value is divi...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SEASONAL_FORECAST",
+   "name": "SEASONAL_FORECAST",
+   "description": "How do numbers with seasons go on? Gives the forecast for the last period that is asked for. Each value is divided by the index of its season (see seasonal_index) and multiplied with 100; the straight trend by least squares runs through these numb...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers of the past, all above 0, the oldest one first, one for each period without a gap",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "season",
+     "description": "how many periods a round of seasons has: 4 for quarters, 12 for months; from 2 to 366. Period 1 belongs to season 1. At least two full rounds of numbers are needed",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rule",
+     "description": "how the index of a season is found (if left out: ratio): ratio = ratio to the moving average. The moving average of one round stands at the middle of its periods; for an even season it is the average of two neighbours (centred). Each value is divi...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "ahead",
+     "description": "for how many periods after the last one a forecast is made, from 1 to 100 (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "AUTOREGRESSION",
+   "name": "AUTOREGRESSION",
+   "description": "What comes next when each number depends on the ones before it (autoregression, AR)? Gives the forecast for the last period that is asked for. The equation is y(t) = constant + b1 x y(t-1) + b2 x y(t-2) + ..., by least squares over all periods tha...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "the numbers of the past, the oldest one first, one for each period without a gap; the first one is period 1",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "lags",
+     "description": "how many periods back the equation looks, from 1 to 10; at least 2 x lags + 1 values are needed (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "ahead",
+     "description": "for how many periods after the last one a forecast is made, from 1 to 100 (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "FORECAST_ERRORS",
+   "name": "FORECAST_ERRORS",
+   "description": "How wrong were my forecasts (RMSE, MAE, MAPE)? Gives the RMSE. An error is always actual - forecast. The table \"Errors\" has the columns measure and value with these rows: ME (average of the errors), MAE (average of their sizes), MSE (average of th...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "actual",
+     "description": "what really came, in order",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "forecast",
+     "description": "what was forecast for the same periods",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "RANDOM_NUMBERS",
+   "name": "RANDOM_NUMBERS",
+   "description": "Can I have random numbers that come out the same every time? Gives no single value; the numbers, one draw for each.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "count",
+     "description": "how many, from 1 to 10000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "seed",
+     "description": "a whole number from 0 to 1000000000 that the random numbers begin with; the same seed gives the same numbers, everywhere and always. The generator is SplitMix64, with whole numbers of 64 bits where what goes beyond is dropped. The state begins as ...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "kind",
+     "description": "what the numbers look like (if left out: uniform): uniform = low + (high - low) x u; whole = whole numbers from low to high, both included; normal = mean + deviation x q, where q is the number below which the part u of the normal distribution lies...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "low",
+     "description": "for uniform and whole: the lower end (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "high",
+     "description": "for uniform and whole: the upper end, not below the lower one (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "mean",
+     "description": "for normal: the average (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "deviation",
+     "description": "for normal: the standard deviation, not below 0 (if left out: 1)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SIMULATE",
+   "name": "SIMULATE",
+   "description": "What can come out when several things are uncertain (Monte Carlo)? Gives the average result. The table \"Results\" has the columns measure and value with the rows average, standard deviation (divided by runs - 1), standard error (of the average: sta...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "formula",
+     "description": "a formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets....",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "inputs",
+     "description": "the names of the formula, each with what its numbers look like; 20 at most: column name = the name as it stands in the formula; column kind = what its numbers look like; column first = fixed: the number; uniform, whole, triangular: the lowest; nor...",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "runs",
+     "description": "how often the formula is worked out, from 2 to 100000",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "seed",
+     "description": "a whole number from 0 to 1000000000 that the random numbers begin with; the same seed gives the same numbers, everywhere and always. The generator is SplitMix64, with whole numbers of 64 bits where what goes beyond is dropped. The state begins as ...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "limit",
+     "description": "the chance to fall below this number is given too (if left out: 0)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "groups",
+     "description": "how many groups the table has, from 1 to 100 (if left out: 10)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "BOOTSTRAP",
+   "name": "BOOTSTRAP",
+   "description": "How sure is my average or my median (bootstrap)? Gives no single value; the range. In every run as many numbers are drawn from your own as there are, each one as likely as any other and put back after its draw (the one at the place 1 + the whole p...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "values",
+     "description": "your own numbers, from 2 to 10000",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "runs",
+     "description": "how many new samples are drawn, from 2 to 100000; runs x numbers may be 5000000 at most",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "seed",
+     "description": "a whole number from 0 to 1000000000 that the random numbers begin with; the same seed gives the same numbers, everywhere and always. The generator is SplitMix64, with whole numbers of 64 bits where what goes beyond is dropped. The state begins as ...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "of",
+     "description": "what is taken from each sample (if left out: mean): mean = the average; median = the median",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "confidence",
+     "description": "how much of all runs lies in the range, in percent, above 0 and below 100 (if left out: 95)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "GOAL_SEEK",
+   "name": "GOAL_SEEK",
+   "description": "Which input makes the result what I want (goal seek)? Gives the number for the name that is looked for, right to about 15 places. The result must go through the goal exactly once between low and high: the stretch is looked at in 200 equal steps, a...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "formula",
+     "description": "a formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets....",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "goal",
+     "description": "what the formula shall give",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "find",
+     "description": "the name in the formula that is looked for",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "low",
+     "description": "the lowest number that it can have",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "high",
+     "description": "the highest number that it can have",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "others",
+     "description": "the other names in the formula and their numbers: column name = the name as it stands in the formula; column value = its number",
+     "type": "any",
+     "dimensionality": "matrix",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "INTERPOLATE",
+   "name": "INTERPOLATE",
+   "description": "What is the value between two known points (interpolation)? Gives the value at this place. Only the two known points on both sides of it count, and a known point gives its own value. Outside of the known points it says no.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "x",
+     "description": "the places that are known, in any order, none twice",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "y",
+     "description": "the value at each of these places",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "at",
+     "description": "the place between them",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rule",
+     "description": "how it goes from one point to the next (if left out: line): line = on the straight line, y1 + (y2 - y1) x (at - x1) / (x2 - x1); log = on the straight line of the logarithms, y1 x (y2 / y1)^((at - x1) / (x2 - x1)), as for discount factors; every y...",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SERIES_SUM",
+   "name": "SERIES_SUM",
+   "description": "What do numbers add up to that follow a rule (arithmetic or geometric series)? Gives the sum. The working also has the \"last number\".",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "first",
+     "description": "the first number",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "rule",
+     "description": "how the next number is made: add = the same amount is added each time (arithmetic); the sum is count / 2 x (2 x first + (count - 1) x by); multiply = it is multiplied with the same number each time (geometric); the sum is first x (by^count - 1) / ...",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "by",
+     "description": "what is added, or what it is multiplied with: 1.05 for 5% more each time",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "count",
+     "description": "how many numbers, from 1 to 1000000; left out, they go on without end, which has a sum only for multiply with by between -1 and 1: first / (1 - by)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SOLVE_EQUATIONS",
+   "name": "SOLVE_EQUATIONS",
+   "description": "Which numbers fit several equations at once? Gives no single value; the table \"Solution\" with the columns unknown (1, 2, ...) and value. Equations that have no solution or more than one are refused.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "matrix",
+     "description": "a row for each equation, with the number in front of each unknown: blanks between the numbers of a row, and ; between the rows, such as 2 1;1 3",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "right",
+     "description": "the right side of each equation",
+     "type": "any",
+     "dimensionality": "matrix"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MATRIX_PRODUCT",
+   "name": "MATRIX_PRODUCT",
+   "description": "What is the product of two matrices? Gives no single value; the table \"Product\" with the columns row, 1, 2, ....",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "a",
+     "description": "the first matrix, 20 rows and 20 columns at most: blanks between the numbers of a row, and ; between the rows, such as 2 1;1 3",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "b",
+     "description": "the second matrix, with as many rows as the first one has columns: blanks between the numbers of a row, and ; between the rows, such as 2 1;1 3",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MATRIX_INVERSE",
+   "name": "MATRIX_INVERSE",
+   "description": "What is the inverse of a matrix? Gives no single value; the table \"Inverse\" with the columns row, 1, 2, ..., and the \"determinant\" in the working. A matrix with a determinant of 0 is refused.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "matrix",
+     "description": "as many rows as columns, 20 at most: blanks between the numbers of a row, and ; between the rows, such as 2 1;1 3",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SPLIT_ROUNDED",
+   "name": "SPLIT_ROUNDED",
+   "description": "How do I split an amount so that the rounded parts add up to it? Gives no single value; the table \"Parts\" with the columns part (1, 2, ...), exact and rounded, and a row total. Each part is cut off to its places, towards 0. What is left over goes ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount, with no more decimals than `places`",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "weights",
+     "description": "what each part is counted by: amounts, percents, or 1 1 1 for equal parts; none below 0 and not all 0; 1000 at most",
+     "type": "any",
+     "dimensionality": "matrix"
+    },
+    {
+     "name": "places",
+     "description": "the number of decimals of each part, from 0 to 10 (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "SHARE_IN_RATIO",
+   "name": "SHARE_IN_RATIO",
+   "description": "How do I share out an amount in a ratio such as 3:2:1? Gives no single value; the table \"Parts\" with the columns part (1, 2, ...), exact and rounded, and a row total. The rounded parts add up to the amount exactly: see split_rounded, whose rule th...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount, with no more decimals than `places`",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "ratio",
+     "description": "the ratio with : between its numbers, such as 3:2:1 or 1.5:1",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "places",
+     "description": "the number of decimals of each part, from 0 to 10 (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "AMOUNT_IN_WORDS",
+   "name": "AMOUNT_IN_WORDS",
+   "description": "How is this amount written in words? Gives the words, such as One lakh twenty-three thousand four hundred fifty-six rupees and seventy-eight paise. The first letter is a capital one, all others are small. An amount below 0 begins with Minus. Witho...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the amount, below 10^18 and with no more decimals than `places`",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "system",
+     "description": "how large numbers are named: indian = thousand, lakh (100000) and crore (10000000); beyond that, the number of crores is itself said in words, such as one lakh crore; international = thousand, million, billion, trillion, quadrillion",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "currency",
+     "description": "the name of the currency, for one and for many with / between them, such as rupee/rupees; a single name is used for both",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "small",
+     "description": "the name of its small unit in the same way, such as paisa/paise; needed when the amount has a small part",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "places",
+     "description": "how many decimals the small unit has: 2 for paise and cents, 3 for fils, 0 for none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "and",
+     "description": "British style, with and before the last two digits of every three: one hundred and five, two thousand and five (if left out: no)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
    "id": "NUMBER",
    "name": "NUMBER",
    "description": "What number is this text, as people write it? Gives the number without separators.",
@@ -7002,6 +11994,81 @@
      "description": "the number of standard deviations from the average",
      "type": "any",
      "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "PERCENT_OF_TOTAL",
+   "name": "PERCENT_OF_TOTAL",
+   "description": "Which part of a total is an amount, in percent? Gives the part in percent: amount / total x 100, up to 15 decimals.",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "amount",
+     "description": "the part; it can be larger than the total",
+     "type": "any",
+     "dimensionality": "scalar"
+    },
+    {
+     "name": "total",
+     "description": "the whole, not 0",
+     "type": "any",
+     "dimensionality": "scalar"
+    }
+   ],
+   "result": {
+    "dimensionality": "matrix"
+   },
+   "options": {
+    "requiresParameterAddresses": true
+   }
+  },
+  {
+   "id": "MARGIN_MARKUP",
+   "name": "MARGIN_MARKUP",
+   "description": "What are the price, the cost, the margin and the markup, when two of them are known? Gives the price when it is not given, otherwise the cost when it is not given, otherwise the margin in percent. The working has all four. margin = (price - cost) ...",
+   "helpUrl": "https://blood-finance.pranavdhabale.workers.dev/excel/",
+   "parameters": [
+    {
+     "name": "price",
+     "description": "what it is sold for, above 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "cost",
+     "description": "what it costs, above 0",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "margin_percent",
+     "description": "the profit in percent of the price, below 100",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "markup_percent",
+     "description": "the profit in percent of the cost, above -100",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
+    },
+    {
+     "name": "round",
+     "description": "how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (if left out: 2)",
+     "type": "any",
+     "dimensionality": "scalar",
+     "optional": true
     }
    ],
    "result": {
