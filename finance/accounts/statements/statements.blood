@@ -13,4 +13,187 @@ pub struct TrialLine {
     pub before: decimal.Decimal
 }
 
-pub fn statements(trial: [TrialLine], sold: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A number of this year, and the same of the year before.
+@derive(Copy)
+priv struct Two {
+    now: decimal.Decimal
+    before: decimal.Decimal
+}
+
+priv fn two_zero() -> Two { Two { now: decimal.Decimal.ZERO, before: decimal.Decimal.ZERO } }
+priv fn two_minus(a: Two) -> Two { Two { now: minus(a.now), before: minus(a.before) } }
+priv fn two_add(a: Two, b: Two) -> Two fails { Trouble } { Two { now: add(a.now, b.now)?, before: add(a.before, b.before)? } }
+priv fn two_sub(a: Two, b: Two) -> Two fails { Trouble } { two_add(a, two_minus(b))? }
+
+/// All accounts of a group added, with debits above 0.
+priv fn trial_sum(trial: [TrialLine], group: TrialGroup) -> Two fails { Trouble } {
+    let sum: Two = two_zero()
+    for a in trial { if a.group == group { sum = two_add(sum, Two { now: a.now, before: a.before })? } }
+    sum
+}
+
+/// Writes the accounts of a group into a table and adds them.
+priv fn trial_lines(mut t: Table, trial: [TrialLine], group: TrialGroup, credit: bool, places: u8) -> Two fails { Trouble } {
+    for a in trial {
+        if a.group != group { continue }
+        let x: Two = if credit { two_minus(Two { now: a.now, before: a.before }) } else { Two { now: a.now, before: a.before } }
+        t.rows.push([words_cell(a.name), accounts_cell(x.now, places), accounts_cell(x.before, places)])
+    }
+    let sum: Two = trial_sum(trial, group)?
+    if credit { two_minus(sum) } else { sum }
+}
+
+/// A row that adds up, and its line in the working, which has this year only.
+priv fn trial_row(mut t: Table, mut w: Worked, name: str, x: Two, formula: str, places: u8) {
+    t.rows.push([words_cell(name), accounts_cell(x.now, places), accounts_cell(x.before, places)])
+    put(mut w, name, formula, x.now.normalize(), plain(x.now))
+}
+
+/// Accounts in which credit counts above 0, after a number that they are added to.
+priv fn trial_block(mut t: Table, mut w: Worked, trial: [TrialLine], groups: [TrialGroup], so_far: Two, name: str, places: u8) -> Two fails { Trouble } {
+    let sum: Two = so_far
+    let terms: Vec<decimal.Decimal> = [so_far.now]
+    for g in groups {
+        let own: Two = trial_lines(mut t, trial, g, true, places)?
+        terms.push(own.now)
+        sum = two_add(sum, own)?
+    }
+    trial_row(mut t, mut w, name, sum, accounts_terms(terms), places)
+    sum
+}
+
+/// Accounts in which debit counts above 0.
+priv fn trial_assets(mut t: Table, mut w: Worked, trial: [TrialLine], groups: [TrialGroup], name: str, places: u8) -> Two fails { Trouble } {
+    let sum: Two = two_zero()
+    let terms: Vec<decimal.Decimal> = []
+    for g in groups {
+        let own: Two = trial_lines(mut t, trial, g, false, places)?
+        terms.push(own.now)
+        sum = two_add(sum, own)?
+    }
+    trial_row(mut t, mut w, name, sum, accounts_terms(terms), places)
+    sum
+}
+
+/// What the accounts of these groups changed cash by: a debit that rises takes cash, a credit that rises brings it.
+priv fn trial_changes(mut s: AccountSheet, mut flows: Vec<decimal.Decimal>, trial: [TrialLine], groups: [TrialGroup]) fails { Trouble } {
+    for g in groups {
+        for a in trial {
+            if a.group != g { continue }
+            let x: decimal.Decimal = sub(a.before, a.now)?
+            if x.is_zero() { continue }
+            accounts_line(mut s, a.name, x)
+            flows.push(x)
+        }
+    }
+}
+
+/// How do all statements of a company come out of its trial balance, and do they fit together?
+///
+/// Two trial balances go in, both from before the books are closed. So retained earnings are those of the start of each
+/// year, and the profit and the dividends stand beside them. Cash flow is what every other account changed by, with the sign
+/// turned round: that is why it must give the change of the cash accounts. It can only fail to do so when retained earnings
+/// at the start are not those of the end of the year before.
+///
+/// Changes that are no cash are not known here, such as a revaluation, or a machine that was bought with a loan: they stand
+/// on both sides as if cash had moved.
+pub fn statements(trial: [TrialLine], sold: decimal.Decimal) -> Statement fails { Trouble } {
+    accounts_count(trial.len(), ACCOUNTS_MOST, "accounts")?
+    accounts_not_below_0(sold, "what was sold")?
+    let names: Vec<str> = []
+    let places: u8 = accounts_places([sold])
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for a in trial {
+        accounts_check(a.now, a.name)?
+        accounts_check(a.before, a.name)?
+        names.push(a.name.clone())
+        places = std.num.max(places, accounts_places([a.now, a.before]))
+        sums[0] = add(sums[0], a.now)?
+        sums[1] = add(sums[1], a.before)?
+    }
+    accounts_once(names, "account")?
+    for i in 0..2 {
+        if !sums[i].is_zero() { fail Trouble.Input("the trial balance of ${if i == 0 { "this year" } else { "the year before" }} does not add up to 0: debits less credits are ${plain(sums[i])}") }
+    }
+    let w: Worked = start("All statements from the trial balance")
+    let profit_loss: Table = new_table("Profit and loss", ["line", "this year", "year before"])
+    let gross: Two = trial_block(mut profit_loss, mut w, trial, [.Revenue, .Cost], two_zero(), "gross profit", places)?
+    let operating: Two = trial_block(mut profit_loss, mut w, trial, [.Income, .SaleGain, .Expense, .Depreciation], gross, "operating profit", places)?
+    let before_tax: Two = trial_block(mut profit_loss, mut w, trial, [.FinanceIncome, .FinanceCost], operating, "profit before tax", places)?
+    let profit: Two = trial_block(mut profit_loss, mut w, trial, [.Tax], before_tax, "profit for the year", places)?
+
+    let sheet: Table = new_table("Balance sheet", ["line", "this year", "year before"])
+    let long: Two = trial_assets(mut sheet, mut w, trial, [.FixedAsset, .Investment], "long-term assets", places)?
+    let short: Two = trial_assets(mut sheet, mut w, trial, [.CurrentAsset, .Cash], "current assets", places)?
+    let assets: Two = two_add(long, short)?
+    trial_row(mut sheet, mut w, "total assets", assets, "${plain(long.now)} + ${typed(short.now)}", places)
+    let capital: Two = trial_lines(mut sheet, trial, .Capital, true, places)?
+    // Credits are below 0 in the trial balance.
+    let opening: Two = two_minus(trial_sum(trial, .Retained)?)
+    let dividends: Two = trial_sum(trial, .Dividend)?
+    let retained: Two = two_sub(two_add(opening, profit)?, dividends)?
+    trial_row(mut sheet, mut w, "retained earnings", retained, "${plain(opening.now)} + ${typed(profit.now)} - ${typed(dividends.now)}", places)
+    let equity: Two = two_add(capital, retained)?
+    trial_row(mut sheet, mut w, "equity", equity, "${plain(capital.now)} + ${typed(retained.now)}", places)
+    let owed_long: Two = trial_block(mut sheet, mut w, trial, [.LongLoan], two_zero(), "long-term liabilities", places)?
+    let owed_short: Two = trial_block(mut sheet, mut w, trial, [.CurrentLiability, .ShortLoan], two_zero(), "current liabilities", places)?
+    let other: Two = two_add(equity, two_add(owed_long, owed_short)?)?
+    trial_row(mut sheet, mut w, "equity and liabilities", other, "${plain(equity.now)} + ${typed(owed_long.now)} + ${typed(owed_short.now)}", places)
+
+    let s: AccountSheet = accounts_sheet("Cash flow", places)
+    accounts_line(mut s, "profit for the year", profit.now)
+    let flows: Vec<decimal.Decimal> = [profit.now]
+    for a in trial {
+        if (a.group == TrialGroup.Depreciation || a.group == TrialGroup.SaleGain) && !a.now.is_zero() { flows.push(a.now); accounts_line(mut s, a.name, a.now) }
+    }
+    trial_changes(mut s, mut flows, trial, [.CurrentAsset, .CurrentLiability])?
+    let operations: decimal.Decimal = accounts_total(mut s, mut w, "cash from operations", flows)?
+    // What the net assets rose, and what was written off, was paid for; a gain on a sale was received on top of the net value.
+    let fixed: Two = trial_sum(trial, .FixedAsset)?
+    let net: decimal.Decimal = sub(sub(sub(fixed.before, fixed.now)?, trial_sum(trial, .Depreciation)?.now)?, trial_sum(trial, .SaleGain)?.now)?
+    flows = []
+    if sold.is_zero() {
+        if !net.is_zero() { accounts_line(mut s, "fixed assets bought less sold", net); flows.push(net) }
+    } else {
+        let bought: decimal.Decimal = sub(net, sold)?
+        accounts_line(mut s, "fixed assets sold", sold)
+        accounts_line(mut s, "fixed assets bought", bought)
+        flows.push(sold)
+        flows.push(bought)
+    }
+    trial_changes(mut s, mut flows, trial, [.Investment])?
+    let investing: decimal.Decimal = accounts_total(mut s, mut w, "cash from investing", flows)?
+    flows = []
+    trial_changes(mut s, mut flows, trial, [.ShortLoan, .LongLoan, .Capital])?
+    if !dividends.now.is_zero() { accounts_line(mut s, "dividends", minus(dividends.now)); flows.push(minus(dividends.now)) }
+    let financing: decimal.Decimal = accounts_total(mut s, mut w, "cash from financing", flows)?
+    let change: decimal.Decimal = accounts_total(mut s, mut w, "change in cash", [operations, investing, financing])?
+    let cash: Two = trial_sum(trial, .Cash)?
+    accounts_line(mut s, "cash at the start", cash.before)
+    let end: decimal.Decimal = accounts_total(mut s, mut w, "cash at the end", [cash.before, change])?
+
+    let owners: Table = new_table("Changes in equity", ["what", "capital", "retained earnings", "total"])
+    let none: decimal.Decimal = decimal.Decimal.ZERO
+    let shares: decimal.Decimal = sub(capital.now, capital.before)?
+    owners.rows.push(equity_row("at the start", [capital.before, opening.now], places)?)
+    owners.rows.push(equity_row("profit for the year", [none, profit.now], places)?)
+    owners.rows.push(equity_row("shares", [shares, none], places)?)
+    owners.rows.push(equity_row("dividends", [none, minus(dividends.now)], places)?)
+    owners.rows.push(equity_row("at the end", [capital.now, retained.now], places)?)
+
+    let checks: Table = new_table("Checks", ["check", "difference", "fits"])
+    let offs: Vec<(str, decimal.Decimal, str)> = [
+        ("balance sheet, this year", sub(assets.now, other.now)?, "total assets less equity and liabilities"),
+        ("balance sheet, year before", sub(assets.before, other.before)?, "the same for the year before"),
+        ("cash flow", sub(end, cash.now)?, "${plain(end)} - ${typed(cash.now)}"),
+        ("retained earnings", sub(opening.now, retained.before)?, "${plain(opening.now)} - ${typed(retained.before)}"),
+    ]
+    for o in offs {
+        let off: decimal.Decimal = o.1.normalize()
+        checks.rows.push([words_cell(o.0), accounts_cell(off, places), words_cell(if off.is_zero() { "yes" } else { "no" })])
+        put(mut w, "check: ${o.0}", o.2, off, plain(off))
+    }
+    if !offs[3].1.is_zero() { remark(mut w, "retained earnings at the start of this year are not those at the end of the year before; the cash flow is wrong by the same amount") }
+    w.value = profit.now.normalize()
+    Statement { title: "All statements from the trial balance", tables: [profit_loss, sheet, s.table.clone(), owners, checks], worked: w }
+}

@@ -5,13 +5,81 @@ namespace finance
 @derive(Copy, std.Eq)
 pub enum IndirectGroup { NonCash, AssetRise, LiabilityRise, Operating, Investing, Financing, Exchange }
 
-pub fn cash_flow_indirect(profit: decimal.Decimal, lines: [AccountLine<IndirectGroup>], opening: decimal.Decimal, closing: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The decimals that show all amounts, those of the cash too.
+priv fn cash_places(places: u8, more: [decimal.Decimal], closing: Option<decimal.Decimal>) -> u8 fails { Trouble } {
+    let most: u8 = places
+    for x in more { accounts_check(x, "the profit or the cash at the start")? }
+    most = std.num.max(most, accounts_places(more))
+    if closing is .Some(x) {
+        accounts_check(x, "the cash at the end")?
+        most = std.num.max(most, accounts_places([x]))
+    }
+    most
+}
+
+/// Everything after the operations, which is the same for both methods.
+priv fn cash_end(mut s: AccountSheet, mut w: Worked, operations: decimal.Decimal, lines: [AccountLine<CashGroup>], opening: decimal.Decimal, closing: Option<decimal.Decimal>) fails { Trouble } {
+    let sums: Vec<decimal.Decimal> = [operations]
+    for g in [(CashGroup.Investing, "cash from investing"), (CashGroup.Financing, "cash from financing")] {
+        let own: Vec<decimal.Decimal> = []
+        for l in lines { if l.group == g.0 { own.push(l.amount); accounts_line(mut s, l.name, l.amount) } }
+        sums.push(accounts_total(mut s, mut w, g.1, own)?)
+    }
+    let change: decimal.Decimal = accounts_total(mut s, mut w, "change in cash", sums)?
+    let parts: Vec<decimal.Decimal> = [opening, change]
+    accounts_line(mut s, "cash at the start", opening)
+    let rates: Vec<decimal.Decimal> = []
+    for l in lines { if l.group == CashGroup.Exchange { rates.push(l.amount) } }
+    if rates.len() > 0 { parts.push(accounts_total(mut s, mut w, "effect of exchange rates", rates)?) }
+    let end: decimal.Decimal = accounts_total(mut s, mut w, "cash at the end", parts)?
+    if closing is .Some(x) {
+        let off: decimal.Decimal = accounts_put(mut w, "difference", [x, minus(end)])?
+        remark(mut w, if off.is_zero() { "it is what the books have" } else { "the books have another amount, so something is missing, is there twice or has the wrong sign" })
+        if !off.is_zero() { accounts_line(mut s, "difference", off) }
+    }
+    w.value = change
+}
+
+/// How did the profit become cash?
+///
+/// IAS 7, the indirect method: what costs no cash is added back, and the changes of stock, customers and suppliers follow.
+/// Interest and dividends received or paid stand where the caller puts them.
+pub fn cash_flow_indirect(profit: decimal.Decimal, lines: [AccountLine<IndirectGroup>], opening: decimal.Decimal, closing: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    let places: u8 = cash_places(accounts_lines(lines)?, [profit, opening], closing)?
+    let s: AccountSheet = accounts_sheet("Cash flow", places)
+    let w: Worked = start("Cash flow, from the profit")
+    accounts_line(mut s, "profit", profit)
+    let non_cash: decimal.Decimal = accounts_group(mut s, mut w, lines, .NonCash, "without cash", false)?
+    let assets: decimal.Decimal = accounts_group(mut s, mut w, lines, .AssetRise, "rise of current assets", true)?
+    let liabilities: decimal.Decimal = accounts_group(mut s, mut w, lines, .LiabilityRise, "rise of current liabilities", false)?
+    let other: decimal.Decimal = accounts_group(mut s, mut w, lines, .Operating, "other cash of operations", false)?
+    let operations: decimal.Decimal = accounts_total(mut s, mut w, "cash from operations", [profit, non_cash, assets, liabilities, other])?
+    let rest: Vec<AccountLine<CashGroup>> = []
+    for l in lines {
+        let group: CashGroup = match l.group { .Investing => .Investing, .Financing => .Financing, .Exchange => .Exchange, _ => continue }
+        rest.push(AccountLine { name: l.name.clone(), amount: l.amount, group })
+    }
+    cash_end(mut s, mut w, operations, rest, opening, closing)?
+    Statement { title: "Cash flow, indirect", tables: [s.table.clone()], worked: w }
+}
 
 /// What cash was paid or received for.
 @derive(Copy, std.Eq)
 pub enum CashGroup { Operating, Investing, Financing, Exchange }
 
-pub fn cash_flow_direct(lines: [AccountLine<CashGroup>], opening: decimal.Decimal, closing: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Where did cash come from, and where did it go?
+///
+/// IAS 7, the direct method: cash received and paid, line by line.
+pub fn cash_flow_direct(lines: [AccountLine<CashGroup>], opening: decimal.Decimal, closing: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    let places: u8 = cash_places(accounts_lines(lines)?, [opening], closing)?
+    let s: AccountSheet = accounts_sheet("Cash flow", places)
+    let w: Worked = start("Cash flow, from cash received and paid")
+    let own: Vec<decimal.Decimal> = []
+    for l in lines { if l.group == CashGroup.Operating { own.push(l.amount); accounts_line(mut s, l.name, l.amount) } }
+    let operations: decimal.Decimal = accounts_total(mut s, mut w, "cash from operations", own)?
+    cash_end(mut s, mut w, operations, lines, opening, closing)?
+    Statement { title: "Cash flow, direct", tables: [s.table.clone()], worked: w }
+}
 
 /// A line of the profit and loss, with everything that makes it differ from cash.
 pub struct ProfitToCash {
@@ -22,7 +90,45 @@ pub struct ProfitToCash {
     pub liability_rise: decimal.Decimal
 }
 
-pub fn cash_flow_convert(lines: [ProfitToCash]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How do the lines of the profit and loss become cash received and paid?
+///
+/// Customers pay the sales less what their debts rose; suppliers get the purchases with what the stock rose and without
+/// what is still owed to them. Added up it is the same as the indirect method, and the working shows that.
+pub fn cash_flow_convert(lines: [ProfitToCash]) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    let places: u8 = 0
+    for l in lines {
+        for x in [l.amount, l.non_cash, l.asset_rise, l.liability_rise] { accounts_check(x, l.name)? }
+        places = std.num.max(places, accounts_places([l.amount, l.non_cash, l.asset_rise, l.liability_rise]))
+    }
+    let t: Table = new_table("Cash by line", ["line", "in the profit", "without cash", "rise of assets", "rise of liabilities", "cash"])
+    let w: Worked = start("From the profit and loss to cash, line by line")
+    let sums: Vec<Vec<decimal.Decimal>> = [[], [], [], [], []]
+    for l in lines {
+        let parts: Vec<decimal.Decimal> = [l.amount, minus(l.non_cash), minus(l.asset_rise), l.liability_rise]
+        let cash: decimal.Decimal = accounts_put(mut w, l.name, parts)?
+        let row: Vec<Cell> = [words_cell(l.name)]
+        let all: Vec<decimal.Decimal> = [l.amount, l.non_cash, l.asset_rise, l.liability_rise, cash]
+        for i in 0..5 {
+            row.push(accounts_cell(all[i], places))
+            sums[i].push(all[i])
+        }
+        t.rows.push(row)
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for xs in sums { last.push(accounts_cell(sum_of(xs)?, places)) }
+    t.rows.push(last)
+    t.total = true
+    let direct: decimal.Decimal = sum_of(sums[4])?
+    let profit: decimal.Decimal = accounts_put(mut w, "profit", sums[0])?
+    let non_cash: decimal.Decimal = accounts_put(mut w, "without cash", sums[1])?
+    let assets: decimal.Decimal = accounts_put(mut w, "rise of assets", sums[2])?
+    let liabilities: decimal.Decimal = accounts_put(mut w, "rise of liabilities", sums[3])?
+    let cash: decimal.Decimal = accounts_put(mut w, "cash from operations", [profit, minus(non_cash), minus(assets), liabilities])?
+    if !same(cash, direct) { fail Trouble.TooLarge }
+    remark(mut w, "the cash of all lines added gives the same")
+    Statement { title: "Cash from operations, direct", tables: [t], worked: w }
+}
 
 /// What a line does in the fund flow statement.
 @derive(Copy, std.Eq)
@@ -36,4 +142,51 @@ pub struct WorkingBalance {
     pub now: decimal.Decimal
 }
 
-pub fn fund_flow(profit: decimal.Decimal, lines: [AccountLine<FundGroup>], balances: [WorkingBalance]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Where did working capital come from, and what was it used for?
+///
+/// The fund flow statement is older than the cash flow statement and is still taught: funds are working capital, and every
+/// long-term source or use changes it.
+pub fn fund_flow(profit: decimal.Decimal, lines: [AccountLine<FundGroup>], balances: [WorkingBalance]) -> Statement fails { Trouble } {
+    let places: u8 = accounts_places([profit])
+    accounts_check(profit, "the profit")?
+    if lines.len() > 0 { places = std.num.max(places, accounts_lines(lines)?) }
+    accounts_count(balances.len(), ACCOUNTS_MOST, "current assets and current liabilities")?
+    for b in balances {
+        accounts_check(b.before, b.name)?
+        accounts_check(b.now, b.name)?
+        places = std.num.max(places, accounts_places([b.before, b.now]))
+    }
+    let t: Table = new_table("Working capital", ["account", "before", "now", "effect"])
+    let w: Worked = start("Funds: where they came from and where they went")
+    let before: Vec<decimal.Decimal> = []
+    let now: Vec<decimal.Decimal> = []
+    for liability in [false, true] {
+        for b in balances {
+            if b.liability != liability { continue }
+            let rise: decimal.Decimal = sub(b.now, b.before)?
+            t.rows.push([words_cell(b.name), accounts_cell(b.before, places), accounts_cell(b.now, places), accounts_cell(if liability { minus(rise) } else { rise }, places)])
+            before.push(if liability { minus(b.before) } else { b.before })
+            now.push(if liability { minus(b.now) } else { b.now })
+        }
+    }
+    let first: decimal.Decimal = accounts_put(mut w, "working capital before", before)?
+    let last: decimal.Decimal = accounts_put(mut w, "working capital now", now)?
+    let change: decimal.Decimal = accounts_put(mut w, "change in working capital", [last, minus(first)])?
+    t.rows.push([words_cell("working capital"), accounts_cell(first, places), accounts_cell(last, places), accounts_cell(change, places)])
+    t.total = true
+    let s: AccountSheet = accounts_sheet("Funds from operations", places)
+    accounts_line(mut s, "profit", profit)
+    let more: decimal.Decimal = accounts_group(mut s, mut w, lines, .AddBack, "added back", false)?
+    let less: decimal.Decimal = accounts_group(mut s, mut w, lines, .TakeOff, "taken off", true)?
+    let funds: decimal.Decimal = accounts_total(mut s, mut w, "funds from operations", [profit, more, less])?
+    let operations: Table = s.table.clone()
+    s = accounts_sheet("Sources and uses", places)
+    accounts_line(mut s, "funds from operations", funds)
+    let sources: decimal.Decimal = accounts_group(mut s, mut w, lines, .Source, "sources", false)?
+    let uses: decimal.Decimal = accounts_group(mut s, mut w, lines, .Use, "uses", true)?
+    let left: decimal.Decimal = accounts_total(mut s, mut w, "sources less uses", [funds, sources, uses])?
+    let off: decimal.Decimal = accounts_put(mut w, "difference", [left, minus(change)])?
+    remark(mut w, if off.is_zero() { "sources less uses are the change in working capital" } else { "sources less uses should be the change in working capital, so a source or a use is missing or wrong" })
+    w.value = change
+    Statement { title: "Fund flow", tables: [t, operations, s.table.clone()], worked: w }
+}

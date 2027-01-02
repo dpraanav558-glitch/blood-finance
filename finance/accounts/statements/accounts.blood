@@ -13,3 +13,126 @@ pub struct NamedAmount {
     pub name: str
     pub amount: decimal.Decimal
 }
+
+priv const ACCOUNTS_MOST: u64 = 1000
+priv const ACCOUNTS_LARGEST: i64 = 1_000_000_000_000_000
+
+/// With these limits all sums are exact.
+priv fn accounts_check(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.abs().gt(int(ACCOUNTS_LARGEST)) { fail Trouble.Input("the amount of $what is too large; $ACCOUNTS_LARGEST is the most") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("the amount of $what has more than 10 decimals; round it first") }
+}
+
+priv fn accounts_not_below_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    accounts_check(x, what)?
+    if x.is_negative() { fail Trouble.Input("$what must not be below 0") }
+}
+
+priv fn accounts_count(n: u64, most: u64, what: str) fails { Trouble } {
+    if n == 0 || n > most { fail Trouble.Input("there must be from 1 to $most $what") }
+}
+
+/// Fails when a name is there twice.
+priv fn accounts_once(names: [str], what: str) fails { Trouble } {
+    let seen: Map<str, bool> = Map.new()
+    for n in names {
+        if seen.contains(n) { fail Trouble.Input("the $what $n is there twice") }
+        seen.insert(n.clone(), true)
+    }
+}
+
+/// The place of a name in a list.
+priv fn accounts_place(names: [str], name: str) -> Option<u64> {
+    for i in 0..names.len() { if names[i] == name { return .Some(i) } }
+    .None
+}
+
+/// How many decimals show all of these numbers.
+priv fn accounts_places(xs: [decimal.Decimal]) -> u8 {
+    let most: u8 = 0
+    for x in xs { most = std.num.max(most, x.normalize().scale()) }
+    most
+}
+
+priv fn accounts_cell(x: decimal.Decimal, places: u8) -> Cell { .Number { value: x.normalize(), places: .Some(places) } }
+
+/// A percentage in a table: two decimals are printed, and the data has fifteen. Nothing when it has no meaning.
+priv fn accounts_percent(top: decimal.Decimal, under: decimal.Decimal) -> Cell fails { Trouble } {
+    if !under.is_positive() { return .Empty }
+    .Number { value: kept(div(mul(top, decimal.Decimal.ONE_HUNDRED)?, under)?), places: .Some(2) }
+}
+
+/// `5 - 3 + 2`, or a few words when there are many numbers.
+priv fn accounts_terms(xs: [decimal.Decimal]) -> str {
+    if xs.len() == 0 { return "0" }
+    if xs.len() > TIME_MOST_WRITTEN { return "all ${xs.len()} amounts added" }
+    let out: str = plain(xs[0])
+    for x in xs[1..xs.len()] { out.push("${if x.is_negative() { " - " } else { " + " }}${plain(x.abs())}") }
+    out
+}
+
+/// Adds numbers and puts the sum into the working.
+priv fn accounts_put(mut w: Worked, name: str, xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = sum_of(xs)?.normalize()
+    put(mut w, name, accounts_terms(xs), sum, plain(sum))
+    sum
+}
+
+/// A statement with one column of amounts, while it is being written.
+priv struct AccountSheet {
+    table: Table
+    places: u8
+}
+
+priv fn accounts_sheet(name: str, places: u8) -> AccountSheet { AccountSheet { table: new_table(name, ["line", "amount"]), places } }
+
+priv fn accounts_line(mut s: AccountSheet, name: str, amount: decimal.Decimal) { s.table.rows.push([words_cell(name), accounts_cell(amount, s.places)]) }
+
+/// A sum in the table and in the working.
+priv fn accounts_total(mut s: AccountSheet, mut w: Worked, name: str, xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = accounts_put(mut w, name, xs)?
+    accounts_line(mut s, name, sum)
+    sum
+}
+
+/// Writes the lines of a group into the table, and their sum into the working when there are several. What is taken off
+/// gets a minus.
+priv fn accounts_group<G: std.Eq>(mut s: AccountSheet, mut w: Worked, lines: [AccountLine<G>], group: G, name: str, off: bool) -> decimal.Decimal fails { Trouble } {
+    let xs: Vec<decimal.Decimal> = []
+    for l in lines {
+        if l.group != group { continue }
+        let x: decimal.Decimal = if off { minus(l.amount) } else { l.amount }
+        xs.push(x)
+        accounts_line(mut s, l.name, x)
+    }
+    if xs.len() > 1 { return accounts_put(mut w, name, xs)? }
+    if xs.len() == 1 { xs[0].normalize() } else { decimal.Decimal.ZERO }
+}
+
+/// Checks lines and gives the decimals that show all of them.
+priv fn accounts_lines<G>(lines: [AccountLine<G>]) -> u8 fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    accounts_fine(lines)?
+}
+
+priv fn accounts_fine<G>(lines: [AccountLine<G>]) -> u8 fails { Trouble } {
+    let most: u8 = 0
+    for l in lines {
+        accounts_check(l.amount, l.name)?
+        most = std.num.max(most, l.amount.normalize().scale())
+    }
+    most
+}
+
+priv fn accounts_percent_range(percent: decimal.Decimal) fails { Trouble } {
+    if percent.is_negative() || percent.gt(int(100)) { fail Trouble.Input("the tax must be from 0 to 100 percent; 25 means 25%") }
+}
+
+/// A percentage of an amount, rounded.
+priv fn accounts_tax(mut w: Worked, name: str, amount: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let exact: decimal.Decimal = tidy(div(mul(amount, percent)?, decimal.Decimal.ONE_HUNDRED)?)
+    let rounded: decimal.Decimal = settle(exact, round)?
+    put(mut w, name, "${typed(amount)} x ${plain(percent)} / 100", rounded, money(rounded, round))
+    remark(mut w, "rounded ${round.words()}")
+    rounded
+}
