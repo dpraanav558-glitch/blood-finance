@@ -1,0 +1,46 @@
+namespace finance
+
+test "leave that is earned, taken and paid out" {
+    let x: LeaveTerms = LeaveTerms { opening: int(3), earned: int(2), months: 4, at_start: false, most: .Some(int(5)) }
+    let s: Statement = leave_balance(x, list("0 1 8")?)?
+    // 3 + 2 = 5; 5 - 1 + 2 = 6, so 1 is lost; 8 are taken and 5 are there; 0 + 2; 2 + 2.
+    assert is_value(s, "4")? && has_step(s, "taken without pay", "3")? && has_step(s, "lost", "1")? && has_step(s, "taken with pay", "6")? && has_cell(s, "Months", "3", "at the end", "2")?
+    x.at_start = true
+    // 5; 7 - 1 = 6, 1 lost; 7 taken of 8; 2.
+    assert is_value(leave_balance(x, list("0 1 8")?)?, "2")?
+    let y: LeavePaid = LeavePaid { days: int(45), pay: int(52000), month_days: int(26), most_days: .Some(int(30)), most: .None, free: int(50000) }
+    let w: Worked = leave_encashment(y, paise())?
+    assert same(w.value, int(60000)) && budget_step(w, "taxed part", "10000")?
+    y.most = .Some(int(40000))
+    assert same(leave_encashment(y, paise())?.value, int(40000)) && budget_step(leave_encashment(y, paise())?, "taxed part", "0")?
+}
+
+test "the last pay, and arrears" {
+    let x: LastPay = LastPay { pay: int(60000), days: int(18), month_days: int(30), leave_days: int(12), leave_month_days: int(30), notice_days: int(10), notice_by: .Employee, years: int(6), gratuity_pay: .Some(int(26000)), gratuity_days: int(15), gratuity_month_days: int(26), gratuity_most: .None }
+    let others: Vec<NamedAmount> = [NamedAmount { name: "Bonus", amount: int(25000) }, NamedAmount { name: "Loan", amount: int(-15000) }]
+    // 36000 + 24000 - 20000 + 90000 + 25000 - 15000
+    let s: Statement = final_settlement(x, others, paise())?
+    assert is_value(s, "140000")? && has_step(s, "gratuity", "90000")? && has_step(s, "all that is taken off", "35000")?
+    x.gratuity_most = .Some(int(50000))
+    x.notice_by = .Employer
+    assert is_value(final_settlement(x, others, paise())?, "140000")?
+    let basic: PayRise = PayRise { name: "Basic", before: int(30000), after: int(33000) }
+    let a: Statement = pay_arrears([basic], day("2026-04-16")?, day("2026-06-30")?, int(12), paise())?
+    // Half of April, all of May and June: 1500 + 3000 + 3000, less 12%.
+    assert is_value(a, "6600")? && has_cell(a, "Months", "2026-04", "days", "15")? && has_cell(a, "Months", "2026-06", "Basic", "3000")?
+}
+
+test "loans from the pay, a bonus for staying, and expenses" {
+    let advance: PayLoan = PayLoan { name: "Advance", left: int(8000), instalment: int(5000), percent: int(0) }
+    let house: PayLoan = PayLoan { name: "House", left: int(300000), instalment: int(18000), percent: int(6) }
+    let s: Statement = pay_deductions(int(40000), [advance, house], int(50), 2, paise())?
+    // 20000 at most: 5000 and 15000 in the first month, 3000 and 17000 in the second one.
+    assert is_value(s, "20000")? && has_step(s, "House", "15000")? && has_step(s, "owed after month 2", "270932.5")? && has_cell(s, "Pay", "2", "paid out", "20000")?
+    let steps: Vec<RateStep> = some_steps("6=20 12=50 24=100")?
+    assert same(retention_bonus(int(300000), 24, 15, .Monthly, [], true, paise())?.value, int(187500)) && same(retention_bonus(int(300000), 24, 15, .Steps, steps, false, paise())?.value, int(150000))
+    assert same(retention_bonus(int(300000), 24, 23, .Whole, [], false, paise())?.value, int(0)) && same(retention_bonus(int(300000), 24, 30, .Whole, [], false, paise())?.value, int(300000))
+    let all: Vec<Expense> = []
+    for x in [("Hotel", "12500", "1", 10000i64, true), ("Car", "240", "9", 100000i64, true), ("Taxi", "450", "1", 100000i64, false), ("Tea", "90", "1", 100000i64, false)] { all.push(Expense { name: x.0.clone(), amount: d(x.1)?, rate: d(x.2)?, most: .Some(int(x.3)), receipt: x.4 }) }
+    let e: Statement = expense_claim(int(20000), all, int(200), paise())?
+    assert is_value(e, "-7750")? && has_step(e, "not allowed", "2950")?
+}

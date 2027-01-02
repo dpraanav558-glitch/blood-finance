@@ -83,12 +83,253 @@ pub struct HireTerms {
     pub rise_percent: decimal.Decimal
 }
 
-pub fn commission(sales: decimal.Decimal, steps: [RateStep], by: CommissionBy, least: Option<decimal.Decimal>, most: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Steps that rise, each with a percentage.
+priv fn steps_check(steps: [RateStep], most: i64, what: str) fails { Trouble } {
+    accounts_count(steps.len(), 50, "steps")?
+    for i in 0..steps.len() {
+        accounts_not_below_0(steps[i].from, "from in row ${i + 1}")?
+        budget_percent(steps[i].percent, most, "$what in row ${i + 1}")?
+        if i > 0 && !steps[i].from.gt(steps[i - 1].from) { fail Trouble.Input("from in row ${i + 1} must be above the one before it") }
+    }
+}
 
-pub fn piece_rate(x: Pieces, by: PieceBy, steps: [RateStep], round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The highest step that is reached, or nothing.
+priv fn steps_reached(steps: [RateStep], x: decimal.Decimal) -> Option<RateStep> {
+    let out: Option<RateStep> = .None
+    for s in steps { if x.ge(s.from) { out = .Some(s) } }
+    out
+}
 
-pub fn pay_by_hours(days: [WorkedDay], x: HourTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much commission do I get for my sales, when the rate rises in steps?
+///
+/// Two ways are usual, and contracts often do not say which one they mean: a higher rate for the part above a limit, or for
+/// everything once the limit is reached.
+pub fn commission(sales: decimal.Decimal, steps: [RateStep], by: CommissionBy, least: Option<decimal.Decimal>, most: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    accounts_not_below_0(sales, "the sales")?
+    steps_check(steps, 100, "the rate")?
+    pay_limit(least, "the lowest commission")?
+    pay_limit(most, "the highest commission")?
+    match (least, most) {
+        (.Some(a), .Some(b)) => { if b.lt(a) { fail Trouble.Input("the highest commission is below the lowest one") } }
+        _ => {}
+    }
+    let w: Worked = start("Commission on ${plain(sales)}")
+    let parts: Vec<decimal.Decimal> = []
+    if by == CommissionBy.Parts {
+        for i in 0..steps.len() {
+            if !sales.gt(steps[i].from) { break }
+            let top: decimal.Decimal = sales
+            if i + 1 < steps.len() { top = sales.min(steps[i + 1].from) }
+            parts.push(budget_exact(mut w, "part from ${plain(steps[i].from)}", "(${plain(top)} - ${plain(steps[i].from)}) x ${plain(steps[i].percent)} / 100", budget_of(sub(top, steps[i].from)?, steps[i].percent)?))
+        }
+    } else if steps_reached(steps, sales) is .Some(s) {
+        parts.push(budget_exact(mut w, "at the rate that is reached", "${plain(sales)} x ${plain(s.percent)} / 100", budget_of(sales, s.percent)?))
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "all parts", parts)?
+    if parts.len() == 0 { remark(mut w, "the sales do not reach the first step") }
+    let end: decimal.Decimal = all
+    if least is .Some(x) { end = end.max(x) }
+    if most is .Some(x) { end = end.min(x) }
+    if !same(end, all) {
+        put(mut w, "lowest or highest", if end.gt(all) { "the larger one of ${plain(all)} and ${plain(end)}" } else { "the lower one of ${plain(all)} and ${plain(end)}" }, end.normalize(), plain(end))
+    }
+    let paid: decimal.Decimal = stock_round(end, round)?
+    if sales.is_positive() { let _ = budget_share(mut w, "rate on all sales", paid, sales)? }
+    let _ = stock_put(mut w, "commission", plain(end), end, round)?
+    w
+}
 
-pub fn employee_cost(pay: decimal.Decimal, extras: [PayExtra], time: WorkTime, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much do I earn, when I am paid for each piece?
+///
+/// Taylor pays a low rate below the standard and a high one from it on. Merrick softens the fall with a rate between: up to
+/// 83% of the standard the normal rate, above it up to 100% a tenth more, and above 100% a fifth more.
+pub fn piece_rate(x: Pieces, by: PieceBy, steps: [RateStep], round: Rounded) -> Worked fails { Trouble } {
+    stock_check(x.pieces, "the pieces")?
+    budget_above_0(x.rate, "the rate")?
+    budget_percent(x.low_percent, 1000, "the low rate")?
+    budget_percent(x.high_percent, 1000, "the high rate")?
+    if x.high_percent.lt(x.low_percent) { fail Trouble.Input("the high rate must not be below the low rate") }
+    accounts_not_below_0(x.least, "the lowest pay")?
+    let w: Worked = start("Pay for ${plain(x.pieces)} pieces")
+    let percent: decimal.Decimal = int(100)
+    if by != PieceBy.Straight {
+        let .Some(standard) = x.standard else { fail Trouble.Input("this plan needs the standard: how many pieces are expected in the same time") }
+        budget_above_0(standard, "the standard")?
+        let made: decimal.Decimal = budget_share(mut w, "made of the standard", x.pieces, standard)?
+        // Compared by products, so that no division can push a number over a limit.
+        let hundred: decimal.Decimal = mul(x.pieces, int(100))?
+        match by {
+            .Taylor => percent = if x.pieces.lt(standard) { x.low_percent } else { x.high_percent },
+            .Merrick => percent = if !hundred.gt(mul(standard, int(83))?) { int(100) } else if !x.pieces.gt(standard) { int(110) } else { int(120) },
+            _ => {
+                steps_check(steps, 1000, "the rate")?
+                percent = decimal.Decimal.ZERO
+                for s in steps { if hundred.ge(mul(standard, s.from)?) { percent = s.percent } }
+            }
+        }
+        remark(mut w, "${plain(percent)}% of the normal rate for all pieces")
+    }
+    let one: decimal.Decimal = budget_exact(mut w, "rate that holds", "${plain(x.rate)} x ${plain(percent)} / 100", budget_of(x.rate, percent)?)
+    let pay: decimal.Decimal = stock_put(mut w, "for the pieces", "${plain(x.pieces)} x ${carried(one)}", mul(x.pieces, one)?, round)?
+    let end: decimal.Decimal = pay.max(x.least).normalize()
+    put(mut w, "pay", "the larger one of ${plain(pay)} and ${plain(x.least)}", end, plain(end))
+    w
+}
 
-pub fn hiring_plan(hires: [Hire], x: HireTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is my pay from a time sheet, with overtime and holidays?
+///
+/// No hour is paid as overtime twice: what is above the day is taken out before the week is counted.
+pub fn pay_by_hours(days: [WorkedDay], x: HourTerms, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(days.len(), 400, "days")?
+    budget_above_0(x.rate, "the rate")?
+    for c in [(x.day_hours, 24i64, "the normal hours of a day"), (x.week_hours, 168i64, "the normal hours of a week")] { if c.0.is_negative() || c.0.gt(int(c.1)) { fail Trouble.Input("${c.2} must be from 0 to ${c.1}") } }
+    budget_percent(x.overtime_percent, 1000, "the pay for overtime")?
+    budget_percent(x.free_percent, 1000, "the pay for free days")?
+    if x.week_start < 1 || x.week_start > 7 { fail Trouble.Input("week_start is from 1 for Monday to 7 for Sunday") }
+    let t: Table = new_table("Days", ["date", "hours", "normal", "overtime", "free day"])
+    let sums: Vec<decimal.Decimal> = Vec.filled(4, decimal.Decimal.ZERO)
+    let week: i64 = -1
+    let in_week: decimal.Decimal = decimal.Decimal.ZERO
+    let last: i64 = 0
+    for i in 0..days.len() {
+        let y: WorkedDay = days[i]
+        let name: str = date_text(y.on)
+        if y.hours.is_negative() || y.hours.gt(int(24)) { fail Trouble.Input("the hours of $name must be from 0 to 24") }
+        stock_check(y.hours, "the hours of $name")?
+        let on: i64 = std.time.days_from_civil(y.on)
+        if i > 0 && on <= last { fail Trouble.Input("$name stands after ${date_text(days[i - 1].on)}; each day comes once, in the order of time") }
+        last = on
+        // 1 January 1970 was a Thursday. The large number keeps everything above 0.
+        let this_week: i64 = (on + 7_000_000 + 3 - (x.week_start.to_i64() - 1)) / 7
+        if this_week != week {
+            week = this_week
+            in_week = decimal.Decimal.ZERO
+        }
+        let zero: decimal.Decimal = decimal.Decimal.ZERO
+        let normal: decimal.Decimal = zero
+        if !y.free_day { normal = y.hours.min(x.day_hours).min(sub(x.week_hours, in_week)?) }
+        in_week = add(in_week, normal)?
+        let xs: Vec<decimal.Decimal> = [y.hours, normal, if y.free_day { zero } else { sub(y.hours, normal)? }, if y.free_day { y.hours } else { zero }]
+        let row: Vec<Cell> = [words_cell(name)]
+        for k in 0..4 {
+            row.push(number_cell(xs[k].normalize()))
+            sums[k] = add(sums[k], xs[k])?
+        }
+        t.rows.push(row)
+    }
+    t.rows.push([words_cell("total"), number_cell(sums[0].normalize()), number_cell(sums[1].normalize()), number_cell(sums[2].normalize()), number_cell(sums[3].normalize())])
+    t.total = true
+    let w: Worked = start("Pay by hours")
+    let p: Table = new_table("Pay", ["what", "hours", "rate", "pay"])
+    let parts: Vec<decimal.Decimal> = []
+    for k in [(1u64, "normal", int(100)), (2u64, "overtime", x.overtime_percent), (3u64, "free days", x.free_percent)] {
+        let one: decimal.Decimal = budget_of(x.rate, k.2)?
+        let amount: decimal.Decimal = stock_put(mut w, k.1, "${plain(sums[k.0])} x ${plain(x.rate)} x ${plain(k.2)} / 100", mul(sums[k.0], one)?, round)?
+        parts.push(amount)
+        p.rows.push([words_cell(k.1), number_cell(sums[k.0].normalize()), number_cell(kept(one)), budget_cell(amount, round)])
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "pay", parts)?
+    p.rows.push([words_cell("total"), number_cell(sums[0].normalize()), .Empty, budget_cell(all, round)])
+    p.total = true
+    Statement { title: "Pay by hours", tables: [p, t], worked: w }
+}
+
+/// What does an employee really cost in a year and for each hour of work?
+pub fn employee_cost(pay: decimal.Decimal, extras: [PayExtra], time: WorkTime, round: Rounded) -> Statement fails { Trouble } {
+    budget_money_above_0(pay, "the pay")?
+    if extras.len() > 0 { let _ = budget_names(extras, { e => e.name.clone() }, 100, "extra")? }
+    budget_above_0(time.days, "the days")?
+    if time.days.gt(int(366)) { fail Trouble.Input("a year has 366 days at most") }
+    stock_check(time.days_off, "the days off")?
+    if !time.days_off.lt(time.days) { fail Trouble.Input("the days off must be below the days that are paid, or there is no work") }
+    budget_above_0(time.hours, "the hours of a day")?
+    if time.hours.gt(int(24)) { fail Trouble.Input("a day has 24 hours at most") }
+    budget_above_0(time.useful_percent, "the useful part of the time")?
+    budget_percent(time.useful_percent, 100, "the useful part of the time")?
+    let w: Worked = start("Cost of an employee")
+    let t: Table = new_table("Cost", ["line", "a year", "percent of the pay"])
+    t.rows.push([words_cell("pay"), budget_cell(pay, round), accounts_percent(pay, pay)?])
+    let parts: Vec<decimal.Decimal> = [pay]
+    for e in extras {
+        accounts_not_below_0(e.amount, "the amount of ${e.name}")?
+        budget_percent(e.percent, 1000, "the percentage of ${e.name}")?
+        pay_limit(e.most, "most of ${e.name}")?
+        let l: PayLine = PayLine { name: e.name.clone(), group: .Employer, amount: e.amount, percent: e.percent, of: "", base_most: .None, most: e.most, from: .None, to: .None, by_days: false }
+        let x: decimal.Decimal = pay_amount(l, pay, round)?
+        pay_put(mut w, e.name, l, pay, x, round)?
+        parts.push(x)
+        t.rows.push([words_cell(e.name), budget_cell(x, round), accounts_percent(x, pay)?])
+    }
+    let all: decimal.Decimal = sum_of(parts)?
+    t.rows.push([words_cell("total"), budget_cell(all, round), accounts_percent(all, pay)?])
+    t.total = true
+    let there: decimal.Decimal = budget_exact(mut w, "hours at work", "(${plain(time.days)} - ${plain(time.days_off)}) x ${plain(time.hours)}", mul(sub(time.days, time.days_off)?, time.hours)?)
+    let useful: decimal.Decimal = budget_exact(mut w, "useful hours", "${plain(there)} x ${plain(time.useful_percent)} / 100", budget_of(there, time.useful_percent)?)
+    let _ = stock_put(mut w, "cost of an hour at work", "${plain(all)} / ${plain(there)}", div(all, there)?, round)?
+    let _ = stock_put(mut w, "cost of a useful hour", "${plain(all)} / ${carried(useful)}", div(all, useful)?, round)?
+    let _ = budget_exact(mut w, "cost for 100 of pay", "${plain(all)} / ${plain(pay)} x 100", div(mul(all, int(100))?, pay)?)
+    let _ = accounts_put(mut w, "cost of a year", parts)?
+    Statement { title: "Cost of an employee", tables: [t], worked: w }
+}
+
+/// What will new people cost, month by month?
+pub fn hiring_plan(hires: [Hire], x: HireTerms, round: Rounded) -> Statement fails { Trouble } {
+    let _ = budget_names(hires, { h => h.name.clone() }, 200, "job")?
+    if x.months == 0 || x.months > 120 { fail Trouble.Input("the plan must have from 1 to 120 months") }
+    budget_percent(x.extra_percent, 1000, "what comes on top of the pay")?
+    accounts_not_below_0(x.start_cost, "the cost of hiring")?
+    budget_percent(x.rise_percent, 1000, "the rise of the pay")?
+    let n: u64 = x.months.to_u64()
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let people: Vec<decimal.Decimal> = Vec.filled(n, zero)
+    let pays: Vec<decimal.Decimal> = Vec.filled(n, zero)
+    let starts: Vec<decimal.Decimal> = Vec.filled(n, zero)
+    // The growth of the pay in each year of the plan.
+    let growth: Vec<decimal.Decimal> = [decimal.Decimal.ONE]
+    for _ in 0..(n - 1) / 12 { growth.push(mul(growth[growth.len() - 1], div(add(int(100), x.rise_percent)?, int(100))?)?) }
+    let jobs: Table = new_table("Jobs", ["job", "people", "months", "pay", "start costs", "cost"])
+    let w: Worked = start("Hiring plan for ${count_of(n, "month")}")
+    let costs: Vec<decimal.Decimal> = []
+    for h in hires {
+        budget_above_0(h.count, "the number of people for ${h.name}")?
+        if h.count.gt(int(1_000_000)) { fail Trouble.Input("${h.name} has more than 1000000 people") }
+        accounts_not_below_0(h.pay, "the pay of ${h.name}")?
+        let to: u32 = h.to.unwrap_or(x.months)
+        if h.from < 1 || h.from > x.months { fail Trouble.Input("${h.name} must begin in a month from 1 to ${x.months}") }
+        if to < h.from || to > x.months { fail Trouble.Input("the last month of ${h.name} must be from ${h.from} to ${x.months}") }
+        let first: decimal.Decimal = stock_put(mut w, "${h.name}, start costs", "${plain(h.count)} x ${plain(x.start_cost)}", mul(h.count, x.start_cost)?, round)?
+        starts[h.from.to_u64() - 1] = add(starts[h.from.to_u64() - 1], first)?
+        let paid: decimal.Decimal = zero
+        let year: u64 = growth.len()
+        for m in h.from.to_u64() - 1..to.to_u64() {
+            let exact: decimal.Decimal = budget_of(mul(mul(h.count, h.pay)?, growth[m / 12])?, add(int(100), x.extra_percent)?)?
+            let amount: decimal.Decimal = stock_round(exact, round)?
+            if m / 12 != year {
+                year = m / 12
+                let _ = stock_put(mut w, "${h.name}, a month from month ${m + 1} on", "${plain(h.count)} x ${plain(h.pay)}${if year == 0 { "" } else { " x ${carried(growth[year])}" }} x (100 + ${plain(x.extra_percent)}) / 100", exact, round)?
+            }
+            people[m] = add(people[m], h.count)?
+            pays[m] = add(pays[m], amount)?
+            paid = add(paid, amount)?
+        }
+        let months: i64 = to.to_i64() - h.from.to_i64() + 1
+        put(mut w, "${h.name}, pay", "the amounts of ${count_of(months.to_u64(), "month")} added", paid.normalize(), plain(paid))
+        let cost: decimal.Decimal = accounts_put(mut w, h.name, [paid, first])?
+        costs.push(cost)
+        jobs.rows.push([words_cell(h.name), number_cell(h.count.normalize()), number_cell(int(months)), budget_cell(paid, round), budget_cell(first, round), budget_cell(cost, round)])
+    }
+    let t: Table = new_table("Months", ["month", "people", "pay", "start costs", "cost", "so far"])
+    let so_far: decimal.Decimal = zero
+    let most: decimal.Decimal = zero
+    for m in 0..n {
+        let cost: decimal.Decimal = add(pays[m], starts[m])?
+        so_far = add(so_far, cost)?
+        most = most.max(people[m])
+        t.rows.push([number_cell(int(m.to_i64() + 1)), number_cell(people[m].normalize()), budget_cell(pays[m], round), budget_cell(starts[m], round), budget_cell(cost, round), budget_cell(so_far, round)])
+    }
+    t.rows.push([words_cell("total"), .Empty, budget_cell(sum_of(pays)?, round), budget_cell(sum_of(starts)?, round), budget_cell(so_far, round), .Empty])
+    t.total = true
+    put(mut w, "most people", "the highest number in one month", most.normalize(), plain(most))
+    let _ = accounts_put(mut w, "cost of all months", costs)?
+    Statement { title: w.title.clone(), tables: [t, jobs], worked: w }
+}
