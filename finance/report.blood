@@ -559,6 +559,13 @@ pub fn Report.sum_text(r: Report, number: u32, style: Style) -> str fails { Trou
     report_block(n, r.sums[n - 1], style)
 }
 
+/// The same working as a `Check`, with its steps and the ideas about a cause.
+pub fn Report.check(r: Report, number: u32) -> Check fails { Trouble } {
+    let n: u64 = number.to_u64()
+    if n < 1 || n > r.sums.len() { fail Trouble.Input("there is no sum $number: the report has ${count_of(r.sums.len(), "sum")}") }
+    report_check(r.sums[n - 1])
+}
+
 /// The result, each sum that does not add up with its working, what could not be judged and why, and notes.
 pub fn Report.text(r: Report, style: Style) -> str {
     let out: str = r.words()

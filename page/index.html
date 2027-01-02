@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Finance that shows its work: try blood-finance</title>
-<meta name="description" content="Loans, savings, a goal, a portfolio, a bond, a company or a sum. You see the answer and every line that leads to it. Nothing to install.">
+<meta name="description" content="Loans, savings, a portfolio, an option, a company, a startup, income tax in India or a whole report. You see the answer and every line that leads to it. Nothing to install.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#fcfdff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23fcfdff'/%3E%3Cpath d='M0 8.5h32M0 16.5h32M0 24.5h32M16.5 0v32M24.5 0v32' stroke='%23bcd2e6'/%3E%3Cpath d='M6.5 0v32' stroke='%23d9666e'/%3E%3Cpath d='M9 18c3 2 5 5 6 8 3-9 7-15 13-20' fill='none' stroke='%23c0141c' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -39,7 +39,8 @@
     <button type="button" role="tab" id="tab-saving" aria-controls="saving" aria-selected="false" tabindex="-1">Saving</button>
     <button type="button" role="tab" id="tab-investing" aria-controls="investing" aria-selected="false" tabindex="-1">Investing</button>
     <button type="button" role="tab" id="tab-companies" aria-controls="companies" aria-selected="false" tabindex="-1">Company</button>
-    <button type="button" role="tab" id="tab-sums" aria-controls="sums" aria-selected="false" tabindex="-1">Sums</button>
+    <button type="button" role="tab" id="tab-startups" aria-controls="startups" aria-selected="false" tabindex="-1">Startups</button>
+    <button type="button" role="tab" id="tab-india" aria-controls="india" aria-selected="false" tabindex="-1">India</button>
   </div>
 
   <div class="topic" role="tabpanel" id="loans" aria-labelledby="tab-loans">
@@ -358,6 +359,7 @@
     <button type="button" role="tab" id="tab-bond" aria-controls="bond" aria-selected="false" tabindex="-1">A bond</button>
     <button type="button" role="tab" id="tab-risk" aria-controls="risk" aria-selected="false" tabindex="-1">Ups and downs</button>
     <button type="button" role="tab" id="tab-rebalance" aria-controls="rebalance" aria-selected="false" tabindex="-1">Back to the plan</button>
+    <button type="button" role="tab" id="tab-option" aria-controls="option" aria-selected="false" tabindex="-1">An option</button>
   </div>
 
   <section class="panel" role="tabpanel" id="return" aria-labelledby="tab-return">
@@ -569,12 +571,81 @@
     </div>
   </section>
 
+  <section class="panel" role="tabpanel" id="option" aria-labelledby="tab-option" hidden>
+    <h2 class="hung given">Given</h2>
+    <p class="intro">An option is the right, and not the duty, to buy or sell a share at a fixed price. The share here pays no dividend.</p>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="option-kind">The right to</label>
+        <select id="option-kind" aria-describedby="option-kind-trouble">
+          <option value="call" selected>buy the share</option>
+          <option value="put">sell the share</option>
+        </select>
+        <p class="trouble" id="option-kind-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="option-strike">At this price</label>
+        <input id="option-strike" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="95" aria-describedby="option-strike-trouble">
+        <p class="trouble" id="option-strike-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="option-spot">The share costs now</label>
+        <input id="option-spot" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100" aria-describedby="option-spot-trouble">
+        <p class="trouble" id="option-spot-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="option-years">Years until the last day</label>
+        <input id="option-years" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="0.5" aria-describedby="option-years-trouble">
+        <p class="trouble" id="option-years-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="option-volatility">It moves by, % a year</label>
+        <input id="option-volatility" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="20" aria-describedby="option-volatility-hint option-volatility-trouble">
+        <p class="hint" id="option-volatility-hint">How strongly the price goes up and down. Some call it volatility.</p>
+        <p class="trouble" id="option-volatility-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="option-rate">Money earns, % a year</label>
+        <input id="option-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="5" aria-describedby="option-rate-hint option-rate-trouble">
+        <p class="hint" id="option-rate-hint">Without risk, added all the time.</p>
+        <p class="trouble" id="option-rate-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="option-trouble"></p>
+
+    <div class="work" id="option-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="option-title"></p>
+      <div class="answer">
+        <div id="option-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="option-aside"></p>
+
+      <h2 class="hung" id="option-head">What moves this price</h2>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="option-head">
+          <thead><tr>
+            <th scope="col">When</th>
+            <th scope="col">The option changes by</th>
+          </tr></thead>
+          <tbody id="option-rows"></tbody>
+        </table>
+      </div>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="option-steps"></ol>
+    </div>
+  </section>
+
   </div>
 
   <div class="topic" role="tabpanel" id="companies" aria-labelledby="tab-companies" hidden>
   <div class="tabs questions" role="tablist" aria-label="Company: what to work out">
     <button type="button" role="tab" id="tab-company" aria-controls="company" aria-selected="true">How is it doing?</button>
     <button type="button" role="tab" id="tab-worth" aria-controls="worth" aria-selected="false" tabindex="-1">What is it worth?</button>
+    <button type="button" role="tab" id="tab-report" aria-controls="report" aria-selected="false" tabindex="-1">Check a report</button>
+    <button type="button" role="tab" id="tab-sum" aria-controls="sum" aria-selected="false" tabindex="-1">Does it add up?</button>
   </div>
 
   <section class="panel" role="tabpanel" id="company" aria-labelledby="tab-company">
@@ -718,14 +789,57 @@
     </div>
   </section>
 
-  </div>
+  <section class="panel" role="tabpanel" id="report" aria-labelledby="tab-report" hidden>
+    <h2 class="hung given">Given</h2>
+    <p class="intro">Companies file their reports in a form that computers can read. It is called XBRL. Choose the two files of a report, and see which totals do not add up. Here you see an invented company that sells tea.</p>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="report-file">The report</label>
+        <input id="report-file" type="file" accept=".xml,.xbrl" aria-describedby="report-file-hint report-file-trouble">
+        <p class="hint" id="report-file-hint">The name often ends in _htm.xml.</p>
+        <p class="trouble" id="report-file-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="report-links">Its calculation links</label>
+        <input id="report-links" type="file" accept=".xml" aria-describedby="report-links-hint report-links-trouble">
+        <p class="hint" id="report-links-hint">The name ends in _cal.xml.</p>
+        <p class="trouble" id="report-links-trouble"></p>
+      </div>
+    </div>
+    <p class="intro">Both files stay on your device. <a href="https://github.com/dpraanav558-glitch/blood-finance/blob/main/docs/reports.md#how-to-get-the-two-files">How to get them</a></p>
+    <p class="trouble wide" id="report-trouble"></p>
 
-  <div class="topic" role="tabpanel" id="sums" aria-labelledby="tab-sums" hidden>
-  <div class="tabs questions" role="tablist" aria-label="Sums: what to work out">
-    <button type="button" role="tab" id="tab-sum" aria-controls="sum" aria-selected="true">Does it add up?</button>
-  </div>
+    <div class="work" id="report-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="report-title"></p>
+      <div class="answer">
+        <div id="report-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="report-aside"></p>
+      <div id="report-wrong">
 
-  <section class="panel" role="tabpanel" id="sum" aria-labelledby="tab-sum">
+      <h2 class="hung" id="report-head">What does not add up</h2>
+      <p id="report-hint">Tap any difference. It shows how that number was worked out.</p>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="report-head" aria-describedby="report-hint">
+          <thead><tr>
+            <th scope="col">Total</th>
+            <th scope="col">Difference</th>
+          </tr></thead>
+          <tbody id="report-rows"></tbody>
+        </table>
+      </div>
+      </div>
+      <div id="report-unjudged" hidden>
+        <p>Could not be judged:</p>
+        <ul id="report-unjudged-list"></ul>
+      </div>
+      <p class="after" id="report-end"></p>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="sum" aria-labelledby="tab-sum" hidden>
     <h2 class="hung given">Given</h2>
     <div class="fields sum">
       <div class="field parts">
@@ -763,6 +877,476 @@
 
       <h2 class="hung">Working</h2>
       <ol class="steps" id="sum-steps"></ol>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="topic" role="tabpanel" id="startups" aria-labelledby="tab-startups" hidden>
+  <div class="tabs questions" role="tablist" aria-label="Startups: what to work out">
+    <button type="button" role="tab" id="tab-round" aria-controls="round" aria-selected="true">A funding round</button>
+    <button type="button" role="tab" id="tab-sale" aria-controls="sale" aria-selected="false" tabindex="-1">Selling the company</button>
+    <button type="button" role="tab" id="tab-cash" aria-controls="cash" aria-selected="false" tabindex="-1">How long the cash lasts</button>
+    <button type="button" role="tab" id="tab-customer" aria-controls="customer" aria-selected="false" tabindex="-1">What a customer brings</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="round" aria-labelledby="tab-round">
+    <h2 class="hung given">Given</h2>
+    <p class="intro">Investors put in money and get new shares. So the part of everybody else becomes smaller. How small?</p>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="round-shares">Shares today</label>
+        <input id="round-shares" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="10,00,000" aria-describedby="round-shares-trouble">
+        <p class="trouble" id="round-shares-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="round-pre">The company is worth before</label>
+        <input id="round-pre" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="16,00,00,000" aria-describedby="round-pre-trouble">
+        <p class="trouble" id="round-pre-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="round-money">New money</label>
+        <input id="round-money" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="4,00,00,000" aria-describedby="round-money-trouble">
+        <p class="trouble" id="round-money-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="round-pool">Shares for the team, %</label>
+        <input id="round-pool" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="10" aria-describedby="round-pool-hint round-pool-trouble">
+        <p class="hint" id="round-pool-hint">Of all shares after the round. 0 for none.</p>
+        <p class="trouble" id="round-pool-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="round-safe">Money paid in early</label>
+        <input id="round-safe" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1,00,00,000" aria-describedby="round-safe-hint round-safe-trouble">
+        <p class="hint" id="round-safe-hint">With a SAFE. 0 for none.</p>
+        <p class="trouble" id="round-safe-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="round-cap">Its cap</label>
+        <input id="round-cap" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="10,00,00,000" aria-describedby="round-cap-hint round-cap-trouble">
+        <p class="hint" id="round-cap-hint">The highest worth at which it turns into shares. 0 for none.</p>
+        <p class="trouble" id="round-cap-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="round-discount">Its discount, %</label>
+        <input id="round-discount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="20" aria-describedby="round-discount-trouble">
+        <p class="trouble" id="round-discount-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="round-trouble"></p>
+
+    <div class="work" id="round-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="round-title"></p>
+      <div class="answer">
+        <div id="round-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="round-aside"></p>
+
+      <h2 class="hung" id="round-head">Who owns what after the round</h2>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="round-head">
+          <thead><tr>
+            <th scope="col">Who</th>
+            <th scope="col">Shares</th>
+            <th scope="col">Part</th>
+          </tr></thead>
+          <tbody id="round-rows"></tbody>
+        </table>
+      </div>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="round-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="sale" aria-labelledby="tab-sale" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="sale-price">Sold for</label>
+        <input id="sale-price" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6,00,00,000" aria-describedby="sale-price-trouble">
+        <p class="trouble" id="sale-price-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sale-common">Your shares</label>
+        <input id="sale-common" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="60,00,000" aria-describedby="sale-common-trouble">
+        <p class="trouble" id="sale-common-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sale-shares">Shares of the investor</label>
+        <input id="sale-shares" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="20,00,000" aria-describedby="sale-shares-trouble">
+        <p class="trouble" id="sale-shares-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sale-invested">The investor paid in</label>
+        <input id="sale-invested" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="2,00,00,000" aria-describedby="sale-invested-trouble">
+        <p class="trouble" id="sale-invested-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sale-times">Gets back first, times</label>
+        <input id="sale-times" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1" aria-describedby="sale-times-hint sale-times-trouble">
+        <p class="hint" id="sale-times-hint">1 means: all of its money, before you get anything.</p>
+        <p class="trouble" id="sale-times-trouble"></p>
+      </div>
+      <div class="field parts">
+        <label for="sale-kind">The investor gets</label>
+        <select id="sale-kind" aria-describedby="sale-kind-trouble">
+          <option value="plain" selected>its money, or its part of all, whichever is more</option>
+          <option value="both">its money first, and then its part of the rest</option>
+        </select>
+        <p class="trouble" id="sale-kind-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="sale-trouble"></p>
+
+    <div class="work" id="sale-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="sale-title"></p>
+      <div class="answer">
+        <div id="sale-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="sale-aside"></p>
+
+      <h2 class="hung" id="sale-head">Who gets what</h2>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="sale-head">
+          <thead><tr>
+            <th scope="col">Who</th>
+            <th scope="col">Gets</th>
+            <th scope="col">Part</th>
+          </tr></thead>
+          <tbody id="sale-rows"></tbody>
+        </table>
+      </div>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="sale-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="cash" aria-labelledby="tab-cash" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="cash-cash">Cash now</label>
+        <input id="cash-cash" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="50,00,000" aria-describedby="cash-cash-trouble">
+        <p class="trouble" id="cash-cash-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="cash-income">Comes in a month</label>
+        <input id="cash-income" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="2,00,000" aria-describedby="cash-income-trouble">
+        <p class="trouble" id="cash-income-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="cash-costs">Goes out a month</label>
+        <input id="cash-costs" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6,00,000" aria-describedby="cash-costs-trouble">
+        <p class="trouble" id="cash-costs-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="cash-up">Income grows, % a month</label>
+        <input id="cash-up" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="8" aria-describedby="cash-up-trouble">
+        <p class="trouble" id="cash-up-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="cash-more">Costs grow, % a month</label>
+        <input id="cash-more" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="2" aria-describedby="cash-more-trouble">
+        <p class="trouble" id="cash-more-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="cash-trouble"></p>
+
+    <div class="work" id="cash-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="cash-title"></p>
+      <div class="answer">
+        <div id="cash-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="cash-aside"></p>
+
+      <h2 class="hung" id="cash-head">Month by month</h2>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="cash-head">
+          <thead><tr>
+            <th scope="col">Month</th>
+            <th scope="col" class="extra">In</th>
+            <th scope="col" class="extra">Out</th>
+            <th scope="col">Cash at the end</th>
+          </tr></thead>
+          <tbody id="cash-rows"></tbody>
+        </table>
+      </div>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="cash-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="customer" aria-labelledby="tab-customer" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="customer-spent">Spent on winning customers</label>
+        <input id="customer-spent" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6,00,000" aria-describedby="customer-spent-trouble">
+        <p class="trouble" id="customer-spent-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="customer-won">Customers won</label>
+        <input id="customer-won" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="50" aria-describedby="customer-won-trouble">
+        <p class="trouble" id="customer-won-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="customer-revenue">One pays a month</label>
+        <input id="customer-revenue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="2,000" aria-describedby="customer-revenue-trouble">
+        <p class="trouble" id="customer-revenue-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="customer-margin">Left after serving, %</label>
+        <input id="customer-margin" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="70" aria-describedby="customer-margin-trouble">
+        <p class="trouble" id="customer-margin-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="customer-churn">Leave every month, %</label>
+        <input id="customer-churn" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="4" aria-describedby="customer-churn-trouble">
+        <p class="trouble" id="customer-churn-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="customer-trouble"></p>
+
+    <div class="work" id="customer-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="customer-title"></p>
+      <div class="answer">
+        <div id="customer-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="customer-aside"></p>
+
+      <h2 class="hung" id="customer-head">What the numbers say</h2>
+      <p id="customer-hint">Tap any result. It shows how that number was worked out.</p>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="customer-head" aria-describedby="customer-hint">
+          <thead><tr>
+            <th scope="col">What</th>
+            <th scope="col">Result</th>
+          </tr></thead>
+          <tbody id="customer-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="topic" role="tabpanel" id="india" aria-labelledby="tab-india" hidden>
+  <div class="tabs questions" role="tablist" aria-label="India: what to work out">
+    <button type="button" role="tab" id="tab-tax" aria-controls="tax" aria-selected="true">Income tax</button>
+    <button type="button" role="tab" id="tab-gst" aria-controls="gst" aria-selected="false" tabindex="-1">GST</button>
+    <button type="button" role="tab" id="tab-ppf" aria-controls="ppf" aria-selected="false" tabindex="-1">PPF</button>
+    <button type="button" role="tab" id="tab-epf" aria-controls="epf" aria-selected="false" tabindex="-1">Provident fund</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="tax" aria-labelledby="tab-tax">
+    <h2 class="hung given">Given</h2>
+    <p class="intro">For a person who lives in India, for the tax year April 2026 to March 2027.</p>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="tax-salary">Salary in the year</label>
+        <input id="tax-salary" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="15,00,000" aria-describedby="tax-salary-hint tax-salary-trouble">
+        <p class="hint" id="tax-salary-hint">Before the standard deduction.</p>
+        <p class="trouble" id="tax-salary-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="tax-other">Other income</label>
+        <input id="tax-other" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="0" aria-describedby="tax-other-hint tax-other-trouble">
+        <p class="hint" id="tax-other-hint">Rent, interest, business. No gains on shares.</p>
+        <p class="trouble" id="tax-other-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="tax-less">Deductions in the old regime</label>
+        <input id="tax-less" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1,50,000" aria-describedby="tax-less-hint tax-less-trouble">
+        <p class="hint" id="tax-less-hint">Such as 80C. Only the old regime takes them off here.</p>
+        <p class="trouble" id="tax-less-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="tax-age">Age</label>
+        <select id="tax-age" aria-describedby="tax-age-trouble">
+          <option value="under60" selected>below 60</option>
+          <option value="from60">60 to 79</option>
+          <option value="from80">80 or more</option>
+        </select>
+        <p class="trouble" id="tax-age-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="tax-trouble"></p>
+
+    <div class="work" id="tax-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="tax-title"></p>
+      <div class="answer">
+        <div id="tax-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="tax-aside"></p>
+
+      <h2 class="hung" id="tax-head">Both taxes</h2>
+      <p id="tax-hint">Tap any result. It shows how that number was worked out.</p>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="tax-head" aria-describedby="tax-hint">
+          <thead><tr>
+            <th scope="col">What</th>
+            <th scope="col">Result</th>
+          </tr></thead>
+          <tbody id="tax-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="gst" aria-labelledby="tab-gst" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="gst-amount">Amount</label>
+        <input id="gst-amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1,180" aria-describedby="gst-amount-trouble">
+        <p class="trouble" id="gst-amount-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="gst-rate">GST, %</label>
+        <input id="gst-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="18" aria-describedby="gst-rate-trouble">
+        <p class="trouble" id="gst-rate-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="gst-inside">In this amount the tax is</label>
+        <select id="gst-inside" aria-describedby="gst-inside-trouble">
+          <option value="inside" selected>already in</option>
+          <option value="without">not yet in</option>
+        </select>
+        <p class="trouble" id="gst-inside-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="gst-place">The buyer’s state is</label>
+        <select id="gst-place" aria-describedby="gst-place-trouble">
+          <option value="same" selected>the same</option>
+          <option value="other">another</option>
+        </select>
+        <p class="trouble" id="gst-place-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="gst-trouble"></p>
+
+    <div class="work" id="gst-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="gst-title"></p>
+      <div class="answer">
+        <div id="gst-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="gst-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="gst-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="ppf" aria-labelledby="tab-ppf" hidden>
+    <h2 class="hung given">Given</h2>
+    <p class="intro">The Public Provident Fund is a savings account at a bank or post office in India.</p>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="ppf-yearly">You put in every year</label>
+        <input id="ppf-yearly" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1,50,000" aria-describedby="ppf-yearly-hint ppf-yearly-trouble">
+        <p class="hint" id="ppf-yearly-hint">On 1 April. From 500 to 1,50,000.</p>
+        <p class="trouble" id="ppf-yearly-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="ppf-years">Years</label>
+        <input id="ppf-years" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="15" aria-describedby="ppf-years-trouble">
+        <p class="trouble" id="ppf-years-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="ppf-rate">Interest, % a year</label>
+        <input id="ppf-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="7.1" aria-describedby="ppf-rate-trouble">
+        <p class="trouble" id="ppf-rate-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="ppf-trouble"></p>
+
+    <div class="work" id="ppf-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="ppf-title"></p>
+      <div class="answer">
+        <div id="ppf-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="ppf-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="ppf-steps"></ol>
+
+      <h2 class="hung" id="ppf-head">Year by year</h2>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="ppf-head">
+          <thead><tr>
+            <th scope="col">Year</th>
+            <th scope="col" class="extra">Paid in</th>
+            <th scope="col">Interest</th>
+            <th scope="col">Worth at the end</th>
+          </tr></thead>
+          <tbody id="ppf-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="epf" aria-labelledby="tab-epf" hidden>
+    <h2 class="hung given">Given</h2>
+    <p class="intro">You and your employer each pay 12% of your wage into the Employees’ Provident Fund.</p>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="epf-wage">Wage a month</label>
+        <input id="epf-wage" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="40,000" aria-describedby="epf-wage-hint epf-wage-trouble">
+        <p class="hint" id="epf-wage-hint">Basic pay with dearness allowance.</p>
+        <p class="trouble" id="epf-wage-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="epf-day">On this day</label>
+        <input id="epf-day" type="date" autocomplete="off" spellcheck="false" value="2027-01-01" aria-describedby="epf-day-trouble">
+        <p class="trouble" id="epf-day-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="epf-on">Both pay on</label>
+        <select id="epf-on" aria-describedby="epf-on-trouble">
+          <option value="limit" selected>the limit</option>
+          <option value="full">the full wage</option>
+        </select>
+        <p class="trouble" id="epf-on-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="epf-pension">In the pension scheme</label>
+        <select id="epf-pension" aria-describedby="epf-pension-trouble">
+          <option value="yes" selected>yes</option>
+          <option value="no">no</option>
+        </select>
+        <p class="trouble" id="epf-pension-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="epf-trouble"></p>
+
+    <div class="work" id="epf-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="epf-title"></p>
+      <div class="answer">
+        <div id="epf-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="epf-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="epf-steps"></ol>
     </div>
   </section>
 

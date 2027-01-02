@@ -17,8 +17,20 @@ namespace demo
 /// - `rebalance|name|amount|target|name|amount|target|name|amount|target|new money`
 /// - `company|revenue|cost of sales|operating profit|interest|profit|assets|current assets|current liabilities|debt|equity`
 /// - `worth|flow flow flow|percent|growth|debt|cash|shares`, with a table for guesses that are a little off
+/// - `option|call or put|share|strike|years|volatility|interest`, without a dividend: its price, and what moves it
+/// - `round|shares|worth before|new money|pool percent|SAFE money|SAFE cap|SAFE discount`, 0 for what there is not
+/// - `sale|price|common shares|investor's shares|investor's money|times|plain or both`
+/// - `cash|cash|income|costs|growth of the income|growth of the costs`, a month
+/// - `customer|spent|customers won|revenue a month|margin percent|churn percent`
+/// - `tax|salary|other income|deductions of the old regime|under60, from60 or from80`: both regimes of India
+/// - `gst|amount|percent|without or inside|same or other`
+/// - `ppf|a year|years|percent`
+/// - `epf|wage a month|day|limit or full|yes or no`: is the person in the pension scheme?
+/// - `report|length of the report|report and links, one after the other`: which sums do not add up
 /// - `number|text`: can it be read?
 pub fn answer(request: str) -> str {
+    // The text of a report may hold any sign, also a "|".
+    if request.starts_with("report|") { return try { report(request)? } catch { trouble => "{\"error\":${std.json.encode(trouble.words())}}" } }
     try { work_out(request.split("|"))? } catch {
         trouble => "{\"error\":${std.json.encode(trouble.words())}}",
     }
@@ -61,6 +73,24 @@ priv fn work_out(words: [str]) -> str fails { finance.Trouble } {
     }
     if kind == "company" { return company(words)? }
     if kind == "worth" { return worth(words)? }
+    if kind == "option" { return option(words)? }
+    if kind == "round" { return round(words)? }
+    if kind == "sale" { return sale(words)? }
+    if kind == "cash" { return finance.runway(number(words, 1)?, number(words, 2)?, number(words, 3)?, number(words, 4)?, number(words, 5)?, finance.whole())?.json() }
+    if kind == "customer" { return customer(words)? }
+    if kind == "tax" { return tax(words)? }
+    if kind == "gst" {
+        let place: finance.Place = if word(words, 4)? == "other" { .OtherState } else { .SameState }
+        let inside: bool = word(words, 3)? == "inside"
+        let x: finance.Gst = if inside { finance.gst_inside(number(words, 1)?, number(words, 2)?, place, finance.paise())? } else { finance.gst(number(words, 1)?, number(words, 2)?, place, finance.paise())? }
+        return "{\"value\":\"${x.value.to_str()}\",\"tax\":\"${x.tax.to_str()}\",\"total\":\"${x.total.to_str()}\",\"worked\":${x.json()}}"
+    }
+    if kind == "ppf" { return finance.ppf_plan(number(words, 1)?, whole(words, 2)?, number(words, 3)?)?.json() }
+    if kind == "epf" {
+        let limit: decimal.Decimal = finance.epf_limit(day(words, 2)?)?
+        let paid_on: finance.PaidOn = if word(words, 3)? == "full" { .FullWage } else { .UpToLimit }
+        return finance.epf_month(number(words, 1)?, limit, paid_on, word(words, 4)? == "yes")?.json()
+    }
     if kind == "number" { return "{\"value\":\"${number(words, 1)?.to_str()}\"}" }
     let loan: decimal.Decimal = number(words, 1)?
     let percent: decimal.Decimal = number(words, 2)?
@@ -142,6 +172,108 @@ priv fn worth(words: [str]) -> str fails { finance.Trouble } {
     }
     let table: str = match (try finance.sensitivity(flows, rates, .Growth { percent: growth }, growths, .YearEnd, claims, finance.paise())) { .Ok(s) => s.json(), .Err(_) => "null" }
     "{\"worked\":${x.json()},\"table\":$table}"
+}
+
+priv fn option(words: [str]) -> str fails { finance.Trouble } {
+    let kind: finance.OptionKind = if word(words, 1)? == "put" { .Put } else { .Call }
+    let c: finance.Contract = finance.Contract { kind, spot: number(words, 2)?, strike: number(words, 3)?, years: number(words, 4)? }
+    let m: finance.Market = finance.Market { percent: number(words, 6)?, dividend: decimal.Decimal.ZERO, volatility: number(words, 5)? }
+    let price: finance.Worked = finance.option_price(c, m, finance.paise())?
+    let moves: str = match (try finance.option_risks(c, m)) {
+        .Ok(x) => "{\"delta\":\"${x.delta.to_str()}\",\"vega\":\"${x.vega.to_str()}\",\"theta\":\"${x.theta.to_str()}\",\"rho\":\"${x.rho.to_str()}\"}",
+        .Err(_) => "null",
+    }
+    "{\"worked\":${price.json()},\"moves\":$moves}"
+}
+
+priv fn round(words: [str]) -> str fails { finance.Trouble } {
+    let pool: decimal.Decimal = number(words, 4)?
+    let paid: decimal.Decimal = number(words, 5)?
+    let cap: decimal.Decimal = number(words, 6)?
+    let safes: Vec<finance.Convertible> = []
+    if !paid.is_zero() {
+        safes.push(finance.Convertible { name: "SAFE", amount: paid, cap: if cap.is_zero() { .None } else { .Some(cap) }, discount: number(words, 7)?, basis: .PostMoney })
+    }
+    let owners: Vec<finance.Holder> = [finance.Holder { name: "Owners today", shares: number(words, 1)? }]
+    let kept: Option<finance.Pool> = if pool.is_zero() { .None } else { .Some(finance.Pool { name: "Pool for the team", percent: pool }) }
+    finance.funding_round(owners, safes, number(words, 2)?, number(words, 3)?, "New investor", kept, finance.Rounded { places: 0, how: .TowardZero })?.json()
+}
+
+priv fn sale(words: [str]) -> str fails { finance.Trouble } {
+    let kind: finance.Preference = if word(words, 6)? == "both" { .Participating } else { .Plain }
+    let investor: finance.Preferred = finance.Preferred { name: "Investor", shares: number(words, 3)?, invested: number(words, 4)?, times: number(words, 5)?, kind }
+    finance.exit_payout(number(words, 1)?, [finance.Holder { name: "You", shares: number(words, 2)? }], [investor], finance.whole())?.json()
+}
+
+priv fn customer(words: [str]) -> str fails { finance.Trouble } {
+    let revenue: decimal.Decimal = number(words, 3)?
+    let margin: decimal.Decimal = number(words, 4)?
+    let cost: finance.Worked = finance.acquisition_cost(number(words, 1)?, number(words, 2)?, finance.paise())?
+    let value: finance.Worked = finance.lifetime_value(revenue, margin, number(words, 5)?, finance.paise())?
+    let out: Vec<str> = [
+        reading("brings in for each 1 spent", try finance.value_to_cost(value.value, cost.value)),
+        reading("what a customer brings", .Ok(value.clone())),
+        reading("what a customer costs", .Ok(cost.clone())),
+        reading("months to earn it back", try finance.cost_back(cost.value, revenue, margin)),
+    ]
+    "{\"readings\":[${std.text.join(out, ",")}]}"
+}
+
+priv fn only_normal(normal: decimal.Decimal) -> finance.Incomes {
+    let nothing: decimal.Decimal = decimal.Decimal.ZERO
+    finance.Incomes { normal, dividends: nothing, short_gains: nothing, long_gains: nothing, other_gains: nothing }
+}
+
+priv fn tax(words: [str]) -> str fails { finance.Trouble } {
+    let salary: decimal.Decimal = number(words, 1)?
+    let other: decimal.Decimal = number(words, 2)?
+    let less: decimal.Decimal = number(words, 3)?
+    if other.is_negative() || less.is_negative() { fail finance.Trouble.Input("an amount must not be below 0") }
+    let age: finance.Age = match word(words, 4)? { "from60" => .From60, "from80" => .From80, _ => .Under60 }
+    let nothing: decimal.Decimal = decimal.Decimal.ZERO
+    let after_new: finance.Worked = finance.salary_after_standard(2026, salary, .New)?
+    let after_old: finance.Worked = finance.salary_after_standard(2026, salary, .Old)?
+    let new: decimal.Decimal = after_new.value.saturating_add(other)
+    let old: decimal.Decimal = std.num.max(after_old.value.saturating_add(other).saturating_sub(less), nothing)
+    let x: finance.Regimes = finance.both_regimes(2026, finance.Taxpayer { age, resident: true }, only_normal(new), only_normal(old))?
+    let better: str = if x.saved.is_zero() { "same" } else if x.better is .New { "new" } else { "old" }
+    let out: Vec<str> = [
+        reading("tax in the new regime", .Ok(x.new.worked.clone())),
+        reading("tax in the old regime", .Ok(x.old.worked.clone())),
+        reading("salary after the standard deduction, new", .Ok(after_new.clone())),
+        reading("salary after the standard deduction, old", .Ok(after_old.clone())),
+    ]
+    "{\"better\":\"$better\",\"saved\":\"${x.saved.to_str()}\",\"new\":\"${x.new.tax.to_str()}\",\"old\":\"${x.old.tax.to_str()}\",\"taxed_new\":\"${new.to_str()}\",\"taxed_old\":\"${old.to_str()}\",\"readings\":[${std.text.join(out, ",")}]}"
+}
+
+/// More sums than this are not written out on the page.
+priv const MOST_SUMS: u64 = 40
+
+priv fn report(request: str) -> str fails { finance.Trouble } {
+    let parts: Vec<str> = request.splitn("|", 3)
+    let whole: str = word(parts, 2)?
+    let said: decimal.Decimal = number(parts, 1)?
+    let length: u64 = said.to_u64_trunc() catch { std.Overflow {} => 0 }
+    if length > whole.len() || !whole.is_char_boundary(length) { fail finance.Trouble.Input("the report is not complete") }
+    let r: finance.Report = finance.check_report(whole[0..length], whole[length..whole.len()])?
+    // A sum that has all its parts says more than one with a part missing, so these come first.
+    let wrong: Vec<u64> = []
+    for missing in [false, true] {
+        for i in 0..r.sums.len() {
+            if r.sums[i].verdict is .DoesNotAdd && (r.sums[i].missing.len() > 0) == missing { wrong.push(i) }
+        }
+    }
+    let count: u64 = 0
+    for s in r.sums { if s.verdict is .AddsUp { count += 1 } }
+    let out: Vec<str> = []
+    for n in 0..std.num.min(wrong.len(), MOST_SUMS) {
+        let s: finance.ReportSum = r.sums[wrong[n]].clone()
+        let where_: str = if s.members.len() > 0 { "${s.when}, ${std.text.join(s.members, ", ")}" } else { s.when.clone() }
+        out.push("{\"role\":${std.json.encode(s.role)},\"total\":${std.json.encode(s.total.name)},\"when\":${std.json.encode(where_)},\"currency\":${std.json.encode(s.currency)},\"missing\":${std.json.encode(std.text.join(s.missing, ", "))},\"check\":${r.check((wrong[n] + 1).to_u32())?.json()}}")
+    }
+    let skipped: Vec<str> = []
+    for n in 0..std.num.min(r.skipped.len(), 5) { skipped.push(std.json.encode("${r.skipped[n].total}, ${r.skipped[n].when}: ${r.skipped[n].why}")) }
+    "{\"words\":${std.json.encode(r.words())},\"sums\":${r.sums.len()},\"good\":$count,\"wrong\":${wrong.len()},\"shown\":[${std.text.join(out, ",")}],\"unjudged\":[${std.text.join(skipped, ",")}]}"
 }
 
 priv fn word(words: [str], at: u64) -> str fails { finance.Trouble } {

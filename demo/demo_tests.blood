@@ -18,10 +18,19 @@ test "requests are answered as JSON" {
     assert answer("rebalance|Shares|7,20,000|60|Bonds|3,10,000|30|Gold|95,000|10|50,000").contains("\"trade\":\"-15000\"")
     assert answer("company|9450|6050|1180|165|760|5600|2600|1500|1400|2900").contains("760 / 2900 x 100")
     assert answer("worth|100 112 125 138 150|11|3|200|50|100").contains("\"14.48\"")
+    assert answer("option|call|100|95|0.5|20|5").contains("\"value\":\"9.87\"")
+    assert answer("round|10,00,000|16,00,00,000|4,00,00,000|10|1,00,00,000|10,00,00,000|20").contains("\"by\":\"cap\"")
+    assert answer("sale|6,00,00,000|60,00,000|20,00,000|2,00,00,000|1|plain").contains("\"how\":\"preference\"")
+    assert answer("cash|50,00,000|2,00,000|6,00,000|8|2").starts_with("{\"months\":15,")
+    assert answer("customer|6,00,000|50|2,000|70|4").contains("35000 / 12000")
+    assert answer("tax|15,00,000|0|1,50,000|under60").contains("\"new\":\"97500\",\"old\":\"210600\"")
+    assert answer("gst|1,180|18|inside|same").starts_with("{\"value\":\"1000.00\",\"tax\":\"180.00\"")
+    assert answer("ppf|1,50,000|15|7.1").starts_with("{\"value\":\"4068208\"")
+    assert answer("epf|40,000|2027-01-01|limit|yes").contains("\"value\":\"3917\"")
 }
 
 test "a wrong request gets a reason and not a crash" {
-    for bad in ["", "emi", "emi|x|9|12", "emi|1000|9|1.5", "emi|1000|9|99999", "nothing|1|2|3", "explain|12000|12|3|9", "irr|", "irr", "late|1|2|3|4|5", "late|100|9|2026-02-30|2026-03-01|8", "late|100|9|2026-03-01|2026-02-01|8", "bond|2035-05-05|6.33|2036-06-30|100", "bond|x|6|2025-01-01|100", "lease|100|5|0|end", "lease|100|5", "save|5000|12|0|0|6", "save|5000|12|101|0|6", "save|5000|12", "goal|100|200|12|5", "goal|x|0|12|5", "last|0|10|5", "risk|1 2|month|6", "risk|1 0 2|month|6", "risk|1 2 3|month|x", "rebalance|a|1|50|b|1|20|c|1|20|0", "rebalance|a|1|50", "company|1|2|3", "company|1|2|3|4|5|6|7|8|9|x", "worth|100|10|10|0|0|1", "worth|100|10|2|0|0|0", "number|x"] {
+    for bad in ["", "emi", "emi|x|9|12", "emi|1000|9|1.5", "emi|1000|9|99999", "nothing|1|2|3", "explain|12000|12|3|9", "irr|", "irr", "late|1|2|3|4|5", "late|100|9|2026-02-30|2026-03-01|8", "late|100|9|2026-03-01|2026-02-01|8", "bond|2035-05-05|6.33|2036-06-30|100", "bond|x|6|2025-01-01|100", "lease|100|5|0|end", "lease|100|5", "save|5000|12|0|0|6", "save|5000|12|101|0|6", "save|5000|12", "goal|100|200|12|5", "goal|x|0|12|5", "last|0|10|5", "risk|1 2|month|6", "risk|1 0 2|month|6", "risk|1 2 3|month|x", "rebalance|a|1|50|b|1|20|c|1|20|0", "rebalance|a|1|50", "company|1|2|3", "company|1|2|3|4|5|6|7|8|9|x", "worth|100|10|10|0|0|1", "worth|100|10|2|0|0|0", "number|x", "option|call|100|95|0|20|5", "option|call|100", "round|0|1|1|0|0|0|0", "round|1|1|1|0|1|0|100", "sale|1|0|1|1|1|plain", "cash|1|2|3|-101|0", "customer|1|0|1|1|1", "tax|-1|0|0|under60", "tax|1|0", "gst|x|18|inside|same", "ppf|100|15|7", "epf|100|2027-02-30|limit|yes", "report|", "report|x|y", "report|5|abc", "report|3|<a><b/>"] {
         assert answer(bad).starts_with("{\"error\":")
     }
 }

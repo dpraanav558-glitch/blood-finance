@@ -244,11 +244,105 @@ test("the questions of saving, risk and companies complain in the right field", 
   assert.deepEqual(at("rebalance", "a", "z", "60", "b", "1", "20", "c", "1", "", "0"), [1, 8]);
 });
 
+test("an option: its price, and what moves it", () => {
+  const call = ask("option");
+  assert.equal(call.worked.title, "Price of a call at 95 on a share at 100, 0.5 years, 5% interest, 0% dividend, 20% volatility");
+  assert.equal(page.resultOf(call.worked), "9.87");
+  assert.equal(page.nearly(call.moves.delta, 4), "0.7291");
+  assert.ok(Number(call.moves.theta) < 0);
+  // Put-call parity: 9.87 - 2.53 is what the share costs more than the strike of the last day.
+  assert.equal(page.resultOf(run("option|put|100|95|0.5|20|5").worked), "2.53");
+});
+
+test("startups: a round, a sale, the cash and a customer", () => {
+  const round = ask("round");
+  assert.equal(page.brief(round.holders[0].percent), "63");
+  assert.equal(page.aboutRound(round), "A new share costs 126. With the new money in it the company is worth 200000000. The early money turns into shares at 90 each, because of its cap.");
+  assert.doesNotMatch(page.aboutRound(run("round|1000|1000000|1000|0|0|0|0")), /early/);
+  assert.match(page.aboutRound(run("round|1000|1000000|1000|0|1000|0|10")), /because of its discount/);
+  assert.match(page.aboutRound(run("round|1000|1000000|1000|0|1000|900000000|0")), /the same as the new money/);
+  const sale = ask("sale");
+  assert.deepEqual(sale.payouts.map((p) => p.amount), ["40000000", "20000000"]);
+  const how = (...fields) => page.aboutSale(run(["sale", ...fields].join("|")));
+  assert.match(page.aboutSale(sale), /comes first, because its part of all would be less/);
+  assert.match(how("30000", "60", "20", "2000", "1", "plain"), /its part of all, because that is more/);
+  assert.match(how("3000", "60", "20", "2000", "1", "both"), /and then also/);
+  assert.match(how("1000", "60", "20", "2000", "1", "plain"), /^All of it goes to the investor/);
+  const cash = ask("cash");
+  assert.equal(page.lastingCash(cash), "The cash lasts for 1 year and 3 months.");
+  assert.equal(page.aboutCash(cash), "The income would cover the costs from month 21 on. With 426030 more at the start you would get there.");
+  assert.equal(page.lastingCash(run("cash|100|50|10|0|0")), "The cash never runs out.");
+  assert.equal(page.aboutCash(run("cash|100|50|10|0|0")), "The income covers the costs from the start.");
+  assert.equal(page.lastingCash(run("cash|100|0|1000|0|0")), "It does not last one month.");
+  assert.equal(page.aboutCash(run("cash|100|0|10|0|0")), "At this pace the income never covers the costs.");
+  const customer = ask("customer");
+  assert.equal(page.aboutCustomer(customer), "A customer brings 2.92 times what it costs to win them.");
+  for (const r of customer.readings) assert.ok(page.meaning(r.name), r.name);
+});
+
+test("India: income tax, GST and the two funds", () => {
+  const tax = ask("tax");
+  assert.deepEqual([tax.new, tax.old, tax.better], ["97500", "210600", "new"]);
+  assert.equal(page.group(page.aboutTax(tax), "indian"), "The new regime is lower by 1,13,100.");
+  // By hand, old regime: 12500 + 100000 + 30% of 225000 = 180000, and 4% on top.
+  assert.equal(page.aboutTax(run("tax|1275000|0|0|under60")), "The new regime is lower by 187200.");
+  assert.equal(run("tax|1275000|0|0|under60").new, "0");
+  assert.equal(page.aboutTax(run("tax|100000|0|0|under60")), "Both regimes take the same.");
+  for (const r of tax.readings) assert.ok(page.meaning(r.name), r.name);
+  const inside = ask("gst");
+  assert.deepEqual([inside.value, inside.tax].map(Number), [1000, 180]);
+  assert.equal(Number(run("gst|1000|18|without|other").total), 1180);
+  const ppf = ask("ppf");
+  assert.deepEqual([ppf.value, ppf.paid, ppf.gain], ["4068208", "2250000", "1818208"]);
+  const epf = ask("epf");
+  assert.equal(epf.value, "3917");
+  assert.match(epf.title, /wage limit 25000/);
+  assert.match(run("epf|40000|2026-09-16|limit|yes").title, /wage limit 15000/);
+});
+
+test("a report: the invented company, its one fault, and every kind of answer", () => {
+  const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8"), filing = { report: read("./tea.xml"), links: read("./tea_cal.xml") };
+  const reply = run(page.askReport(filing));
+  assert.deepEqual([reply.sums, reply.good, reply.wrong], [3, 1, 1]);
+  assert.equal(page.aboutReport(reply), "1 of 3 totals does not add up.");
+  assert.equal(reply.shown[0].total, "Profit");
+  assert.equal(reply.shown[0].check.difference, "90000");
+  assert.match(reply.shown[0].check.could_be[0], /two digits swapped/);
+  // Letters that take several bytes, and the sign that parts a request.
+  const odd = run(page.askReport({ report: filing.report.replace("TEA", "\u091a\u093e\u092f | 1"), links: filing.links }));
+  assert.equal(odd.words, reply.words);
+  const good = run(page.askReport({ report: filing.report.replace("2210000", "2120000"), links: filing.links }));
+  assert.equal(page.aboutReport(good), "All 3 totals add up.");
+  const short = run(page.askReport({ report: filing.report.replace(/<tea:Loans.*/, ""), links: filing.links }));
+  assert.equal(short.shown.length, 2);
+  assert.equal(short.shown[0].missing, "");
+  assert.equal(short.shown[1].missing, "Loans");
+  assert.match(run(page.askReport({ report: "<html><body>1</body></html>", links: filing.links })).error, /inline/i);
+  assert.match(run("report|99999|<a/>").error, /not complete/);
+  assert.equal(page.aboutReport({ sums: 0, wrong: 0 }), "There is no total to check.");
+  // The guide shows the same company.
+  const code = read("../example/report.blood");
+  for (const text of Object.values(filing)) assert.ok(code.includes(text.trim()));
+});
+
+test("the questions of options, startups and India complain in the right field", () => {
+  const at = (kind, ...fields) => page.troubles(run, kind, fields).map((t) => t.at);
+  assert.deepEqual(at("option", "call", "0", "95", "x", "20", "5"), [1, 3]);
+  assert.deepEqual(at("round", "0", "1000", "", "100", "0", "0", "100"), [0, 2, 3]);
+  assert.deepEqual(at("sale", "100", "10", "0", "x", "-1", "plain"), [2, 3, 4]);
+  assert.deepEqual(at("cash", "", "0", "10", "x", "0"), [0, 3]);
+  assert.deepEqual(at("customer", "100", "0", "10", "101", "0"), [1, 3, 4]);
+  assert.deepEqual(at("tax", "-1", "-1", "-1", "under60"), [0, 1, 2]);
+  assert.deepEqual(at("gst", "100", "-5", "inside", "same"), [1]);
+  assert.deepEqual(at("ppf", "499", "0", "7.1"), [0, 1]);
+  assert.deepEqual(page.troubles(run, "epf", ["40000", "", "limit", "yes"]), [{ at: 1, words: "Choose a date here." }]);
+});
+
 test("every question has its tab, its topic and a way for its link", () => {
-  const names = [...code.slice(code.indexOf("const QUESTIONS")).matchAll(/^    (\w+): \{$/gm)].map((m) => m[1]);
-  assert.equal(names.length, 13);
+  const names = [...code.slice(code.indexOf("const QUESTIONS")).matchAll(/^    (\w+): \{\n      kind:/gm)].map((m) => m[1]);
+  assert.equal(names.length, 23);
   for (const name of names) for (const id of [name, `tab-${name}`, `${name}-work`, `${name}-answer`]) assert.ok(html.includes(`id="${id}"`), id);
-  assert.equal(html.match(/class="topic"/g).length, 5);
+  assert.equal(html.match(/class="topic"/g).length, 6);
 });
 
 test("the switch rewrites what was typed", () => {
@@ -272,7 +366,7 @@ test("the page has every element that the script asks for, and no HTML from text
   assert.doesNotMatch(code, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|eval\(/);
   assert.doesNotMatch(html, / style=| on[a-z]+=|<style|<script(?![^>]*src=)/);
   const outside = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => /^https?:/.test(u));
-  assert.deepEqual(outside, ["https://github.com/dpraanav558-glitch/blood-finance", "https://pranavdhabale.vercel.app"]);
+  assert.deepEqual(outside, ["https://github.com/dpraanav558-glitch/blood-finance/blob/main/docs/reports.md#how-to-get-the-two-files", "https://github.com/dpraanav558-glitch/blood-finance", "https://pranavdhabale.vercel.app"]);
 });
 
 console.log(`${count} tests, all good`);

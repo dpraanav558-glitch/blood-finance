@@ -113,16 +113,16 @@ h1 {
 }
 .tabs button:hover { color: var(--ink); box-shadow: inset 0 -3px 0 var(--ink-pale); }
 .tabs button[aria-selected="true"] { background: var(--ink); color: var(--paper); box-shadow: none; }
-/* Five topics in one line, and below them the questions of the topic. */
-.topics { flex-wrap: nowrap; justify-content: space-between; }
-.topics button { flex: 0 1 auto; padding-inline: calc(var(--sq) / 3); font-size: 15px; }
+/* Six topics in two lines, on a wide page in one, and below them the questions of the topic. */
+.topics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.topics button { padding-inline: calc(var(--sq) / 4); }
 .questions { margin-top: 0; column-gap: var(--sq); box-shadow: none; }
 .questions button { padding: 0; }
 .questions button[aria-selected="true"] { background: none; color: var(--ink); font-weight: 700; text-decoration: underline 3px; text-underline-offset: 6px; }
 .questions button:hover { box-shadow: none; text-decoration: underline 3px var(--ink-pale); text-underline-offset: 6px; }
 .intro { max-width: 40em; padding-bottom: var(--sq); }
 /* A link to a question must not hide the tabs above it. */
-.panel { padding-top: var(--sq); scroll-margin-top: calc(var(--sq) * 7); }
+.panel { padding-top: var(--sq); scroll-margin-top: calc(var(--sq) * 12); }
 
 /* What is given ---------------------------------------------------------------------------------------------------- */
 
@@ -130,6 +130,14 @@ h1 {
 .fields.three, .fields.sum, .fields.pairs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
 .fields.three .field:first-child, .fields.sum .parts { grid-column: 1 / -1; }
 .fields.pairs .parts, .row { grid-column: 1 / -1; }
+/* The fields of a line have their boxes at the same height, whatever stands above and below them. */
+@supports (grid-template-rows: subgrid) {
+  .fields.pairs > .field { display: grid; grid-template-rows: subgrid; grid-row: span 4; align-self: stretch; }
+  .fields.pairs > .field > label { grid-row: 1; align-self: end; }
+  .fields.pairs > .field > :is(input, select, textarea) { grid-row: 2; }
+  .fields.pairs > .field > .hint { grid-row: 3; }
+  .fields.pairs > .field > .trouble { grid-row: 4; }
+}
 .fields.pairs textarea { height: calc(var(--sq) * 4); }
 /* One part of a portfolio in one line. The words above the fields stand there once. */
 .row { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 7fr) minmax(0, 4fr); column-gap: calc(var(--sq) / 2); align-items: end; min-width: 0; }
@@ -150,6 +158,7 @@ h1 {
   font-variant-numeric: inherit;
 }
 .field input[type="date"] { appearance: none; min-width: 0; }
+.field input[type="file"] { padding: calc(var(--sq) / 2 - 1px) calc(var(--sq) / 2); font-size: 14px; line-height: var(--sq); }
 .field textarea { height: calc(var(--sq) * 6); padding-block: calc(var(--sq) / 2 - 1px); resize: vertical; }
 .field [aria-invalid] { border-width: 3px; border-style: dashed; padding-inline: calc(var(--sq) / 2 - 2px); }
 .hint { color: var(--ink-soft); }
@@ -217,7 +226,8 @@ h1 {
 .steps .value { font-weight: 700; }
 sup { font-size: .72em; line-height: 0; vertical-align: super; }
 #sum-ideas { margin-top: var(--sq); }
-#sum-ideas ul { padding-left: 1.2em; }
+#sum-ideas ul, #report-unjudged ul { padding-left: 1.2em; }
+#report-wrong, #report-unjudged { margin-top: var(--sq); }
 
 /* The payment plan ------------------------------------------------------------------------------------------------- */
 
@@ -225,7 +235,11 @@ sup { font-size: .72em; line-height: 0; vertical-align: super; }
 .plan { width: 100%; border-collapse: collapse; border-spacing: 0; font-size: 14px; }
 .plan th, .plan td { height: calc(var(--sq) * 2); padding: var(--sq) 0 0 calc(var(--sq) / 4); text-align: right; vertical-align: bottom; font-weight: 400; white-space: nowrap; }
 .plan th:first-child { padding-left: 0; text-align: left; }
+.plan tbody th { white-space: normal; }
 .plan thead th { color: var(--ink-soft); box-shadow: inset 0 -1px 0 var(--ink); }
+.plan .when { display: block; color: var(--ink-soft); font-size: 14px; white-space: normal; }
+.plan th:has(.when) { padding-top: 0; }
+.stale .plan .when { color: inherit; }
 .plan tfoot th, .plan tfoot td { font-weight: 700; box-shadow: inset 0 1px 0 var(--ink); }
 .plan .extra { display: none; }
 .plan .interest { padding: 0; }
@@ -308,8 +322,8 @@ a:hover { text-decoration-thickness: 2px; }
   body { font-size: 17px; }
   h1 { font-size: 44px; }
   .sheet { padding-right: var(--sq); }
-  .topics { justify-content: flex-start; }
-  .topics button { padding-inline: calc(var(--sq) / 2); font-size: inherit; }
+  .topics { display: flex; }
+  .topics button { padding-inline: calc(var(--sq) / 2); }
   .fields.three { grid-template-columns: 2fr 1fr 1fr; }
   .fields.sum { grid-template-columns: 2fr 1fr; }
   .fields.three .field:first-child, .fields.sum .parts { grid-column: auto; }

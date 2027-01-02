@@ -93,6 +93,15 @@ const FINE = {
   risk: ["1 2 3", "month", "0"],
   company: ["1", "1", "1", "1", "1", "1", "1", "1", "1", "1"],
   worth: ["100", "10", "2", "0", "0", "1"],
+  option: ["call", "100", "95", "1", "20", "5"],
+  round: ["1000", "1000000", "1000", "0", "0", "0", "0"],
+  sale: ["1000", "100", "100", "100", "1", "plain"],
+  cash: ["1000", "0", "10", "0", "0"],
+  customer: ["100", "1", "10", "50", "5"],
+  tax: ["100000", "0", "0", "under60"],
+  gst: ["100", "18", "inside", "same"],
+  ppf: ["1000", "15", "7"],
+  epf: ["1000", "2027-01-01", "limit", "yes"],
   // The targets only work together, so here each number is only read.
   rebalance: null,
 };
@@ -162,10 +171,12 @@ export const aboutLease = (reply) => `This is the debt that the lease puts into 
 export const resultOf = (worked) => (worked.steps.findLast((s) => s.value === worked.value) ?? worked.steps.at(-1)).shown;
 
 /** A number with two places at most, rounded half up. Only for sentences. The working has all digits. */
-export function brief(text) {
+export const brief = (text) => nearly(text, 2);
+export function nearly(text, places) {
   const [, minus, whole, part = ""] = text.match(/^(-?)(\d+)(?:\.(\d+))?/);
-  const cents = BigInt(whole + part.padEnd(2, "0").slice(0, 2)) + (part[2] >= "5" ? 1n : 0n);
-  const short = `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`.replace(/\.?0+$/, "");
+  const unit = 10n ** BigInt(places);
+  const count = BigInt(whole + part.padEnd(places, "0").slice(0, places)) + (part[places] >= "5" ? 1n : 0n);
+  const short = `${count / unit}.${String(count % unit).padStart(places, "0")}`.replace(/\.?0+$/, "");
   return (short === "0" ? "" : minus) + short;
 }
 
@@ -196,7 +207,59 @@ export function trades(reply) {
   return out.length ? out : ["Nothing to do."];
 }
 
+/** What stands below the part that an owner keeps after a round. */
+export function aboutRound({ price, post_money, converted }) {
+  const how = { cap: "because of its cap", discount: "because of its discount", "round price": "the same as the new money" };
+  const early = converted[0] ? ` The early money turns into shares at ${brief(converted[0].price)} each, ${how[converted[0].by]}.` : "";
+  return `A new share costs ${brief(price)}. With the new money in it the company is worth ${post_money}.${early}`;
+}
+
+/** Why the money of a sale is shared out this way. The investor is the second one. */
+export function aboutSale({ payouts: [you, investor] }) {
+  if (Number(you.amount) === 0) return "All of it goes to the investor, whose money comes first.";
+  return {
+    preference: "The investor takes the money that comes first, because its part of all would be less.",
+    shares: "The investor takes its part of all, because that is more than the money that would come first.",
+    both: "The investor takes the money that comes first, and then also its part of the rest.",
+  }[investor.how];
+}
+
+/** How long the cash lasts, large, and what stands below. */
+export const lastingCash = (reply) => (reply.months === null ? "The cash never runs out." : reply.months === 0 ? "It does not last one month." : `The cash lasts for ${months(reply.months)}.`);
+export function aboutCash(reply) {
+  if (reply.pays_for_itself === null) return "At this pace the income never covers the costs.";
+  if (reply.months === null) return reply.pays_for_itself === 1 ? "The income covers the costs from the start." : `From month ${reply.pays_for_itself} on, the income covers the costs.`;
+  return `The income would cover the costs from month ${reply.pays_for_itself} on. With ${reply.missing} more at the start you would get there.`;
+}
+
+/** What one customer brings for what it costs to win them. */
+export function aboutCustomer(reply) {
+  const { worked, error } = readingOf(reply, "brings in for each 1 spent");
+  return error ? sentence(error) : `A customer brings ${brief(worked.value)} times what it costs to win them.`;
+}
+
+/** Which regime takes less. */
+export const aboutTax = ({ better, saved }) => (better === "same" ? "Both regimes take the same." : `The ${better} regime is lower by ${saved}.`);
+
+/** The verdict on a whole report. */
+export function aboutReport({ sums, wrong }) {
+  if (sums === 0) return "There is no total to check.";
+  if (wrong === 0) return sums === 1 ? "The total adds up." : `All ${sums} totals add up.`;
+  return `${wrong} of ${sums} totals ${wrong === 1 ? "does" : "do"} not add up.`;
+}
+
+/** The request with the two files of a report. Its length is counted in bytes. */
+export const askReport = ({ report, links }) => `report|${new TextEncoder().encode(report).length}|${report}${links}`;
+
 const MEANS = {
+  "brings in for each 1 spent": "What a customer brings for every 1 that you spend to win them. Below 1 you lose money with each of them.",
+  "what a customer brings": "What is left of everything that one customer pays, until they leave.",
+  "what a customer costs": "What you spent, for each customer that you won.",
+  "months to earn it back": "After so many months a customer has paid for what it cost to win them.",
+  "tax in the new regime": "The normal one. The rates are lower, and few deductions count.",
+  "tax in the old regime": "The rates are higher, and your deductions count.",
+  "salary after the standard deduction, new": "Everybody with a salary may take this off, without any proof.",
+  "salary after the standard deduction, old": "The same in the old regime, where it is less.",
   "gross margin": "Of every 100 of sales, this much is left when the goods are paid.",
   "operating margin": "Of every 100 of sales, this much is left after all costs of the business, before interest and tax.",
   "net margin": "Of every 100 of sales, this much is left at the very end.",
@@ -383,12 +446,13 @@ async function start() {
 
   // Results with a name, and the working behind each ------------------------------------------------------------------
 
-  const opened = { company: new Set(), risk: new Set() }, readings = {};
+  const opened = { company: new Set(), risk: new Set(), customer: new Set(), tax: new Set(), report: new Set() }, readings = {};
 
   const readingWhy = (panel, r) => {
-    const cell = make("td", { colspan: "2" }, make("p", { class: "why-title" }, meaning(r.name)));
+    const cell = make("td", { colspan: "2" }, make("p", { class: "why-title" }, r.title ?? meaning(r.name)));
     if (r.error) cell.append(make("p", {}, sentence(shown(r.error))));
     else cell.append(make("ol", { class: "steps" }, ...someLines(r.worked.steps)));
+    for (const note of r.notes ?? []) cell.append(make("p", { class: "why-note" }, sentence(shown(note))));
     return make("tr", { class: "why", id: `${panel}-why-${readings[panel].indexOf(r)}` }, cell);
   };
 
@@ -396,9 +460,11 @@ async function start() {
     readings[panel] = list;
     $(`${panel}-rows`).replaceChildren(...list.flatMap((r, i) => {
       const open = opened[panel].has(r.name);
-      const button = make("button", { type: "button", "aria-expanded": String(open), "data-at": i }, r.error ? "no result" : shown(resultOf(r.worked)));
+      const button = make("button", { type: "button", "aria-expanded": String(open), "data-at": i }, r.error ? "no result" : shown(r.value ?? resultOf(r.worked)));
       if (open) button.setAttribute("aria-controls", `${panel}-why-${i}`);
-      const row = make("tr", {}, make("th", { scope: "row" }, r.name.charAt(0).toUpperCase() + r.name.slice(1)), make("td", { class: "interest" }, button));
+      const name = make("th", { scope: "row" }, r.label ?? r.name.charAt(0).toUpperCase() + r.name.slice(1));
+      if (r.when) name.append(make("span", { class: "when" }, shown(r.when)));
+      const row = make("tr", {}, name, make("td", { class: "interest" }, button));
       return open ? [row, readingWhy(panel, r)] : [row];
     }));
   };
@@ -625,6 +691,177 @@ async function start() {
     },
   };
 
+  /** The rows of a table: the first cell is a heading. A text that begins with "+" is left out on a narrow page. */
+  const rows = (id, lines) => $(id).replaceChildren(...lines.map((cells) => (cells.gap
+    ? make("tr", { class: "gap" }, make("td", { colspan: "6" }, cells.gap))
+    : make("tr", {}, make("th", { scope: "row" }, cells[0]), ...cells.slice(1).map((c) => (c.startsWith("+") ? make("td", { class: "extra" }, shown(c.slice(1))) : make("td", {}, shown(c))))))));
+  const percent = (text) => `${brief(text)}%`;
+
+  Object.assign(QUESTIONS, {
+    option: {
+      kind: "option",
+      inputs: ["option-kind", "option-spot", "option-strike", "option-years", "option-volatility", "option-rate"],
+      read: tidy,
+      draw(reply, fields) {
+        const value = drawOne("option", reply.worked, "rounded");
+        write("option-aside", `This is what the right to ${fields[0] === "call" ? "buy" : "sell"} one share should cost today, if its price moves as you typed. You can lose all of it, and nothing more.`);
+        const by = (name) => (reply.moves ? nearly(reply.moves[name], 4) : "\u2013");
+        rows("option-rows", [["The share costs 1 more", by("delta")], ["One day passes", by("theta")], ["It moves by 1 point more", by("vega")], ["Money earns 1 point more", by("rho")]]);
+        return `The option costs ${value}`;
+      },
+    },
+    round: {
+      kind: "round",
+      inputs: ["round-shares", "round-pre", "round-money", "round-pool", "round-safe", "round-cap", "round-discount"],
+      read: tidy,
+      draw(reply) {
+        const value = percent(reply.holders[0].percent);
+        write("round-title", "Today the company belongs to its owners. After the round they have");
+        $("round-answer").replaceChildren(number(value, true));
+        mark("round", "tick");
+        write("round-aside", shown(aboutRound(reply)));
+        rows("round-rows", reply.holders.map((h) => [h.name, h.shares, percent(h.percent)]));
+        $("round-steps").replaceChildren(...stepLines(reply.steps));
+        return `After the round the owners of today have ${value}`;
+      },
+    },
+    sale: {
+      kind: "sale",
+      inputs: ["sale-price", "sale-common", "sale-shares", "sale-invested", "sale-times", "sale-kind"],
+      read: tidy,
+      draw(reply, fields) {
+        const value = shown(reply.payouts[0].amount);
+        write("sale-title", `When the company is sold for ${shown(fields[0].replace(/,/g, ""))}, you get`);
+        $("sale-answer").replaceChildren(number(value, value.replace(/\D/g, "").length <= 10));
+        mark("sale", "tick");
+        write("sale-aside", aboutSale(reply));
+        rows("sale-rows", reply.payouts.map((p) => [p.name, p.amount, percent(p.percent)]));
+        $("sale-steps").replaceChildren(...stepLines(reply.steps));
+        return `You get ${value}`;
+      },
+    },
+    cash: {
+      kind: "cash",
+      inputs: ["cash-cash", "cash-income", "cash-costs", "cash-up", "cash-more"],
+      read: tidy,
+      draw(reply, fields) {
+        const all = reply.rows;
+        rows("cash-rows", visible(all.length, false, 4, 4).map((line) => (line.gap ? { gap: `Months ${line.gap[0]} to ${line.gap[1]} are left out here.` }
+          : [String(all[line.row - 1].month), `+${all[line.row - 1].income}`, `+${all[line.row - 1].costs}`, all[line.row - 1].cash])));
+        $("cash-steps").replaceChildren(...stepLines(reply.steps));
+        return drawWords("cash", `${fields[0].replace(/,/g, "")} in cash, ${fields[1].replace(/,/g, "")} in and ${fields[2].replace(/,/g, "")} out in the first month`, [lastingCash(reply)], aboutCash(reply));
+      },
+    },
+    customer: {
+      kind: "customer",
+      inputs: ["customer-spent", "customer-won", "customer-revenue", "customer-margin", "customer-churn"],
+      read: tidy,
+      draw(reply) {
+        drawReadings("customer", reply.readings);
+        return drawWords("customer", "What these five numbers say", [aboutCustomer(reply)], "It assumes that the same part of the customers leaves every month.");
+      },
+    },
+    tax: {
+      kind: "tax",
+      inputs: ["tax-salary", "tax-other", "tax-less", "tax-age"],
+      read: tidy,
+      draw(reply) {
+        drawReadings("tax", reply.readings);
+        const words = drawWords("tax", "", [aboutTax(reply)], `New regime: ${reply.new}. Old regime: ${reply.old}. Both with the cess of 4%.`);
+        write("tax-title", "Income tax for April 2026 to March 2027"); // a year is not grouped
+        return words;
+      },
+    },
+    gst: {
+      kind: "gst",
+      inputs: ["gst-amount", "gst-rate", "gst-inside", "gst-place"],
+      read: tidy,
+      draw(reply, fields) {
+        const inside = fields[2] === "inside", value = shown(money(inside ? reply.value : reply.total));
+        write("gst-title", shown(reply.worked.title));
+        $("gst-answer").replaceChildren(number(value, value.replace(/\D/g, "").length <= 9));
+        mark("gst", "tick");
+        write("gst-aside", shown(inside ? `This is the price without the tax. The tax in it is ${money(reply.tax)}.` : `This is the price with the tax. The tax is ${money(reply.tax)}.`));
+        $("gst-steps").replaceChildren(...stepLines(reply.worked.steps));
+        return `${inside ? "Without" : "With"} the tax it is ${value}`;
+      },
+    },
+    ppf: {
+      kind: "ppf",
+      inputs: ["ppf-yearly", "ppf-years", "ppf-rate"],
+      read: tidy,
+      draw(reply, fields) {
+        const value = shown(reply.value);
+        write("ppf-title", `${shown(fields[0].replace(/,/g, ""))} on 1 April of every year, ${fields[1]} times, at ${fields[2].replace("%", "")}% a year`);
+        $("ppf-answer").replaceChildren(number(value, value.replace(/\D/g, "").length <= 9));
+        mark("ppf", "tick");
+        write("ppf-aside", shown(`You put in ${reply.paid}. The other ${reply.gain} is interest. The government can change the rate every three months, so this is a picture and not a promise.`));
+        $("ppf-steps").replaceChildren(...someLines(reply.steps));
+        rows("ppf-rows", reply.rows.map((r) => [String(r.year), `+${r.paid}`, r.interest, r.balance]));
+        return `At the end it is worth ${value}`;
+      },
+    },
+    epf: {
+      kind: "epf",
+      inputs: ["epf-wage", "epf-day", "epf-on", "epf-pension"],
+      read: tidy,
+      draw(reply) {
+        const value = drawOne("epf", reply, "into the account");
+        write("epf-aside", "This goes into your account every month: your part, and the part of your employer that does not go to the pension scheme.");
+        return `Into the account every month ${value}`;
+      },
+    },
+    report: {
+      kind: "report",
+      inputs: ["report-file", "report-links"],
+      request: () => askReport(filing),
+      draw(reply) {
+        write("report-title", shown(reply.words));
+        const words = aboutReport(reply);
+        $("report-answer").replaceChildren(make("p", { class: "verdict" }, shown(words)));
+        mark("report", reply.wrong ? "cross" : reply.sums ? "tick" : null);
+        write("report-aside", !reply.wrong ? "" : filing.own
+          ? "This is a question to the company, and not always a mistake. Often one of the parts is simply not in the report."
+          : "This company is invented. Open the difference, and see what went wrong with its profit.");
+        drawReadings("report", reply.shown.map((s) => ({
+          name: [s.role, s.total, s.when, s.currency].join("|"), label: s.total, when: s.when, value: s.check.difference, worked: s.check,
+          title: `${s.role}, in ${s.currency}`,
+          notes: [...(s.missing ? [`Not in the report for this time: ${s.missing}`] : []), ...s.check.could_be.map((idea) => `An idea, not a finding: ${idea}`)],
+        })));
+        $("report-wrong").hidden = reply.wrong === 0;
+        $("report-unjudged").hidden = reply.unjudged.length === 0;
+        $("report-unjudged-list").replaceChildren(...reply.unjudged.map((why) => make("li", {}, shown(why))));
+        const more = reply.wrong - reply.shown.length;
+        write("report-end", more > 0 ? `${more} more are not shown here. Those with all their parts come first.` : "");
+        return words;
+      },
+    },
+  });
+
+  // The two files of a report. Without files the page shows an invented one. -------------------------------------------
+
+  const filing = { report: "", links: "", own: false, example: null };
+
+  const readFiles = async () => {
+    const chosen = QUESTIONS.report.inputs.map((id) => $(id).files[0]);
+    const lacks = chosen.findIndex((file) => !file);
+    if (lacks >= 0 && chosen.some(Boolean)) {
+      $("report-work").classList.add("stale");
+      complain("report", [{ at: lacks, words: "Now choose this file too." }]);
+      return;
+    }
+    opened.report.clear();
+    if (lacks >= 0) Object.assign(filing, filing.example, { own: false });
+    else {
+      write("report-title", "Reading the report.");
+      const [report, links] = await Promise.all(chosen.map((file) => file.text()));
+      Object.assign(filing, { report, links, own: true });
+      // A large report takes a second. So the words above must be on the page first.
+      await new Promise((done) => { setTimeout(done, 30); });
+    }
+    answer("report", { rested: true });
+  };
+
   let speaking = 0;
   /** Says it to a screen reader, after a short rest, so that it does not talk into the typing. */
   const say = (text) => { clearTimeout(speaking); speaking = setTimeout(() => write("says", text), 700); };
@@ -632,13 +869,13 @@ async function start() {
   /** Works out one question. A good answer comes at once. A complaint waits until the typing rests. */
   function answer(name, { quiet = false, rested = false } = {}) {
     const q = QUESTIONS[name];
-    const fields = q.inputs.map((id, at) => q.read($(id).value, at));
-    const reply = run([q.kind, ...fields].join("|"));
+    const fields = q.request ? [] : q.inputs.map((id, at) => q.read($(id).value, at));
+    const reply = run(q.request ? q.request() : [q.kind, ...fields].join("|"));
     clearTimeout(q.waiting);
     if (reply.error) {
       if (!rested) { q.waiting = setTimeout(() => answer(name, { rested: true }), 600); return; }
       $(`${name}-work`).classList.add("stale");
-      const found = troubles(run, q.kind, fields);
+      const found = q.request ? [{ at: -1, words: sentence(reply.error) }] : troubles(run, q.kind, fields);
       complain(name, found);
       say(found.map((t) => t.words).join(" "));
       return;
@@ -738,7 +975,14 @@ async function start() {
     return;
   }
 
+  for (const id of QUESTIONS.report.inputs) $(id).addEventListener("change", readFiles);
+  Promise.all(["./tea.xml", "./tea_cal.xml"].map((name) => fetch(name).then((file) => (file.ok ? file.text() : Promise.reject(new Error(name)))))).then(([report, links]) => {
+    filing.example = { report, links };
+    if (!filing.own) readFiles();
+  }).catch(() => { /* Then the page waits for the files of a person. */ });
+
   for (const [name, q] of Object.entries(QUESTIONS)) {
+    if (q.request) continue;
     for (const id of q.inputs) {
       $(id).addEventListener("input", () => answer(name));
       $(id).addEventListener("change", () => answer(name, { rested: true }));
@@ -751,6 +995,7 @@ async function start() {
       if (!radio.checked) return;
       style = radio.value;
       for (const [name, q] of Object.entries(QUESTIONS)) {
+        if (q.request) { if (q.last) q.draw(...q.last); continue; }
         const good = !run([q.kind, ...q.inputs.map((id, at) => q.read($(id).value, at))].join("|")).error;
         // What the library can read is written in the new way. What it cannot read stays as it was typed.
         if (good) for (const id of q.inputs) $(id).value = regroup($(id).value, style);
