@@ -28,6 +28,11 @@ priv fn accounts_not_below_0(x: decimal.Decimal, what: str) fails { Trouble } {
     if x.is_negative() { fail Trouble.Input("$what must not be below 0") }
 }
 
+/// For groups whose amounts have one direction only. `instead` says what to do with an amount that goes the other way.
+priv fn accounts_above(x: decimal.Decimal, what: str, instead: str) fails { Trouble } {
+    if x.is_negative() { fail Trouble.Input("$what is ${plain(x)} and must not be below 0; $instead") }
+}
+
 priv fn accounts_count(n: u64, most: u64, what: str) fails { Trouble } {
     if n == 0 || n > most { fail Trouble.Input("there must be from 1 to $most $what") }
 }

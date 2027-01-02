@@ -51,6 +51,9 @@ priv fn stock_put(mut w: Worked, name: str, formula: str, exact: decimal.Decimal
     rounded
 }
 
+/// The number that a ratio is worked out from: the rounded one, and without a rounding the one with all its digits.
+priv fn stock_basis(exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> decimal.Decimal { if round.places > 13 { exact } else { rounded } }
+
 /// A ratio in a table, or nothing when it would be a division by 0.
 priv fn stock_ratio(top: decimal.Decimal, under: decimal.Decimal) -> Cell fails { Trouble } {
     if !under.is_positive() { return .Empty }
@@ -264,22 +267,30 @@ pub fn gross_profit_by_sale(moves: [StockMove], by: StockBy, round: Rounded) -> 
     let t: Table = new_table("Sales", ["date", "quantity", "price", "sales", "cost", "profit", "margin in percent"])
     let w: Worked = start("Gross profit of each sale")
     let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    // Sales and profit as the margin needs them.
+    let basis: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO]
     for i in 0..moves.len() {
         let m: StockMove = moves[i]
         if m.kind == MoveKind.In { continue }
         let .Some(price) = m.price else { fail Trouble.Input("the goods that were sold on ${date_text(m.on)} need their sale price") }
-        let sales: decimal.Decimal = stock_round(mul(m.quantity, price)?, round)?
-        let cost: decimal.Decimal = stock_round(r.after[i].cost.unwrap_or(decimal.Decimal.ZERO), round)?
+        let exact_sales: decimal.Decimal = mul(m.quantity, price)?
+        let exact_cost: decimal.Decimal = r.after[i].cost.unwrap_or(decimal.Decimal.ZERO)
+        let sales: decimal.Decimal = stock_round(exact_sales, round)?
+        let cost: decimal.Decimal = stock_round(exact_cost, round)?
+        let sales_basis: decimal.Decimal = stock_basis(exact_sales, sales, round)
+        let profit_basis: decimal.Decimal = sub(sales_basis, stock_basis(exact_cost, cost, round))?
+        basis[0] = add(basis[0], sales_basis)?
+        basis[1] = add(basis[1], profit_basis)?
         let profit: decimal.Decimal = sub(sales, cost)?
         put(mut w, "sale of ${date_text(m.on)}", "${money(sales, round)} - ${money(cost, round)}", profit, money(profit, round))
-        t.rows.push([words_cell(date_text(m.on)), number_cell(m.quantity.normalize()), number_cell(price.normalize()), stock_cell(sales, round), stock_cell(cost, round), stock_cell(profit, round), accounts_percent(profit, sales)?])
+        t.rows.push([words_cell(date_text(m.on)), number_cell(m.quantity.normalize()), number_cell(price.normalize()), stock_cell(sales, round), stock_cell(cost, round), stock_cell(profit, round), accounts_percent(profit_basis, sales_basis)?])
         sums[0] = add(sums[0], sales)?
         sums[1] = add(sums[1], cost)?
         sums[2] = add(sums[2], profit)?
     }
     if t.rows.len() == 0 { fail Trouble.Input("nothing was sold, so there is no profit of a sale") }
     put(mut w, "gross profit", "${money(sums[0], round)} - ${money(sums[1], round)}", sums[2], money(sums[2], round))
-    t.rows.push([words_cell("total"), .Empty, .Empty, stock_cell(sums[0], round), stock_cell(sums[1], round), stock_cell(sums[2], round), accounts_percent(sums[2], sums[0])?])
+    t.rows.push([words_cell("total"), .Empty, .Empty, stock_cell(sums[0], round), stock_cell(sums[1], round), stock_cell(sums[2], round), accounts_percent(basis[1], basis[0])?])
     t.total = true
     Statement { title: "Gross profit of each sale", tables: [t], worked: w }
 }
@@ -310,8 +321,10 @@ pub fn stock_method_effect(moves: [StockMove], sales: decimal.Decimal, expenses:
         let tax: decimal.Decimal = decimal.Decimal.ZERO
         if before.is_positive() { tax = accounts_tax(mut w, "tax, ${m.1}", before, percent, round)? }
         let after: decimal.Decimal = accounts_put(mut w, "profit after tax, ${m.1}", [before, minus(tax)])?
-        let ratio: Cell = match (other_assets, liabilities) { (.Some(a), .Some(b)) => stock_ratio(add(a, left)?, b)?, _ => .Empty }
-        t.rows.push([words_cell(m.1), stock_cell(left, round), stock_cell(cost, round), stock_cell(gross, round), accounts_percent(gross, sales)?, stock_cell(tax, round), stock_cell(after, round), stock_ratio(cost, left)?, ratio])
+        let left_basis: decimal.Decimal = stock_basis(r.left_value, left, round)
+        let cost_basis: decimal.Decimal = stock_basis(sub(r.came_value, r.left_value)?, cost, round)
+        let ratio: Cell = match (other_assets, liabilities) { (.Some(a), .Some(b)) => stock_ratio(add(a, left_basis)?, b)?, _ => .Empty }
+        t.rows.push([words_cell(m.1), stock_cell(left, round), stock_cell(cost, round), stock_cell(gross, round), accounts_percent(sub(sales, cost_basis)?, sales)?, stock_cell(tax, round), stock_cell(after, round), stock_ratio(cost_basis, left_basis)?, ratio])
         ends.push(after)
     }
     let _ = accounts_put(mut w, "FIFO less LIFO", [ends[0], minus(ends[2])])?

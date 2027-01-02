@@ -1,5 +1,15 @@
 namespace finance
 
+test "shares whose products need more than 28 digits" {
+    // By a second way: 3 x 1000000.123456 / 498552034.4428981672 is 0.0060174...
+    let s: Statement = split_rounded(d("1000000.123456")?, [d("498552031.4428981672")?, int(3)], 6)?
+    assert s.number("Parts", "1", "rounded") is .Some(a) && same(a, d("1000000.117439")?) && s.number("Parts", "2", "rounded") is .Some(b) && same(b, d("0.006017")?)
+    // Equal weights with many digits share as weights of 1 do, and the first two parts get the two units that are left over.
+    let long: decimal.Decimal = d("333333333.3333333333")?
+    let even: Statement = split_rounded(d("1000000000000.0001")?, [long, long, long], 4)?
+    assert even.number("Parts", "1", "rounded") is .Some(x) && same(x, d("333333333333.3334")?) && even.number("Parts", "3", "rounded") is .Some(y) && same(y, d("333333333333.3333")?)
+}
+
 priv fn split_is(s: Statement, want: [str]) -> bool {
     for i in 0..want.len() { if !(s.tables[0].rows[i][2] is .Number { value, .. } && value.to_str() == want[i]) { return false } }
     true

@@ -17,6 +17,7 @@ pub fn trader_accounts(trial: [AccountLine<TraderGroup>], closing_stock: decimal
     let places: u8 = std.num.max(accounts_lines(trial)?, accounts_places([closing_stock]))
     accounts_not_below_0(closing_stock, "the closing stock")?
     if adjustments.len() > 0 { places = std.num.max(places, accounts_lines(adjustments)?) }
+    for l in adjustments { accounts_above(l.amount, "the adjustment ${l.name}", "its group already says in which direction it goes")? }
     let debit: decimal.Decimal = decimal.Decimal.ZERO
     let credit: decimal.Decimal = decimal.Decimal.ZERO
     for l in trial {
@@ -92,6 +93,7 @@ pub enum ValueAddedBy { Gross, Net }
 /// No standard says how the statement must look, and both ways to treat depreciation are used.
 pub fn value_added_statement(lines: [AccountLine<ValueGroup>], by: ValueAddedBy) -> Statement fails { Trouble } {
     let places: u8 = accounts_lines(lines)?
+    for l in lines { if l.group != ValueGroup.Kept { accounts_above(l.amount, l.name, "its group already says whether it is added or taken off, and only a loss in kept is below 0")? } }
     let w: Worked = start("Value added, ${if by == ValueAddedBy.Gross { "gross" } else { "net" }}")
     let s: AccountSheet = accounts_sheet("Value added", places)
     let sales: decimal.Decimal = accounts_group(mut s, mut w, lines, .Sales, "sales", false)?

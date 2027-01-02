@@ -67,9 +67,10 @@ pub fn stock_retail(cost: decimal.Decimal, retail: decimal.Decimal, sales: decim
     let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
     let new_retail: decimal.Decimal = sub(add(retail, markups)?, markdowns)?
     let all_cost: decimal.Decimal = add(opening_cost, cost)?
-    let top: decimal.Decimal = if by == RetailBy.Fifo { cost } else { all_cost }
+    let none_bought: bool = by == RetailBy.Fifo && cost.is_zero() && retail.is_zero()
+    let top: decimal.Decimal = if by == RetailBy.Fifo && !none_bought { cost } else { all_cost }
     let under: decimal.Decimal = match by {
-        .Fifo => new_retail,
+        .Fifo => if none_bought { add(opening_retail, new_retail)? } else { new_retail },
         .Average => add(opening_retail, new_retail)?,
         .Conventional => add(add(opening_retail, retail)?, markups)?,
     }
@@ -77,12 +78,12 @@ pub fn stock_retail(cost: decimal.Decimal, retail: decimal.Decimal, sales: decim
     let share: decimal.Decimal = div(mul(top, hundred)?, under)?
     put(mut w, "share of cost", "${plain(top)} / ${plain(under)} x 100", kept(share), "${carried(share)}%")
     remark(mut w, match by {
-        .Fifo => "only the goods bought this year",
+        .Fifo => if none_bought { "nothing was bought this year, so all goods are from the opening stock" } else { "only the goods bought this year" },
         .Average => "all goods, after the markdowns",
         .Conventional => "all goods, without taking off the markdowns; so lowered prices make the stock worth less",
     })
     let left: decimal.Decimal = decimal.Decimal.ZERO
-    if by == RetailBy.Fifo && end.gt(new_retail) {
+    if by == RetailBy.Fifo && !none_bought && end.gt(new_retail) {
         let old: decimal.Decimal = sub(end, new_retail)?
         left = stock_put(mut w, "stock at cost", "${plain(cost)} + ${plain(old)} x ${plain(opening_cost)} / ${plain(opening_retail)}", add(cost, div(mul(old, opening_cost)?, opening_retail)?)?, round)?
         remark(mut w, "all goods bought this year are still there, and ${plain(old)} at sale prices from the opening stock")
