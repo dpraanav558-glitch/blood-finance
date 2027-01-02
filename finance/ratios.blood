@@ -477,7 +477,7 @@ pub fn dupont(profit: decimal.Decimal, revenue: decimal.Decimal, assets: Held, e
     put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, ratio_mid(turns))
     let leverage: decimal.Decimal = div(has, own)?
     put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, ratio_mid(leverage))
-    put_dupont_end(mut w, profit, own, "${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
+    put_dupont_end(mut w, profit, own, [margin, turns, leverage], "${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
     DuPont { margin: cut(margin, 15).normalize(), turnover: cut(turns, 15).normalize(), leverage: cut(leverage, 15).normalize(), worked: w }
 }
 
@@ -527,7 +527,7 @@ pub fn dupont_five(
     put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, ratio_mid(turns))
     let leverage: decimal.Decimal = div(has, own)?
     put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, ratio_mid(leverage))
-    put_dupont_end(mut w, profit, own, "${ratio_mid(tax)} x ${ratio_mid(interest)} x ${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
+    put_dupont_end(mut w, profit, own, [tax, interest, margin, turns, leverage], "${ratio_mid(tax)} x ${ratio_mid(interest)} x ${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
     DuPontFive {
         tax_burden: cut(tax, 15).normalize(),
         interest_burden: cut(interest, 15).normalize(),
@@ -544,12 +544,14 @@ priv fn check_dupont(revenue: decimal.Decimal, assets: Held, equity: Held) fails
     ratio_above_0(held_lowest(equity), "equity")?
 }
 
-/// The return from its parts, and then straight from the profit, which has no rounding of the parts.
-priv fn put_dupont_end(mut w: Worked, profit: decimal.Decimal, equity: decimal.Decimal, parts: str) fails { Trouble } {
+/// The return straight from the profit, which has no rounding of the parts, and then as the product of the parts.
+priv fn put_dupont_end(mut w: Worked, profit: decimal.Decimal, equity: decimal.Decimal, parts: [decimal.Decimal], printed: str) fails { Trouble } {
+    let product: decimal.Decimal = decimal.Decimal.ONE
+    for x in parts { product = mul(product, x)? }
     let straight: decimal.Decimal = div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, equity)?
-    ratio_put(mut w, "return on equity", parts, straight, "%")
+    ratio_put(mut w, "return on equity", printed, straight, "%")
     ratio_percent(mut w, "check", profit, equity)?
-    remark(mut w, "a second way to work it out")
+    remark(mut w, "a second way to work it out: ${agreement(straight, product)?}")
 }
 
 // Shared lines ------------------------------------------------------------------------------------------------------

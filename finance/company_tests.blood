@@ -44,7 +44,9 @@ test "a whole company" {
     assert now_is(c, "receivable days", "42.486772")? && now_is(c, "payable days", "47.057851")? && now_is(c, "cash cycle", "52.742971")?
     let margin: Reading = reading(c, "gross margin")?
     assert margin.percent && !reading(c, "cash ratio")?.percent && is_about(margin.before ?? int(0), "35")?
-    assert c.explain("return on capital")?.steps[0].formula == "1180 / 4100 x 100"
+    let capital: Worked = c.explain("return on capital")?
+    assert capital.steps[0].formula == "5600 - 1500" && capital.steps[1].formula == "1180 / 4100 x 100"
+    assert c.explain("net debt to EBITDA")?.steps[0].formula == "1180 + 270" && c.explain("cash cycle")?.steps.len() == 4
     assert c.find("price") is .None
     let _ = std.json.format_pretty(c.json())?
     assert c.json().starts_with("{\"name\":\"Acme Tools\",\"readings\":[{\"name\":\"growth of revenue\",\"before\":null,\"now\":\"18.125\",\"percent\":true,\"why\":\"\"}")

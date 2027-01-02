@@ -2,7 +2,6 @@
 namespace finance
 
 /// The numbers of one year, all in the same unit. Zero where a company has none.
-@derive(Copy)
 pub struct Year {
     pub revenue: decimal.Decimal
     pub cost_of_sales: decimal.Decimal
@@ -147,10 +146,18 @@ priv fn company_figure(figure: str, y: Year, days: u32) -> Worked fails { Troubl
         "net margin" => net_margin(y.revenue, y.profit)?,
         "return on equity" => return_on_equity(y.profit, .AtEnd(y.equity))?,
         "return on assets" => return_on_assets(y.profit, .AtEnd(y.assets))?,
-        "return on capital" => return_on_capital(y.operating_profit, .AtEnd(sub(y.assets, y.current_liabilities)?))?,
+        "return on capital" => {
+            let capital: decimal.Decimal = sub(y.assets, y.current_liabilities)?
+            let first: Step = step_of("capital", "${plain(y.assets)} - ${plain(y.current_liabilities)}", capital, plain(capital), "all assets less current liabilities")
+            company_after([first], return_on_capital(y.operating_profit, .AtEnd(capital))?)
+        }
         "asset turnover" => turnover_of(y.revenue, .AtEnd(y.assets), "assets", "assets")?,
         "debt to equity" => debt_to_equity(y.debt, y.equity)?,
-        "net debt to EBITDA" => net_debt_to_ebitda(y.debt, y.cash, add(y.operating_profit, y.depreciation)?)?,
+        "net debt to EBITDA" => {
+            let ebitda: decimal.Decimal = add(y.operating_profit, y.depreciation)?
+            let first: Step = step_of("EBITDA", "${plain(y.operating_profit)} + ${plain(y.depreciation)}", ebitda, plain(ebitda), "the operating profit before depreciation is taken off")
+            company_after([first], net_debt_to_ebitda(y.debt, y.cash, ebitda)?)
+        }
         "interest cover" => interest_cover(y.operating_profit, y.interest)?,
         "current ratio" => current_ratio(y.current_assets, y.current_liabilities)?,
         "quick ratio" => quick_ratio(y.current_assets, y.inventory, y.current_liabilities)?,
@@ -158,8 +165,20 @@ priv fn company_figure(figure: str, y: Year, days: u32) -> Worked fails { Troubl
         "inventory days" => inventory_days(.AtEnd(y.inventory), y.cost_of_sales, days)?,
         "receivable days" => receivable_days(.AtEnd(y.receivables), y.revenue, days)?,
         "payable days" => payable_days(.AtEnd(y.payables), y.cost_of_sales, days)?,
-        _ => cash_cycle(company_figure("inventory days", y, days)?.value, company_figure("receivable days", y, days)?.value, company_figure("payable days", y, days)?.value)?,
+        _ => {
+            let parts: Vec<Step> = []
+            for name in ["inventory days", "receivable days", "payable days"] { parts.push(company_figure(name, y, days)?.steps[0].clone()) }
+            company_after(parts, cash_cycle(parts[0].value, parts[1].value, parts[2].value)?)
+        }
     }
+}
+
+/// The workings with some lines in front, for what goes into them.
+priv fn company_after(first: [Step], w: Worked) -> Worked {
+    let steps: Vec<Step> = []
+    for s in first { steps.push(s.clone()) }
+    for s in w.steps { steps.push(s.clone()) }
+    Worked { title: w.title.clone(), value: w.value, steps, sources: [] }
 }
 
 /// The value and the workings, or the reason why there are none.
