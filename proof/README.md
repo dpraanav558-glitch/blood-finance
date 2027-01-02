@@ -6,7 +6,7 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 
 | Claim | Proof | Last result |
 |---|---|---|
-| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | 963 numbers, 434 of them from documents, 0 wrong |
+| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | @COUNT@ numbers, @COUNT@ of them from documents, 0 wrong |
 | Each printed step gives what stands behind it | [`steps.mjs`](steps.mjs) types the printed formulas into a calculator of its own, with the printed digits only | 10,999 results with 45,487 lines, 0 wrong; 1,330,890 more results with 121 other sets, 0 wrong |
 | The list of rates of return is right and complete, or the answer is "not certain" | [`rates.mjs`](rates.mjs) counts the rates with Sturm's theorem on whole numbers | 4,252 lists of amounts, 0 wrong; 548 more, most of them absurd on purpose, were "not certain". 1,371,151 more with 322 other sets, 0 wrong |
 | Payments are rounded right, plans end at 0, an early payment never costs more | [`loans.mjs`](loans.mjs) works with exact fractions and whole paise | 9,394 loans and plans, 0 wrong |
@@ -20,6 +20,8 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 2,029,482 more with 441 other sets, 0 wrong |
 | Savings plans, goals, inflation and taking money out are right | [`saving.mjs`](saving.mjs) works with fractions, and walks period by period where time is asked for | 3,798 cases, 0 wrong; 760,787 more with 200 other sets, 0 wrong |
 | Volatility, Sharpe, beta, drawdown, portfolios and rebalancing are right | [`risk.mjs`](risk.mjs) works with exact fractions, and takes only the roots with 80 decimals | 4,692 cases, 0 wrong; 939,084 more with 200 other sets, 0 wrong |
+| Cap tables, rounds with SAFEs and notes, dilution, the money of a sale, runway and the measures of customers are right | [`startups.mjs`](startups.mjs) works with exact fractions, and finds the shares of a round and what a share gets in a sale in its own way | @COUNT@ cases, 0 wrong |
+| e^x, ln, the normal distribution, prices of options, their risks, implied volatility, parity and trees are right | [`options.mjs`](options.mjs) works with whole numbers of 60 decimals, checked against known digits | @COUNT@ cases, 0 wrong |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
@@ -48,6 +50,8 @@ node proof/company.mjs
 node proof/worth.mjs
 node proof/saving.mjs
 node proof/risk.mjs
+node proof/startups.mjs
+node proof/options.mjs
 node proof/broken.mjs
 ```
 
@@ -86,6 +90,14 @@ Both scripts also type every printed formula into [`calculator.mjs`](calculator.
 **What they found.** Both scripts were again written from the specification alone. No result for ordinary numbers was wrong, and these faults far outside of them are repaired: a fund that went from 144 to 127 and back to 144 showed a loss in the 26th decimal and not 0; a beta of exactly 0 was printed as 0.0000000000000002; a loss of 99.99999999999999% was called -100%; and the line "saved by spreading" had too few digits when almost nothing was saved.
 
 **An older fault in the rates of return** came out on the way. A rate such as 5.123456783% was shown as 5.12345678% and still called exact. And when a rate lies between two roundings by less than its 20th digit, eight decimals cannot say on which side it is. Both get a ninth decimal now, and [`rates.mjs`](rates.mjs) builds 400 such cases on purpose in every run. For a loss of 99.999999998% a year the printed check line gave 0.26 on a calculator and not 0.00. It now grows the amounts to the last day, and comes out.
+
+## How the proofs of version 0.6 work
+
+**Startups** ([`startups.mjs`](startups.mjs)). Everything is an exact fraction. In a round of funding the shares that SAFEs and notes turn into depend on the price, and the price depends on these shares. The script does not solve this step by step as the library does. It collects every number of shares at which another price starts to count, or at which the pool stops being large enough, and takes the first stretch between two of them where the shares fit. So its answer is the smallest one. In a sale, what one common share gets is closed in on by halving until the straight equation at that place gives the amount exactly. Runway is walked month by month with whole numbers that are never cut. Then the functions have to agree with each other: a SAFE with a cap after the money has its amount by the cap, all payouts are the sale to the last digit, a larger sale gives nobody less, and the money that a runway says is missing is just enough.
+
+**Options** ([`options.mjs`](options.mjs)). e^x, ln and the normal distribution are series with 100 decimals in [`calculator.mjs`](calculator.mjs). They are compared with known digits first, and the tails of the normal distribution also with a continued fraction. The risks of an option are compared with the slopes of the price. The volatility is found by halving, and a tree is worked out node by node. Then calls, puts and parity have to fit, the volatility of a price has to come back, and a tree of 500 steps has to come near the formula. The calculator now also reads `ln(...)`, `e^(...)` and `N(...)`.
+
+Both scripts were written from the specification alone, by somebody who had not seen the library.
 
 ## Why "exactly one rate" is a proof and not a guess
 
@@ -203,6 +215,31 @@ These came with version 0.5:
 | `time_weighted\|100>110 150>140` `drawdown\|values` | growth without the payments in between, and the deepest fall |
 | `portfolio\|name=amount=percent=volatility;...\|1 0.2;0.2 1` `least_risk\|volatility\|volatility\|correlation` `concentration\|amounts` | holdings together |
 | `rebalance\|name;name\|amounts\|targets\|new money\|rounding` | what to buy and to sell |
+
+These came with version 0.6:
+
+| Request | What it gives |
+|---|---|
+| `cap_table\|HOLDERS` | who has how much of a company |
+| `funding_round\|HOLDERS\|CONVERTIBLES\|pre-money\|investment\|investor\|POOL\|rounding` | a round of funding; the rounding is for shares |
+| `diluted_share\|percent\|sold percents` | what is left of a share after several rounds |
+| `exit_payout\|amount\|HOLDERS\|PREFERRED\|rounding` | who gets what when the company is sold |
+| `runway\|cash\|income\|costs\|income growth\|cost growth\|rounding` | how long the money lasts |
+| `burn_multiple\|burned\|new yearly revenue` `acquisition_cost\|spent\|customers\|rounding` | what growth costs |
+| `lifetime_value\|revenue\|margin\|churn\|rounding` `value_to_cost\|lifetime value\|cost` `cost_back\|cost\|revenue\|margin` | what a customer is worth |
+| `revenue_kept\|start\|more\|less\|lost` `monthly_growth\|before\|now\|months` `rule_of_40\|growth\|margin` | how the revenue moves |
+| `option_price\|kind\|spot\|strike\|years\|percent\|dividend\|volatility\|rounding` | the price of a call or a put |
+| `option_risks\|kind\|spot\|strike\|years\|percent\|dividend\|volatility` | delta, gamma, vega, theta and rho |
+| `implied_volatility\|kind\|spot\|strike\|years\|price\|percent\|dividend` | the volatility that a price speaks of |
+| `parity\|call\|put\|spot\|strike\|years\|percent\|dividend` | whether a call and a put fit together |
+| `option_tree\|kind\|spot\|strike\|years\|percent\|dividend\|volatility\|early\|steps\|rounding` | the tree, with or without early use |
+| `at_the_end\|kind\|strike\|paid\|later` | the profit on the last day |
+| `exp\|x` `ln\|x` `normal\|x` `continuous_rate\|percent` | the functions behind them |
+
+- **HOLDERS** are `Founder=8000000;Team=2000000`.
+- **CONVERTIBLES** are `name=amount=cap=discount=basis;...`, the basis `post` or `pre`, the cap empty when there is none; nothing at all when there are none.
+- **POOL** is `name=percent`, or nothing.
+- **PREFERRED** are `name=shares=invested=times=kind;...`, the kind `plain`, `participating` or `capped:3`.
 
 - **HELD** is one amount, `2400`, as it stands at the end of the year, or `2000>2400`, the start and the end, for the average.
 - **YEAR** is 15 numbers with blanks between them: revenue, cost of sales, operating profit, depreciation, interest, profit, assets, current assets, inventory, receivables, cash, current liabilities, payables, debt, equity.

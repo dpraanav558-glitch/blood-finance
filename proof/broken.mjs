@@ -120,6 +120,26 @@ const make = {
     return below(10) ? `${names.join(";")}|${amounts.join(" ")}|${targets.join(" ")}`
       : `${make.names()}|${make.numbers()}|${make.numbers()}`;
   },
+  // The words of 0.6. Most requests hold sensible parts, so that whole rounds, sales and prices come out too.
+  sum: () => pick([ordinary, ordinary, ordinary, () => `${1 + below(99)}00000`, make.number])(),
+  owner: () => pick(["A", "B", "Founder", "Team", "Pool", make.text()]),
+  holders: () => many(pick([0, 1, 2, 2, 3, below(8), below(60) ? 4 : 101]),
+    (_, i) => `${pick([`H${i}`, `H${i}`, `H${i}`, "Pool", make.owner()])}=${make.sum()}`).join(";"),
+  convertibles: () => many(pick([0, 0, 1, 2, 2, below(6), below(60) ? 3 : 31]), (_, i) => [pick([`S${i}`, `S${i}`, `S${i}`, make.owner()]),
+    make.sum(), pick(["", `${1 + below(99)}000000`, make.number()]), pick(["", "0", "20", "20", "99.99", make.percent()]),
+    pick(["post", "post", "pre", "pre", pick(["", "x", "Post"])])].join("=")).join(";"),
+  pool: () => pick(["", "", `Pool=${pick(["10", "15", "0", "99.99", make.percent()])}`, `${make.owner()}=${make.number()}`]),
+  preferred: () => many(pick([0, 1, 1, 2, 3, below(6), below(60) ? 4 : 31]), (_, i) => [pick([`P${i}`, `P${i}`, `P${i}`, make.owner()]),
+    make.sum(), make.sum(), pick(["0", "1", "1", "2", make.number()]),
+    pick(["plain", "participating", `capped:${pick(["1", "3", "3", make.number()])}`, pick(["", "x", "capped:"])])].join("=")).join(";"),
+  sold: () => many(pick([0, 1, 2, 3, below(8), below(60) ? 4 : 51]), () => pick(["20", "25", "0", "99.99", make.percent()])).join(" "),
+  growth: () => pick(["0", "2", "8", "10", "-10", "1000", "-99.99", make.number()]),
+  side: () => (below(10) ? pick(["call", "put"]) : pick(["", "Call", "x"])),
+  price: () => pick([ordinary, ordinary, () => "100", () => `${1 + below(200)}`, make.number])(),
+  time: () => pick(["0.5", "1", "2", "10", "100", "0.000001", make.number()]),
+  volatility: () => pick(["20", "40", "1", "150", "1000", "0.0001", make.number()]),
+  yesno: () => (below(10) ? pick(["yes", "no"]) : pick(["", "Yes", "x"])),
+  steps: () => (below(8) ? String(pick([1, 2, 3, 10, 50, 100, 500])) : make.count()),
   years: () => (below(6) ? String(1 + below(40)) : make.count()),
   // A loan with a payment that fits, so that long plans come out too.
   loan: () => {
@@ -174,7 +194,17 @@ const kinds = ["emi number percent count rounding", "plan number percent count n
   "sharpe numbers percent count split spread", "sortino numbers percent count split", "correlation pair",
   "tracking_error pair count spread", "time_weighted stretches",
   "market_risk pair percent count split", "drawdown numbers", "portfolio holdings correlations",
-  "least_risk number number number", "concentration numbers", "rebalance balanced number rounding"];
+  "least_risk number number number", "concentration numbers", "rebalance balanced number rounding",
+  // 0.6
+  "cap_table holders", "funding_round holders convertibles sum sum owner pool rounding", "diluted_share percent sold",
+  "exit_payout sum holders preferred rounding", "runway sum sum sum growth growth rounding", "burn_multiple number number",
+  "acquisition_cost number number rounding", "lifetime_value number percent percent rounding", "value_to_cost number number",
+  "cost_back number number percent", "revenue_kept sum number number number", "monthly_growth number number count",
+  "rule_of_40 number number", "option_price side price price time percent percent volatility rounding",
+  "option_risks side price price time percent percent volatility", "implied_volatility side price price time number percent percent",
+  "parity number number price price time percent percent",
+  "option_tree side price price time percent percent volatility yesno steps rounding", "at_the_end side price number number",
+  "exp number", "ln number", "normal number", "continuous_rate percent"];
 /** One request of a kind. Now and then a part gets lost, or a strange one comes in. */
 function request(kind) {
   const [name, ...parts] = kind.split(" ");

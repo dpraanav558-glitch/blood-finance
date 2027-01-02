@@ -1,4 +1,5 @@
-// A small calculator for the proofs. It reads a formula as a person would type it: numbers, + - x / ^ and brackets.
+// A small calculator for the proofs. It reads a formula as a person would type it: numbers, + - x / ^ and brackets, and
+// ln(...), e^(...) and N(...), the part of the normal distribution below a number.
 // It works with whole numbers only (BigInt), scaled by 10^60, so it keeps 60 decimals and never uses a double. The
 // answer is rounded to 40 decimals, as a pocket calculator hides its last digits: 1 / 3 x 3 is 1 and not 0.999...
 //
@@ -44,9 +45,81 @@ function root(x, n) {
   }
 }
 
+// ln, e^ and the normal distribution are worked out with 100 decimals and handed back with 60. -----------------------
+//   e^x     x is halved until it is below 2^-20, the series is added up, and the result is squared as often.
+//   ln x    x is halved or doubled into 1 to 2, and ln x = k ln 2 + 2 atanh((x - 1) / (x + 1)).
+//   N(x)    1/2 + n(x) (x + x^3/3 + x^5/(3x5) + ...), with n(x) = e^(-x^2/2) / (2 pi)^(1/2). All terms have one sign.
+//           pi comes from Machin's formula. Beyond 21 the tail is below 10^-96, and N is 0 or 1.
+const FINE = 100, W = 10n ** BigInt(FINE), DOWN = 10n ** BigInt(FINE - DECIMALS);
+/** atanh x or atan x by its series; `turn` is 1 for atanh and -1 for atan. */
+function arc(x, turn) {
+  const square = (x * x) / W * BigInt(turn);
+  let term = x, total = x;
+  for (let n = 3n; term !== 0n; n += 2n) {
+    term = (term * square) / W;
+    total += term / n;
+  }
+  return total;
+}
+const LN2 = 2n * arc(W / 3n, 1);
+const PI = 16n * arc(W / 5n, -1) - 4n * arc(W / 239n, -1);
+function wholeSquareRoot(x) {
+  let guess = 1n << BigInt(Math.ceil(x.toString(2).length / 2));
+  for (;;) {
+    const next = (guess + x / guess) >> 1n;
+    if (next >= guess) return guess;
+    guess = next;
+  }
+}
+const ROOT_TWO_PI = wholeSquareRoot(2n * PI * W);
+function fineExp(x) {
+  if (x < 0n) return x < -300n * W ? 0n : (W * W) / fineExp(-x);
+  if (x > 300n * W) throw new Error("e to more than 300");
+  const halvings = BigInt((x / W).toString(2).length + 20), small = x >> halvings;
+  let term = W, total = W;
+  for (let n = 1n; term !== 0n; n += 1n) {
+    term = (term * small) / W / n;
+    total += term;
+  }
+  for (let k = 0n; k < halvings; k += 1n) total = (total * total) / W;
+  return total;
+}
+function fineLn(x) {
+  if (x <= 0n) throw new Error("no logarithm of 0 or less");
+  let k = 0n, m = x;
+  const far = BigInt(m.toString(2).length - W.toString(2).length);
+  if (far > 0n) [m, k] = [m >> far, far];
+  else if (far < 0n) [m, k] = [m << -far, far];
+  while (m >= 2n * W) [m, k] = [m >> 1n, k + 1n];
+  while (m < W) [m, k] = [m << 1n, k - 1n];
+  return k * LN2 + 2n * arc(((m - W) * W) / (m + W), 1);
+}
+const known = new Map();
+function fineNormal(x) {
+  if (abs(x) > 21n * W) return x > 0n ? W : 0n;
+  if (!known.has(x)) {
+    const square = (x * x) / W;
+    let term = x, total = x;
+    for (let n = 3n; term !== 0n; n += 2n) {
+      term = (term * square) / W / n;
+      total += term;
+    }
+    // e^(x^2/2) is large, so all its digits are good, and the series is divided by it. e^(-x^2/2) would be small.
+    const under = (fineExp(square / 2n) * ROOT_TWO_PI) / W;
+    if (known.size > 10000) known.clear();
+    known.set(x, W / 2n + (total * W) / under);
+  }
+  return known.get(x);
+}
+/** e^x, ln x and N(x) for numbers scaled by 10^60. */
+export const exp = (x) => fineExp(x * DOWN) / DOWN;
+export const ln = (x) => fineLn(x * DOWN) / DOWN;
+export const normal = (x) => fineNormal(x * DOWN) / DOWN;
+export const pi = PI / DOWN;
+
 /** The value of a formula, to 40 decimals. An error that starts with "words" means: this is no formula. */
 export function evaluate(formula) {
-  const tokens = formula.replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?|\S/g) ?? [];
+  const tokens = formula.replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?|ln|\S/g) ?? [];
   let at = 0;
   const expect = (token) => { if (tokens[at++] !== token) throw new Error(`words: ${formula}`); };
   const whole = () => {
@@ -57,6 +130,15 @@ export function evaluate(formula) {
   const single = () => {
     if (tokens[at] === "-") { at += 1; return -raised(); }
     if (tokens[at] === "(") { at += 1; const x = sum(); expect(")"); return x; }
+    if ((tokens[at] === "ln" || tokens[at] === "N") && tokens[at + 1] === "(") {
+      const f = tokens[at] === "ln" ? ln : normal;
+      at += 1;
+      return f(single());
+    }
+    if (tokens[at] === "e" && tokens[at + 1] === "^" && tokens[at + 2] === "(") {
+      at += 2;
+      return exp(single());
+    }
     if (!/^\d/.test(tokens[at] ?? "")) throw new Error(`words: ${formula}`);
     return parse(tokens[at++]);
   };
