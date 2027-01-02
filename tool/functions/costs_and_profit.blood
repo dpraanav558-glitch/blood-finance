@@ -19,7 +19,7 @@ priv fn Args.made_and_sold(a: Args) -> finance.MadeAndSold fails { finance.Troub
     finance.MadeAndSold { opening: a.num("opening")?, made, sold: a.num("sold")?, price: a.num("price")?, variable: a.num("variable")?, fixed: a.num("fixed")?, normal: a.maybe_num("normal")?.unwrap_or(made), selling: a.num("selling")?, other_fixed: a.num("other_fixed")?, opening_fixed: a.maybe_num("opening_fixed")? }
 }
 
-priv const MADE_RULES: str = "Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table \"Reconciliation\" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), and profit without them (marginal)"
+priv const MADE_RULES: str = "Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table \"Reconciliation\" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal)"
 
 priv fn Args.cost_levels(a: Args) -> Vec<finance.CostLevel> fails { finance.Trouble } {
     let out: Vec<finance.CostLevel> = []

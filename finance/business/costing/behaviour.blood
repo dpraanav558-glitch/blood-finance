@@ -12,8 +12,134 @@ pub struct CostLevel {
     pub cost: decimal.Decimal
 }
 
-pub fn cost_behaviour(levels: [CostLevel], by: BehaviourBy, units: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn cost_levels_check(levels: [CostLevel]) fails { Trouble } {
+    if levels.len() < 2 || levels.len() > 1000 { fail Trouble.Input("there must be from 2 to 1000 rows with units and a cost") }
+    for l in levels {
+        stock_check(l.units, "a number of units")?
+        accounts_not_below_0(l.cost, "a cost")?
+    }
+}
 
-pub fn scale_economies(levels: [CostLevel]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which part of a cost is fixed, and which part moves with the units?
+///
+/// Through the highest and the lowest point it is done quickly, and one odd month spoils it. The line through all points
+/// uses everything that is known.
+pub fn cost_behaviour(levels: [CostLevel], by: BehaviourBy, units: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    cost_levels_check(levels)?
+    let most: u64 = 0
+    let least: u64 = 0
+    for i in 1..levels.len() {
+        if levels[i].units.gt(levels[most].units) { most = i }
+        if levels[i].units.lt(levels[least].units) { least = i }
+    }
+    let high: CostLevel = levels[most]
+    let low: CostLevel = levels[least]
+    if !high.units.gt(low.units) { fail Trouble.Input("all rows have the same number of units, so nobody can see how the cost moves with them") }
+    let w: Worked = start("Fixed and variable part of a cost, ${if by == BehaviourBy.HighLow { "from the highest and the lowest units" } else { "from a line through ${levels.len()} points" }}")
+    let one: decimal.Decimal = decimal.Decimal.ZERO
+    let fixed: decimal.Decimal = decimal.Decimal.ZERO
+    if by == BehaviourBy.HighLow {
+        let change: decimal.Decimal = sub(high.cost, low.cost)?
+        let width: decimal.Decimal = sub(high.units, low.units)?
+        one = costing_put(mut w, "variable cost of one", "(${plain(high.cost)} - ${plain(low.cost)}) / (${plain(high.units)} - ${plain(low.units)})", div(change, width)?)
+        fixed = costing_put(mut w, "fixed cost", "${plain(high.cost)} - ${plain(high.units)} x ${in_brackets(carried(one))}", tidy(sub(high.cost, div(mul(high.units, change)?, width)?)?))
+    } else {
+        let xs: Vec<decimal.Decimal> = []
+        let ys: Vec<decimal.Decimal> = []
+        for l in levels {
+            xs.push(l.units)
+            ys.push(l.cost)
+        }
+        stat_check(ys, 2)?
+        let f: Fitted = line_fit([xs.clone()], ys, "the number of units")?
+        let x: Scatter = stat_scatter(xs)?
+        let mean: decimal.Decimal = mean_of(ys)?
+        let _ = costing_put(mut w, "average units", "all units added / ${levels.len()}", x.mean)
+        let _ = costing_put(mut w, "average cost", "all costs added / ${levels.len()}", mean)
+        one = costing_put(mut w, "variable cost of one", "${in_brackets(carried(together(xs, x.mean, ys, mean)?))} / ${carried(x.squares)}", f.slopes[0])
+        remark(mut w, "the sum of (units - average) x (cost - average), divided by the sum of (units - average)^2")
+        fixed = costing_put(mut w, "fixed cost", "${carried(mean)} - ${carried(x.mean)} x ${in_brackets(carried(one))}", f.constant)
+        put_percent(mut w, "explained in percent", "R squared x 100", mul(line_r2(f)?, decimal.Decimal.ONE_HUNDRED)?)
+    }
+    if fixed.is_negative() { remark(mut w, "a fixed cost below 0 makes no sense by itself: the cost does not follow a straight line down to 0 units") }
+    if one.is_negative() { remark(mut w, "the cost falls with more units, so something else moves it") }
+    if units is .Some(n) {
+        stock_check(n, "the number of units")?
+        let _ = costing_put(mut w, "cost of ${plain(n)} units", "${in_brackets(carried(fixed))} + ${plain(n)} x ${in_brackets(carried(one))}", tidy(add(fixed, mul(n, one)?)?))
+        if n.gt(high.units) || n.lt(low.units) { remark(mut w, "this is outside of what was seen, from ${plain(low.units)} to ${plain(high.units)} units; fixed costs can jump there") }
+    }
+    w.value = one
+    w
+}
 
-pub fn shutdown_point(fixed: decimal.Decimal, stays: decimal.Decimal, price: decimal.Decimal, variable: decimal.Decimal, closing: decimal.Decimal, units: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Does one unit get cheaper when I make more?
+///
+/// As long as one more unit costs less than the average until then, the average falls. Where it is lowest is the smallest
+/// size that works best.
+pub fn scale_economies(levels: [CostLevel]) -> Statement fails { Trouble } {
+    cost_levels_check(levels)?
+    let t: Table = new_table("Scale", ["units", "cost", "for one", "one more", "elasticity", "effect"])
+    let best: u64 = 0
+    for i in 0..levels.len() {
+        let l: CostLevel = levels[i]
+        if !l.units.is_positive() || !l.cost.is_positive() { fail Trouble.Input("units and costs must be above 0") }
+        let row: Vec<Cell> = [number_cell(l.units.normalize()), number_cell(l.cost.normalize()), costing_one(div(l.cost, l.units)?)]
+        if i == 0 {
+            row.push(.Empty)
+            row.push(.Empty)
+            row.push(words_cell(""))
+        } else {
+            let p: CostLevel = levels[i - 1]
+            if !l.units.gt(p.units) { fail Trouble.Input("each number of units must be larger than the one before, and ${plain(l.units)} comes after ${plain(p.units)}") }
+            let more: decimal.Decimal = sub(l.cost, p.cost)?
+            let width: decimal.Decimal = sub(l.units, p.units)?
+            row.push(costing_one(div(more, width)?))
+            row.push(costing_one(div(div(mul(more, p.units)?, p.cost)?, width)?))
+            let now: decimal.Decimal = mul(l.cost, p.units)?
+            let then: decimal.Decimal = mul(p.cost, l.units)?
+            row.push(words_cell(if now.lt(then) { "cheaper" } else if same(now, then) { "same" } else { "dearer" }))
+            if mul(l.cost, levels[best].units)?.lt(mul(levels[best].cost, l.units)?) { best = i }
+        }
+        t.rows.push(row)
+    }
+    let b: CostLevel = levels[best]
+    let w: Worked = start("Economies of scale")
+    let _ = costing_put(mut w, "lowest average cost", "${plain(b.cost)} / ${plain(b.units)}", div(b.cost, b.units)?)
+    put(mut w, "units with the lowest average cost", "the row with the lowest cost for one", b.units.normalize(), plain(b.units))
+    if best + 1 == levels.len() { remark(mut w, "this is the last row, so it may get cheaper still with more") }
+    Statement { title: "Economies of scale", tables: [t], worked: w }
+}
+
+/// From which sales on is it better to keep a factory running than to close it for some time?
+///
+/// Costs that stay when it is closed play no part. Running below the break-even can still be right, as long as it loses
+/// less than closing.
+pub fn shutdown_point(fixed: decimal.Decimal, stays: decimal.Decimal, price: decimal.Decimal, variable: decimal.Decimal, closing: decimal.Decimal, units: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    accounts_not_below_0(fixed, "the fixed costs")?
+    accounts_not_below_0(stays, "the fixed costs that stay")?
+    accounts_not_below_0(closing, "the costs of closing")?
+    stock_check(price, "the price")?
+    stock_check(variable, "the variable costs of a unit")?
+    if stays.gt(fixed) { fail Trouble.Input("the fixed costs that stay are a part of the fixed costs, so they must not be more") }
+    if !price.gt(variable) { fail Trouble.Input("each unit loses money, so with every sale it is worse to keep running") }
+    let w: Worked = start("When to close for some time")
+    let saved: decimal.Decimal = accounts_put(mut w, "saved by closing", [fixed, minus(stays), minus(closing)])?
+    let each: decimal.Decimal = accounts_put(mut w, "from each unit", [price, minus(variable)])?
+    let point: decimal.Decimal = if saved.is_positive() { div(saved, each)? } else { decimal.Decimal.ZERO }
+    let value: decimal.Decimal = costing_put(mut w, "units", if saved.is_positive() { "${plain(saved)} / ${plain(each)}" } else { "0" }, point)
+    remark(mut w, if saved.is_positive() { "below this, closing loses less" } else { "closing saves nothing, so running is always better" })
+    let sales: decimal.Decimal = if saved.is_positive() { div(mul(saved, price)?, each)? } else { decimal.Decimal.ZERO }
+    let _ = costing_put(mut w, "sales", "${carried(point)} x ${plain(price)}", sales)
+    if units is .Some(n) {
+        stock_check(n, "the number of units")?
+        let run: decimal.Decimal = sub(mul(n, each)?, fixed)?.normalize()
+        put(mut w, "result when running", "${plain(n)} x ${plain(each)} - ${plain(fixed)}", run, plain(run))
+        let closed: decimal.Decimal = minus(add(stays, closing)?).normalize()
+        put(mut w, "result when closed", "-(${plain(stays)} + ${plain(closing)})", closed, plain(closed))
+        let gap: decimal.Decimal = sub(run, closed)?.normalize()
+        put(mut w, "running is better by", "${typed(run)} - ${typed(closed)}", gap, plain(gap))
+        remark(mut w, if gap.is_negative() { "below 0: closing loses less" } else if gap.is_zero() { "both are equally good" } else if run.is_negative() { "it loses money, and closing would lose more" } else { "it earns money" })
+    }
+    w.value = value
+    w
+}
