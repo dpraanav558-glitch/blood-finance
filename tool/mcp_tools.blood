@@ -61,6 +61,7 @@ fn tool_result(tool: str, arguments: str) -> mcp.Tool.Result fails { mcp.Error }
     // Some send the object as text.
     if inputs.starts_with("\"") { inputs = scalar(std.json.Cursor.new(inputs)) ?? "{}" }
     let .Some(all) = members(inputs) else { return tool_refused("inputs must be an object with the inputs by name; finance_help shows them") }
+    if all.len() > 100 { return tool_refused("inputs has ${all.len()} names; no function has that many inputs") }
     let given: Vec<Given> = []
     for one in all {
         if raw_of(one.1) is .Some(raw) { given.push(Given { name: one.0.clone(), raw: raw.clone() }) }

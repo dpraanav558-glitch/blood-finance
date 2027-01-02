@@ -1,8 +1,9 @@
 /// The native command: it passes its words to the core, and reads files only when the core asks for them.
 namespace tool
 
-priv fn say(text: str) needs { std.sys.Stdio } {
-    try { std.sys.Stdio.write_out_no_sigpipe(text)? } catch { std.sys.IoError { .. } => () }
+/// False when the text could not be written: nobody reads any more.
+priv fn say(text: str) -> bool needs { std.sys.Stdio } {
+    match (try std.sys.Stdio.write_out_no_sigpipe(text)) { .Ok(_) => true, .Err(_) => false }
 }
 
 priv fn read_input(path: str) -> Option<str> needs { std.sys.Stdio, std.sys.Fs } {
@@ -14,12 +15,12 @@ priv fn read_input(path: str) -> Option<str> needs { std.sys.Stdio, std.sys.Fs }
     got
 }
 
-priv fn mcp_line(line: [u8]) needs { std.sys.Stdio } {
+priv fn mcp_line(line: [u8]) -> bool needs { std.sys.Stdio } {
     let reply: str = match (try std.text.from_utf8_slice(line)) {
         .Ok(text) => mcp_answer(text),
         .Err(_) => "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}",
     }
-    if reply != "null" { say("$reply\n") }
+    reply == "null" || say("$reply\n")
 }
 
 /// One JSON message on each line, until the input ends.
@@ -35,18 +36,21 @@ priv fn serve_mcp() -> u8 needs { std.sys.Stdio } {
         while at < chunk.len() {
             match framer.feed(chunk.view_of()[at..chunk.len()], mut line) {
                 .Line(used) => {
-                    mcp_line(line.view_of())
+                    if !mcp_line(line.view_of()) { return 1 }
                     at += used
                 }
                 .TooLong(used) => {
-                    say("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"the message is too long\"}}\n")
+                    let told: bool = say("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"the message is too long\"}}\n")
+                    if !told { return 1 }
                     at += used
                 }
                 .NeedMore => at = chunk.len(),
             }
         }
     }
-    if framer.finish_into(mut line) is .Line { mcp_line(line.view_of()) }
+    if framer.finish_into(mut line) is .Line {
+        if !mcp_line(line.view_of()) { return 1 }
+    }
     0
 }
 
@@ -75,7 +79,8 @@ priv fn run_words(words: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
         let out: str = match field(fields, "out") { .Some(s) => scalar(std.json.Cursor.new(s)) ?? "", .None => "" }
         let err: str = match field(fields, "err") { .Some(s) => scalar(std.json.Cursor.new(s)) ?? "", .None => "" }
         let code: str = field(fields, "code") ?? "1"
-        say(out)
+        let told: bool = say(out)
+        if !told { return 1 }
         if err != "" { std.sys.Stdio.eprintln(err.trim().clone()) }
         return if code == "0" { 0 } else if code == "2" { 2 } else { 1 }
     }

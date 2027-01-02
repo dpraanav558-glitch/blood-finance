@@ -36,6 +36,7 @@ pub fn answer(request: [u8]) -> str {
         }
     } else {
         let .Some(all) = members(with_json) else { return failed(name, "\"with\" must be an object or an array", "") }
+        if all.len() > 100 { return failed(name, "\"with\" has ${all.len()} names; no function has that many inputs", "") }
         for one in all {
             for before in given { if before.name == one.0 { return failed(name, "\"with\" has \"${one.0}\" twice", one.0) } }
             if raw_of(one.1) is .Some(raw) { given.push(Given { name: one.0.clone(), raw: raw.clone() }) }
@@ -66,7 +67,7 @@ fn succeeded(name: str, out: Out) -> str {
 }
 
 fn failed(name: str, why: str, input: str) -> str {
-    let named: str = if name == "" { "" } else { ",\"do\":${quoted(name)}" }
+    let named: str = if name == "" || name.len() > 100 { "" } else { ",\"do\":${quoted(name)}" }
     let at: str = if input == "" { "" } else { ",\"input\":${quoted(input)}" }
     "{\"ok\":false$named,\"error\":${quoted(why)}$at}"
 }

@@ -41,7 +41,7 @@ priv fn needs_start(message: str) -> bool {
 /// The JSON-RPC answer to one message, or `null` when none is due.
 fn mcp_answer(message: str) -> str {
     try { mcp_work(message)? } catch {
-        mcp.Error { message, .. } => "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":${quoted(message)}}}",
+        mcp.Error { message: why, .. } => "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":${quoted(why)}}}",
     }
 }
 
