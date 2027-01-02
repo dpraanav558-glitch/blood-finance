@@ -4,6 +4,15 @@ Each batch is the work of one builder and one tester for about an hour. The func
 
 1.2 to 1.5 were built in this way in one evening: eleven batches, three pairs at a time.
 
+## Still owed from 1.2 to 1.5
+
+Nothing here is known to be wrong. It is what nobody has looked up yet.
+
+- **Numbers from memory.** Examples from Microsoft, the standards (IFRS, IAS) and textbooks were written into tests and proofs from memory, and the library agrees with them. Before 2.0 each one must be looked up, and its source linked in `proof/published.csv`. Until then don't quote them as sources.
+- **Conventions to look up:** the last years of the French declining method (AMORDEGRC); basis 1 of Excel against ISDA actual/actual; COUPDAYSNC at the end of February; the constants D4 of control charts for 3 and 5 pieces (older tables print 2.575 and 2.115, here stand 2.574 and 2.114).
+- **Not tried:** most upper limits (1,200 payments, 5,000 rows), the real Excel and Google Sheets, groups with more than four subsidiaries.
+- **Left out for now:** returns of goods, run rules in control charts, unused input in the efficiency frontier.
+
 ## 1.6 Projects, loans and everyday money
 
 **Projects, planning methods, money that comes late.** Folder `finance/projects/`, descriptions `projects.blood` and `planning.blood`.

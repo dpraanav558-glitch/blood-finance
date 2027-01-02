@@ -71,8 +71,9 @@ git clone https://github.com/dpraanav558-glitch/blood-finance
 cd blood-finance
 git switch next
 blood pkg fetch
-blood check && blood lint && blood test --release
+blood check && blood lint && blood test                   # a few minutes; with --release much longer
 sh connect/make.sh                                        # the core and everything that is made from it
+blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --dev -o tool/finance.wasm   # only the core, in seconds
 blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
 for p in $(cat proof/names.txt); do node proof/$p.mjs | tail -1; done
 node docs/make/list.mjs
