@@ -1,0 +1,80 @@
+namespace finance
+
+priv fn tv_of(text: str) -> Option<decimal.Decimal> fails { Trouble } { if text == "?" { .None } else { .Some(number(text)?) } }
+
+priv fn tv(pays: str, now: str, later: str, percent: str, count: u32, when: When) -> str fails { Trouble } {
+    let f: Found = time_value(tv_of(pays)?, tv_of(now)?, tv_of(later)?, tv_of(percent)?, if count == 0 { .None } else { .Some(count) }, when, paise())?
+    match f.value { .Some(x) => x.to_str(), .None => "none" }
+}
+
+test "one of five numbers, with the examples of Excel's help pages" {
+    // PMT(8%/12, 10, 10000), at the end and at the beginning. 8%/12 does not end, so these two come from a rate with 26 places.
+    assert tv("?", "10000", "0", "0.66666666666666666666666667", 10, .End)? == "-1037.03"
+    assert tv("?", "10000", "0", "0.66666666666666666666666667", 10, .Beginning)? == "-1030.16"
+    // PMT(6%/12, 216, 0, 50000).
+    assert tv("?", "0", "50000", "0.5", 216, .End)? == "-129.08"
+    // FV(6%/12, 10, -200, -500, 1), FV(12%/12, 12, -1000) and FV(6%/12, 12, -100, -1000, 1).
+    assert tv("-200", "-500", "?", "0.5", 10, .Beginning)? == "2581.40"
+    assert tv("-1000", "0", "?", "1", 12, .End)? == "12682.50"
+    assert tv("-100", "-1000", "?", "0.5", 12, .Beginning)? == "2301.40"
+    // PV(8%/12, 240, 500).
+    assert tv("500", "?", "0", "0.66666666666666666666666667", 240, .End)? == "-59777.15"
+    // NPER(12%/12, -100, -1000, 10000), with 1 at the end and without.
+    assert is_about(d(tv("-100", "-1000", "10000", "1", 0, .Beginning)?)?, "59.6738657")?
+    assert is_about(d(tv("-100", "-1000", "10000", "1", 0, .End)?)?, "60.0821229")?
+    // RATE(48, -200, 8000).
+    assert is_about(d(tv("-200", "8000", "0", "?", 48, .End)?)?, "0.77014725")?
+}
+
+test "the edges of the five numbers" {
+    assert tv("-5", "1000", "0", "0", 0, .End)? == "200" && tv("?", "1000", "0", "0", 4, .Beginning)? == "-250.00"
+    assert tv("0", "1000", "-1100", "?", 1, .End)? == "10" && tv("0", "1000", "-1000", "?", 3, .End)? == "0"
+    // -100, 230 and -132 are worth 0 at 10% and at 20%.
+    let two: Found = time_value(.Some(int(230)), .Some(int(-100)), .Some(int(-362)), .None, .Some(2), .End, paise())?
+    assert two.value is .None && two.text(.Plain).contains("2 rates: 10% and 20%") && two.json().contains("\"value\":null")
+    assert tv("100", "1000", "0", "?", 12, .End)? == "none"
+    assert why_not(try tv("?", "?", "0", "1", 12, .End)).contains("only one can be found")
+    assert why_not(try tv("1", "1", "0", "1", 12, .End)).contains("nothing is left to find")
+    assert why_not(try tv("-10", "1000", "0", "1", 0, .End)).contains("exactly the interest")
+    assert why_not(try tv("-5", "1000", "0", "1", 0, .End)).contains("no number of periods")
+    assert why_not(try tv("5", "1000", "0", "0", 0, .End)).contains("200 periods ago")
+    assert why_not(try tv("?", "1000", "0", "-100", 5, .End)).contains("above -100%")
+    assert why_not(try tv("?", "1000", "0", "1", 5201, .End)).contains("5200")
+}
+
+test "the rate behind payments" {
+    let loan: Found = rate_of_payments(int(8000), int(200), int(0), 48, .Loan, .Month, .End)?
+    assert loan.value is .Some(x) && is_about(x, "0.77014725")?
+    assert loan.worked.find("rate a year") is .Some(s) && is_about(s.value, "9.2417670")?
+    // 100 a year at 10% comes to 331 after three years.
+    let saved: Found = rate_of_payments(int(0), int(100), int(331), 3, .Saving, .Year, .End)?
+    assert saved.value is .Some(x) && same(x, int(10)) && saved.worked.find("rate a year") is .None
+    assert rate_of_payments(int(1000), int(100), int(0), 5, .Loan, .Month, .End)?.value is .Some(x) && x.is_negative()
+    assert rate_of_payments(int(0), int(100), int(0), 5, .Saving, .Month, .End)?.value is .None
+}
+
+test "time, rates of each year, and a discount" {
+    // PDURATION(2.5%, 2000, 2200) is 3.86.
+    assert is_about(time_to_reach(int(2000), int(2200), d("2.5")?)?.value, "3.86")?
+    let w: Worked = time_to_reach(int(100), int(121), int(10))?
+    assert same(w.value, int(2)) && w.find("whole years") is .Some(s) && same(s.value, int(2))
+    assert time_to_reach(int(100), int(100), int(10))?.value.is_zero() && same(time_to_reach(int(100), int(25), int(-50))?.value, int(2))
+    assert why_not(try time_to_reach(int(100), int(50), int(10))).contains("the goal is below it") && why_not(try time_to_reach(int(100), int(200), int(0))).contains("never reached")
+    // FVSCHEDULE(1, {9%, 11%, 10%}) is 1.33089.
+    assert growth_by_rates(int(1), list("9 11 10")?, Rounded { places: 5, how: .HalfAwayFromZero })?.value.to_str() == "1.33089"
+    assert growth_by_rates(int(100), list("10 -10")?, paise())?.value.to_str() == "99.00"
+    assert why_not(try growth_by_rates(int(1), [], paise())).contains("from 1 to")
+    assert same(discount_rate_of(int(25), .Interest)?.value, int(20)) && same(discount_rate_of(int(20), .Discount)?.value, int(25))
+    assert why_not(try discount_rate_of(int(100), .Discount)).contains("below 100%")
+}
+
+test "interest with a rate that changes" {
+    let rates: Vec<Dated> = dated("2026-07-01 9 2026-01-01 8")?
+    // 1000 x 8% x 181/365 + 1000 x 9% x 184/365 = 39.67 + 45.37.
+    let w: Worked = interest_by_rates(int(1000), rates, day("2026-01-01")?, day("2027-01-01")?, .Actual365, paise())?
+    assert w.value.to_str() == "85.04" && w.steps.len() == 4
+    assert interest_by_rates(int(1000), rates, day("2026-02-01")?, day("2026-03-01")?, .Euro30, paise())?.value.to_str() == "6.67"
+    assert interest_by_rates(int(1000), rates, day("2026-08-01")?, day("2026-08-01")?, .Actual365, paise())?.value.is_zero()
+    assert why_not(try interest_by_rates(int(1000), rates, day("2025-12-31")?, day("2026-08-01")?, .Actual365, paise())).contains("no rate for 2025-12-31")
+    assert why_not(try interest_by_rates(int(1000), dated("2026-01-01 8 2026-01-01 9")?, day("2026-01-01")?, day("2026-08-01")?, .Actual365, paise())).contains("two rates")
+}

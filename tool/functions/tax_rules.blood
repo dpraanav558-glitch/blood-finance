@@ -1,0 +1,114 @@
+/// Taxes without any country: every limit, rate and date is an input.
+namespace tool
+
+priv fn Args.limits(a: Args, name: str) -> Vec<finance.Slab> fails { finance.Trouble } {
+    let out: Vec<finance.Slab> = []
+    for r in a.rows(name, "above percent")? { out.push(finance.Slab { above: r.num("above")?, percent: r.pct("percent")? }) }
+    out
+}
+
+priv fn whole_income() -> Input { num("income", "the whole income of the year, not below 0") }
+
+fn tax_rule_funs() -> Vec<Fun> {
+    [
+        fun("marginal_relief", "How much tax is taken off when an income is only just above a limit?",
+            "the relief, rounded: what the tax is more than tax_at_limit + (income - limit), and 0 when it is not more or when the income is not above the limit. The working also has the tax that is left to pay. So nobody pays more tax for the part above the limit than that part itself",
+            [whole_income(), num("tax", "the tax on this income without the relief, with any surcharge that the limit brings"), num("limit", "the limit above which the tax jumps"), num("tax_at_limit", "the tax on an income of exactly the limit"), money_round()],
+            "income=5100000|tax=1471250|limit=5000000|tax_at_limit=1312500", "58750.00",
+            { a => try { worked(finance.marginal_relief(a.num("income")?, a.num("tax")?, a.num("limit")?, a.num("tax_at_limit")?, a.round("round")?)?, a) } }),
+        fun("surcharge", "What does a tax come to with a surcharge for high incomes and a cess on top?",
+            "the tax with the surcharge and the cess, rounded once at the end. The surcharge is one percentage of the whole tax: that of the highest limit which the income is above. At exactly a limit, the one before it still holds. The cess is a percentage of tax and surcharge together. marginal_relief is not in it",
+            [num("tax", "the tax before the surcharge"), whole_income(), rows_in("limits", "the surcharge by income, from the lowest limit up; below the first limit there is none", [num("above", "the percentage holds for incomes above this"), pct("percent", "the surcharge in percent of the tax, from 0 to 100")]), pct("cess_percent", "one more tax, in percent of tax and surcharge together").or("0"), money_round()],
+            "tax=1500000|income=6000000|limits=5000000=10;10000000=15|cess_percent=4", "1716000.00",
+            { a => try { worked(finance.surcharge(a.num("tax")?, a.num("income")?, a.limits("limits")?, a.pct("cess_percent")?, a.round("round")?)?, a) } }),
+        fun("tax_credit", "What tax is left after credits that are used in an order?",
+            "the tax that is still to be paid. The credits are used in the order of the list, each one until nothing of the tax or of the credit is left. The table has what is used of each one and what is left of it. A rest that is paid back does not make the value go below 0; it is a line of its own in the working",
+            [num("tax", "the tax before the credits, not below 0"), rows_in("credits", "the credits in the order in which they are used; 50 at most", [text_in("name", "what the credit is"), num("amount", "how much of it there is, not below 0"), pick("rest", "what happens to what is left of it", "carried: it stays for later years|lost: it is gone|back: it is paid back in money")]), money_round()],
+            "tax=100000|credits=Foreign tax=30000=lost;Old credit=90000=carried;Tax paid early=5000=back", "0.00",
+            { a => try {
+                let all: Vec<finance.Credit> = []
+                for r in a.rows("credits", "name amount rest")? {
+                    let rest: finance.CreditRest = match r.word("rest", "carried lost back")? { 0 => .Carried, 1 => .Lost, _ => .PaidBack }
+                    all.push(finance.Credit { name: r.str_of("name")?, amount: r.num("amount")?, rest })
+                }
+                stated(finance.tax_credit(a.num("tax")?, all, a.round("round")?)?, a)
+            } }),
+        fun("losses_carried", "How much of this year's income do losses of earlier years take away, and what is left of them?",
+            "the income of the year after the losses. Together the losses take away most_percent of the income at most, and that limit is rounded. A loss counts up to and including its last year: one whose last year is before this year is lost and not used. What is left is carried to the next year, unless this year is the last one; then it is lost too. The table has each loss",
+            [
+                num("income", "the income of this year before these losses, not below 0"), count_in("year", "this year, such as 2026"),
+                rows_in("losses", "the losses of earlier years; 50 at most", [count_in("year", "the year of the loss, before this year; each year once"), num("amount", "what is still left of the loss, above 0"), count_in("last", "the last year in which it can be used; left out, there is no end").opt()]),
+                pct("most_percent", "how much of the income the losses may take away, in percent, from 0 to 100").or("100"),
+                pick("order", "which loss is used first", "oldest: that of the earliest year|given: in the order of the list").or("oldest"), money_round(),
+            ],
+            "income=500000|year=2026|losses=2018=100000=2026;2023=300000=2031;2024=400000=2032", "0.00",
+            { a => try {
+                let all: Vec<finance.OldLoss> = []
+                for r in a.rows("losses", "year amount last")? { all.push(finance.OldLoss { year: r.count("year")?, amount: r.num("amount")?, last: r.maybe_count("last")? }) }
+                stated(finance.losses_carried(a.num("income")?, a.count("year")?, all, a.pct("most_percent")?, match a.word("order", "oldest given")? { 0 => .Oldest, _ => .Given }, a.round("round")?)?, a)
+            } }),
+        fun("stepped_fee", "What is a fee that grows in steps with the amount?",
+            "the fee, rounded: the fixed amount of the step in which the amount lies, and its percentage. A step holds for amounts above its start, up to and including the start of the next one. An amount of 0 is in the first step",
+            [num("amount", "the amount on which the fee depends, not below 0"), rows_in("steps", "the steps from the lowest up; the first one starts at 0; 50 at most", [num("above", "the step holds for amounts above this"), num("fixed", "the fixed amount of this step, not below 0"), pct("percent", "the percentage of this step, not below 0")]), pick("on", "on what the percentage counts", "part: on the part of the amount above the start of the step|whole: on the whole amount").or("part"), money_round()],
+            "amount=750000|steps=0=1000=0;100000=1000=1;500000=5000=0.5", "6250.00",
+            { a => try {
+                let all: Vec<finance.FeeStep> = []
+                for r in a.rows("steps", "above fixed percent")? { all.push(finance.FeeStep { above: r.num("above")?, fixed: r.num("fixed")?, percent: r.pct("percent")? }) }
+                worked(finance.stepped_fee(a.num("amount")?, all, match a.word("on", "part whole")? { 0 => .Part, _ => .Whole }, a.round("round")?)?, a)
+            } }),
+        fun("interest_by_months", "What is the interest when every part of a month counts as a whole month?",
+            "the interest, rounded: amount x percent_month / 100 x months. It is simple interest. dates: the smallest number of months with which the date from, moved on by so many months, is not before the date to; a day that a month does not have becomes its last day, and from 15 January to 15 February is 1 month and to 16 February 2. calendar: the months from that of from to that of to, both counted. When from and to are the same day, it is 0 in both ways",
+            [num("amount", "the amount that is paid late, not below 0"), pct("percent_month", "the interest in percent for one month"), date_in("from", "the day from which interest runs"), date_in("to", "the day on which it is paid, not before the first one"), pick("month", "what a month is", "dates: from a day to the same day of the next month|calendar: each month of the calendar that the time touches"), money_round()],
+            "amount=50000|percent_month=1|from=2026-07-31|to=2026-10-05|month=dates", "1500.00",
+            { a => try { worked(finance.interest_by_months(a.num("amount")?, a.pct("percent_month")?, a.date("from")?, a.date("to")?, match a.word("month", "dates calendar")? { 0 => .Dates, _ => .Calendar }, a.round("round")?)?, a) } }),
+        fun("late_fee", "What does it cost when something is handed in or paid so many days late?",
+            "the fee: a_day x days late, and not more than most. The day on which it was due is not late, and the day on which it is done is. The first free_days days late cost nothing. When it is done in time, the fee is 0. It is not rounded",
+            [num("a_day", "the fee for each day, not below 0"), date_in("due", "the last day in time"), date_in("done", "the day on which it is done"), num("most", "the fee is never more than this").opt(), count_in("free_days", "how many days late cost nothing").or("0")],
+            "a_day=200|due=2026-07-31|done=2026-09-15|most=5000", "5000",
+            { a => try { worked(finance.late_fee(a.num("a_day")?, a.date("due")?, a.date("done")?, a.maybe_num("most")?, a.count("free_days")?)?, a) } }),
+        fun("minimum_tax", "What is the tax when it must be a part of the profit at least?",
+            "the tax to pay: the larger one of the normal tax and profit x percent / 100; the second one is rounded. The working also says how much more than the normal tax it is, which many laws give back as a credit in later years",
+            [num("tax", "the normal tax, not below 0"), num("profit", "the profit on which the smallest tax is worked out; below 0 it brings no smallest tax"), pct("percent", "the smallest tax in percent of that profit, from 0 to 100"), money_round()],
+            "tax=900000|profit=8000000|percent=15", "1200000.00",
+            { a => try { worked(finance.minimum_tax(a.num("tax")?, a.num("profit")?, a.pct("percent")?, a.round("round")?)?, a) } }),
+        fun("advance_tax_plan", "How much tax must be paid on each date of the year?",
+            "all parts together. The table has each date with the percentage that must be paid by then, the amount in all until then, which is rounded, and the amount to pay on that date, which is that less what was due before",
+            [num("tax", "the tax of the whole year that is to be paid in parts, not below 0"), dated_in("parts", "each date with the percentage of the tax that must be paid in all by then, such as 2026-06-15=15 2026-09-15=45; each date is later than the one before it, and the percentages do not fall and are 100 at most"), money_round()],
+            "tax=100000|parts=2026-06-15=15 2026-09-15=45 2026-12-15=75 2027-03-15=100", "100000.00",
+            { a => try { stated(finance.advance_tax_plan(a.num("tax")?, a.dated("parts")?, a.round("round")?)?, a) } }),
+        fun("tax_withheld", "How much tax is held back from a payment?",
+            "the tax that is held back, rounded, and never more than the payment. Nothing is held back as long as the sum is not above the limit; at exactly the limit nothing is held back either. The sum is the payment, or with by=year the payments of the year so far and this one. Above the limit: on=all takes the percentage of the whole sum less held_before, on=this that of this payment only, and on=above that of the part of the sum above the limit less held_before. Never below 0. The working also has what is paid out",
+            [
+                num("amount", "the payment before tax, above 0"), pct("percent", "the rate in percent, from 0 to 100"),
+                num("limit", "up to this amount nothing is held back").or("0"),
+                pick("by", "what is compared with the limit", "payment: each payment alone|year: all payments of the year so far, with this one").or("payment"),
+                pick("on", "what the percentage is taken of once the sum is above the limit", "all: the whole sum|this: this payment only|above: the part of the sum above the limit").or("all"),
+                num("paid_before", "only for by=year: what was paid in this year before this payment").or("0"), num("held_before", "only for by=year: the tax that was held back in this year before").or("0"), money_round(),
+            ],
+            "amount=40000|percent=10|limit=50000|by=year|paid_before=30000", "7000.00",
+            { a => try {
+                let by: finance.HeldLimit = if a.word("by", "payment year")? == 0 { .Payment } else { .Year { paid_before: a.num("paid_before")?, held_before: a.num("held_before")? } }
+                if by is .Payment { for extra in ["paid_before", "held_before"] { if !a.num(extra)?.is_zero() { fail a.fault(extra, "$extra is only used with by=year") } } }
+                let on: finance.HeldOn = match a.word("on", "all this above")? { 0 => .All, 1 => .This, _ => .Above }
+                worked(finance.tax_withheld(a.num("amount")?, a.pct("percent")?, a.num("limit")?, by, on, a.round("round")?)?, a)
+            } }),
+        fun("foreign_tax_credit", "How much of the tax paid abroad counts against the tax at home?",
+            "the credit, rounded: the smaller one of the tax paid abroad and the tax at home on that income, which is tax x foreign_income / income. The working also has the tax that is left to pay at home and the foreign tax that gives no credit",
+            [num("foreign_income", "the income from abroad, not below 0 and not above the whole income"), num("foreign_tax", "the tax that was paid abroad on it, not below 0"), num("income", "the whole income, with that from abroad; above 0"), num("tax", "the tax at home on the whole income, before the credit; not below 0"), money_round()],
+            "foreign_income=300000|foreign_tax=90000|income=1500000|tax=300000", "60000.00",
+            { a => try { worked(finance.foreign_tax_credit(a.num("foreign_income")?, a.num("foreign_tax")?, a.num("income")?, a.num("tax")?, a.round("round")?)?, a) } }),
+        fun("tax_rates_of", "Which part of my income is tax, and what is the tax on the next amount that I earn?",
+            "the average rate in percent: tax / income x 100, and 0 for an income of 0. The working also has the rate on the next amount, which is that of the slab that begins at or below the income: at exactly the start of a slab it is the rate of that slab",
+            [num("income", "the income, not below 0"), rows_in("slabs", "the slabs from the lowest up; the first one starts at 0", [num("above", "the rate counts on the part above this"), pct("percent", "the rate in percent")])],
+            "income=1500000|slabs=0=0;400000=5;800000=10;1200000=15", "7",
+            { a => try { worked(finance.tax_rates_of(a.num("income")?, a.limits("slabs")?)?, a) } }),
+        fun("depreciation_by_table", "How much value does an asset lose each year by a table of percentages?",
+            "no single value; the table of the years. Each year is cost x percentage / 100, rounded. When the percentages add up to 100, the last year takes what is left, so that nothing of the cost stays",
+            [num("cost", "what the asset cost, above 0"), list_in("percents", "the percentage of the cost for each year, in order; none below 0, and not more than 100 together; 100 at most"), money_round()],
+            "cost=1000000|percents=20 32 19.2 11.52 11.52 5.76", "",
+            { a => try {
+                let r: finance.Rounded = a.round("round")?
+                schedule_out(finance.depreciation_by_table(a.num("cost")?, a.numbers("percents")?, r)?, r.places, a)
+            } }),
+    ]
+}

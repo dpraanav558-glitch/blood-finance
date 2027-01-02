@@ -1,0 +1,38 @@
+namespace finance
+
+priv fn rules_step(w: Worked, name: str) -> str {
+    match w.find(name) { .Some(s) => plain(s.value), .None => "(none)" }
+}
+
+test "relief, surcharge and the smallest tax" {
+    // 1,00,000 above the limit may cost 1,00,000 more and not 1,58,750.
+    let w: Worked = marginal_relief(int(5_100_000), int(1_471_250), int(5_000_000), int(1_312_500), paise())?
+    assert w.value.to_str() == "58750.00" && rules_step(w, "tax to pay") == "1412500"
+    assert marginal_relief(int(9_000_000), int(1_471_250), int(5_000_000), int(1_312_500), paise())?.value.is_zero() && marginal_relief(int(50), int(7), int(50), int(1), paise())?.value.is_zero()
+    let limits: Vec<Slab> = [Slab { above: int(50), percent: int(10) }, Slab { above: int(100), percent: int(15) }]
+    assert surcharge(int(1000), int(100), limits, int(4), paise())?.value.to_str() == "1144.00" && surcharge(int(1000), int(101), limits, int(0), paise())?.value.to_str() == "1150.00" && surcharge(int(1000), int(50), limits, int(4), paise())?.value.to_str() == "1040.00"
+    assert why_not(try surcharge(int(1), int(1), [limits[1], limits[0]], int(0), paise())).contains("above the one before it")
+    let least: Worked = minimum_tax(int(900), int(8000), int(15), paise())?
+    assert least.value.to_str() == "1200.00" && rules_step(least, "more than the normal tax") == "300" && minimum_tax(int(900), int(-8000), int(15), paise())?.value.to_str() == "900.00"
+}
+
+test "tax abroad, average rate and next rate" {
+    let w: Worked = foreign_tax_credit(int(300), int(90), int(1500), int(300), paise())?
+    assert w.value.to_str() == "60.00" && rules_step(w, "foreign tax without a credit") == "30" && rules_step(w, "tax left to pay at home") == "240"
+    assert foreign_tax_credit(int(300), int(50), int(1500), int(300), paise())?.value.to_str() == "50.00" && why_not(try foreign_tax_credit(int(3), int(1), int(2), int(1), paise())).contains("not be above")
+    let slabs: Vec<Slab> = [Slab { above: int(0), percent: int(0) }, Slab { above: int(400), percent: int(5) }, Slab { above: int(800), percent: int(10) }]
+    let rates: Worked = tax_rates_of(int(800), slabs)?
+    assert same(rates.value, d("2.5")?) && rules_step(rates, "rate on the next amount") == "10"
+    assert rules_step(tax_rates_of(int(799), slabs)?, "rate on the next amount") == "5" && tax_rates_of(int(0), slabs)?.value.is_zero()
+}
+
+priv fn held(amount: i64, limit: i64, by: HeldLimit, on: HeldOn) -> str fails { Trouble } { tax_withheld(int(amount), int(10), int(limit), by, on, paise())?.value.to_str() }
+
+test "tax that is held back" {
+    assert held(100, 100, .Payment, .All)? == "0.00" && held(101, 100, .Payment, .All)? == "10.10" && held(101, 100, .Payment, .Above)? == "0.10"
+    let year: HeldLimit = .Year { paid_before: int(80), held_before: int(2) }
+    assert held(40, 120, year, .All)? == "0.00" && held(40, 100, year, .All)? == "10.00" && held(40, 100, year, .This)? == "4.00" && held(40, 90, year, .Above)? == "1.00"
+    // Too much before, and more than the payment.
+    assert held(40, 100, .Year { paid_before: int(80), held_before: int(20) }, .All)? == "0.00" && held(1, 100, .Year { paid_before: int(100), held_before: int(0) }, .All)? == "1.00"
+    assert why_not(try tax_withheld(int(0), int(10), int(0), .Payment, .All, paise())).contains("above 0")
+}

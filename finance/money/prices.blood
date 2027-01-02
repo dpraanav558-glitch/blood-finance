@@ -1,0 +1,172 @@
+/// Prices over time: index numbers, a new base year, baskets of goods, inflation, and prices that are written in fractions.
+namespace finance
+
+/// A number with the name of its period, such as 2024.
+pub struct Named {
+    pub name: str
+    pub amount: decimal.Decimal
+}
+
+/// More periods or goods than these are refused.
+priv const PRICES_MOST_PERIODS: u64 = 1000
+priv const PRICES_MOST_GOODS: u64 = 200
+
+/// Every number divided by that of the base period, times the base value.
+priv fn prices_index(title: str, what: str, numbers: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = numbers.len()
+    if n == 0 || n > PRICES_MOST_PERIODS { fail Trouble.Input("there must be from 1 to $PRICES_MOST_PERIODS periods") }
+    if !base_value.is_positive() { fail Trouble.Input("the base value must be above 0") }
+    let under: Option<decimal.Decimal> = .None
+    for i in 0..n {
+        if !numbers[i].amount.is_positive() { fail Trouble.Input("the $what of ${numbers[i].name} must be above 0") }
+        for k in 0..i { if numbers[k].name == numbers[i].name { fail Trouble.Input("the period ${numbers[i].name} is there twice") } }
+        if numbers[i].name == base { under = .Some(numbers[i].amount) }
+    }
+    let .Some(below) = under else { fail Trouble.Input("the base period $base is not in the list") }
+    let t: Table = new_table("index", ["period", what.clone(), "index", "change in percent"])
+    let w: Worked = start(title)
+    let last: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        let exact: decimal.Decimal = div(mul(numbers[i].amount, base_value)?, below)?
+        // Many places are as good as no rounding. An index is a ratio then, and it has room for larger numbers.
+        last = if round.places > 13 { kept(exact) } else { settle(exact, round)? }
+        if round.places > 4 { last = last.normalize() }
+        let change: Cell = .Empty
+        if i > 0 { change = .Number { value: kept(div(mul(sub(numbers[i].amount, numbers[i - 1].amount)?, decimal.Decimal.ONE_HUNDRED)?, numbers[i - 1].amount)?), places: .Some(4) } }
+        t.rows.push([words_cell(numbers[i].name), number_cell(numbers[i].amount), .Number { value: last, places: if round.places > 4 { .None } else { .Some(round.places) } }, change])
+        put(mut w, numbers[i].name, "${plain(numbers[i].amount)} / ${plain(below)} x ${plain(base_value)}", tidy(exact), never_0(tidy(exact), telling_places(tidy(exact), last, round)))
+    }
+    if round.places <= 4 { put_rounded(mut w, last, round) }
+    w.value = last
+    Statement { title: title.clone(), tables: [t], worked: w }
+}
+
+/// Prices as an index: the price of every period in percent of the price of the base period, when the base value is 100.
+pub fn price_index(prices: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    prices_index("Price index, with ${plain(base_value)} for the base period", "price", prices, base, base_value, round)?
+}
+
+/// Index numbers on another base period. All of them change by the same factor, so the changes from one period to the next
+/// stay as they were. The numbers that go in are often rounded already, and that stays in the result.
+pub fn rebase_index(numbers: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    prices_index("Index on a new base, with ${plain(base_value)} for the new base period", "old index", numbers, base, base_value, round)?
+}
+
+/// One of the goods in a basket.
+pub struct Good {
+    pub name: str
+    pub price_before: decimal.Decimal
+    pub price_now: decimal.Decimal
+    pub quantity_before: Option<decimal.Decimal>
+    pub quantity_now: Option<decimal.Decimal>
+}
+
+/// Whose quantities count.
+@derive(Copy)
+pub enum BasketBy {
+    /// Those of the base period.
+    Laspeyres
+    /// Those of today.
+    Paasche
+    /// The root of the two multiplied.
+    Fisher
+}
+
+/// The index of a basket with the quantities of one period.
+priv fn prices_basket(mut w: Worked, goods: [Good], now: bool) -> decimal.Decimal fails { Trouble } {
+    let when: str = if now { "now" } else { "before" }
+    let sums: Vec<decimal.Decimal> = []
+    for at_now in [false, true] {
+        let total: decimal.Decimal = decimal.Decimal.ZERO
+        let terms: str = ""
+        for g in goods {
+            let quantity: Option<decimal.Decimal> = if now { g.quantity_now } else { g.quantity_before }
+            let .Some(q) = quantity else { fail Trouble.Input("${g.name} needs its quantity $when") }
+            if q.is_negative() { fail Trouble.Input("a quantity of ${g.name} must not be below 0") }
+            let price: decimal.Decimal = if at_now { g.price_now } else { g.price_before }
+            total = add(total, mul(price, q)?)?
+            terms.push("${if terms.len() > 0 { " + " } else { "" }}${plain(price)} x ${plain(q)}")
+        }
+        if total.is_zero() { fail Trouble.Input("the quantities $when are all 0") }
+        put(mut w, "quantities $when at prices ${if at_now { "now" } else { "before" }}", if goods.len() <= TIME_MOST_WRITTEN { terms } else { "price x quantity of all ${goods.len()} goods" }, total, plain(total))
+        sums.push(total)
+    }
+    let index: decimal.Decimal = div(mul(sums[1], decimal.Decimal.ONE_HUNDRED)?, sums[0])?
+    put(mut w, if now { "Paasche" } else { "Laspeyres" }, "${plain(sums[1])} / ${plain(sums[0])} x 100", kept(index), carried(kept(index)))
+    index
+}
+
+/// What a whole basket of goods costs now, in percent of what it cost in the base period.
+///
+/// With the old quantities (Laspeyres) a rise shows too strongly, because people buy less of what got dear. With the new
+/// ones (Paasche) it shows too weakly. Fisher's index lies between the two.
+pub fn basket_index(goods: [Good], by: BasketBy) -> Worked fails { Trouble } {
+    if goods.len() == 0 || goods.len() > PRICES_MOST_GOODS { fail Trouble.Input("there must be from 1 to $PRICES_MOST_GOODS goods") }
+    for g in goods { if !g.price_before.is_positive() || !g.price_now.is_positive() { fail Trouble.Input("the prices of ${g.name} must be above 0") } }
+    let w: Worked = start("Price of a basket of ${goods.len()} goods, in percent of the base period")
+    match by {
+        .Laspeyres => { let _ = prices_basket(mut w, goods, false)? },
+        .Paasche => { let _ = prices_basket(mut w, goods, true)? },
+        .Fisher => {
+            let old: decimal.Decimal = prices_basket(mut w, goods, false)?
+            let new: decimal.Decimal = prices_basket(mut w, goods, true)?
+            put_ratio(mut w, "Fisher", "(${carried(kept(old))} x ${carried(kept(new))})^(1/2)", root(mul(old, new)?, 2)?)
+        },
+    }
+    w
+}
+
+/// The inflation between two months, as a rate for a year.
+///
+/// Price indexes come out by the month, so only the months of the two dates count and not their days.
+pub fn inflation_rate(begin: decimal.Decimal, end: decimal.Decimal, from: std.time.Date, to: std.time.Date) -> Worked fails { Trouble } {
+    if !begin.is_positive() || !end.is_positive() { fail Trouble.Input("an index must be above 0") }
+    let months: i64 = (to.year.to_i64() - from.year.to_i64()) * 12 + to.month.to_i64() - from.month.to_i64()
+    if months <= 0 { fail Trouble.Input("the last month must come after the first one") }
+    if months > 2400 { fail Trouble.Input("200 years are the longest time here") }
+    let ratio: decimal.Decimal = growth_ratio(begin, end)?
+    let w: Worked = start("Inflation from ${plain(begin)} to ${plain(end)} in ${count_of(months.to_u64(), "month")}")
+    put(mut w, "months", "from the month of ${date_text(from)} to that of ${date_text(to)}", int(months), "$months")
+    put_percent(mut w, "in the whole time", "(${plain(end)} / ${plain(begin)} - 1) x 100", mul(div(sub(end, begin)?, begin)?, int(100))?)
+    let shared: i64 = common(months, 12)
+    let year: decimal.Decimal = raised(root(ratio, (months / shared).to_u32())?, (12 / shared).to_u32())?
+    check_growth_size(year)?
+    if year.lt(one_at(20)) { fail too_small() }
+    put_percent(mut w, "inflation a year", "((${plain(end)} / ${plain(begin)})^(12/$months) - 1) x 100", gained(year)?)
+    if months < 12 { remark(mut w, "what a whole year would bring at the same pace") }
+    w
+}
+
+/// 10 for up to 10 parts, 100 for up to 100, and so on: so many parts have room behind the point.
+priv fn prices_room(parts: u32) -> i64 fails { Trouble } {
+    if parts < 2 || parts > 1_000_000 { fail Trouble.Input("a whole must have from 2 to 1000000 parts") }
+    let room: i64 = 1
+    while room < parts.to_i64() { room = room * 10 }
+    room
+}
+
+/// A price with a fraction behind the point as a decimal number: 101.16 with 32 parts is 101 and 16/32 (DOLLARDE).
+pub fn price_from_fraction(price: decimal.Decimal, parts: u32) -> Worked fails { Trouble } {
+    let room: i64 = prices_room(parts)?
+    let whole: decimal.Decimal = price.trunc()
+    let many: decimal.Decimal = mul(sub(price, whole)?, int(room))?
+    let w: Worked = start("${plain(price)} with parts of $parts as a decimal number")
+    put(mut w, "parts", "(${plain(price)} - ${typed(whole)}) x $room", many, plain(many))
+    if !many.abs().lt(int(parts.to_i64())) { remark(mut w, "strange: that is a whole or more, because a whole has only $parts parts") }
+    let value: decimal.Decimal = kept(add(whole, div(many, int(parts.to_i64()))?)?)
+    put(mut w, "price", "${plain(whole)} + ${typed(many)} / $parts", value, carried(value))
+    w
+}
+
+/// A decimal price with a fraction behind the point: 101.5 with 32 parts is 101.16 (DOLLARFR).
+pub fn price_to_fraction(price: decimal.Decimal, parts: u32) -> Worked fails { Trouble } {
+    let room: i64 = prices_room(parts)?
+    let whole: decimal.Decimal = price.trunc()
+    let many: decimal.Decimal = mul(sub(price, whole)?, int(parts.to_i64()))?
+    let w: Worked = start("${plain(price)} with parts of $parts behind the point")
+    put(mut w, "parts", "(${plain(price)} - ${typed(whole)}) x $parts", many, plain(many))
+    let value: decimal.Decimal = kept(add(whole, div(many, int(room))?)?)
+    put(mut w, "price", "${plain(whole)} + ${typed(many)} / $room", value, plain(value))
+    if !many.is_integer() { remark(mut w, "not a whole number of parts") }
+    w
+}

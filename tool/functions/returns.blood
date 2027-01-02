@@ -20,6 +20,12 @@ priv fn years_in_returns() -> Input { count_in("years", "the number of whole yea
 priv fn begin_in() -> Input { num("begin", "the value at the start") }
 priv fn end_in() -> Input { num("end", "the value at the end") }
 
+/// Dated amounts that may be left out.
+priv fn Args.maybe_dated(a: Args, name: str) -> Vec<finance.Dated> fails { finance.Trouble } {
+    let none: Vec<finance.Dated> = []
+    if a.has(name) { a.dated(name)? } else { none }
+}
+
 fn return_funs() -> Vec<Fun> {
     [
         fun("npv", "What are future amounts worth today, when the first amount is today?", "the net present value",
@@ -58,5 +64,55 @@ fn return_funs() -> Vec<Fun> {
             [discount_in_returns(), list_in("flows", "the amounts, one a year; the first one is today and what you pay out is below 0")],
             "percent=10|flows=-1000 400 400 400 400", "3.01925",
             { a => try { payback_out(finance.payback_discounted(a.pct("percent")?, a.numbers("flows")?)?, a) } }),
+        fun("future_value_of_flows", "What do amounts come to at the end, when each one earns interest until then?",
+            "the net future value on the day of the last amount, rounded once: each amount x (1 + percent / 100)^(periods until the last amount)",
+            [pct("percent", "the rate in percent for one period, above -100"), flows_in_returns(), money_round()],
+            "percent=10|flows=-1000 400 400 400", "-7.00",
+            { a => try { worked(finance.future_value_of_flows(a.pct("percent")?, a.numbers("flows")?, a.round("round")?)?, a) } }).known_as("nfv"),
+        fun("future_value_on_dates", "What do amounts on dates come to on the last of these dates?",
+            "the net future value on the latest date in the list, rounded once: each amount x (1 + percent / 100)^(days until then / 365). value_at takes any other day",
+            [pct("percent", "the rate in percent a year, above -100"), dated_in("flows", "each date with its amount, in any order; money you pay out is below 0"), money_round()],
+            "percent=10|flows=2026-01-01=-1000 2026-07-01=400 2027-01-01=800", "119.69",
+            { a => try { worked(finance.future_value_on_dates(a.pct("percent")?, a.dated("flows")?, a.round("round")?)?, a) } }),
+        fun("holding_return", "What did it bring in all while I held it, with price and income?",
+            "the return of the whole time in percent: (end - begin + income) / begin x 100. It is not a rate for a year",
+            [num("begin", "what was paid for it, above 0"), num("end", "what it is worth or was sold for, not below 0"), num("income", "what it paid out in the time, such as dividends, interest or rent").or("0")],
+            "begin=1000|end=1100|income=50", "15",
+            { a => try { worked(finance.holding_return(a.num("begin")?, a.num("end")?, a.num("income")?)?, a) } }).known_as("hpr"),
+        fun("return_on_investment", "How much did an investment bring for the money that went in (ROI)?",
+            "the gain in percent of the cost: (returned - cost) / cost x 100. The time plays no part",
+            [num("cost", "all that was spent on it, above 0"), num("returned", "all that came back from it, with what it is still worth")],
+            "cost=80000|returned=100000", "25",
+            { a => try { worked(finance.return_on_investment(a.num("cost")?, a.num("returned")?)?, a) } }).known_as("roi"),
+        fun("yearly_from_short", "What is a return of some days as a return of a year?",
+            "the return in percent a year, up to 15 decimals. compound: ((1 + percent / 100)^(year_days / count) - 1) x 100. simple: percent x year_days / count",
+            [pct("percent", "the return of the whole time, in percent"), count_in("count", "how many days the time has, 36600 at most; or months, with year_days=12"), pick("by", "how the short time is repeated", "compound: with interest on interest|simple: without interest on interest"), count_in("year_days", "how many of these days a year has: 365, 360, or 252 trading days; 366 at most").or("365")],
+            "percent=2|count=90|by=compound", "8.362364865431264",
+            { a => try { worked(finance.yearly_from_short(a.pct("percent")?, a.count("count")?, match a.word("by", "compound simple")? { 0 => .Compound, _ => .Simple }, a.count("year_days")?)?, a) } }),
+        fun("log_returns", "What are the continuous (log) returns behind a list of prices?",
+            "the log return from the first price to the last one in percent, which is the sum of all of them. The working has each one: ln(price / price before) x 100",
+            [list_in("prices", "the prices in the order of time, each one above 0; from 2 to 5000 of them")],
+            "prices=100 120 90 105", "4.8790164169432",
+            { a => try { worked(finance.log_returns(a.numbers("prices")?)?, a) } }),
+        fun("dietz_return", "What was the return between two valuations when money went in and out (Dietz)?",
+            "the return of the whole time in percent, not of a year: (end - begin - F) / (begin + D) x 100, where F is the sum of the deposits. modified: D is the sum of each deposit x (days from its date to the last day) / (days from the first day to the last day). simple: D is F / 2",
+            [
+                num("begin", "the value at the end of the first day, not below 0"), num("end", "the value at the end of the last day, with all deposits"),
+                date_in("from", "the day of the first valuation"), date_in("to", "the day of the last valuation"),
+                pick("way", "how deposits are weighted", "modified: by the days that each one was there; it counts from the end of its day|simple: as if all came in the middle of the time"),
+                dated_in("deposits", "what was put in on each date; what was taken out is below 0. The dates are from the first day to the last day").opt(),
+            ],
+            "begin=100000|end=115000|from=2026-01-01|to=2026-03-31|way=modified|deposits=2026-02-15=10000", "4.764453961456103",
+            { a => try { worked(finance.dietz_return(a.num("begin")?, a.num("end")?, a.date("from")?, a.date("to")?, a.maybe_dated("deposits")?, match a.word("way", "modified simple")? { 0 => .Modified, _ => .Simple })?, a) } }),
+        fun("return_after_fees", "What is left of a yearly return after fees?",
+            "the return in percent a year after all fees, up to 15 decimals: what gives the same end with interest on interest. In all: (1 - entry) x ((1 + return) x (1 - fee))^years x (1 - exit)",
+            [pct("percent", "the return before fees in percent a year, above -100"), pct("fee_percent", "the fee of each year in percent, taken at the end of the year from the value that is there then; from 0 to below 100"), count_in("years", "for how many years the money stays; from 1 to 200"), pct("entry_percent", "taken off once at the start, in percent of what is paid in; from 0 to below 100").or("0"), pct("exit_percent", "taken off once at the end, in percent of the value; from 0 to below 100").or("0")],
+            "percent=10|fee_percent=1.5|years=10", "8.35",
+            { a => try { worked(finance.return_after_fees(a.pct("percent")?, a.pct("fee_percent")?, a.count("years")?, a.pct("entry_percent")?, a.pct("exit_percent")?)?, a) } }),
+        fun("return_after_tax", "What is left of a yearly return after tax?",
+            "the return in percent a year after tax, up to 15 decimals. yearly: return x (1 - tax). end: the whole gain is taxed once, so it is (G - (G - 1) x tax)^(1 / years) - 1 with G = (1 + return)^years. A loss is not taxed, and no tax comes back for it",
+            [pct("percent", "the return before tax in percent a year, above -100"), pct("tax_percent", "the tax on the gain in percent, from 0 to 100"), count_in("years", "for how many years the money stays; from 1 to 200. It changes nothing when the tax is paid every year"), pick("taxed", "when the gain is taxed", "yearly: every year, out of the money that is invested|end: once, when everything is sold after the last year")],
+            "percent=10|tax_percent=20|years=10|taxed=end", "8.56704691932634",
+            { a => try { worked(finance.return_after_tax(a.pct("percent")?, a.pct("tax_percent")?, a.count("years")?, match a.word("taxed", "yearly end")? { 0 => .Yearly, _ => .AtTheEnd })?, a) } }),
     ]
 }

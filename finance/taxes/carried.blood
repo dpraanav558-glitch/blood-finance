@@ -1,0 +1,120 @@
+/// Credits and losses that are used in an order, and what is left of them for later.
+namespace finance
+
+/// More credits or losses than this are refused.
+priv const CARRIED_MOST: u64 = 50
+
+/// What happens to the part of a credit that the tax does not use up.
+@derive(Copy)
+pub enum CreditRest {
+    /// It stays for later years.
+    Carried
+    Lost
+    /// It is paid back in money.
+    PaidBack
+}
+
+/// A credit against a tax.
+pub struct Credit {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub rest: CreditRest
+}
+
+/// A tax less credits, which are used one after the other in the order of the list. The order matters: a credit that would be
+/// lost should stand before one that can be carried.
+pub fn tax_credit(tax: decimal.Decimal, credits: [Credit], round: Rounded) -> Statement fails { Trouble } {
+    rules_not_below_0(tax, "the tax")?
+    if credits.len() == 0 || credits.len() > CARRIED_MOST { fail Trouble.Input("there must be from 1 to $CARRIED_MOST credits") }
+    let title: str = "Tax of ${plain(tax)} less ${count_of(credits.len(), "credit")}"
+    let w: Worked = start(title)
+    let t: Table = new_table("credits", ["credit", "amount", "used", "left", "what is left"])
+    let left: decimal.Decimal = tax
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    // Left over, by what happens to it: carried, lost, paid back.
+    let rests: Vec<decimal.Decimal> = [zero, zero, zero]
+    for c in credits {
+        rules_not_below_0(c.amount, "the credit ${c.name}")?
+        let used: decimal.Decimal = std.num.min(left, c.amount)
+        let rest: decimal.Decimal = sub(c.amount, used)?
+        let after: decimal.Decimal = sub(left, used)?
+        put(mut w, c.name, "${plain(left)} - ${plain(used)}", after, plain(after))
+        if !rest.is_zero() { remark(mut w, "${plain(rest)} of it is not used") }
+        left = after
+        let (k, words) = match c.rest { .Carried => (0u64, "carried"), .Lost => (1u64, "lost"), .PaidBack => (2u64, "paid back") }
+        rests[k] = add(rests[k], rest)?
+        t.rows.push([words_cell(c.name), money_cell(c.amount, round), money_cell(used, round), money_cell(rest, round), if rest.is_zero() { .Empty } else { words_cell(words) }])
+    }
+    let _ = put_money(mut w, "tax to pay", plain(left), left, round)?
+    for k in 0u64..3 { if !rests[k].is_zero() { put_beside(mut w, ["carried to later years", "lost", "paid back"][k], "what is left of these credits", rests[k], plain(rests[k])) } }
+    Statement { title, tables: [t], worked: w }
+}
+
+/// A loss of an earlier year.
+@derive(Copy)
+pub struct OldLoss {
+    pub year: u32
+    pub amount: decimal.Decimal
+    /// The last year in which it can be used, or `.None` when there is no end.
+    pub last: Option<u32>
+}
+
+/// Which loss is used first.
+@derive(Copy)
+pub enum LossOrder {
+    /// That of the earliest year, so that as little as possible is lost.
+    Oldest
+    /// As they stand in the list.
+    Given
+}
+
+/// The income of a year less the losses of earlier years, and what is left of each loss afterwards.
+///
+/// Together they take away `most_percent` of the income at most. A loss whose last year is over is lost. One whose last year
+/// is this one is lost too, as far as it is not used now.
+pub fn losses_carried(income: decimal.Decimal, year: u32, losses: [OldLoss], most_percent: decimal.Decimal, order: LossOrder, round: Rounded) -> Statement fails { Trouble } {
+    if income.is_negative() { fail Trouble.Input("the income must not be below 0; a loss of this year stands in the list of next year") }
+    rules_percent(most_percent, "the part of the income that losses may take away")?
+    if losses.len() == 0 || losses.len() > CARRIED_MOST { fail Trouble.Input("there must be from 1 to $CARRIED_MOST losses") }
+    for i in 0..losses.len() {
+        let x: OldLoss = losses[i]
+        if !x.amount.is_positive() { fail Trouble.Input("the loss of ${x.year} must be above 0; write it without a minus") }
+        if x.year >= year { fail Trouble.Input("the loss of ${x.year} is not from a year before $year") }
+        if x.last is .Some(end) && end < x.year { fail Trouble.Input("the last year of the loss of ${x.year} lies before the loss") }
+        for k in 0..i { if losses[k].year == x.year { fail Trouble.Input("there are two losses of ${x.year}; add them") } }
+    }
+    let sorted: Vec<OldLoss> = losses.to_vec()
+    if order is .Oldest { sorted.sort_by { a, b => a.year.cmp(b.year) } }
+    let title: str = "Income of ${plain(income)} less ${count_of(losses.len(), "loss").replace("losss", "losses")} of earlier years"
+    let w: Worked = start(title)
+    let room: decimal.Decimal = income
+    if most_percent.lt(int(100)) {
+        let exact: decimal.Decimal = div(mul(income, most_percent)?, int(100))?
+        room = std.num.min(put_money(mut w, "most that losses take away", "${plain(income)} x ${plain(most_percent)} / 100", exact, round)?, income)
+    }
+    let t: Table = new_table("losses", ["year", "loss", "used", "lost", "carried"])
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let left: decimal.Decimal = income
+    let lost_all: decimal.Decimal = zero
+    let carried_all: decimal.Decimal = zero
+    for x in sorted {
+        let over: bool = match x.last { .Some(end) => end < year, .None => false }
+        let now: bool = match x.last { .Some(end) => end == year, .None => false }
+        let used: decimal.Decimal = if over { zero } else { std.num.min(room, x.amount) }
+        let rest: decimal.Decimal = sub(x.amount, used)?
+        room = sub(room, used)?
+        let after: decimal.Decimal = sub(left, used)?
+        put(mut w, "loss of ${x.year}", "${plain(left)} - ${plain(used)}", after, plain(after))
+        if over { remark(mut w, "its last year is over, so it is lost") } else if !rest.is_zero() { remark(mut w, "${plain(rest)} of it is not used${if now { ", and lost, because this is its last year" } else { ", and carried" }}") }
+        left = after
+        let lost: decimal.Decimal = if over || now { rest } else { zero }
+        let carried_on: decimal.Decimal = if over || now { zero } else { rest }
+        lost_all = add(lost_all, lost)?
+        carried_all = add(carried_all, carried_on)?
+        t.rows.push([words_cell("${x.year}"), money_cell(x.amount, round), money_cell(used, round), money_cell(lost, round), money_cell(carried_on, round)])
+    }
+    let _ = put_money(mut w, "income after losses", plain(left), left, round)?
+    put_beside(mut w, "carried to the next year", "what is left of losses that can still be used", carried_all, plain(carried_all))
+    put_beside(mut w, "lost", "what is left of losses that cannot be used any more", lost_all, plain(lost_all))
+    Statement { title, tables: [t], worked: w }
+}

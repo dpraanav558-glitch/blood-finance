@@ -1,0 +1,21 @@
+namespace finance
+
+test "credits in their order" {
+    let all: Vec<Credit> = [Credit { name: "Abroad", amount: int(30), rest: .Lost }, Credit { name: "Old", amount: int(90), rest: .Carried }, Credit { name: "Early", amount: int(5), rest: .PaidBack }]
+    let s: Statement = tax_credit(int(100), all, paise())?
+    assert s.worked.value.to_str() == "0.00" && s.number("credits", "Old", "used") is .Some(x) && same(x, int(70))
+    assert s.worked.find("carried to later years") is .Some(c) && same(c.value, int(20)) && s.worked.find("paid back") is .Some(b) && same(b.value, int(5)) && s.worked.find("lost") is .None
+    assert tax_credit(int(200), all, paise())?.worked.value.to_str() == "75.00"
+    assert why_not(try tax_credit(int(200), [], paise())).contains("from 1 to")
+}
+
+test "losses in their order, with an end and with a limit" {
+    let all: Vec<OldLoss> = [OldLoss { year: 2022, amount: int(10), last: .None }, OldLoss { year: 2021, amount: int(300), last: .Some(2026) }, OldLoss { year: 2017, amount: int(50), last: .Some(2025) }]
+    let s: Statement = losses_carried(int(100), 2026, all, int(80), .Oldest, paise())?
+    assert s.worked.value.to_str() == "20.00" && s.number("losses", "2017", "lost") is .Some(a) && same(a, int(50)) && s.number("losses", "2021", "used") is .Some(b) && same(b, int(80))
+    assert s.worked.find("lost") is .Some(c) && same(c.value, int(270)) && s.worked.find("carried to the next year") is .Some(e) && same(e.value, int(10))
+    let given: Statement = losses_carried(int(100), 2026, all, int(80), .Given, paise())?
+    assert given.number("losses", "2022", "used") is .Some(f) && same(f, int(10)) && given.number("losses", "2021", "used") is .Some(g) && same(g, int(70))
+    assert losses_carried(int(1000), 2026, all, int(100), .Oldest, paise())?.worked.value.to_str() == "690.00"
+    assert why_not(try losses_carried(int(1), 2022, all, int(80), .Oldest, paise())).contains("not from a year before 2022") && why_not(try losses_carried(int(-1), 2026, all, int(80), .Oldest, paise())).contains("below 0")
+}

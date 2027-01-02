@@ -1,0 +1,19 @@
+namespace finance
+
+priv fn sale(price: str, cost: str, margin: str, markup: str) -> str fails { Trouble } {
+    let w: Worked = margin_markup(Sale { price: tv_of(price)?, cost: tv_of(cost)?, margin_percent: tv_of(margin)?, markup_percent: tv_of(markup)? }, paise())?
+    let margin_now: str = match w.find("margin") { .Some(s) => plain(s.value), .None => "" }
+    let markup_now: str = match w.find("markup") { .Some(s) => plain(s.value), .None => "" }
+    "${w.value.to_str()} $margin_now $markup_now"
+}
+
+test "price, cost, margin and markup" {
+    // Bought for 80 and sold for 100: a fifth of the price, and a quarter of the cost.
+    assert sale("100", "80", "?", "?")? == "20 20 25" && sale("?", "80", "20", "?")? == "100.00 20 25" && sale("?", "80", "?", "25")? == "100.00 20 25"
+    assert sale("100", "?", "20", "?")? == "80.00 20 25" && sale("100", "?", "?", "25")? == "80.00 20 25" && sale("80", "100", "?", "?")? == "-25 -25 -20"
+    assert why_not(try sale("100", "?", "?", "?")).contains("1 are there") && why_not(try sale("?", "?", "20", "25")).contains("say nothing about the money") && why_not(try sale("?", "80", "100", "?")).contains("below 100%")
+}
+
+test "a part of a total" {
+    assert same(percent_of_total(int(45), int(180))?.value, int(25)) && same(percent_of_total(int(-45), int(30))?.value, int(-150)) && why_not(try percent_of_total(int(1), int(0))).contains("not be 0")
+}

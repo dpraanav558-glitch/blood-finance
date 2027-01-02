@@ -1,0 +1,190 @@
+/// Rules that many tax laws share, without any country: every limit, rate and choice is an input.
+namespace finance
+
+priv fn rules_not_below_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.is_negative() { fail Trouble.Input("$what must not be below 0") }
+}
+
+priv fn rules_percent(percent: decimal.Decimal, what: str) fails { Trouble } {
+    if percent.is_negative() || percent.gt(int(100)) { fail Trouble.Input("$what must be from 0% to 100%") }
+}
+
+/// What is taken off the tax when an income is just above a limit, so that the tax on the part above the limit is not more
+/// than that part: `tax - (tax_at_limit + income - limit)`, and never below 0.
+pub fn marginal_relief(income: decimal.Decimal, tax: decimal.Decimal, limit: decimal.Decimal, tax_at_limit: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(income, "the income")?
+    rules_not_below_0(tax, "the tax")?
+    rules_not_below_0(limit, "the limit")?
+    rules_not_below_0(tax_at_limit, "the tax at the limit")?
+    let w: Worked = start("Relief for an income of ${plain(income)}, just above ${plain(limit)}")
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    if !income.gt(limit) {
+        let none: decimal.Decimal = put_money(mut w, "relief", "0", zero, round)?
+        remark(mut w, "the income is not above the limit, so there is no relief")
+        put_beside(mut w, "tax to pay", "${plain(tax)} - ${money(none, round)}", tax, plain(tax))
+        return w
+    }
+    let over: decimal.Decimal = sub(income, limit)?
+    put(mut w, "above the limit", "${plain(income)} - ${plain(limit)}", over, plain(over))
+    let most: decimal.Decimal = add(tax_at_limit, over)?
+    put(mut w, "the most that is right", "${plain(tax_at_limit)} + ${plain(over)}", most, plain(most))
+    let relief: decimal.Decimal = sub(tax, most)?
+    let rounded: decimal.Decimal = zero
+    if relief.is_positive() {
+        rounded = put_money(mut w, "relief", "${plain(tax)} - ${plain(most)}", relief, round)?
+    } else {
+        rounded = put_money(mut w, "relief", "0", zero, round)?
+        remark(mut w, "the tax of ${plain(tax)} is not more than that")
+    }
+    let left: decimal.Decimal = sub(tax, rounded)?
+    put_beside(mut w, "tax to pay", "${plain(tax)} - ${money(rounded, round)}", left, plain(left))
+    w
+}
+
+/// A tax with a surcharge, which is a percentage of the tax that depends on the income, and with a cess on both.
+///
+/// The percentage of the highest limit below the income holds for the whole tax. So the tax jumps at a limit, and many laws
+/// soften that with a relief: `marginal_relief`.
+pub fn surcharge(tax: decimal.Decimal, income: decimal.Decimal, limits: [Slab], cess_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(tax, "the tax")?
+    rules_not_below_0(income, "the income")?
+    rules_percent(cess_percent, "the cess")?
+    if limits.len() == 0 || limits.len() > TAX_MOST_SLABS { fail Trouble.Input("there must be from 1 to $TAX_MOST_SLABS limits") }
+    let percent: decimal.Decimal = decimal.Decimal.ZERO
+    let reached: Option<decimal.Decimal> = .None
+    for i in 0..limits.len() {
+        rules_not_below_0(limits[i].above, "a limit")?
+        rules_percent(limits[i].percent, "a surcharge")?
+        if i > 0 && !limits[i].above.gt(limits[i - 1].above) { fail Trouble.Input("each limit must be above the one before it") }
+        if income.gt(limits[i].above) {
+            percent = limits[i].percent
+            reached = .Some(limits[i].above)
+        }
+    }
+    let w: Worked = start("Tax of ${plain(tax)} with surcharge and cess, for an income of ${plain(income)}")
+    let extra: decimal.Decimal = div(mul(tax, percent)?, int(100))?
+    put(mut w, "surcharge", "${plain(tax)} x ${plain(percent)} / 100", extra, carried(extra))
+    remark(mut w, match reached { .Some(x) => "the income is above ${plain(x)}", .None => "the income is not above the first limit, so there is none" })
+    let both: decimal.Decimal = add(tax, extra)?
+    let cess: decimal.Decimal = div(mul(both, cess_percent)?, int(100))?
+    put(mut w, "cess", "(${plain(tax)} + ${carried(extra)}) x ${plain(cess_percent)} / 100", cess, carried(cess))
+    let _ = put_money(mut w, "tax in all", "${plain(tax)} + ${carried(extra)} + ${carried(cess)}", add(both, cess)?, round)?
+    w
+}
+
+/// The larger one of the normal tax and a smallest tax, which is a percentage of a profit that is worked out in another way.
+pub fn minimum_tax(tax: decimal.Decimal, profit: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(tax, "the normal tax")?
+    rules_percent(percent, "the smallest tax")?
+    let w: Worked = start("Normal tax of ${plain(tax)}, and at least ${plain(percent)}% of a profit of ${plain(profit)}")
+    let least: decimal.Decimal = decimal.Decimal.ZERO
+    if profit.is_positive() {
+        least = div(mul(profit, percent)?, int(100))?
+        put(mut w, "smallest tax", "${plain(profit)} x ${plain(percent)} / 100", least, carried(least))
+    } else {
+        put(mut w, "smallest tax", "without a profit there is none", least, "0")
+    }
+    let larger: bool = least.gt(tax)
+    let value: decimal.Decimal = put_money(mut w, "tax to pay", if larger { carried(least) } else { plain(tax) }, std.num.max(least, tax), round)?
+    remark(mut w, if larger { "the smallest tax is more than the normal tax" } else { "the normal tax is not less than the smallest tax" })
+    let more: decimal.Decimal = std.num.max(sub(value, tax)?, decimal.Decimal.ZERO)
+    if larger { put_beside(mut w, "more than the normal tax", "${money(value, round)} - ${plain(tax)}", more, plain(more)) }
+    w
+}
+
+/// The credit for tax that was paid abroad: not more than that tax, and not more than the tax at home on the same income.
+/// Some laws work it out for each country or each kind of income; then ask for each one.
+pub fn foreign_tax_credit(foreign_income: decimal.Decimal, foreign_tax: decimal.Decimal, income: decimal.Decimal, tax: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(foreign_income, "the income from abroad")?
+    rules_not_below_0(foreign_tax, "the tax paid abroad")?
+    rules_not_below_0(tax, "the tax at home")?
+    if !income.is_positive() { fail Trouble.Input("the whole income must be above 0") }
+    if foreign_income.gt(income) { fail Trouble.Input("the income from abroad must not be above the whole income") }
+    let w: Worked = start("Credit for ${plain(foreign_tax)} of tax paid abroad on ${plain(foreign_income)}")
+    let home: decimal.Decimal = div(mul(tax, foreign_income)?, income)?
+    put(mut w, "tax at home on this income", "${plain(tax)} x ${plain(foreign_income)} / ${plain(income)}", home, carried(home))
+    let abroad: bool = foreign_tax.lt(home)
+    let credit: decimal.Decimal = put_money(mut w, "credit", if abroad { plain(foreign_tax) } else { carried(home) }, if abroad { foreign_tax } else { home }, round)?
+    remark(mut w, if abroad { "the tax paid abroad is the smaller one" } else { "the tax at home is the smaller one, or both are the same" })
+    let left: decimal.Decimal = sub(tax, credit)?
+    put_beside(mut w, "tax left to pay at home", "${plain(tax)} - ${money(credit, round)}", left, plain(left))
+    let unused: decimal.Decimal = std.num.max(sub(foreign_tax, credit)?, decimal.Decimal.ZERO)
+    if !abroad { put_beside(mut w, "foreign tax without a credit", "${plain(foreign_tax)} - ${money(credit, round)}", unused, plain(unused)) }
+    w
+}
+
+/// The average rate of a tax by slabs, and the rate on the next amount that is earned.
+pub fn tax_rates_of(income: decimal.Decimal, slabs: [Slab]) -> Worked fails { Trouble } {
+    let w: Worked = slab_tax(income, slabs)?
+    w.title = "Rates of a tax by slabs on an income of ${plain(income)}"
+    let tax: decimal.Decimal = w.value
+    if income.is_zero() {
+        put(mut w, "average rate", "without an income there is no tax", decimal.Decimal.ZERO, "0%")
+    } else {
+        put_percent(mut w, "average rate", "${carried(tax)} / ${plain(income)} x 100", div(mul(tax, decimal.Decimal.ONE_HUNDRED)?, income)?)
+    }
+    let at: Slab = slabs[0]
+    for s in slabs { if !s.above.gt(income) { at = s } }
+    put_beside(mut w, "rate on the next amount", "the slab that begins at ${plain(at.above)}", at.percent, "${plain(at.percent)}%")
+    w
+}
+
+/// On which sum a tax is held back once the limit is passed.
+@derive(Copy)
+pub enum HeldOn {
+    /// The whole sum, so what was not held back before is made up for.
+    All
+    /// This payment only.
+    This
+    /// The part of the sum above the limit.
+    Above
+}
+
+/// The limit below which nothing is held back.
+@derive(Copy)
+pub enum HeldLimit {
+    /// For each payment alone.
+    Payment
+    /// For all payments of the year: what was paid before this payment, and what was held back from it.
+    Year { paid_before: decimal.Decimal, held_before: decimal.Decimal }
+}
+
+/// The tax that is held back from a payment (withholding tax, tax at the source).
+pub fn tax_withheld(amount: decimal.Decimal, percent: decimal.Decimal, limit: decimal.Decimal, by: HeldLimit, on: HeldOn, round: Rounded) -> Worked fails { Trouble } {
+    if !amount.is_positive() { fail Trouble.Input("the payment must be above 0") }
+    rules_percent(percent, "the rate")?
+    rules_not_below_0(limit, "the limit")?
+    let (before, held) = match by { .Payment => (decimal.Decimal.ZERO, decimal.Decimal.ZERO), .Year { paid_before, held_before } => (paid_before, held_before) }
+    rules_not_below_0(before, "what was paid before")?
+    rules_not_below_0(held, "what was held back before")?
+    let w: Worked = start("Tax of ${plain(percent)}% held back from a payment of ${plain(amount)}")
+    let sum: decimal.Decimal = add(before, amount)?
+    if by is .Year { .. } {
+        put(mut w, "paid in the year", "${plain(before)} + ${plain(amount)}", sum, plain(sum))
+        remark(mut w, "with this payment")
+    }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    if !sum.gt(limit) {
+        value = put_money(mut w, "held back", "0", value, round)?
+        remark(mut w, "${plain(sum)} is not above the limit of ${plain(limit)}")
+    } else {
+        let base: decimal.Decimal = match on { .All => sum, .This => amount, .Above => sub(sum, limit)? }
+        let text: str = match on { .All => plain(sum), .This => plain(amount), .Above => "(${plain(sum)} - ${plain(limit)})" }
+        let less: decimal.Decimal = if on is .This { decimal.Decimal.ZERO } else { held }
+        let exact: decimal.Decimal = sub(div(mul(base, percent)?, hundred)?, less)?
+        let formula: str = "$text x ${plain(percent)} / 100${if less.is_zero() { "" } else { " - ${plain(less)}" }}"
+        if exact.is_negative() {
+            value = put_money(mut w, "held back", "0", value, round)?
+            remark(mut w, "more was held back before than is due until now: $formula is below 0")
+        } else if exact.gt(amount) {
+            value = put_money(mut w, "held back", plain(amount), amount, round)?
+            remark(mut w, "strange: $formula is more than the payment, so all of it is held back")
+        } else {
+            value = put_money(mut w, "held back", formula, exact, round)?
+        }
+    }
+    let out: decimal.Decimal = sub(amount, value)?
+    put_beside(mut w, "paid out", "${plain(amount)} - ${money(value, round)}", out, plain(out))
+    w
+}

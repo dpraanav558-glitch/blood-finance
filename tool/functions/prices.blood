@@ -1,0 +1,60 @@
+/// Prices over time: index numbers, inflation, and prices in fractions.
+namespace tool
+
+priv fn index_round() -> Input { round_in("round", "how the index numbers are rounded: $ROUNDING").or("none") }
+
+priv fn Args.named(a: Args, name: str) -> Vec<finance.Named> fails { finance.Trouble } {
+    let out: Vec<finance.Named> = []
+    for r in a.rows(name, "period amount")? { out.push(finance.Named { name: r.str_of("period")?, amount: r.num("amount")? }) }
+    out
+}
+
+priv fn base_in() -> Input { text_in("base", "the period that gets the base value, written as in the list") }
+priv fn base_value_in() -> Input { num("base_value", "the index number of the base period, above 0").or("100") }
+
+fn price_funs() -> Vec<Fun> {
+    [
+        fun("price_index", "How do prices become an index with a base year?",
+            "the index number of the last period: price / price of the base period x base_value. The table has all periods, each one with its change against the one before in percent, worked out from the prices",
+            [rows_in("prices", "the prices in the order of time", [text_in("period", "the name of the period, such as 2024; each name once"), num("amount", "the price, above 0")]), base_in(), base_value_in(), index_round()],
+            "prices=2022=50;2023=52;2024=56|base=2022", "112",
+            { a => try { stated(finance.price_index(a.named("prices")?, a.str_of("base")?, a.num("base_value")?, a.round("round")?)?, a) } }),
+        fun("rebase_index", "How do index numbers look with another base year?",
+            "the index number of the last period on the new base: number x base_value / number of the new base period. The table has all periods, each one with its change against the one before in percent, which stays as it was",
+            [rows_in("numbers", "the index numbers on the old base, in the order of time", [text_in("period", "the name of the period, such as 2024; each name once"), num("amount", "the index number, above 0")]), text_in("base", "the new base period, written as in the list"), base_value_in(), index_round()],
+            "numbers=2022=110;2023=121;2024=132|base=2023", "109.090909090909091",
+            { a => try { stated(finance.rebase_index(a.named("numbers")?, a.str_of("base")?, a.num("base_value")?, a.round("round")?)?, a) } }),
+        fun("basket_index", "By how much did the price of a whole basket of goods change?",
+            "the index, where 100 means no change. laspeyres: all prices now x quantities before / all prices before x quantities before x 100. paasche: the same with the quantities now. fisher: the root of the two multiplied",
+            [
+                rows_in("goods", "the goods in the basket; 200 at most", [
+                    text_in("name", "what it is"), num("price_before", "its price in the base period, above 0"), num("price_now", "its price now, above 0"),
+                    num("quantity_before", "how much of it was bought in the base period; for laspeyres and fisher").opt(), num("quantity_now", "how much of it is bought now; for paasche and fisher").opt(),
+                ]),
+                pick("by", "whose quantities count", "laspeyres: those of the base period, as in most consumer price indexes|paasche: those of today|fisher: both"),
+            ],
+            "goods=Rice=40=50=10=8;Milk=50=55=20=22|by=laspeyres", "114.285714285714286",
+            { a => try {
+                let goods: Vec<finance.Good> = []
+                for r in a.rows("goods", "name price_before price_now quantity_before quantity_now")? {
+                    goods.push(finance.Good { name: r.str_of("name")?, price_before: r.num("price_before")?, price_now: r.num("price_now")?, quantity_before: r.maybe_num("quantity_before")?, quantity_now: r.maybe_num("quantity_now")? })
+                }
+                worked(finance.basket_index(goods, match a.word("by", "laspeyres paasche fisher")? { 0 => .Laspeyres, 1 => .Paasche, _ => .Fisher })?, a)
+            } }),
+        fun("inflation_rate", "What was the inflation a year between two dates?",
+            "the inflation in percent a year, with interest on interest: ((end / begin)^(12 / months) - 1) x 100. The months are counted from the month of the first date to the month of the last one, because price indexes come out by the month; the days play no part. The working also has the inflation of the whole time",
+            [num("begin", "the price index, or the price of the same thing, in the first month; above 0"), num("end", "the same index in the last month; above 0"), date_in("from", "any day in the first month"), date_in("to", "any day in the last month, which must be a later one")],
+            "begin=150|end=180|from=2021-06-01|to=2025-06-01", "4.663513939210556",
+            { a => try { worked(finance.inflation_rate(a.num("begin")?, a.num("end")?, a.date("from")?, a.date("to")?)?, a) } }),
+        fun("price_from_fraction", "What is a price such as 101.16, where 16 means 16 parts of 32, as a decimal number?",
+            "the price as a decimal number: the digits after the point are divided by parts. They are read with as many digits as parts - 1 has, so with 32 parts 1.02 is 1 and 2/32, 1.1 is 1 and 10/32, and 1.025 is 1 and 2.5/32",
+            [num("price", "the price with its fraction behind the point"), count_in("parts", "how many parts a whole has, such as 8, 16, 32 or 64; from 2 to 1000000")],
+            "price=101.16|parts=32", "101.5",
+            { a => try { worked(finance.price_from_fraction(a.num("price")?, a.count("parts")?)?, a) } }).known_as("dollarde"),
+        fun("price_to_fraction", "How is a decimal price written with a fraction, such as 101.5 as 101.16 with 32 parts?",
+            "the price with the number of parts behind the point, written with as many digits as parts - 1 has: with 32 parts 1.0625 is 1.02. It is not rounded to whole parts, so 1.01 is 1.0032, which means 0.32 of 32 parts",
+            [num("price", "the price as a decimal number"), count_in("parts", "how many parts a whole has, such as 8, 16, 32 or 64; from 2 to 1000000")],
+            "price=101.5|parts=32", "101.16",
+            { a => try { worked(finance.price_to_fraction(a.num("price")?, a.count("parts")?)?, a) } }).known_as("dollarfr"),
+    ]
+}

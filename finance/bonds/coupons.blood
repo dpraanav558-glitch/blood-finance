@@ -1,0 +1,93 @@
+/// The coupon dates around a day, the days between them, and how many coupons are still to come: what the six functions
+/// COUPPCD, COUPNCD, COUPDAYBS, COUPDAYS, COUPDAYSNC and COUPNUM of spreadsheets give.
+///
+/// All coupon dates are counted back from the maturity. On a coupon date itself that coupon is the last one, so no day of the
+/// next period is over.
+namespace finance
+
+/// How the days of a coupon period are counted. The number is the basis of a spreadsheet.
+@derive(Copy)
+pub enum CouponDays {
+    /// 1: real days, in a period of its real length.
+    RealPeriod
+    /// 2: real days, in a period of 360 / coupons a year.
+    Real360
+    /// 3: real days, in a period of 365 / coupons a year.
+    Real365
+    /// 0: months of 30 days as in the United States.
+    Us30
+    /// 4: months of 30 days, 30E/360.
+    Euro30
+    /// Months of 30 days, 30/360 bond basis.
+    Bond30
+}
+
+/// The coupon dates around a day.
+pub struct CouponDates {
+    /// The last coupon on or before the day.
+    pub last: std.time.Date
+    /// The next one after it.
+    pub next: std.time.Date
+    /// All that are still to come, up to the maturity.
+    pub coming: Vec<std.time.Date>
+}
+
+priv fn coupons_around(settle: std.time.Date, maturity: std.time.Date, every: Every, day: DayOfMonth) -> Coupons fails { Trouble } {
+    coupons(Bond { maturity, coupon: decimal.Decimal.ZERO, every, day, days: .ActualPeriod, part_period: .Compound, accrued: unrounded() }, settle)?
+}
+
+/// The last coupon on or before a day, the next one after it, and all that are still to come.
+pub fn coupon_dates(settle: std.time.Date, maturity: std.time.Date, every: Every, day: DayOfMonth) -> CouponDates fails { Trouble } {
+    let c: Coupons = coupons_around(settle, maturity, every, day)?
+    let coming: Vec<std.time.Date> = []
+    for k in 0..c.count { coming.push(shifted(maturity, every, k.to_i64() + 1 - c.count.to_i64(), day)?) }
+    CouponDates { last: c.last, next: c.next, coming }
+}
+
+/// Which days of a coupon period are asked for.
+@derive(Copy)
+pub enum CouponPart {
+    /// From the last coupon to the day.
+    Gone
+    /// The whole coupon period.
+    Whole
+    /// From the day to the next coupon.
+    Left
+}
+
+/// The days of the coupon period in which a day lies: those that are over, all of them, or those that are left.
+pub fn coupon_days(settle: std.time.Date, maturity: std.time.Date, every: Every, count_by: CouponDays, which: CouponPart, day: DayOfMonth) -> Worked fails { Trouble } {
+    let c: Coupons = coupons_around(settle, maturity, every, day)?
+    let m: i64 = every.a_year().to_i64()
+    let words: str = match count_by { .RealPeriod => "real days", .Real360 => "real days, a year of 360", .Real365 => "real days, a year of 365", .Us30 => "30/360 US", .Euro30 => "30E/360", .Bond30 => "30/360 bond basis" }
+    let w: Worked = start("Days of the coupon period on ${date_text(settle)}, $words")
+    let real: bool = count_by is .RealPeriod | .Real360 | .Real365
+    let gone: decimal.Decimal = int(match count_by { .Us30 => days(c.last, settle, .Us30)?.days, .Euro30 => days(c.last, settle, .Euro30)?.days, .Bond30 => days(c.last, settle, .BondBasis30)?.days, _ => c.gone })
+    let whole: decimal.Decimal = match count_by { .RealPeriod => int(c.whole), .Real365 => div(int(365), int(m))?, _ => div(int(360), int(m))? }
+    put(mut w, "gone", "${date_text(c.last)} to ${date_text(settle)}", gone, plain(gone))
+    remark(mut w, "since the last coupon")
+    if count_by is .RealPeriod {
+        put(mut w, "whole", "${date_text(c.last)} to ${date_text(c.next)}", whole, plain(whole))
+    } else {
+        put(mut w, "whole", "${if count_by is .Real365 { "365" } else { "360" }} / $m", kept(whole), carried(whole))
+    }
+    let left: decimal.Decimal = decimal.Decimal.ZERO
+    if real {
+        left = int(c.left)
+        put(mut w, "left", "${date_text(settle)} to ${date_text(c.next)}", left, plain(left))
+    } else {
+        left = std.num.max(sub(whole, gone)?, decimal.Decimal.ZERO)
+        if gone.gt(whole) { put(mut w, "left", "more days are over than the period has, so none", left, "0") } else { put(mut w, "left", "${plain(whole)} - ${plain(gone)}", left, plain(left)) }
+    }
+    remark(mut w, "until the next coupon")
+    w.value = match which { .Gone => gone, .Whole => kept(whole), .Left => left }
+    w
+}
+
+/// How many coupons are still to come after a day, with the one at the maturity.
+pub fn coupon_count(settle: std.time.Date, maturity: std.time.Date, every: Every, day: DayOfMonth) -> Worked fails { Trouble } {
+    let c: Coupons = coupons_around(settle, maturity, every, day)?
+    let w: Worked = start("Coupons after ${date_text(settle)}, until ${date_text(maturity)}")
+    put(mut w, "coupons", "one every ${every.words()} from ${date_text(c.next)} to ${date_text(maturity)}", int(c.count.to_i64()), "${c.count}")
+    w
+}

@@ -1,0 +1,300 @@
+/// Working days, dates some time later, and the parts of a financial year. Holidays and the days of the weekend are inputs:
+/// no calendar of any country is known here.
+namespace finance
+
+/// A date that was looked for, with the workings. The value of the workings is how many days of the calendar it is away.
+pub struct OnDay {
+    pub on: std.time.Date
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn OnDay.text(x: OnDay, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON, with the `date` before them.
+pub fn OnDay.json(x: OnDay) -> str { "{\"date\":\"${date_text(x.on)}\",${workday_rest(x.worked)}" }
+
+/// The JSON of a working without its first bracket.
+priv fn workday_rest(w: Worked) -> str {
+    let all: str = w.json()
+    all[1..all.len()].clone()
+}
+
+/// The days on which nobody works.
+pub struct DaysOff {
+    /// 1 for Monday to 7 for Sunday.
+    pub weekend: Vec<u32>
+    pub holidays: Vec<std.time.Date>
+}
+
+/// `DaysOff`, made ready for questions.
+priv struct WorkWeek {
+    /// For Monday to Sunday: is it a day of the weekend?
+    off: Vec<bool>
+    /// The holidays that are on no weekend, in order, each one once.
+    holidays: Vec<i64>
+    /// How many days of a week are working days.
+    works: i64
+}
+
+/// The most holidays that are taken.
+priv const WORKDAY_MOST_HOLIDAYS: u64 = 10_000
+/// The most working days that are counted one by one.
+priv const WORKDAY_MOST: i64 = 100_000
+
+/// 1 for Monday to 7 for Sunday. 1 January 1970, the day 0, was a Thursday.
+priv fn workday_number(day: i64) -> i64 { ((day + 3) % 7 + 7) % 7 + 1 }
+
+/// The name of a day of the week, 1 for Monday.
+priv fn workday_name(number: i64) -> str {
+    let names: [str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    names[(number - 1).to_u64()].clone()
+}
+
+priv fn work_week(off: DaysOff) -> WorkWeek fails { Trouble } {
+    let free: Vec<bool> = [false, false, false, false, false, false, false]
+    for d in off.weekend {
+        if d < 1 || d > 7 { fail Trouble.Input("a day of the week is a number from 1 for Monday to 7 for Sunday") }
+        free[(d - 1).to_u64()] = true
+    }
+    let works: i64 = 0
+    for f in free { if !f { works += 1 } }
+    if works == 0 { fail Trouble.Input("all seven days are in the weekend, so there is no working day") }
+    if off.holidays.len() > WORKDAY_MOST_HOLIDAYS { fail Trouble.Input("there can be $WORKDAY_MOST_HOLIDAYS holidays at most") }
+    let all: Vec<i64> = []
+    for h in off.holidays { all.push(std.time.days_from_civil(h)) }
+    all.sort_by { a, b => a.cmp(b) }
+    let holidays: Vec<i64> = []
+    for h in all {
+        if free[(workday_number(h) - 1).to_u64()] { continue }
+        if holidays.len() == 0 || holidays[holidays.len() - 1] != h { holidays.push(h) }
+    }
+    WorkWeek { off: free, holidays, works }
+}
+
+/// How many of the holidays lie before this day.
+priv fn holidays_before(w: WorkWeek, day: i64) -> u64 {
+    let low: u64 = 0
+    let high: u64 = w.holidays.len()
+    while low < high {
+        let middle: u64 = (low + high) / 2
+        if w.holidays[middle] < day { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+priv fn is_weekend(w: WorkWeek, day: i64) -> bool { w.off[(workday_number(day) - 1).to_u64()] }
+
+priv fn is_holiday(w: WorkWeek, day: i64) -> bool {
+    let at: u64 = holidays_before(w, day)
+    at < w.holidays.len() && w.holidays[at] == day
+}
+
+/// A day as a date. Years have four digits here.
+priv fn workday_date(day: i64) -> std.time.Date fails { Trouble } {
+    // 1 January of the year 1, and 31 December 9999.
+    if day < -719_162 || day > 2_932_896 { fail Trouble.Input("that date lies outside the calendar") }
+    std.time.civil_from_days(day)
+}
+
+/// How many working days there are from `from` to `to`. The first day counts, and the last one when `last_counts` says so,
+/// as in NETWORKDAYS. A holiday on a weekend takes nothing away.
+pub fn working_days(from: std.time.Date, to: std.time.Date, off: DaysOff, last_counts: bool) -> Worked fails { Trouble } {
+    let week: WorkWeek = work_week(off)?
+    let first: i64 = std.time.days_from_civil(from)
+    let past: i64 = std.time.days_from_civil(to) + if last_counts { 1 } else { 0 }
+    if std.time.days_from_civil(to) < first { fail Trouble.Input("the last day ${date_text(to)} lies before the first day ${date_text(from)}") }
+    let all: i64 = past - first
+    // Whole weeks have the same number of free days. What is left is counted day by day.
+    let weekend: i64 = all / 7 * (7 - week.works)
+    for day in first + all / 7 * 7..past { if is_weekend(week, day) { weekend += 1 } }
+    let holidays: i64 = (holidays_before(week, past) - holidays_before(week, first)).to_i64()
+    let w: Worked = start("Working days from ${date_text(from)} to ${date_text(to)}")
+    put(mut w, "days", "${date_text(from)} to ${date_text(to)}", int(all), "$all")
+    remark(mut w, if last_counts { "the first and the last day both count" } else { "the last day does not count" })
+    put(mut w, "on a weekend", "days of these that are in the weekend", int(weekend), "$weekend")
+    put(mut w, "holidays", "holidays of these that are on no weekend", int(holidays), "$holidays")
+    put(mut w, "working days", "$all - $weekend - $holidays", int(all - weekend - holidays), "${all - weekend - holidays}")
+    w
+}
+
+/// Goes on from `day` in steps of 1 or -1 to the next working day, and counts what it passes.
+priv fn next_workday(week: WorkWeek, day: i64, step: i64, mut weekends: i64, mut holidays: i64) -> i64 {
+    let at: i64 = day + step
+    loop {
+        if is_weekend(week, at) { weekends += 1 } else if is_holiday(week, at) { holidays += 1 } else { break }
+        at += step
+    }
+    at
+}
+
+priv fn put_day(mut w: Worked, name: str, formula: str, on: std.time.Date, away: i64) {
+    put(mut w, name, formula, int(away), date_text(on))
+    remark(mut w, "a ${workday_name(workday_number(std.time.days_from_civil(on)))}")
+}
+
+/// The day that is `count` working days after `from`, or before it when `count` is below 0 (WORKDAY). The first day never
+/// counts, whether it is a working day or not. With 0 it is the first day itself.
+pub fn add_working_days(from: std.time.Date, count: i64, off: DaysOff) -> OnDay fails { Trouble } {
+    let week: WorkWeek = work_week(off)?
+    if count > WORKDAY_MOST || count < -WORKDAY_MOST { fail Trouble.Input("there can be $WORKDAY_MOST working days at most") }
+    let first: i64 = std.time.days_from_civil(from)
+    let at: i64 = first
+    let weekends: i64 = 0
+    let holidays: i64 = 0
+    let step: i64 = if count < 0 { -1 } else { 1 }
+    for _ in 0..count * step { at = next_workday(week, at, step, mut weekends, mut holidays) }
+    let on: std.time.Date = workday_date(at)?
+    let w: Worked = start("${count_of((count * step).to_u64(), "working day")} ${if count < 0 { "before" } else { "after" }} ${date_text(from)}")
+    put(mut w, "weekend days on the way", "they do not count", int(weekends), "$weekends")
+    put(mut w, "holidays on the way", "they do not count, unless they are on a weekend", int(holidays), "$holidays")
+    put(mut w, "days of the calendar", "${count * step} + $weekends + $holidays", int((at - first) * step), "${(at - first) * step}")
+    put_day(mut w, "date", "${date_text(from)} and so many days ${if count < 0 { "back" } else { "on" }}", on, at - first)
+    OnDay { on, worked: w }
+}
+
+/// Where a date goes that is no working day. The names are those of ISDA.
+@derive(Copy)
+pub enum Roll {
+    /// To the next working day.
+    Following
+    /// To the next one, but to the one before when the next one is in another month.
+    ModifiedFollowing
+    /// To the working day before it.
+    Preceding
+    /// To the one before, but to the next one when the one before is in another month.
+    ModifiedPreceding
+}
+
+/// The working day on which something is due whose date can be a holiday.
+pub fn business_day(on: std.time.Date, roll: Roll, off: DaysOff) -> OnDay fails { Trouble } {
+    let week: WorkWeek = work_week(off)?
+    let first: i64 = std.time.days_from_civil(on)
+    let (name, step, modified) = match roll { .Following => ("following", 1i64, false), .ModifiedFollowing => ("modified following", 1i64, true), .Preceding => ("preceding", -1i64, false), .ModifiedPreceding => ("modified preceding", -1i64, true) }
+    let w: Worked = start("Working day for ${date_text(on)}, $name")
+    let weekend: bool = is_weekend(week, first)
+    if !weekend && !is_holiday(week, first) {
+        put_day(mut w, "date", "it is a working day, so it stays", on, 0)
+        return OnDay { on, worked: w }
+    }
+    put_day(mut w, "the date itself", if weekend { "in the weekend" } else { "a holiday" }, on, 0)
+    let weekends: i64 = 0
+    let holidays: i64 = 0
+    let at: i64 = next_workday(week, first, step, mut weekends, mut holidays)
+    let day: std.time.Date = workday_date(at)?
+    let words: str = if step > 0 { "the next working day" } else { "the working day before it" }
+    if modified && day.month != on.month {
+        put_day(mut w, words, "in another month, so the other way is taken", day, at - first)
+        at = next_workday(week, first, -step, mut weekends, mut holidays)
+        day = workday_date(at)?
+        words = if step > 0 { "the working day before it" } else { "the next working day" }
+    }
+    put_day(mut w, "date", words, day, at - first)
+    OnDay { on: day, worked: w }
+}
+
+/// What is counted to a later date.
+@derive(Copy)
+pub enum TimeUnit { Day, Week, Month, Year }
+
+/// The date `count` days, weeks, months or years after `from`, or before it when `count` is below 0.
+///
+/// A month later is the same day of the next month, or its last day when it is too short. `.LastDay` takes the last day of the
+/// month in any case, as EOMONTH does.
+pub fn date_after(from: std.time.Date, count: i64, unit: TimeUnit, day: DayOfMonth) -> OnDay fails { Trouble } {
+    if count > 10_000_000 || count < -10_000_000 { fail Trouble.Input("that date lies outside the calendar") }
+    let first: i64 = std.time.days_from_civil(from)
+    let on: std.time.Date = match unit {
+        .Day => workday_date(first + count)?,
+        .Week => workday_date(first + 7 * count)?,
+        .Month => shifted(from, .Month, count, day)?,
+        .Year => shifted(from, .Year, count, day)?,
+    }
+    let word: str = match unit { .Day => "day", .Week => "week", .Month => "month", .Year => "year" }
+    let size: i64 = if count < 0 { -count } else { count }
+    let w: Worked = start("${count_of(size.to_u64(), word)} ${if count < 0 { "before" } else { "after" }} ${date_text(from)}")
+    let away: i64 = std.time.days_from_civil(on) - first
+    put_day(mut w, "date", "${date_text(from)} and ${count_of(size.to_u64(), word)} ${if count < 0 { "back" } else { "on" }}", on, away)
+    if unit is .Month | .Year {
+        if day is .LastDay { remark(mut w, "the last day of its month") } else if on.day != from.day { remark(mut w, "its month has no day ${from.day.to_i64()}, so it is the last day") }
+    }
+    OnDay { on, worked: w }
+}
+
+/// The day of the week of a date, from 1 for Monday to 7 for Sunday (ISO 8601).
+pub fn day_of_week(on: std.time.Date) -> Worked {
+    let n: i64 = workday_number(std.time.days_from_civil(on))
+    let w: Worked = start("Day of the week of ${date_text(on)}")
+    put(mut w, "day of the week", "Monday is 1 and Sunday is 7", int(n), "$n")
+    remark(mut w, workday_name(n))
+    w
+}
+
+/// The financial year in which a day lies.
+pub struct FinancialYear {
+    pub first: std.time.Date
+    pub last: std.time.Date
+    /// Which quarter, month and day of the financial year it is, from 1 on.
+    pub quarter: i64
+    pub month: i64
+    pub day: i64
+    /// 365 or 366.
+    pub days: i64
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn FinancialYear.text(x: FinancialYear, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON, with the parts of the answer before them.
+pub fn FinancialYear.json(x: FinancialYear) -> str {
+    "{\"first\":\"${date_text(x.first)}\",\"last\":\"${date_text(x.last)}\",\"quarter\":${x.quarter},\"month\":${x.month},\"day\":${x.day},\"days\":${x.days},${workday_rest(x.worked)}"
+}
+
+/// In which financial year does a day lie, and where in it? A year begins on the day `start_day` of the month `start_month`.
+pub fn financial_year(on: std.time.Date, start_month: u32, start_day: u32) -> FinancialYear fails { Trouble } {
+    if start_month < 1 || start_month > 12 { fail Trouble.Input("the month in which a year begins must be from 1 to 12") }
+    if start_day < 1 || start_day > 28 { fail Trouble.Input("the day on which a year begins must be from 1 to 28") }
+    let first: std.time.Date = std.time.date(on.year, std.time.Month(start_month.to_u8()), std.time.Day(start_day.to_u8())) catch { std.Malformed { .. } => on }
+    if is_before(on, first) { first = shifted(first, .Year, -1, .SameDay)? }
+    let after: std.time.Date = shifted(first, .Year, 1, .SameDay)?
+    let begin: i64 = std.time.days_from_civil(first)
+    let last: std.time.Date = workday_date(std.time.days_from_civil(after) - 1)?
+    let month: i64 = 1
+    while month < 12 && !is_before(on, shifted(first, .Month, month, .SameDay)?) { month += 1 }
+    let quarter: i64 = (month - 1) / 3 + 1
+    let day: i64 = std.time.days_from_civil(on) - begin + 1
+    let days: i64 = std.time.days_from_civil(after) - begin
+    let w: Worked = start("Financial year of ${date_text(on)}, for years that begin on day $start_day of month $start_month")
+    put_day(mut w, "first day", "the last such day that is not after ${date_text(on)}", first, begin - std.time.days_from_civil(on))
+    put_day(mut w, "last day", "the day before the next year begins", last, std.time.days_from_civil(last) - std.time.days_from_civil(on))
+    put(mut w, "days of the year", "${date_text(first)} to ${date_text(last)}, both counted", int(days), "$days")
+    put(mut w, "month", "months of the year that have begun", int(month), "$month")
+    put(mut w, "quarter", "quarters of the year that have begun", int(quarter), "$quarter")
+    put(mut w, "day", "days of the year until ${date_text(on)}, both counted", int(day), "$day")
+    FinancialYear { first, last, quarter, month, day, days, worked: w }
+}
+
+/// The months, quarters or half-years of the year that begins on `first`, with their first and last days.
+pub fn periods_of_year(first: std.time.Date, every: Every) -> Statement fails { Trouble } {
+    if every is .Week | .Fortnight { fail Trouble.Input("a year is not made of whole weeks; take month, quarter, half-year or year") }
+    if first.day > 28 { fail Trouble.Input("the first day of a year must be on day 28 of its month at the latest") }
+    let title: str = "The year from ${date_text(first)} by the ${every.words()}"
+    let t: Table = new_table("periods", ["number", "from", "to", "days"])
+    let w: Worked = start(title)
+    let total: i64 = 0
+    let sum: str = ""
+    for k in 0..every.a_year().to_i64() {
+        let begin: std.time.Date = shifted(first, every, k, .SameDay)?
+        let next: i64 = std.time.days_from_civil(shifted(first, every, k + 1, .SameDay)?)
+        let end: std.time.Date = workday_date(next - 1)?
+        let days: i64 = next - std.time.days_from_civil(begin)
+        t.rows.push([words_cell("${k + 1}"), words_cell(date_text(begin)), words_cell(date_text(end)), number_cell(int(days))])
+        put(mut w, "${every.words()} ${k + 1}", "${date_text(begin)} to ${date_text(end)}, both counted", int(days), "$days")
+        total += days
+        if sum.len() > 0 { sum.push(" + ") }
+        sum.push("$days")
+    }
+    put(mut w, "days of the year", sum, int(total), "$total")
+    Statement { title, tables: [t], worked: w }
+}

@@ -1,0 +1,198 @@
+/// Returns in percent: over one holding, a year, between valuations, after fees and after tax.
+namespace finance
+
+/// What something brought in all while it was held: the change of its value and what it paid out.
+pub fn holding_return(begin: decimal.Decimal, end: decimal.Decimal, income: decimal.Decimal) -> Worked fails { Trouble } {
+    if !begin.is_positive() { fail Trouble.Input("the value at the start must be above 0") }
+    if end.is_negative() { fail Trouble.Input("the value at the end must not be below 0") }
+    let w: Worked = start("Return while it was held, from ${plain(begin)} to ${plain(end)}${if income.is_zero() { "" } else { ", with an income of ${plain(income)}" }}")
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let rose: decimal.Decimal = sub(end, begin)?
+    if !income.is_zero() {
+        put_percent(mut w, "from the value", "(${plain(end)} - ${plain(begin)}) / ${plain(begin)} x 100", div(mul(rose, hundred)?, begin)?)
+        put_percent(mut w, "from the income", "${typed(income)} / ${plain(begin)} x 100", div(mul(income, hundred)?, begin)?)
+    }
+    put_percent(mut w, "return", "(${plain(end)} - ${plain(begin)}${if income.is_zero() { "" } else { " + ${typed(income)}" }}) / ${plain(begin)} x 100", div(mul(add(rose, income)?, hundred)?, begin)?)
+    remark(mut w, "for the whole time, and not for a year")
+    w
+}
+
+/// The gain in percent of the cost, whatever time it took.
+pub fn return_on_investment(cost: decimal.Decimal, returned: decimal.Decimal) -> Worked fails { Trouble } {
+    if !cost.is_positive() { fail Trouble.Input("the cost must be above 0") }
+    let w: Worked = start("Return on an investment of ${plain(cost)} that brought ${plain(returned)}")
+    let gain: decimal.Decimal = sub(returned, cost)?
+    put(mut w, "gain", "${typed(returned)} - ${plain(cost)}", gain, plain(gain))
+    put_percent(mut w, "return on investment", "${typed(gain)} / ${plain(cost)} x 100", div(mul(gain, decimal.Decimal.ONE_HUNDRED)?, cost)?)
+    remark(mut w, "for the whole time; cagr gives the growth a year")
+    w
+}
+
+/// How a return of some days becomes one of a year.
+@derive(Copy)
+pub enum YearlyBy {
+    /// The same return again and again, with interest on interest.
+    Compound
+    /// As many times as the days fit into the year.
+    Simple
+}
+
+/// The return of a year from that of `count` days, when a year has `year_days` of them.
+pub fn yearly_from_short(percent: decimal.Decimal, count: u32, by: YearlyBy, year_days: u32) -> Worked fails { Trouble } {
+    if count == 0 || count.to_i64() > MOST_PERIODS { fail Trouble.Input("there must be from 1 to $MOST_PERIODS days") }
+    if year_days == 0 || year_days > 366 { fail Trouble.Input("a year has from 1 to 366 of these days") }
+    let growth: decimal.Decimal = as_growth(percent)?
+    let w: Worked = start("Return of a year from ${plain(percent)}% in ${count_of(count.to_u64(), "day")}, with $year_days in a year")
+    if by is .Simple {
+        put_percent(mut w, "return a year", "${typed(percent)} x $year_days / $count", div(mul(percent, int(year_days.to_i64()))?, int(count.to_i64()))?)
+    } else {
+        let shared: u32 = common(count.to_i64(), year_days.to_i64()).to_u32()
+        let year: decimal.Decimal = raised(root(growth, count / shared)?, year_days / shared)?
+        check_growth_size(year)?
+        if year.lt(one_at(20)) { fail too_small() }
+        put_percent(mut w, "return a year", "((1 + ${typed(percent)} / 100)^($year_days/$count) - 1) x 100", gained(year)?)
+    }
+    if count < year_days { remark(mut w, "what a whole year would bring if it went on like this") }
+    w
+}
+
+/// More prices than this are refused.
+priv const GAINS_MOST_PRICES: u64 = 5000
+
+/// The continuous returns between prices, `ln(price / price before)`. They can be added: together they give the return from
+/// the first price to the last one, and that is the result.
+pub fn log_returns(prices: [decimal.Decimal]) -> Worked fails { Trouble } {
+    let n: u64 = prices.len()
+    if n < 2 || n > GAINS_MOST_PRICES { fail Trouble.Input("there must be from 2 to $GAINS_MOST_PRICES prices") }
+    for p in prices { if !p.is_positive() { fail Trouble.Input("a price must be above 0") } }
+    let w: Worked = start("Log returns of ${count_of(n, "price")}")
+    for i in 1..n { put_percent(mut w, "return $i", "ln(${plain(prices[i])} / ${plain(prices[i - 1])}) x 100", mul(time_ln(prices[i], prices[i - 1])?, int(100))?) }
+    put_percent(mut w, "all together", "ln(${plain(prices[n - 1])} / ${plain(prices[0])}) x 100", mul(time_ln(prices[n - 1], prices[0])?, int(100))?)
+    remark(mut w, "the same as all log returns added")
+    w
+}
+
+/// Which of Dietz's two ways.
+@derive(Copy)
+pub enum Dietz {
+    /// Every deposit counts for the days that it was there.
+    Modified
+    /// Every deposit counts for half of the time.
+    Simple
+}
+
+/// The return between two valuations when money went in and out on the way, after Peter Dietz: the gain divided by the money
+/// that was there on average.
+///
+/// A deposit counts from the end of its day, so one on the last day has no weight. It is close to the time-weighted return
+/// as long as the deposits are small. `time_weighted` is exact, and it needs a valuation at every deposit.
+pub fn dietz_return(begin: decimal.Decimal, end: decimal.Decimal, from: std.time.Date, to: std.time.Date, deposits: [Dated], way: Dietz) -> Worked fails { Trouble } {
+    if begin.is_negative() { fail Trouble.Input("the value at the start must not be below 0") }
+    if deposits.len() > VALUES_MOST { fail Trouble.Input("there can be $VALUES_MOST deposits at most") }
+    let whole: i64 = std.time.days_from_civil(to) - std.time.days_from_civil(from)
+    if whole <= 0 { fail Trouble.Input("the last day must come after the first one") }
+    let w: Worked = start("Return from ${date_text(from)} to ${date_text(to)}, ${if way is .Modified { "modified" } else { "simple" }} Dietz")
+    put(mut w, "days", "${date_text(from)} to ${date_text(to)}", int(whole), "$whole")
+    let added_all: decimal.Decimal = decimal.Decimal.ZERO
+    let average: decimal.Decimal = begin
+    let parts: Vec<decimal.Decimal> = [begin]
+    for d in deposits {
+        if is_before(d.on, from) || is_before(to, d.on) { fail Trouble.Input("the deposit of ${date_text(d.on)} does not lie between ${date_text(from)} and ${date_text(to)}") }
+        added_all = add(added_all, d.amount)?
+        if way is .Simple { continue }
+        let left: i64 = std.time.days_from_civil(to) - std.time.days_from_civil(d.on)
+        let part: decimal.Decimal = div(mul(d.amount, int(left))?, int(whole))?
+        put(mut w, "deposit of ${date_text(d.on)}", "${typed(d.amount)} x $left / $whole", part, carried(part))
+        remark(mut w, "${count_of(left.to_u64(), "day")} of the time")
+        parts.push(part)
+        average = add(average, part)?
+    }
+    put(mut w, "put in", if deposits.len() == 0 { "nothing" } else { "all deposits, less what was taken out" }, added_all, plain(added_all))
+    let sum: str = if parts.len() <= TIME_MOST_WRITTEN { time_sum(parts) } else { "the value at the start and all parts above" }
+    if way is .Simple {
+        average = add(begin, div(added_all, decimal.Decimal.TWO)?)?
+        sum = "${plain(begin)} + ${typed(added_all)} / 2"
+    }
+    put(mut w, "money on average", sum, average, carried(average))
+    if !average.is_positive() { fail Trouble.Input("on average there was no money in it, so there is no return in percent") }
+    let gain: decimal.Decimal = sub(sub(end, begin)?, added_all)?
+    put(mut w, "gain", "${typed(end)} - ${plain(begin)} - ${typed(added_all)}", gain, plain(gain))
+    put_percent(mut w, "return", "${typed(gain)} / ${carried(average)} x 100", div(mul(gain, decimal.Decimal.ONE_HUNDRED)?, average)?)
+    remark(mut w, "for the whole time, and not for a year")
+    w
+}
+
+/// The longest time here, in years.
+priv const GAINS_LONGEST: u32 = 200
+
+priv fn gains_years(years: u32) fails { Trouble } {
+    if years == 0 || years > GAINS_LONGEST { fail Trouble.Input("there must be from 1 to $GAINS_LONGEST years") }
+}
+
+/// A percentage that is taken off, as the part that stays.
+priv fn gains_left(percent: decimal.Decimal, what: str) -> decimal.Decimal fails { Trouble } {
+    if percent.is_negative() || !percent.lt(int(100)) { fail Trouble.Input("$what must be from 0% to below 100%") }
+    sub(decimal.Decimal.ONE, div(percent, int(100))?)?
+}
+
+/// A yearly return after a fee of every year, and after fees at the start and at the end.
+///
+/// The fee of a year is taken at its end, from the value that is there then. The fees at the start and at the end are spread
+/// over all years, so they hurt less the longer the money stays.
+pub fn return_after_fees(percent: decimal.Decimal, fee_percent: decimal.Decimal, years: u32, entry_percent: decimal.Decimal, exit_percent: decimal.Decimal) -> Worked fails { Trouble } {
+    gains_years(years)?
+    let before: decimal.Decimal = as_growth(percent)?
+    let yearly: decimal.Decimal = mul(before, gains_left(fee_percent, "the fee of a year")?)?
+    let once: decimal.Decimal = mul(gains_left(entry_percent, "the fee at the start")?, gains_left(exit_percent, "the fee at the end")?)?
+    let w: Worked = start("Return of ${plain(percent)}% a year after fees, over ${count_of(years.to_u64(), "year")}")
+    put(mut w, "growth of a year after its fee", "(1 + ${typed(percent)} / 100) x (1 - ${plain(fee_percent)} / 100)", yearly, plain(yearly))
+    let value: decimal.Decimal = yearly
+    let formula: str = "(${plain(yearly)} - 1) x 100"
+    if !same(once, decimal.Decimal.ONE) {
+        let spread: decimal.Decimal = root(once, years)?
+        value = mul(yearly, spread)?
+        let places: u8 = places_for(spread, 20)
+        put(mut w, "the other fees, for one year", "((1 - ${plain(entry_percent)} / 100) x (1 - ${plain(exit_percent)} / 100))^(1/$years)", spread, show(spread, places))
+        formula = "(${plain(yearly)} x ${show(spread, places)} - 1) x 100"
+    }
+    put_percent(mut w, "return after fees", formula, gained(value)?)
+    let after: decimal.Decimal = w.value
+    let lost: decimal.Decimal = sub(percent, after)?
+    put_beside(mut w, "lost to fees", "${typed(percent)} - ${typed(after)}", lost, "${never_0(lost, 6)}%")
+    w
+}
+
+/// When a gain is taxed.
+@derive(Copy)
+pub enum Taxed {
+    /// Every year, and the tax is paid out of the money that is invested.
+    Yearly
+    /// Once, on the whole gain, when everything is sold.
+    AtTheEnd
+}
+
+/// A yearly return after tax. Tax that is paid at the end leaves more, because until then it earns too.
+///
+/// A loss is not taxed, and no tax comes back for it. Limits, allowances and inflation play no part.
+pub fn return_after_tax(percent: decimal.Decimal, tax_percent: decimal.Decimal, years: u32, taxed: Taxed) -> Worked fails { Trouble } {
+    gains_years(years)?
+    if tax_percent.is_negative() || tax_percent.gt(int(100)) { fail Trouble.Input("the tax must be from 0% to 100%") }
+    let yearly: decimal.Decimal = as_growth(percent)?
+    let w: Worked = start("Return of ${plain(percent)}% a year after a tax of ${plain(tax_percent)}% on the gain, paid ${if taxed is .Yearly { "every year" } else { "once after ${count_of(years.to_u64(), "year")}" }}")
+    if !percent.is_positive() {
+        put_percent(mut w, "return after tax", "without a gain there is no tax", percent)
+        return w
+    }
+    if taxed is .Yearly {
+        put_percent(mut w, "return after tax", "${plain(percent)} x (1 - ${plain(tax_percent)} / 100)", mul(percent, sub(decimal.Decimal.ONE, div(tax_percent, int(100))?)?)?)
+        return w
+    }
+    let growth: decimal.Decimal = saving_raised(yearly, years)?
+    let gain: decimal.Decimal = sub(growth, decimal.Decimal.ONE)?
+    let after: decimal.Decimal = sub(growth, div(mul(gain, tax_percent)?, int(100))?)?
+    let places: u8 = 22 - std.num.min(saving_whole(growth), 20).to_u8()
+    put(mut w, "growth before tax", "(1 + ${plain(percent)} / 100)^$years", growth, show(growth, places))
+    put(mut w, "growth after tax", "${show(growth, places)} - (${show(growth, places)} - 1) x ${plain(tax_percent)} / 100", after, show(after, places))
+    put_percent(mut w, "return after tax", "(${show(after, places)}^(1/$years) - 1) x 100", gained(root(after, years)?)?)
+    w
+}
