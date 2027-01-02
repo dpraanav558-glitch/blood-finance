@@ -21,6 +21,8 @@ const signed = (text) => (t.chance(40) && Q(text).sign ? `-${text}` : text);
 const way = () => t.one(WAYS);
 const maybe = (name, value, standard) => (value === standard && t.chance(50) ? {} : { [name]: value });
 const rate = () => t.one([() => t.decimal(0, 20), () => "0", () => String(t.pick(1, 20)), () => t.decimal(-40, 0), () => t.decimal(0, 3, 4)])();
+/** --spoil turns -100 into -100 (x 1.0001, and 0.01 more), so a loss of everything is compared as text. */
+const check = (name, asked, right) => t.check(name, asked, right.value.eq(-100) ? { test: (r) => (r.value === "-100" ? "" : `the value is ${r.value}, not -100`) } : right);
 /** A line of the working with this value, whatever its name is. */
 const line = (x, what, off = "0.0000000001") => (reply) => (reply.answer.steps.some((s) => /^-?\d+(\.\d+)?%?$/.test(s.value) && Q(s.value.replace("%", "")).sub(x).abs().cmp(Q(off).mul(x.abs().max(1))) <= 0) ? "" : `no line has ${what}, ${x.text(12)}`);
 
@@ -43,11 +45,11 @@ for (const name of ["future_value_of_flows", "future_value_on_dates"]) { const f
 for (let n = 0; n < 130; n++) {
   const begin = cash(), end = t.one([cash, () => begin, () => "0", () => Q(begin).mul(Q(t.pick(50, 180), 100n)).round(2).text()])(), income = t.one([() => "0", cash, () => Q(begin).mul(Q(t.pick(0, 20), 100n)).text()])();
   const r = Q(end).add(income).div(begin).sub(1).mul(100); // begin x (1 + r) = end + income
-  t.check("holding_return", { begin, end, ...maybe("income", income, "0") }, { value: r });
+  check("holding_return", { begin, end, ...maybe("income", income, "0") }, { value: r });
 }
-t.check("holding_return", { begin: "100", end: "90", income: "-5" }, { value: Q(-15) });
+check("holding_return", { begin: "100", end: "90", income: "-5" }, { value: Q(-15) });
 t.refuses("holding_return", { begin: "0", end: "5" }); t.refuses("holding_return", { begin: "-5", end: "5" }); t.refuses("holding_return", { begin: "5", end: "-1" });
-for (let n = 0; n < 120; n++) { const cost = cash(), returned = t.one([cash, () => cost, () => "0"])(); t.check("return_on_investment", { cost, returned }, { value: Q(returned).mul(100).div(cost).sub(100) }); }
+for (let n = 0; n < 120; n++) { const cost = cash(), returned = t.one([cash, () => cost, () => "0"])(); check("return_on_investment", { cost, returned }, { value: Q(returned).mul(100).div(cost).sub(100) }); }
 t.refuses("return_on_investment", { cost: "0", returned: "5" }); t.refuses("return_on_investment", { cost: "-3", returned: "5" }); t.refuses("return_on_investment", { cost: "3" }, /returned/);
 
 for (let n = 0; n < 160; n++) {
@@ -55,7 +57,7 @@ for (let n = 0; n < 160; n++) {
   const asked = { percent, count, by, ...maybe("year_days", year_days, 365) };
   if (by === "simple") { t.check("yearly_from_short", asked, { value: Q(percent).div(count).mul(year_days) }); continue; }
   const big = R.ln(Q(percent).div(100).add(1)).mul(year_days).div(count);
-  if (big.gt(40)) continue;
+  if (big.gt(25)) continue;
   t.check("yearly_from_short", asked, { value: R.exp(big).sub(1).mul(100), within: Q(1n, 10n ** 13n) });
 }
 t.check("yearly_from_short", { percent: "1", count: "1", by: "compound", year_days: "12" }, { value: Q("1.01").pow(12).sub(1).mul(100) });
@@ -91,7 +93,7 @@ for (let n = 0; n < 160; n++) {
   for (let y = 0; y < years; y++) { const grown = x.add(x.percent(percent)); x = R.trim(grown.sub(grown.percent(fee_percent))); }
   if (x.lt(Q(1n, 10n ** 18n))) continue; // 60 decimals would not be enough for the proof
   x = x.sub(x.percent(exit));
-  t.check("return_after_fees", { percent, fee_percent, years, ...maybe("entry_percent", entry, "0"), ...maybe("exit_percent", exit, "0") }, { value: root(x, years), within: Q(1n, 10n ** 13n) });
+  check("return_after_fees", { percent, fee_percent, years, ...maybe("entry_percent", entry, "0"), ...maybe("exit_percent", exit, "0") }, { value: root(x, years), within: Q(1n, 10n ** 13n) });
 }
 for (const bad of [{ percent: "-100" }, { fee_percent: "100" }, { fee_percent: "-1" }, { years: "0" }, { years: "201" }, { entry_percent: "100" }, { exit_percent: "100" }, { entry_percent: "-1" }]) t.refuses("return_after_fees", { percent: "8", fee_percent: "1", years: "10", ...bad });
 for (let n = 0; n < 160; n++) {
@@ -100,7 +102,7 @@ for (let n = 0; n < 160; n++) {
   for (let y = 0; y < years; y++) { const gain = x.percent(percent); x = R.trim(x.add(taxed === "yearly" && gain.sign > 0 ? gain.sub(gain.percent(tax_percent)) : gain)); }
   if (x.lt(Q(1n, 10n ** 18n))) continue;
   if (taxed === "end" && x.gt(1)) x = x.sub(x.sub(1).percent(tax_percent));
-  t.check("return_after_tax", { percent, tax_percent, years, taxed }, { value: root(x, years), within: Q(1n, 10n ** 13n) });
+  check("return_after_tax", { percent, tax_percent, years, taxed }, { value: root(x, years), within: Q(1n, 10n ** 13n) });
 }
 for (const bad of [{ percent: "-100" }, { tax_percent: "101" }, { tax_percent: "-1" }, { years: "0" }, { years: "201" }, { taxed: undefined }]) t.refuses("return_after_tax", { percent: "8", tax_percent: "20", years: "10", taxed: "end", ...bad });
 

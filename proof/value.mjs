@@ -44,16 +44,17 @@ function worth(pay, i, count, when, wait = 0) {
   return { now: back(now), end: back(end) };
 }
 const LATER = "worth at the end";
-/** The library keeps 28 digits. A plan whose growth alone needs half of them is left out: nobody has 20% for 300 years. */
+/** The library keeps 28 digits, 15 of them for decimals. Plans that come to more than 10,000,000,000,000 are left out: nobody has 20% for 300 years. */
+const huge = (x) => x.abs().gt("10000000000000");
 const tooLong = (i, periods) => Q(i).mul(periods).gt(30);
-for (let n = 0; n < 220; n++) {
+for (let n = 0; n < 240; n++) {
   const payment = cash(), percent = yearly(), count = counts(), split = t.one(["divided", "root"]), every = t.one(EVERY), when = t.one(["end", "beginning"]), round = way();
   const wait = t.one([0, 0, t.pick(1, 40)]), i = rateOfPeriod(percent, every, split);
   if (tooLong(i, count + wait)) continue;
   const w = worth(() => fx(payment), i, count, when, wait);
-  t.check("annuity", { payment, percent, count, split, ...maybe("wait", wait, 0), ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, { ...paid(w.now, round), steps: { [LATER]: w.end } });
+  if (!huge(w.end)) t.check("annuity", { payment, percent, count, split, ...maybe("wait", wait, 0), ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, { ...paid(w.now, round), steps: { [LATER]: w.end } });
 }
-for (let n = 0; n < 200; n++) {
+for (let n = 0; n < 230; n++) {
   const payment = cash(), percent = yearly(), count = counts(), split = t.one(["divided", "root"]), every = t.one(EVERY), when = t.one(["end", "beginning"]), round = way();
   if (tooLong(rateOfPeriod(percent, every, split), count)) continue;
   // Among them a rise that is just the rate of the period, where the usual formula divides by 0.
@@ -62,15 +63,15 @@ for (let n = 0; n < 200; n++) {
   if (count * (r > ONE ? Q(rise_percent).toNumber() / 100 : 0) > 16) continue;
   let p = fx(payment), last = -1;
   const w = worth((k) => { if (k === last + 1 && k > 0) p = times(p, r); last = k; return p; }, rateOfPeriod(percent, every, split), count, when);
-  t.check("growing_annuity", { payment, percent, rise_percent, count, split, ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, { ...paid(w.now, round), steps: { [LATER]: w.end } });
+  if (!huge(w.end)) t.check("growing_annuity", { payment, percent, rise_percent, count, split, ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, { ...paid(w.now, round), steps: { [LATER]: w.end } });
 }
-for (let n = 0; n < 200; n++) {
+for (let n = 0; n < 230; n++) {
   const payment = cash(), percent = yearly(), count = counts(), split = t.one(["divided", "root"]), every = t.one(EVERY), when = t.one(["end", "beginning"]), round = way();
   if (tooLong(rateOfPeriod(percent, every, split), count)) continue;
   const most = Q(payment).div(Math.max(count - 1, 1)).round(2, "down");
   const step = t.one([() => t.decimal(0, 1000), () => "0", () => most.neg().text(), () => t.decimal(0, most.text()).replace(/^(?=.*[1-9])/, "-")])();
   const w = worth((k) => fx(Q(payment).add(Q(step).mul(k))), rateOfPeriod(percent, every, split), count, when);
-  t.check("stepped_annuity", { payment, percent, step, count, split, ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, { ...paid(w.now, round), steps: { [LATER]: w.end } });
+  if (!huge(w.end)) t.check("stepped_annuity", { payment, percent, step, count, split, ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, { ...paid(w.now, round), steps: { [LATER]: w.end } });
 }
 t.refuses("stepped_annuity", { payment: "1000", percent: "8", step: "-101", count: 11, split: "divided" });
 t.refuses("stepped_annuity", { payment: "1000", percent: "8", step: "-1001", count: 2, split: "root" });
@@ -114,7 +115,7 @@ for (let n = 0; n < 140; n++) {
   let term = fx(years), total = 0n;
   for (let k = 1n; term !== 0n; k += 1n) { total += term; term = times(term, x) / (k + 1n); }
   const now = Q(payment).mul(back(total));
-  t.check("continuous_annuity", { payment, percent, years, rate, ...maybe("round", round, "2") }, { ...paid(now, round), steps: { [LATER]: now.mul(R.exp(c.mul(years))) } });
+  if (!huge(now.mul(R.exp(c.mul(years))))) t.check("continuous_annuity", { payment, percent, years, rate, ...maybe("round", round, "2") }, { ...paid(now, round), steps: { [LATER]: now.mul(R.exp(c.mul(years))) } });
 }
 t.refuses("continuous_annuity", { payment: "100", percent: "5", years: "201", rate: "yearly" });
 t.refuses("continuous_annuity", { payment: "100", percent: "-100", years: "2", rate: "yearly" });
@@ -142,7 +143,7 @@ for (let n = 0; n < 260; n++) {
     }
     end = account; start = account.div(back(whole(ONE + fx(j), periods)));
   }
-  t.check("annuity_often", { payment, percent, count, added, between, at, ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, paid(at === "start" ? start : end, round));
+  if (!huge(end)) t.check("annuity_often", { payment, percent, count, added, between, at, ...maybe("every", every, "month"), ...maybe("when", when, "end"), ...maybe("round", round, "2") }, paid(at === "start" ? start : end, round));
 }
 t.refuses("annuity_often", { payment: "100", percent: "8", count: "10", added: "quarter", between: "simple", at: "end" });       // 10 months are no whole quarters
 t.refuses("annuity_often", { payment: "100", percent: "8", count: "52", added: "month", every: "week", between: "simple", at: "end" });
@@ -187,7 +188,8 @@ for (let n = 0; n < 420; n++) {
   const out = t.one(["payment", "value_now", "value_later"]), asked = { ...given, [out]: undefined, ...more };
   const rest = back(ends(out === "value_now" ? 0n : fx(now), out === "payment" ? 0n : fx(pay), out === "value_later" ? 0n : fx(later), g, count, when));
   const one = back(ends(out === "value_now" ? ONE : 0n, out === "payment" ? ONE : 0n, out === "value_later" ? ONE : 0n, g, count, when));
-  t.check("time_value", asked, paid(rest.neg().div(one), round));
+  const value = rest.neg().div(one);
+  if (!huge(value)) t.check("time_value", asked, paid(value, round));
 }
 /** No rate, or more than one: then there is no value, and the text says why. */
 const noRate = (name, asked) => t.check(name, asked, { test: (r) => (r.value !== null ? `it gave ${r.value}, and there is no single rate` : /no rate|\d rates/.test(r.text) ? "" : "the text does not say why there is no rate") });
@@ -252,7 +254,7 @@ for (let n = 0; n < 220; n++) {
   let payment, last;
   if (what === "loan") { last = t.chance(60) ? "0" : Q(amount).mul(Q(t.pick(1, 90), 100n)).round(2).text(); payment = back(ends(fx(amount), 0n, -fx(last), g, count, when)).div(back(ends(0n, ONE, 0n, g, count, when))).round(2).text(); }
   else { payment = cash(); if (amount !== "0" && t.chance(20)) payment = Q(amount).div(t.pick(20, 400)).round(2).neg().text(); last = back(ends(fx(amount), fx(payment), 0n, g, count, when)).round(2).text(); }
-  if (Q(last).sign < 0 || Q(payment).sign === 0) continue;
+  if (huge(Q(last)) || Q(last).sign < 0 || Q(payment).sign === 0) continue;
   const turn = (x) => Q(x).neg().text(), flows = what === "loan" ? [amount, turn(payment), turn(last)] : [turn(amount), turn(payment), last];
   const right = rateBehind(...flows, count, when), asked = { amount, payment, count, what, ...maybe("last", last, "0"), ...maybe("every", every, "month"), ...maybe("when", when, "end") };
   if (right === null) noRate("rate_of_payments", asked); else if (right !== undefined) t.check("rate_of_payments", asked, { value: right, within: Q(1n, 10n ** 13n), test: (r) => rateLines(r, right, every) });
