@@ -1,6 +1,8 @@
 /// Working days, dates some time later, financial years, and the dates and days of coupons.
 namespace tool
 
+priv const DATES: str = "In the JSON the value of each line with a date, and of the whole working, is the number of days since 1970-01-01, and shown has the date; counts of days stay counts"
+
 /// Dates with blanks or `;` between them, or a JSON array of dates.
 priv fn Args.date_list(a: Args, name: str) -> Vec<std.time.Date> fails { finance.Trouble } {
     let out: Vec<std.time.Date> = []
@@ -54,9 +56,9 @@ priv fn weekend_in() -> Input { text_in("weekend", "the days of the week on whic
 priv fn holidays_in() -> Input { text_in("holidays", "the holidays, with blanks between the dates, such as 2026-01-26 2026-08-15. One on a weekend, or one that stands there twice, takes nothing away a second time").opt() }
 
 priv fn settle_in() -> Input { date_in("settle", "the day on which the bond is bought; it must be before the maturity") }
-priv fn maturity_in() -> Input { date_in("maturity", "the day on which the bond is paid back; all coupon dates are counted back from it") }
+priv fn maturity_in() -> Input { date_in("maturity", "the day on which the bond is paid back; all coupon dates are counted back from it. It is 100 years after settle at most") }
 priv fn coupon_every_in() -> Input { pick("every", "how often a coupon is paid", "month: 12 times a year|quarter: 4 times a year|half-year: twice a year|year: once a year") }
-priv fn coupon_day_in() -> Input { pick("day", "what every month means when the maturity is at the end of its month", "same: the same day, or the last day of a month that is too short|last: always the last day of the month, as spreadsheets do it").or("same") }
+priv fn coupon_day_in() -> Input { pick("day", "what every month means when the maturity is at the end of its month", "same: the same day, or the last day of a month that is too short|last: always the last day of the month, as spreadsheets do it; when the maturity is no last day of a month, it changes nothing").or("same") }
 
 fn workday_funs() -> Vec<Fun> {
     [
@@ -66,12 +68,12 @@ fn workday_funs() -> Vec<Fun> {
             "from=2026-01-01|to=2026-01-31|weekend=saturday sunday|holidays=2026-01-01 2026-01-26", "20",
             { a => try { worked(finance.working_days(a.date("from")?, a.date("to")?, a.days_off()?, a.yes("last_counts")?)?, a) } }).known_as("networkdays"),
         fun("add_working_days", "Which day is so many working days later, or earlier?",
-            "the date. The first day itself never counts, so 1 is the next working day after it. With 0 it is the first day itself, whatever day that is",
+            "the date. The first day itself never counts, so 1 is the next working day after it. With 0 it is the first day itself, whatever day that is. $DATES",
             [date_in("from", "the day from which the count starts"), num("count", "how many working days later, a whole number; below 0 for earlier; 100000 at most"), weekend_in(), holidays_in()],
             "from=2026-01-23|count=5|weekend=saturday sunday|holidays=2026-01-26", "2026-02-02",
             { a => try { on_day(finance.add_working_days(a.date("from")?, a.steps_of("count")?, a.days_off()?)?, a) } }).known_as("workday"),
         fun("business_day", "On which working day is something due when its date is a holiday?",
-            "the date. A date that is a working day stays as it is",
+            "the date. A date that is a working day stays as it is. $DATES",
             [date_in("on", "the date in the contract"), pick("roll", "where a date goes that is no working day", "following: to the next working day|modified-following: to the next one, but back to the one before when the next one is in another month|preceding: to the working day before it|modified-preceding: to the one before, but on to the next one when the one before is in another month"), weekend_in(), holidays_in()],
             "on=2026-01-31|roll=modified-following|weekend=saturday sunday", "2026-01-30",
             { a => try {
@@ -79,7 +81,7 @@ fn workday_funs() -> Vec<Fun> {
                 on_day(finance.business_day(a.date("on")?, roll, a.days_off()?)?, a)
             } }),
         fun("date_after", "Which date is so many days, weeks, months or years later, or earlier?",
-            "the date. The first day does not count, so 1 day after 31 January is 1 February",
+            "the date. The first day does not count, so 1 day after 31 January is 1 February. $DATES",
             [date_in("from", "the day from which the count starts"), num("count", "how many, a whole number; below 0 for earlier; 1000000 at most"), pick("unit", "what is counted", "day: days of the calendar|week: 7 days|month: to the same day of a later month|year: 12 months").or("day"), pick("day", "for months and years: where in its month the new date is", "same: the same day, or the last day of a month that is too short|last: the last day of the month, whatever the first day is").or("same")],
             "from=2026-01-31|count=90", "2026-05-01",
             { a => try {
@@ -92,7 +94,7 @@ fn workday_funs() -> Vec<Fun> {
             "on=2026-01-26", "1",
             { a => try { worked(finance.day_of_week(a.date("on")?), a) } }),
         fun("financial_year", "In which financial year, quarter and month does a day lie?",
-            "the first day of the financial year, as a date. The working has its last day, its number of days, and which quarter, month and day of the year it is. A month of the year begins on the day of the month on which the year begins",
+            "the first day of the financial year, as a date. The working has its last day, its number of days, and which quarter, month and day of the year it is. A month of the year begins on the day of the month on which the year begins. $DATES",
             [date_in("on", "the day"), count_in("start_month", "the month in which a financial year begins, from 1 to 12"), count_in("start_day", "the day of that month on which it begins, from 1 to 28").or("1")],
             "on=2026-02-10|start_month=4", "2025-04-01",
             { a => try {
@@ -105,22 +107,25 @@ fn workday_funs() -> Vec<Fun> {
             "first=2026-04-01|every=quarter", "365",
             { a => try { stated(finance.periods_of_year(a.date("first")?, a.every("every")?)?, a) } }),
         fun("coupon_dates", "When was the last coupon of a bond, and when is the next one?",
-            "the date of the next coupon after the day settle (COUPNCD), or with which=last the one on or before it (COUPPCD). The text has both, and all that are still to come",
+            "the date of the next coupon after the day settle (COUPNCD), or with which=last the one on or before it (COUPPCD). The text has both, and all that are still to come. $DATES",
             [settle_in(), maturity_in(), coupon_every_in(), coupon_day_in(), pick("which", "which date is the value", "next: the first coupon after the day|last: the last coupon on that day or before it").or("next")],
             "settle=2026-02-10|maturity=2030-06-15|every=half-year", "2026-06-15",
             { a => try {
                 let x: finance.CouponDates = finance.coupon_dates(a.date("settle")?, a.date("maturity")?, a.every("every")?, a.day_of_month("day")?)?
-                let text: str = "last coupon   ${std.time.format_date(x.last)}\nnext coupon   ${std.time.format_date(x.next)}\n\n${x.coming.len()} still to come\n"
-                let json: Vec<str> = []
+                let text: str = "${x.worked.text(a.style)}\n  All that are still to come:\n"
+                let coming: Vec<str> = []
                 for i in 0..x.coming.len() {
                     text.push("\n  ${i + 1}  ${std.time.format_date(x.coming[i])}")
-                    json.push(quoted(std.time.format_date(x.coming[i])))
+                    coming.push(quoted(std.time.format_date(x.coming[i])))
                 }
                 text.push("\n")
-                plain_out(.Some(std.time.format_date(if a.word("which", "next last")? == 0 { x.next } else { x.last })), text, "{\"last\":${quoted(std.time.format_date(x.last))},\"next\":${quoted(std.time.format_date(x.next))},\"coming\":[${std.text.join(json, ",")}]}")
+                let on: std.time.Date = if a.word("which", "next last")? == 0 { x.next } else { x.last }
+                x.worked.value = finance.int(std.time.days_from_civil(on))
+                let rest: str = x.worked.json()
+                plain_out(.Some(std.time.format_date(on)), text, "{\"last\":${quoted(std.time.format_date(x.last))},\"next\":${quoted(std.time.format_date(x.next))},\"coming\":[${std.text.join(coming, ",")}],${rest[1..rest.len()]}")
             } }).known_as("coupncd"),
         fun("coupon_days", "How many days of this coupon period are over, and how many are left?",
-            "the number of days that which asks for. gone: from the last coupon to the day settle (COUPDAYBS). whole: the whole coupon period (COUPDAYS). left: from the day settle to the next coupon (COUPDAYSNC). With the three rules of 30-day months left is never below 0. The working has all three",
+            "the number of days that which asks for. gone: from the last coupon to the day settle (COUPDAYBS). whole: the whole coupon period (COUPDAYS), which is 360 / coupons a year with the three rules of 30-day months. left: from the day settle to the next coupon (COUPDAYSNC). With the three rules of 30-day months left is never below 0. The working has all three",
             [settle_in(), maturity_in(), coupon_every_in(),
                 pick("count_by", "how days are counted; the number in brackets is the basis of a spreadsheet", "actual: real days, and the whole period has its real days (1)|act360: real days, and a whole period has 360 / coupons a year (2)|act365: real days, and a whole period has 365 / coupons a year, which can be a half such as 182.5 (3)|us: months of 30 days as in the United States; left is whole less gone (0)|euro: months of 30 days, 30E/360; left is whole less gone (4)|bond: months of 30 days, 30/360 bond basis; left is whole less gone"),
                 pick("which", "which number is the value", "gone: days since the last coupon|whole: days of the whole period|left: days until the next coupon").or("gone"), coupon_day_in()],

@@ -78,3 +78,12 @@ test "interest with a rate that changes" {
     assert why_not(try interest_by_rates(int(1000), rates, day("2025-12-31")?, day("2026-08-01")?, .Actual365, paise())).contains("no rate for 2025-12-31")
     assert why_not(try interest_by_rates(int(1000), dated("2026-01-01 8 2026-01-01 9")?, day("2026-01-01")?, day("2026-08-01")?, .Actual365, paise())).contains("two rates")
 }
+
+test "a very large growth and a very high rate" {
+    // The growth is so large that only the first day counts: 854236332.84 x 12.32% / 1.1232, and 87930538.67 / 7.95%.
+    assert time_value(.None, .Some(d("854236332.84")?), .Some(d("532944.62")?), .Some(d("12.32")?), .Some(202), .Beginning, paise())?.value is .Some(x) && is_about(x, "-93698287.23")?
+    assert time_value(.Some(d("-87930538.67")?), .None, .Some(int(0)), .Some(d("7.95")?), .Some(341), .End, paise())?.value is .Some(y) && is_about(y, "1106044511.57")?
+    // 100 now for 2000 after one period, and 1 for 50 + 50 later: 1 = 50 v + 50 v^2.
+    assert rate_of_payments(int(100), int(2000), int(0), 1, .Loan, .Month, .End)?.value is .Some(z) && same(z, int(1900))
+    assert rate_of_payments(int(1), int(50), int(0), 2, .Loan, .Month, .End)?.value is .Some(r) && is_about(r, "4998.0762113534")?
+}

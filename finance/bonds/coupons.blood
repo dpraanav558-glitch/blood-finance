@@ -30,18 +30,27 @@ pub struct CouponDates {
     pub next: std.time.Date
     /// All that are still to come, up to the maturity.
     pub coming: Vec<std.time.Date>
+    /// The two dates and their number as lines.
+    pub worked: Worked
 }
 
+/// `.LastDay` says something only when the maturity is at the end of its month. Otherwise it is the same day every time.
+priv fn coupons_day(maturity: std.time.Date, day: DayOfMonth) -> DayOfMonth { if ends_month(maturity) { day } else { .SameDay } }
+
 priv fn coupons_around(settle: std.time.Date, maturity: std.time.Date, every: Every, day: DayOfMonth) -> Coupons fails { Trouble } {
-    coupons(Bond { maturity, coupon: decimal.Decimal.ZERO, every, day, days: .ActualPeriod, part_period: .Compound, accrued: unrounded() }, settle)?
+    coupons(Bond { maturity, coupon: decimal.Decimal.ZERO, every, day: coupons_day(maturity, day), days: .ActualPeriod, part_period: .Compound, accrued: unrounded() }, settle)?
 }
 
 /// The last coupon on or before a day, the next one after it, and all that are still to come.
 pub fn coupon_dates(settle: std.time.Date, maturity: std.time.Date, every: Every, day: DayOfMonth) -> CouponDates fails { Trouble } {
     let c: Coupons = coupons_around(settle, maturity, every, day)?
     let coming: Vec<std.time.Date> = []
-    for k in 0..c.count { coming.push(shifted(maturity, every, k.to_i64() + 1 - c.count.to_i64(), day)?) }
-    CouponDates { last: c.last, next: c.next, coming }
+    for k in 0..c.count { coming.push(shifted(maturity, every, k.to_i64() + 1 - c.count.to_i64(), coupons_day(maturity, day))?) }
+    let w: Worked = start("Coupon dates around ${date_text(settle)}, until ${date_text(maturity)}")
+    put_day(mut w, "last coupon", "the last one on ${date_text(settle)} or before it", c.last)
+    put_day(mut w, "next coupon", "the first one after ${date_text(settle)}", c.next)
+    put_beside(mut w, "still to come", "one every ${every.words()} from ${date_text(c.next)} to ${date_text(maturity)}", int(c.count.to_i64()), "${c.count}")
+    CouponDates { last: c.last, next: c.next, coming, worked: w }
 }
 
 /// Which days of a coupon period are asked for.

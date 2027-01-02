@@ -84,8 +84,12 @@ pub fn minimum_tax(tax: decimal.Decimal, profit: decimal.Decimal, percent: decim
     } else {
         put(mut w, "smallest tax", "without a profit there is none", least, "0")
     }
-    let larger: bool = least.gt(tax)
-    let value: decimal.Decimal = put_money(mut w, "tax to pay", if larger { carried(least) } else { plain(tax) }, std.num.max(least, tax), round)?
+    // Only the smallest tax is rounded. The normal tax stays as it is.
+    let rounded: decimal.Decimal = settle(least, round)?
+    put_rounded(mut w, rounded, round)
+    let larger: bool = rounded.gt(tax)
+    let value: decimal.Decimal = if larger { rounded } else { tax }
+    put(mut w, "tax to pay", "the larger one of ${plain(tax)} and ${money(rounded, round)}", value, if larger { money(rounded, round) } else { plain(tax) })
     remark(mut w, if larger { "the smallest tax is more than the normal tax" } else { "the normal tax is not less than the smallest tax" })
     let more: decimal.Decimal = std.num.max(sub(value, tax)?, decimal.Decimal.ZERO)
     if larger { put_beside(mut w, "more than the normal tax", "${money(value, round)} - ${plain(tax)}", more, plain(more)) }
@@ -106,10 +110,15 @@ pub fn foreign_tax_credit(foreign_income: decimal.Decimal, foreign_tax: decimal.
     let abroad: bool = foreign_tax.lt(home)
     let credit: decimal.Decimal = put_money(mut w, "credit", if abroad { plain(foreign_tax) } else { carried(home) }, if abroad { foreign_tax } else { home }, round)?
     remark(mut w, if abroad { "the tax paid abroad is the smaller one" } else { "the tax at home is the smaller one, or both are the same" })
+    // Rounding up must not give back more than was paid abroad.
+    if credit.gt(foreign_tax) {
+        credit = foreign_tax
+        put(mut w, "not more than paid abroad", plain(foreign_tax), credit, plain(credit))
+    }
     let left: decimal.Decimal = sub(tax, credit)?
-    put_beside(mut w, "tax left to pay at home", "${plain(tax)} - ${money(credit, round)}", left, plain(left))
+    put_beside(mut w, "tax left to pay at home", "${plain(tax)} - ${plain(credit)}", left, plain(left))
     let unused: decimal.Decimal = std.num.max(sub(foreign_tax, credit)?, decimal.Decimal.ZERO)
-    if !abroad { put_beside(mut w, "foreign tax without a credit", "${plain(foreign_tax)} - ${money(credit, round)}", unused, plain(unused)) }
+    if !abroad { put_beside(mut w, "foreign tax without a credit", "${plain(foreign_tax)} - ${plain(credit)}", unused, plain(unused)) }
     w
 }
 
@@ -178,13 +187,18 @@ pub fn tax_withheld(amount: decimal.Decimal, percent: decimal.Decimal, limit: de
             value = put_money(mut w, "held back", "0", value, round)?
             remark(mut w, "more was held back before than is due until now: $formula is below 0")
         } else if exact.gt(amount) {
-            value = put_money(mut w, "held back", plain(amount), amount, round)?
+            value = amount
+            put(mut w, "held back", plain(amount), value, plain(value))
             remark(mut w, "strange: $formula is more than the payment, so all of it is held back")
         } else {
             value = put_money(mut w, "held back", formula, exact, round)?
         }
     }
+    if value.gt(amount) {
+        value = amount
+        put(mut w, "not more than the payment", plain(amount), value, plain(value))
+    }
     let out: decimal.Decimal = sub(amount, value)?
-    put_beside(mut w, "paid out", "${plain(amount)} - ${money(value, round)}", out, plain(out))
+    put_beside(mut w, "paid out", "${plain(amount)} - ${plain(value)}", out, plain(out))
     w
 }

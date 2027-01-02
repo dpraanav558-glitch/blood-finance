@@ -48,7 +48,7 @@ pub fn yearly_from_short(percent: decimal.Decimal, count: u32, by: YearlyBy, yea
     } else {
         let shared: u32 = common(count.to_i64(), year_days.to_i64()).to_u32()
         let year: decimal.Decimal = raised(root(growth, count / shared)?, year_days / shared)?
-        check_growth_size(year)?
+        if saving_whole(year) > MOST_WHOLE { fail Trouble.TooLarge }
         if year.lt(one_at(20)) { fail too_small() }
         put_percent(mut w, "return a year", "((1 + ${typed(percent)} / 100)^($year_days/$count) - 1) x 100", gained(year)?)
     }

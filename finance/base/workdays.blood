@@ -2,7 +2,8 @@
 /// no calendar of any country is known here.
 namespace finance
 
-/// A date that was looked for, with the workings. The value of the workings is how many days of the calendar it is away.
+/// A date that was looked for, with the workings. The value of the workings, and of each line with a date, is the number of
+/// days since 1 January 1970.
 pub struct OnDay {
     pub on: std.time.Date
     pub worked: Worked
@@ -128,8 +129,9 @@ priv fn next_workday(week: WorkWeek, day: i64, step: i64, mut weekends: i64, mut
     at
 }
 
-priv fn put_day(mut w: Worked, name: str, formula: str, on: std.time.Date, away: i64) {
-    put(mut w, name, formula, int(away), date_text(on))
+/// Adds a line with a date. Its value is the number of days since 1 January 1970.
+priv fn put_day(mut w: Worked, name: str, formula: str, on: std.time.Date) {
+    put(mut w, name, formula, int(std.time.days_from_civil(on)), date_text(on))
     remark(mut w, "a ${workday_name(workday_number(std.time.days_from_civil(on)))}")
 }
 
@@ -149,7 +151,7 @@ pub fn add_working_days(from: std.time.Date, count: i64, off: DaysOff) -> OnDay 
     put(mut w, "weekend days on the way", "they do not count", int(weekends), "$weekends")
     put(mut w, "holidays on the way", "they do not count, unless they are on a weekend", int(holidays), "$holidays")
     put(mut w, "days of the calendar", "${count * step} + $weekends + $holidays", int((at - first) * step), "${(at - first) * step}")
-    put_day(mut w, "date", "${date_text(from)} and so many days ${if count < 0 { "back" } else { "on" }}", on, at - first)
+    put_day(mut w, "date", "${date_text(from)} and so many days ${if count < 0 { "back" } else { "on" }}", on)
     OnDay { on, worked: w }
 }
 
@@ -174,22 +176,22 @@ pub fn business_day(on: std.time.Date, roll: Roll, off: DaysOff) -> OnDay fails 
     let w: Worked = start("Working day for ${date_text(on)}, $name")
     let weekend: bool = is_weekend(week, first)
     if !weekend && !is_holiday(week, first) {
-        put_day(mut w, "date", "it is a working day, so it stays", on, 0)
+        put_day(mut w, "date", "it is a working day, so it stays", on)
         return OnDay { on, worked: w }
     }
-    put_day(mut w, "the date itself", if weekend { "in the weekend" } else { "a holiday" }, on, 0)
+    put_day(mut w, "the date itself", if weekend { "in the weekend" } else { "a holiday" }, on)
     let weekends: i64 = 0
     let holidays: i64 = 0
     let at: i64 = next_workday(week, first, step, mut weekends, mut holidays)
     let day: std.time.Date = workday_date(at)?
     let words: str = if step > 0 { "the next working day" } else { "the working day before it" }
     if modified && day.month != on.month {
-        put_day(mut w, words, "in another month, so the other way is taken", day, at - first)
+        put_day(mut w, words, "in another month, so the other way is taken", day)
         at = next_workday(week, first, -step, mut weekends, mut holidays)
         day = workday_date(at)?
         words = if step > 0 { "the working day before it" } else { "the next working day" }
     }
-    put_day(mut w, "date", words, day, at - first)
+    put_day(mut w, "date", words, day)
     OnDay { on: day, worked: w }
 }
 
@@ -213,8 +215,7 @@ pub fn date_after(from: std.time.Date, count: i64, unit: TimeUnit, day: DayOfMon
     let word: str = match unit { .Day => "day", .Week => "week", .Month => "month", .Year => "year" }
     let size: i64 = if count < 0 { -count } else { count }
     let w: Worked = start("${count_of(size.to_u64(), word)} ${if count < 0 { "before" } else { "after" }} ${date_text(from)}")
-    let away: i64 = std.time.days_from_civil(on) - first
-    put_day(mut w, "date", "${date_text(from)} and ${count_of(size.to_u64(), word)} ${if count < 0 { "back" } else { "on" }}", on, away)
+    put_day(mut w, "date", "${date_text(from)} and ${count_of(size.to_u64(), word)} ${if count < 0 { "back" } else { "on" }}", on)
     if unit is .Month | .Year {
         if day is .LastDay { remark(mut w, "the last day of its month") } else if on.day != from.day { remark(mut w, "its month has no day ${from.day.to_i64()}, so it is the last day") }
     }
@@ -266,12 +267,13 @@ pub fn financial_year(on: std.time.Date, start_month: u32, start_day: u32) -> Fi
     let day: i64 = std.time.days_from_civil(on) - begin + 1
     let days: i64 = std.time.days_from_civil(after) - begin
     let w: Worked = start("Financial year of ${date_text(on)}, for years that begin on day $start_day of month $start_month")
-    put_day(mut w, "first day", "the last such day that is not after ${date_text(on)}", first, begin - std.time.days_from_civil(on))
-    put_day(mut w, "last day", "the day before the next year begins", last, std.time.days_from_civil(last) - std.time.days_from_civil(on))
+    put_day(mut w, "first day", "the last such day that is not after ${date_text(on)}", first)
+    put_day(mut w, "last day", "the day before the next year begins", last)
     put(mut w, "days of the year", "${date_text(first)} to ${date_text(last)}, both counted", int(days), "$days")
     put(mut w, "month", "months of the year that have begun", int(month), "$month")
     put(mut w, "quarter", "quarters of the year that have begun", int(quarter), "$quarter")
     put(mut w, "day", "days of the year until ${date_text(on)}, both counted", int(day), "$day")
+    w.value = int(begin)
     FinancialYear { first, last, quarter, month, day, days, worked: w }
 }
 

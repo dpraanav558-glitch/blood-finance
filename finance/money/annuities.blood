@@ -9,8 +9,15 @@ namespace finance
 priv fn annuity_at_end(mut w: Worked, formula: str, exact: Option<decimal.Decimal>, round: Rounded) {
     let .Some(x) = exact else { return }
     if saving_whole(x) > MOST_WHOLE { return }
-    let places: Option<u8> = (try saving_places(x, round)).ok()
-    put_beside(mut w, "worth at the end", formula, tidy(x), never_0(tidy(x), places.unwrap_or(6)))
+    let wanted: Option<u8> = (try saving_places(x, round)).ok()
+    // No more digits than a printed formula can give again.
+    let places: u8 = std.num.min(wanted.unwrap_or(6).to_u64(), 20 - saving_whole(x)).to_u8()
+    put_beside(mut w, "worth at the end", formula, tidy(x), never_0(tidy(x), places))
+}
+
+/// The larger one of the two, as long as a line is printed with the value at the end.
+priv fn annuity_largest(exact: decimal.Decimal, end: Option<decimal.Decimal>) -> decimal.Decimal {
+    match end { .Some(x) => if saving_whole(x) > MOST_WHOLE { exact } else { std.num.max(exact, x) }, .None => exact }
 }
 
 /// How many digits more a rate needs when something almost as large is taken from it.
@@ -30,6 +37,13 @@ priv fn annuity_title(what: str, percent: decimal.Decimal, count: u32, every: Ev
 
 priv fn annuity_flipped(when: When) -> When { if when is .End { .Beginning } else { .End } }
 
+/// The growth over `n` periods, or nothing when it is too large to be printed. What payments are worth on the first day does
+/// not need it. Where little is left of the money, it is refused.
+priv fn annuity_growth_maybe(g: decimal.Decimal, n: u32) -> Option<decimal.Decimal> fails { Trouble } {
+    if g.gt(decimal.Decimal.ONE) { return (try saving_raised(g, n)).ok() }
+    .Some(annuity_growth(g, n)?)
+}
+
 /// The growth over `n` periods, refused when it is too large or too small to be worked with.
 priv fn annuity_growth(g: decimal.Decimal, n: u32) -> decimal.Decimal fails { Trouble } {
     let growth: decimal.Decimal = saving_raised(g, n)?
@@ -43,18 +57,17 @@ pub fn annuity(payment: decimal.Decimal, percent: decimal.Decimal, count: u32, s
     annuity_check(payment, count)?
     if wait > MOST_PAYMENTS { fail Trouble.Input("there can be $MOST_PAYMENTS periods of waiting at most") }
     let r: SavingRate = saving_rate(percent, every, split)?
-    let growth: decimal.Decimal = annuity_growth(r.g, count)?
-    let waited: decimal.Decimal = annuity_growth(r.g, wait)?
+    let growth: Option<decimal.Decimal> = annuity_growth_maybe(r.g, count)?
     let back: decimal.Decimal = div(decimal.Decimal.ONE, r.g)?
     let first: decimal.Decimal = mul(payment, equal_payments(back, count, annuity_flipped(when))?)?
-    let exact: decimal.Decimal = if r.g.lt(decimal.Decimal.ONE) { mul(first, raised(back, wait)?)? } else { div(first, waited)? }
+    let exact: decimal.Decimal = mul(first, raised(back, wait)?)?
     let paid: decimal.Decimal = mul(payment, int(count.to_i64()))?
     let end: Option<decimal.Decimal> = (try { mul(payment, equal_payments(r.g, count, when)?)? }).ok()
-    let digits: u8 = saving_digits(std.num.max(std.num.max(exact, first), paid), saving_places(exact, round)?)?
+    let digits: u8 = saving_digits(annuity_largest(std.num.max(std.num.max(exact, first), paid), end), saving_places(exact, round)?)?
     let more: str = if wait == 0 { "" } else { ", after ${count_of(wait.to_u64(), "period")} of waiting" }
     let w: Worked = start("${annuity_title("Worth of payments of ${plain(payment)}", percent, count, every, when)}$more")
-    let i: RateText = put_saving_rate(mut w, percent, r, digits, std.num.max(growth, waited))?
-    let power: str = put_saving_growth(mut w, "growth", i, r, count, growth, digits)
+    let i: RateText = put_saving_rate(mut w, percent, r, std.num.min(digits + 3, 26), growth.unwrap_or(int(1_000_000_000_000_000_000)))?
+    let power: str = match growth { .Some(x) => put_saving_growth(mut w, "growth", i, r, count, x, digits), .None => "(1 + ${i.value})^$count" }
     let formula: str = if r.i.is_zero() { "${plain(payment)} x $count" } else { "${plain(payment)} x (1 - 1 / $power) / ${i.divisor}" }
     if when is .Beginning && !r.i.is_zero() { formula.push(" x (1 + ${i.value})") }
     if wait > 0 { formula.push(" / (1 + ${i.value})^$wait") }
@@ -90,20 +103,19 @@ pub fn perpetuity(payment: decimal.Decimal, percent: decimal.Decimal, split: Rat
 pub fn growing_annuity(payment: decimal.Decimal, percent: decimal.Decimal, rise_percent: decimal.Decimal, count: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
     annuity_check(payment, count)?
     let r: SavingRate = saving_rate(percent, every, split)?
-    let growth: decimal.Decimal = annuity_growth(r.g, count)?
+    let growth: Option<decimal.Decimal> = annuity_growth_maybe(r.g, count)?
     let rise: decimal.Decimal = as_growth(rise_percent)?
-    let larger: decimal.Decimal = saving_raised(rise, count - 1)?
+    let larger: Option<decimal.Decimal> = (try saving_raised(rise, count - 1)).ok()
     // One payment after the other, as if the rate were the one that is left after the rise.
     let first: decimal.Decimal = mul(payment, equal_payments(div(rise, r.g)?, count, .End)?)?
     let exact: decimal.Decimal = if when is .End { div(first, r.g)? } else { first }
-    let end: Option<decimal.Decimal> = (try { mul(exact, growth)? }).ok()
+    let end: Option<decimal.Decimal> = match growth { .Some(x) => (try mul(exact, x)).ok(), .None => .None }
     let left: decimal.Decimal = sub(r.g, rise)?
     let alike: bool = left.abs().lt(one_at(20))
-    let digits: u8 = std.num.min(saving_digits(exact, saving_places(exact, round)?)? + if alike { 2 } else { annuity_extra(left) }, 26)
+    let digits: u8 = std.num.min(saving_digits(annuity_largest(exact, end), saving_places(exact, round)?)? + 3 + if alike { 0 } else { annuity_extra(left) }, 26)
     let w: Worked = start("${annuity_title("Worth of payments that begin with ${plain(payment)}, each one ${plain(rise_percent)}% larger", percent, count, every, when)}")
-    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
-    let last: decimal.Decimal = mul(payment, larger)?
-    put(mut w, "last payment", "${plain(payment)} x ${plain(rise)}^${count - 1}", tidy(last), never_0(tidy(last), 6))
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth.unwrap_or(int(1_000_000_000_000_000_000)))?
+    if larger is .Some(x) && (try mul(payment, x)).ok() is .Some(last) { put(mut w, "last payment", "${plain(payment)} x ${plain(rise)}^${count - 1}", tidy(last), never_0(tidy(last), 6)) }
     let base: str = "(1 + ${i.value})"
     let formula: str = ""
     let later: str = ""
@@ -134,17 +146,17 @@ pub fn stepped_annuity(payment: decimal.Decimal, percent: decimal.Decimal, step:
     if last.is_negative() { fail Trouble.Input("the last payment would be ${plain(last)}, and no payment may fall below 0") }
     if payment.is_zero() && last.is_zero() { fail Trouble.Input("all payments are 0, so there is nothing to value") }
     let r: SavingRate = saving_rate(percent, every, split)?
-    let growth: decimal.Decimal = annuity_growth(r.g, count)?
+    let growth: Option<decimal.Decimal> = annuity_growth_maybe(r.g, count)?
     // From the last payment back to the first day, one period after the other.
     let exact: decimal.Decimal = decimal.Decimal.ZERO
     for k in 0..count {
         let pays: decimal.Decimal = sub(last, mul(step, int(k.to_i64()))?)?
         exact = if when is .End { div(add(exact, pays)?, r.g)? } else { add(div(exact, r.g)?, pays)? }
     }
-    let end: Option<decimal.Decimal> = (try { mul(exact, growth)? }).ok()
-    let digits: u8 = std.num.min(saving_digits(exact, saving_places(exact, round)?)? + if r.i.is_zero() { 0 } else { annuity_extra(r.i) }, 26)
+    let end: Option<decimal.Decimal> = match growth { .Some(x) => (try mul(exact, x)).ok(), .None => .None }
+    let digits: u8 = std.num.min(saving_digits(annuity_largest(exact, end), saving_places(exact, round)?)? + 3 + if r.i.is_zero() { 0 } else { annuity_extra(r.i) }, 26)
     let w: Worked = start("${annuity_title("Worth of payments that begin with ${plain(payment)}, each one ${plain(step.abs())} ${if step.is_negative() { "smaller" } else { "larger" }}", percent, count, every, when)}")
-    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth.unwrap_or(int(1_000_000_000_000_000_000)))?
     put(mut w, "last payment", "${plain(payment)} + ${typed(step)} x ${count - 1}", last, plain(last))
     let formula: str = "${plain(payment)} x $count + ${typed(step)} x $count x ${count - 1} / 2"
     let later: str = formula.clone()
@@ -201,7 +213,7 @@ pub fn continuous_annuity(payment: decimal.Decimal, percent: decimal.Decimal, ye
     let in_all: decimal.Decimal = mul(payment, years)?
     let exact: decimal.Decimal = mul(in_all, annuity_evenly(x)?)?
     let end: Option<decimal.Decimal> = (try { mul(in_all, annuity_evenly(x.neg())?)? }).ok()
-    let digits: u8 = std.num.min(saving_digits(std.num.max(exact, in_all), saving_places(exact, round)?)? + 2, 24)
+    let digits: u8 = std.num.min(saving_digits(annuity_largest(std.num.max(exact, in_all), end), saving_places(exact, round)?)? + 4, 24)
     let w: Worked = start("Worth of ${plain(payment)} a year that comes in evenly for ${plain(years)} years, at ${plain(percent)}% a year${if kind is .Continuous { ", a continuous rate" } else { "" }}")
     let rate: str = ""
     if kind is .Yearly {
@@ -256,15 +268,15 @@ pub fn annuity_often(payment: decimal.Decimal, percent: decimal.Decimal, count: 
         // The payments of one interest period wait for 0, 1, 2, ... parts of it, and for one part more at the start.
         let waits: i64 = if when is .End { inside.to_i64() - 1 } else { inside.to_i64() + 1 }
         let gathered: decimal.Decimal = mul(payment, add(int(inside.to_i64()), div(mul(whole.i, int(waits))?, int(2))?)?)?
-        let growth: decimal.Decimal = annuity_growth(whole.g, n)?
+        let growth: Option<decimal.Decimal> = if at is .Start { annuity_growth_maybe(whole.g, n)? } else { .Some(annuity_growth(whole.g, n)?) }
         let back: decimal.Decimal = div(decimal.Decimal.ONE, whole.g)?
         let exact: decimal.Decimal = mul(gathered, if at is .Start { equal_payments(back, n, .Beginning)? } else { equal_payments(whole.g, n, .End)? })?
         let digits: u8 = saving_digits(std.num.max(exact, mul(payment, int(count.to_i64()))?), saving_places(exact, round)?)?
-        let j: RateText = put_saving_rate(mut w, percent, whole, digits, growth)?
+        let j: RateText = put_saving_rate(mut w, percent, whole, digits, decimal.Decimal.ONE)?
         let sum: str = "${plain(payment)} x ($inside + ${j.value} x $waits / 2)"
         put(mut w, "payments of a ${added.words()}", sum, gathered, saving_text(gathered, digits))
         remark(mut w, "$inside of them, each with simple interest until the end of the ${added.words()}")
-        let power: str = put_saving_growth(mut w, "growth", j, whole, n, growth, digits)
+        let power: str = match growth { .Some(x) => put_saving_growth(mut w, "growth", j, whole, n, x, digits), .None => "(1 + ${j.value})^$n" }
         let each: str = if whole.i.is_zero() { "$n" } else if at is .Start { "(1 - 1 / $power) / ${j.divisor}" } else { "($power - 1) / ${j.divisor}" }
         let _ = put_money(mut w, name, "$sum x $each", exact, round)?
         return w
@@ -272,17 +284,17 @@ pub fn annuity_often(payment: decimal.Decimal, percent: decimal.Decimal, count: 
     let shared: u32 = common(m.to_i64(), k.to_i64()).to_u32()
     let g: decimal.Decimal = if whole.i.is_zero() { decimal.Decimal.ONE } else { raised(root(whole.g, k / shared)?, m / shared)? }
     let r: SavingRate = SavingRate { every, i: sub(g, decimal.Decimal.ONE)?, g, is_root: true }
-    let growth: decimal.Decimal = annuity_growth(g, count)?
+    let growth: Option<decimal.Decimal> = if at is .Start { annuity_growth_maybe(g, count)? } else { .Some(annuity_growth(g, count)?) }
     let back: decimal.Decimal = div(decimal.Decimal.ONE, g)?
     let exact: decimal.Decimal = mul(payment, if at is .Start { equal_payments(back, count, annuity_flipped(when))? } else { equal_payments(g, count, when)? })?
     let digits: u8 = saving_digits(std.num.max(exact, mul(payment, int(count.to_i64()))?), saving_places(exact, round)?)?
-    let j: RateText = put_saving_rate(mut w, percent, whole, digits, growth)?
-    let large: u8 = std.num.min(saving_whole(growth) + 8, 26).to_u8()
+    let j: RateText = put_saving_rate(mut w, percent, whole, digits, decimal.Decimal.ONE)?
+    let large: u8 = match growth { .Some(x) => std.num.min(saving_whole(x) + 8, 26).to_u8(), .None => 26 }
     let text: str = show(r.i, places_for(r.i, std.num.max(16, std.num.max(digits + 2, large))))
     put(mut w, "rate per payment", "(1 + ${j.value})^(${m / shared}/${k / shared}) - 1", r.i, text)
     remark(mut w, "the rate for one ${every.words()} that grows as fast, with interest on interest")
     let i: RateText = RateText { value: in_brackets(text), divisor: in_brackets(text) }
-    let power: str = put_saving_growth(mut w, "growth", i, r, count, growth, digits)
+    let power: str = match growth { .Some(x) => put_saving_growth(mut w, "growth", i, r, count, x, digits), .None => "(1 + ${i.value})^$count" }
     let each: str = if r.i.is_zero() { "$count" } else if at is .Start { "(1 - 1 / $power) / ${i.divisor}${if when is .Beginning { " x (1 + ${i.value})" } else { "" }}" } else { saving_factor(i, r, count, when, power) }
     let _ = put_money(mut w, name, "${plain(payment)} x $each", exact, round)?
     w

@@ -63,6 +63,11 @@ pub fn time_value(payment: Option<decimal.Decimal>, value_now: Option<decimal.De
         return Found { value: .Some(w.value), worked: w }
     }
     check_saving_count(n, "period")?
+    if value_later is .Some(_) && i.is_positive() {
+        let most: Option<decimal.Decimal> = (try saving_raised(g, n)).ok()
+        let large: bool = match most { .Some(x) => saving_whole(x.saturating_mul(std.num.max(now.abs(), std.num.max(pays.abs(), decimal.Decimal.ONE)))) > 14, .None => true }
+        if large { return time_back(payment, pays, now, later, percent, i, g, n, when, round)? }
+    }
     let r: SavingRate = SavingRate { every: .Year, i, g, is_root: false }
     let growth: decimal.Decimal = saving_raised(g, n)?
     if growth.is_zero() { fail too_small() }
@@ -94,6 +99,27 @@ pub fn time_value(payment: Option<decimal.Decimal>, value_now: Option<decimal.De
     if top.len() == 0 { top = "0" }
     let formula: str = if payment is .None { "-($top) / ($each)" } else if value_now is .None { "-($top) / $power" } else { "-($top)" }
     let _ = put_money(mut w, what.replace("P", "p").replace("V", "v"), formula, exact, round)?
+    remark(mut w, if exact.is_negative() { "below 0, so it is money that you pay" } else if exact.is_zero() { "nothing is missing" } else { "above 0, so it is money that you get" })
+    Found { value: .Some(w.value), worked: w }
+}
+
+/// The payment or the value now when the growth is very large. Everything is brought back to the first day, where the numbers
+/// stay small: `value_now + payment x (1 - 1 / g^n) / i + value_later / g^n = 0`.
+priv fn time_back(payment: Option<decimal.Decimal>, pays: decimal.Decimal, now: decimal.Decimal, later: decimal.Decimal, percent: decimal.Decimal, i: decimal.Decimal, g: decimal.Decimal, n: u32, when: When, round: Rounded) -> Found fails { Trouble } {
+    let back: decimal.Decimal = div(decimal.Decimal.ONE, g)?
+    let factor: decimal.Decimal = equal_payments(back, n, if when is .End { .Beginning } else { .End })?
+    let last: decimal.Decimal = mul(later, raised(back, n)?)?
+    let wants_payment: bool = payment is .None
+    let exact: decimal.Decimal = if wants_payment { minus(div(add(now, last)?, factor)?) } else { minus(add(mul(pays, factor)?, last)?) }
+    let what: str = if wants_payment { "Payment" } else { "Value now" }
+    let w: Worked = start("$what at ${plain(percent)}% a period, ${count_of(n.to_u64(), "period")}, payments at the ${when_word(when)} of each period")
+    put(mut w, "rate per period", "${typed(percent)} / 100", i, plain(i))
+    let power: str = "(1 + ${plain(i)})^$n"
+    let each: str = "(1 - 1 / $power) / ${plain(i)}${if when is .End { "" } else { " x (1 + ${plain(i)})" }}"
+    let top: str = if wants_payment { if now.is_zero() { "" } else { typed(now) } } else if pays.is_zero() { "" } else { "${typed(pays)} x $each" }
+    if !later.is_zero() { top = time_plus(top, "${typed(later)} / $power") }
+    if top.len() == 0 { top = "0" }
+    let _ = put_money(mut w, if wants_payment { "payment" } else { "value now" }, if wants_payment { "-($top) / ($each)" } else { "-($top)" }, exact, round)?
     remark(mut w, if exact.is_negative() { "below 0, so it is money that you pay" } else if exact.is_zero() { "nothing is missing" } else { "above 0, so it is money that you get" })
     Found { value: .Some(w.value), worked: w }
 }
@@ -149,8 +175,17 @@ priv fn time_found(title: str, flows: [Flow]) -> Found fails { Trouble } {
     if r.steps.len() == 0 { fail Trouble.Input("there is no rate: ${r.words().replace("no rate: ", "")}") }
     let w: Worked = start(title)
     w.steps = r.steps.clone()
+    let sorted: Vec<Flow> = in_order(flows)?
+    let best: Option<decimal.Decimal> = .None
+    for s in mut w.steps {
+        if s.name != "rate" || s.note.len() > 0 || !s.value.gt(int(900)) { continue }
+        s.value = time_sharper(sorted, s.value)?
+        s.shown = percent_text(s.value)
+        best = .Some(s.value)
+    }
     match r.answer {
-        .One(percent) => {
+        .One(found) => {
+            let percent: decimal.Decimal = best.unwrap_or(found)
             w.value = percent
             Found { value: .Some(percent), worked: w }
         },
@@ -159,6 +194,34 @@ priv fn time_found(title: str, flows: [Flow]) -> Found fails { Trouble } {
             Found { value: .None, worked: w }
         },
     }
+}
+
+/// A very high rate with more right digits. The search gives ten of them, and each step after Newton doubles that: the sum of
+/// the amounts at `v = 1 / (1 + rate)`, divided by its slope there, is how far `v` is off.
+priv fn time_sharper(flows: [Flow], percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let v: decimal.Decimal = div(decimal.Decimal.ONE, as_growth(percent)?)?
+    let parts: Vec<Flow> = scaled(flows)?
+    let n: u64 = parts.len()
+    for _ in 0..3 {
+        let sum: decimal.Decimal = parts[n - 1].amount
+        let slope: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 1..n {
+            let gap: u32 = (parts[n - i].when - parts[n - 1 - i].when).to_u32()
+            for _ in 0..gap {
+                slope = add(mul(slope, v)?, sum)?
+                sum = mul(sum, v)?
+            }
+            sum = add(sum, parts[n - 1 - i].amount)?
+        }
+        if slope.is_zero() { return percent }
+        v = sub(v, div(sum, slope)?)?
+        if !v.is_positive() { return percent }
+    }
+    let better: decimal.Decimal = mul(sub(div(decimal.Decimal.ONE, v)?, decimal.Decimal.ONE)?, int(100))?
+    // `v` has 28 places, so a larger growth has fewer digits that are right.
+    let whole: u64 = saving_whole(better)
+    if whole > 10 { return percent }
+    cut(better, std.num.min(22 - 2 * whole, 15).to_u8()).normalize()
 }
 
 priv fn time_rate(pays: decimal.Decimal, now: decimal.Decimal, later: decimal.Decimal, n: u32, when: When) -> Found fails { Trouble } {
