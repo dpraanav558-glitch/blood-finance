@@ -65,14 +65,22 @@ pub fn fair_value_changes(values: [decimal.Decimal], kind: FairKind, costs: deci
             posted_sum(mut w, "change $i", "${plain(values[i])} - ${plain(before)}", change)
             if amortised.len() > 0 { posted_sum(mut w, "into equity $i", "${typed(change)} - (${plain(amortised[i])} - ${plain(amortised[i - 1])})", into) }
         }
-        if last && kind is .Debt { gain = reserve }
+        if last && kind is .Debt {
+            // The sale takes the whole reserve out of equity and into the profit.
+            gain = reserve
+            into = sub(into, reserve)?
+            posted_sum(mut w, "reserve until the sale", "all changes that went into equity", reserve)
+            posted_sum(mut w, "out of the reserve", plain(reserve), reserve)
+            remark(mut w, "into the profit with the sale")
+            reserve = decimal.Decimal.ZERO
+        }
         gains.push(gain)
         t.rows.push([words_cell(if last { "sold" } else { "date $i" }), number_cell(values[i]), number_cell(change), number_cell(gain), number_cell(into), number_cell(reserve)])
         before = values[i]
     }
     if !through {
-        posted_sum(mut w, "reserve in equity", "all changes that went into equity", reserve)
-        if sold { remark(mut w, if kind is .Debt { "it goes into the profit with the sale, and the reserve is 0 then" } else { "it moves to other reserves with the sale and never into the profit" }) }
+        posted_sum(mut w, "reserve in equity", if sold && kind is .Debt { "0" } else { "all changes that went into equity" }, reserve)
+        if sold { remark(mut w, if kind is .Debt { "nothing is left in it after the sale" } else { "it moves to other reserves with the sale and never into the profit" }) }
     }
     let all: decimal.Decimal = merge_sum(mut w, "into the profit", gains)?
     if kind is .Debt { remark(mut w, "without the interest, which goes there too") }
@@ -86,6 +94,27 @@ pub fn fair_value_changes(values: [decimal.Decimal], kind: FairKind, costs: deci
 priv struct InvestmentLot {
     pieces: decimal.Decimal
     cost: decimal.Decimal
+}
+
+/// An amount shared in the ratio of the costs, where no purchase gives back more than it cost. What the last one cannot take goes to
+/// those before it.
+priv fn investment_back(amount: decimal.Decimal, costs: [decimal.Decimal], round: Rounded) -> Vec<decimal.Decimal> fails { Trouble } {
+    let parts: Vec<decimal.Decimal> = posted_shares(amount, costs, round)?
+    let left: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..parts.len() {
+        let most: decimal.Decimal = parts[i].max(decimal.Decimal.ZERO).min(costs[i])
+        left = add(left, sub(parts[i], most)?)?
+        parts[i] = most
+    }
+    for k in 0..parts.len() {
+        if left.is_zero() { break }
+        let i: u64 = parts.len() - 1 - k
+        // What is left can be below 0, when rounding up gave too much.
+        let now: decimal.Decimal = add(parts[i], left)?.max(decimal.Decimal.ZERO).min(costs[i])
+        left = sub(left, sub(now, parts[i])?)?
+        parts[i] = now
+    }
+    parts
 }
 
 /// What do shares or bonds stand for at cost, and what was gained? An account of an investment as it is taught and kept everywhere.
@@ -122,7 +151,8 @@ pub fn investment_accounts(moves: [InvestmentMove], oldest_first: bool, worth: O
                 let left: decimal.Decimal = m.quantity
                 let gone: decimal.Decimal = decimal.Decimal.ZERO
                 let text: str = ""
-                let parts: u64 = 0
+                let note: str = ""
+                let parts: Vec<decimal.Decimal> = []
                 let stay: Vec<InvestmentLot> = []
                 for lot in lots {
                     if left.is_zero() {
@@ -130,9 +160,16 @@ pub fn investment_accounts(moves: [InvestmentMove], oldest_first: bool, worth: O
                         continue
                     }
                     let take: decimal.Decimal = lot.pieces.min(left)
-                    let part: decimal.Decimal = if same(take, lot.pieces) { lot.cost } else { settle(div(mul(lot.cost, take)?, lot.pieces)?, round)? }
-                    parts += 1
-                    if parts <= 5 { text.push("${if parts > 1 { " + " } else { "" }}${plain(lot.cost)} x ${plain(take)} / ${plain(lot.pieces)}") }
+                    let part: decimal.Decimal = if same(take, lot.pieces) { lot.cost } else { settle(div(mul(lot.cost, take)?, lot.pieces)?, round)?.min(lot.cost) }
+                    parts.push(part)
+                    // Only the last purchase can be sold in part.
+                    if take.lt(lot.pieces) {
+                        text = "${plain(lot.cost)} x ${plain(take)} / ${plain(lot.pieces)}"
+                        if same(part, lot.cost) && lot.cost.is_positive() {
+                            text = plain(lot.cost)
+                            note = "all the cost that is there, because rounding would take more"
+                        }
+                    }
                     gone = add(gone, part)?
                     left = sub(left, take)?
                     if take.lt(lot.pieces) { stay.push(InvestmentLot { pieces: sub(lot.pieces, take)?, cost: sub(lot.cost, part)? }) }
@@ -142,8 +179,13 @@ pub fn investment_accounts(moves: [InvestmentMove], oldest_first: bool, worth: O
                 cost = sub(cost, gone)?
                 gain = sub(m.amount, gone)?
                 income = m.interest
-                posted_sum(mut w, "cost of what is sold in $place", if parts > 5 { "the cost of the oldest $parts purchases" } else { text }, gone)
-                if parts > 1 && parts <= 5 { remark(mut w, "each part rounded") }
+                if parts.len() > 1 && text != "" {
+                    posted_sum(mut w, "cost of a part of a purchase in $place", text, parts[parts.len() - 1])
+                    if note != "" { remark(mut w, note) }
+                    note = ""
+                }
+                posted_sum(mut w, "cost of what is sold in $place", if parts.len() == 1 && text != "" { text } else { posted_terms(parts) }, gone)
+                if note != "" { remark(mut w, note) }
                 posted_sum(mut w, "gain of $place", "${plain(m.amount)} - ${plain(gone)}", gain)
             }
             .Income => {
@@ -156,7 +198,7 @@ pub fn investment_accounts(moves: [InvestmentMove], oldest_first: bool, worth: O
                 if m.amount.is_positive() {
                     let weights: Vec<decimal.Decimal> = []
                     for lot in lots { if lot.cost.is_positive() { weights.push(lot.cost) } }
-                    let parts: Vec<decimal.Decimal> = posted_shares(m.amount, weights, round)?
+                    let parts: Vec<decimal.Decimal> = investment_back(m.amount, weights, round)?
                     let k: u64 = 0
                     for lot in mut lots { if lot.cost.is_positive() {
                         lot.cost = sub(lot.cost, parts[k])?

@@ -336,14 +336,28 @@ for (let i = 0; i < 130; i++) {
 t.refuses("spread_fees", { face: "100", percent: "5", count: "0" }, /count|periods|1/);
 t.refuses("spread_fees", { face: "100", percent: "5", count: "5", premium: "-100" });
 
+/** Every change goes to one place only: the rows of the table, each one and all together. */
+function fairRows(reply, kind, values, amortised, costs, sold) {
+  const rows = reply.answer.tables[0].rows.map((r) => r.slice(1).map((x) => Q((x || "0").replace(/,/g, "")))); let all = NIL;
+  for (let k = 1; k < rows.length; k++) {
+    const [, change, profit, equity, reserve] = rows[k], ofCost = amortised ? Q(amortised[k]).sub(amortised[k - 1]) : NIL;
+    if (!change.sub(ofCost).eq(profit.add(equity))) return `in row ${k + 1} the change of ${change} is not ${profit} in the profit and ${equity} in equity`;
+    all = all.add(equity);
+    if (!all.eq(reserve)) return `the reserve of row ${k + 1} is ${reserve}, not ${all}`;
+  }
+  if (kind === "debt" && sold === "yes" && all.sign) return `after the sale ${all} is still in the reserve`;
+  return "";
+}
 for (let i = 0; i < 150; i++) {
   const n = t.one([2, 3, 5, 20]), values = Array.from({ length: n }, () => deskMoney(5)), kind = t.one(["profit", "shares", "debt"]), costs = maybeGiven(deskMoney(3), 50), sold = t.one(["yes", "no", undefined]);
   const first = Q(values[0]).add(nought(kind === "profit" ? 0 : costs)), amortised = kind === "debt" && t.chance(60) ? [first.text(), ...Array.from({ length: n - 1 }, () => deskMoney(5))] : undefined;
   // What came in less what was paid is the whole result; what went to equity or is not shown here comes off.
   const last = Q(values.at(-1)), whole = last.sub(values[0]).sub(nought(costs)), ofCost = amortised ? Q(amortised.at(-1)).sub(first) : NIL;
   const right = kind === "profit" ? whole : kind === "shares" || sold !== "yes" ? NIL : whole.sub(ofCost);
-  asksFor("fair_value_changes", { values: listed(values), kind, costs, amortised: amortised && listed(amortised), sold }, { value: right, exact: toTheUnit });
+  asksFor("fair_value_changes", { values: listed(values), kind, costs, amortised: amortised && listed(amortised), sold }, { value: right, exact: toTheUnit, test: (reply) => fairRows(reply, kind, values, amortised, costs, sold) });
 }
+// Bought for 100, worth 110, sold for 90: the 10 of the reserve and the loss of 20 leave together, and the profit has -10 once.
+t.check("fair_value_changes", { values: "100 110 90", kind: "debt", sold: "yes" }, { value: Q(-10), exact: toTheUnit, test: (reply) => fairRows(reply, "debt", ["100", "110", "90"], undefined, undefined, "yes") });
 t.refuses("fair_value_changes", { values: "5", kind: "profit" }, /2|two/);
 t.refuses("fair_value_changes", { values: "5 6 7", kind: "debt", amortised: "5 6" }, /amortised|3|dates/);
 
@@ -461,7 +475,11 @@ for (let i = 0; i < 180; i++) {
       const all = cost(); let left = x;
       // Pieces that came for nothing have no cost that could come back.
       const last = piles.findLastIndex((p) => p.cost.sign > 0);
-      if (all.sign) piles.forEach((p, j) => { const mine = j === last ? left : r(x.mul(p.cost).div(all)); p.cost = p.cost.sub(mine); left = left.sub(mine); });
+      if (all.sign) piles.forEach((p, j) => { p.back = j === last ? left : r(x.mul(p.cost).div(all)); left = left.sub(p.back); });
+      // None gives more than it cost: what one cannot give comes off those before it, the nearest one first.
+      let open = NIL;
+      if (all.sign) for (const p of piles) { const can = p.back.max(0).min(p.cost); open = open.add(p.back).sub(can); p.back = can; }
+      if (all.sign) for (const p of [...piles].reverse()) { const now = p.back.add(open).max(0).min(p.cost); open = open.sub(now).add(p.back); p.cost = p.cost.sub(now); }
     } else {
       const n = t.chance(20) ? held : held.mul(Q(t.pick(1, 19), 20n)).round(3, "up").min(held), x = deskMoney(6), interest = t.chance(20) ? deskMoney(3) : null; moves.push([what, n, x, interest]); income = income.add(interest ?? 0);
       let taken = NIL;

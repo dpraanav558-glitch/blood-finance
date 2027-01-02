@@ -95,6 +95,9 @@ test "who owns what in the end" {
     assert c.worked.value.to_str() == "160869.57"
     let a: decimal.Decimal = posted_at(c, "Companies", "A", "profit for outside owners")?
     assert same(add(a, posted_at(c, "Companies", "B", "profit for outside owners")?)?, int(160_000))
+    // Nobody outside owns B, so A takes what rounding leaves.
+    let alone: Statement = cross_holding([NamedSum { name: "C", amount: d("10.5")? }, NamedSum { name: "B", amount: d("0.3")? }], [CrossShare { owner: "C", owned: "B", percent: int(100) }], whole())?
+    assert posted_at(alone, "Companies", "B", "profit for outside owners")?.is_zero() && same(posted_at(alone, "Companies", "C", "profit for outside owners")?, d("10.8")?)
     assert (try cross_holding(two, [CrossShare { owner: "A", owned: "B", percent: int(100) }, CrossShare { owner: "B", owned: "A", percent: int(100) }], paise())) is .Err(_)
 }
 
@@ -126,6 +129,12 @@ test "the accounts of a group" {
     // 150 - 10 - 12 + 7 - 30 = 105, of it 21; the group earns 300 - 40 + 105 = 365.
     assert same(f.worked.value, int(344)) && same(posted_at(f, "Subsidiaries", "S", "goodwill now")?, int(140))
     assert (try group_accounts(group_case(), [Subsidiary { cost: int(801), ..one.clone() }], deals, names, paise())) is .Err(_)
+    for odd in [deal("P", "S", 2001, 0, 0, 0), deal("P", "S", 0, 201, 0, 0), deal("S", "P", 0, 251, 0, 0), deal("P", "S", 0, 0, 151, 0)] { assert (try group_accounts(group_case(), [one.clone()], [odd.clone()], names, paise())) is .Err(_) }
+    assert (try group_accounts(group_case(), [Subsidiary { dividends: int(51), ..one.clone() }], deals, names, paise())) is .Err(_)
+    let less: Statement = group_accounts(group_case(), [Subsidiary { dividends: int(40), ..one.clone() }], deals, names, paise())?
+    let told: bool = false
+    for x in less.worked.steps { if x.note.contains("strange: dividends of 40") { told = true } }
+    assert told
     let wrong: Vec<GroupLine> = group_case()
     wrong[0].amount = int(900)
     assert (try group_accounts(wrong, [one], deals, names, paise())) is .Err(_)

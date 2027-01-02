@@ -119,6 +119,36 @@ priv fn group_written(part: decimal.Decimal, whole_part: decimal.Decimal, what: 
     if part.is_negative() != whole_part.is_negative() || part.abs().gt(whole_part.abs()) { fail Trouble.Input("$what is ${plain(part)}, and must lie between 0 and ${plain(whole_part)}") }
 }
 
+/// What a company has in a line, and 0 when it has no such line.
+priv fn GroupSheet.has(s: GroupSheet, name: str, kind: BookKind, company: u64) -> decimal.Decimal {
+    for r in s.rows { if r.name == name && book_kind_words(r.kind) == book_kind_words(kind) { return r.own[company] } }
+    decimal.Decimal.ZERO
+}
+
+/// Nothing inside the group can be more than the line of the company that it comes out of.
+priv fn group_inside(s: GroupSheet, companies: [str], deals: [InsideDeal], names: GroupNames) fails { Trouble } {
+    for c in 0..companies.len() {
+        let sold: decimal.Decimal = decimal.Decimal.ZERO
+        let owed_to: decimal.Decimal = decimal.Decimal.ZERO
+        let owes: decimal.Decimal = decimal.Decimal.ZERO
+        let stock: decimal.Decimal = decimal.Decimal.ZERO
+        for d in deals {
+            if d.seller == companies[c] {
+                sold = add(sold, d.sales)?
+                owed_to = add(owed_to, d.unpaid)?
+            }
+            if d.buyer == companies[c] {
+                owes = add(owes, d.unpaid)?
+                stock = add(stock, d.in_stock)?
+            }
+        }
+        for x in [(names.sales.clone(), BookKind.Income, sold), (names.receivable.clone(), BookKind.Asset, owed_to), (names.payable.clone(), BookKind.Liability, owes), (names.stock.clone(), BookKind.Asset, stock)] {
+            let there: decimal.Decimal = s.has(x.0, x.1, c)
+            if x.2.is_positive() && x.2.gt(there) { fail Trouble.Input("${companies[c]} has ${x.0} of ${plain(there)}, less than the ${plain(x.2)} inside the group") }
+        }
+    }
+}
+
 /// The accounts of a group: a parent and the companies that it owns itself, for a whole year.
 ///
 /// IFRS 10, paragraphs B86 to B94, and IFRS 3, paragraph 32. Every column of what is taken out balances by itself, so the group
@@ -196,6 +226,8 @@ pub fn group_accounts(lines: [GroupLine], owned: [Subsidiary], deals: [InsideDea
         let to_parent: decimal.Decimal = associate_part(o.dividends, o.percent, round)?
         let their_dividends: decimal.Decimal = sub(o.dividends, to_parent)?
         let end: decimal.Decimal = merge_sum(mut w, "outside owners of ${o.name}", [first, their_since, their_profit, minus(their_dividends)])?
+        let in_lines: decimal.Decimal = s.has("Dividends paid", .Equity, c)
+        if !same(in_lines, minus(o.dividends)) { remark(mut w, "strange: dividends of ${plain(o.dividends)} are given for ${o.name}, and its line Dividends paid in equity has ${plain(in_lines)}; when its accounts have them in another line, all is well") }
         cost = add(cost, o.cost)?
         received = add(received, to_parent)?
         theirs.push(their_profit)
@@ -220,6 +252,7 @@ pub fn group_accounts(lines: [GroupLine], owned: [Subsidiary], deals: [InsideDea
     if place is .Some(i) && s.rows[i].own[0].lt(cost) { fail Trouble.Input("the subsidiaries cost ${plain(cost)}, and ${names.investment} of ${names.parent} is only ${plain(s.rows[i].own[0])}") }
     s.take(names.investment, .Asset, 0, minus(cost), "investment_line")?
     s.take(names.dividend, .Income, 0, minus(received), "dividend_line")?
+    if received.gt(s.has(names.dividend, .Income, 0)) { fail Trouble.Input("${names.parent} has ${names.dividend} of ${plain(s.has(names.dividend, .Income, 0))}, less than its part of the dividends of the subsidiaries, ${plain(received)}") }
     for d in deals {
         s.take(names.sales, .Income, 1, minus(d.sales), "sales_line")?
         s.take(names.cost, .Expense, 1, minus(d.sales), "cost_line")?
@@ -229,6 +262,7 @@ pub fn group_accounts(lines: [GroupLine], owned: [Subsidiary], deals: [InsideDea
         s.take(names.cost, .Expense, 2, sub(d.in_stock, d.in_opening)?, "cost_line")?
         s.give(earned, .Equity, 2, minus(d.in_opening))?
     }
+    group_inside(s, companies, deals, names)?
     // The tables.
     let heads: Vec<str> = ["line"]
     for c in companies { heads.push(c.clone()) }

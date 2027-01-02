@@ -67,6 +67,13 @@ test "values and investments" {
     let s: Statement = fair_value_changes(amounts_of([100, 104, 101]), .Shares, int(2), [], true)?
     assert s.worked.value.is_zero() && same(posted_line(s.worked, "reserve in equity")?, int(-1))
     assert same(fair_value_changes(amounts_of([100, 104, 110]), .Debt, int(0), amounts_of([100, 101, 102]), true)?.worked.value, int(8))
+    let fallen: Statement = fair_value_changes(amounts_of([100, 110, 90]), .Debt, int(0), [], true)?
+    assert same(fallen.worked.value, int(-10)) && posted_at(fallen, "Dates", "sold", "reserve in equity")?.is_zero() && same(posted_at(fallen, "Dates", "sold", "into equity")?, int(-10))
+    // Rounding up would take 1 of a cost of 0.50.
+    let tiny: Vec<InvestmentMove> = [InvestmentMove { what: .Buy, quantity: int(10), amount: d("0.5")?, interest: int(0) }, InvestmentMove { what: .Sell, quantity: int(1), amount: int(1), interest: int(0) }]
+    assert investment_accounts(tiny, false, .None, whole_up())?.worked.value.is_zero()
+    let thirds: Vec<decimal.Decimal> = investment_back(int(4), amounts_of([2, 2, 2]), whole_up())?
+    assert same(sum_of(thirds)?, int(4)) && !thirds[2].is_negative()
     let moves: Vec<InvestmentMove> = [InvestmentMove { what: .Buy, quantity: int(100), amount: int(10_000), interest: int(0) }, InvestmentMove { what: .Bonus, quantity: int(50), amount: int(0), interest: int(0) }, InvestmentMove { what: .Sell, quantity: int(60), amount: int(6000), interest: int(0) }]
     assert same(investment_accounts(moves, false, .None, paise())?.worked.value, int(6000)) && same(investment_accounts(moves, true, .None, paise())?.worked.value, int(4000))
     assert (try investment_accounts([InvestmentMove { what: .Sell, quantity: int(1), amount: int(1), interest: int(0) }], true, .None, paise())) is .Err(_)

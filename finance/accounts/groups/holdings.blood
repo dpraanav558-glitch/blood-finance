@@ -34,7 +34,7 @@ pub fn chain_holding(companies: [ChainLink], round: Rounded) -> Statement fails 
         if add(c.percent, c.direct)?.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("${c.name} is owned to more than 100%") }
         let before: decimal.Decimal = share
         share = add(c.direct, div(mul(c.percent, before)?, decimal.Decimal.ONE_HUNDRED)?)?
-        put(mut w, c.name, "${if c.direct.is_zero() { "" } else { "${plain(c.direct)} + " }}${plain(c.percent)} x ${carried(before)} / 100", kept(share), "${carried(share)}%")
+        put(mut w, c.name, "${if c.direct.is_zero() { "" } else { "${plain(c.direct)} + " }}${plain(c.percent)} x ${plain(kept(before))} / 100", kept(share), "${plain(kept(share))}%")
         all.push(kept(share))
         if !c.percent.gt(int(50)) && !add(c.percent, c.direct)?.gt(int(50)) { remark(mut w, "no more than half of it is owned, so it is most of the time not controlled") }
         let outside: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, share)?
@@ -95,20 +95,27 @@ pub fn cross_holding(companies: [NamedSum], holdings: [CrossShare], round: Round
     let w: Worked = start("${n} companies that own parts of each other")
     let t: Table = new_table("Companies", ["company", "own profit", "whole profit", "outside owners in percent", "profit for outside owners"])
     let all_own: decimal.Decimal = sum_of(own)?
-    let left: decimal.Decimal = all_own
     for i in 0..n {
         let text: str = typed(own[i])
         for j in 0..n { if !held[i][j].is_zero() { text.push(" + ${plain(held[i][j])} x ${in_brackets(carried(found[j]))} / 100") } }
         let _ = posted(mut w, "whole profit of ${names[i]}", text, found[i], round)?
     }
     let parts: Vec<decimal.Decimal> = []
+    let last: u64 = 0
     for i in 0..n {
-        let exact: decimal.Decimal = settle(div(mul(found[i], outside[i])?, decimal.Decimal.ONE_HUNDRED)?, round)?
-        let part: decimal.Decimal = if i + 1 == n { left } else { exact }
-        left = sub(left, part)?
-        put(mut w, "for outside owners of ${names[i]}", if same(part, exact) { "${in_brackets(carried(found[i]))} x ${plain(outside[i])} / 100" } else { "${typed(all_own)} less all others" }, part, money(part, round))
-        if !same(part, exact) { remark(mut w, "the last one takes what rounding leaves") }
-        parts.push(part)
+        parts.push(settle(div(mul(found[i], outside[i])?, decimal.Decimal.ONE_HUNDRED)?, round)?)
+        if outside[i].is_positive() { last = i }
+    }
+    // The last company that has outside owners takes what rounding leaves.
+    let rest: Vec<decimal.Decimal> = [all_own]
+    for i in 0..n { if i != last && outside[i].is_positive() { rest.push(minus(parts[i])) } }
+    let exact: decimal.Decimal = parts[last]
+    let left: decimal.Decimal = sum_of(rest)?
+    if !same(left, exact) { parts[last] = left }
+    for i in 0..n {
+        let part: decimal.Decimal = parts[i]
+        put(mut w, "for outside owners of ${names[i]}", if i != last || same(part, exact) { "${in_brackets(carried(found[i]))} x ${plain(outside[i])} / 100" } else { posted_terms(rest) }, part, money(part, round))
+        if i == last && !same(part, exact) { remark(mut w, "the last one with outside owners takes what rounding leaves") }
         t.rows.push([words_cell(names[i]), number_cell(own[i]), money_cell(settle(found[i], round)?, round), number_cell(outside[i]), money_cell(part, round)])
     }
     t.rows.push([words_cell("total"), number_cell(all_own), .Empty, .Empty, money_cell(all_own, round)])

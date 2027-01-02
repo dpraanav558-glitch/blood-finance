@@ -353,7 +353,9 @@ for (let i = 0; i < 150; i++) {
   const inputs = { companies: rowsText(names.map((x, k) => [x, own[k]])), holdings: rowsText(rows), round }, whole = ringOf(own, held);
   if (!whole) { t.refuses("cross_holding", inputs); continue; }
   const settled = (x) => r(x.round(40)), free = names.map((_, j) => WHOLE_SHARE.sub(sum(held.map((row) => row[j])))), outside = whole.map((w, j) => settled(w.mul(free[j]).div(100)));
-  const cells = Object.fromEntries(names.map((x, k) => [x, k < n - 1 ? [own[k], settled(whole[k]), free[k], outside[k]] : [own[k], settled(whole[k]), free[k], sum(own).sub(sum(outside.slice(0, -1)))]]));
+  // The last one that has outside owners takes what rounding leaves, and a company without any gives nothing to anybody.
+  const closes = free.findLastIndex((x) => x.sign > 0), rest = sum(own).sub(sum(outside.filter((_, k) => k !== closes)));
+  const cells = Object.fromEntries(names.map((x, k) => [x, [own[k], settled(whole[k]), free[k], k === closes ? rest : outside[k]]]));
   asksGroup("cross_holding", inputs, { value: settled(whole[0]), exact: toTheCent, test: (reply) => mergerRows(reply, cells) });
 }
 t.refuses("cross_holding", { companies: "A=100;B=60", holdings: "A=B=100;B=A=100" }, /outside|nobody|ring/);
@@ -460,6 +462,18 @@ t.refuses("group_accounts", { ...smallGroup, subsidiaries: "S=80=800=700=100====
 t.refuses("group_accounts", { ...smallGroup, inside: "S=Z=5" }, /Z/);
 t.refuses("group_accounts", { ...smallGroup, inside: "S=S=5" }, /itself/);
 t.refuses("group_accounts", { ...smallGroup, sales_line: "Turnover", inside: "S=P=5" }, /Turnover/);
+// Nothing inside can be more than the line that it comes out of. Exactly as much is allowed, and one more is not.
+const trading = { parent: "P", lines: "P=Investments=asset=800;P=Stock=asset=40;P=Cash=asset=160;P=Payables=liability=30;P=Dividends=income=16;P=Cost of sales=expense=200;P=Capital=equity=1154;S=Receivables=asset=50;S=Cash=asset=830;S=Cost of sales=expense=0;S=Capital=equity=700;S=Dividends paid=equity=-20;S=Sales=income=200", subsidiaries: "S=80=800=700=100======20" };
+// The profit of S is 200 - 40 that is still in stock: 32 for the others. The group: 16 - 200 + 200 - 16 - 40, less these 32.
+t.check("group_accounts", { ...trading, inside: "S=P=200=30=40" }, { value: Q(-72), exact: toTheCent });
+t.refuses("group_accounts", { ...trading, inside: "S=P=201=30=40" }, /S has Sales of 200/);
+t.refuses("group_accounts", { ...trading, inside: "S=P=200=31=40" }, /P has Payables of 30/);
+t.refuses("group_accounts", { ...trading, lines: trading.lines.replace("liability=30", "liability=60").replace("1154", "1124"), inside: "S=P=200=51=40" }, /S has Receivables of 50/);
+t.refuses("group_accounts", { ...trading, inside: "S=P=200=30=41" }, /P has Stock of 40/);
+t.refuses("group_accounts", { ...trading, subsidiaries: "S=80=800=700=100======21" }, /P has Dividends of 16/);
+const oddDividends = (text) => (reply) => (reply.answer.steps.some((s) => /^strange: dividends/.test(s.note ?? "")) === text ? "" : `a note about the dividends is ${text ? "missing" : "there without a reason"}`);
+t.check("group_accounts", { ...trading, inside: "S=P=200=30=40" }, { value: Q(-72), exact: toTheCent, test: oddDividends(false) });
+t.check("group_accounts", { ...trading, subsidiaries: "S=80=800=700=100======10", inside: "S=P=200=30=40" }, { value: Q(-64), exact: toTheCent, test: oddDividends(true) });
 /** The three tables of the group against the ledger. Every row must also add up across, and the group must balance. */
 function groupTables(reply, world, { book, keys, each, others, outsideProfit, profit, owners }) {
   const num = (x) => Q((x || "0").replace(/,/g, "")), group = new Map();
