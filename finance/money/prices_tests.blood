@@ -1,10 +1,10 @@
 namespace finance
 
-priv fn years_of(text: str) -> Vec<Named> fails { Trouble } {
-    let out: Vec<Named> = []
+priv fn years_of(text: str) -> Vec<InPeriod> fails { Trouble } {
+    let out: Vec<InPeriod> = []
     for one in text.split(" ") {
         let two: Vec<str> = one.split("=")
-        out.push(Named { name: two[0].clone(), amount: number(two[1])? })
+        out.push(InPeriod { name: two[0].clone(), amount: number(two[1])? })
     }
     out
 }

@@ -2,7 +2,7 @@
 namespace finance
 
 /// A number with the name of its period, such as 2024.
-pub struct Named {
+pub struct InPeriod {
     pub name: str
     pub amount: decimal.Decimal
 }
@@ -12,7 +12,7 @@ priv const PRICES_MOST_PERIODS: u64 = 1000
 priv const PRICES_MOST_GOODS: u64 = 200
 
 /// Every number divided by that of the base period, times the base value.
-priv fn prices_index(title: str, what: str, numbers: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+priv fn prices_index(title: str, what: str, numbers: [InPeriod], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
     let n: u64 = numbers.len()
     if n == 0 || n > PRICES_MOST_PERIODS { fail Trouble.Input("there must be from 1 to $PRICES_MOST_PERIODS periods") }
     if !base_value.is_positive() { fail Trouble.Input("the base value must be above 0") }
@@ -42,13 +42,13 @@ priv fn prices_index(title: str, what: str, numbers: [Named], base: str, base_va
 }
 
 /// Prices as an index: the price of every period in percent of the price of the base period, when the base value is 100.
-pub fn price_index(prices: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+pub fn price_index(prices: [InPeriod], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
     prices_index("Price index, with ${plain(base_value)} for the base period", "price", prices, base, base_value, round)?
 }
 
 /// Index numbers on another base period. All of them change by the same factor, so the changes from one period to the next
 /// stay as they were. The numbers that go in are often rounded already, and that stays in the result.
-pub fn rebase_index(numbers: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+pub fn rebase_index(numbers: [InPeriod], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
     prices_index("Index on a new base, with ${plain(base_value)} for the new base period", "old index", numbers, base, base_value, round)?
 }
 

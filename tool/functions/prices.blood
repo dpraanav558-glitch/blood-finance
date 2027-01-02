@@ -3,9 +3,9 @@ namespace tool
 
 priv fn index_round() -> Input { round_in("round", "how the index numbers are rounded: $ROUNDING").or("none") }
 
-priv fn Args.named(a: Args, name: str) -> Vec<finance.Named> fails { finance.Trouble } {
-    let out: Vec<finance.Named> = []
-    for r in a.rows(name, "period amount")? { out.push(finance.Named { name: r.str_of("period")?, amount: r.num("amount")? }) }
+priv fn Args.named(a: Args, name: str) -> Vec<finance.InPeriod> fails { finance.Trouble } {
+    let out: Vec<finance.InPeriod> = []
+    for r in a.rows(name, "period amount")? { out.push(finance.InPeriod { name: r.str_of("period")?, amount: r.num("amount")? }) }
     out
 }
 

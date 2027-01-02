@@ -221,7 +221,7 @@ pub fn continuous_annuity(payment: decimal.Decimal, percent: decimal.Decimal, ye
 
 /// What a payment earns before the next time interest is added.
 @derive(Copy)
-pub enum Between {
+pub enum WithinPeriod {
     /// The growth of an interest period, spread over its parts: a third of it has `(1 + j)^(1/3)`.
     Compound
     /// Simple interest until interest is added, as many banks do it: after a third of it `1 + j / 3`.
@@ -240,7 +240,7 @@ pub enum ValuedAt {
 /// Equal payments when interest is added in other periods than those of the payments (a general annuity).
 ///
 /// `percent` is a stated rate: divided by the interest periods in a year, it is the rate `j` of one of them.
-pub fn annuity_often(payment: decimal.Decimal, percent: decimal.Decimal, count: u32, added: Every, between: Between, at: ValuedAt, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
+pub fn annuity_often(payment: decimal.Decimal, percent: decimal.Decimal, count: u32, added: Every, between: WithinPeriod, at: ValuedAt, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
     annuity_check(payment, count)?
     let whole: SavingRate = saving_rate(percent, added, .Divided)?
     let m: u32 = added.a_year()

@@ -9,7 +9,7 @@ pub struct Named {
 
 /// How values between two points are found.
 @derive(Copy)
-pub enum Between { Line, Log }
+pub enum BetweenPoints { Line, Log }
 
 /// How a number of a series follows from the one before it.
 @derive(Copy)
@@ -127,7 +127,7 @@ priv struct SeekPoint {
 }
 
 /// What is the value between two known points?
-pub fn interpolate(x: [decimal.Decimal], y: [decimal.Decimal], at: decimal.Decimal, rule: Between) -> Worked fails { Trouble } {
+pub fn interpolate(x: [decimal.Decimal], y: [decimal.Decimal], at: decimal.Decimal, rule: BetweenPoints) -> Worked fails { Trouble } {
     stat_check(x, 1)?
     stat_check(y, 1)?
     stat_check([at], 1)?
