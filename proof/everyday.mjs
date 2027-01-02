@@ -19,7 +19,7 @@
 //   node proof/everyday.mjs --spoil     changes some replies on purpose, and must find all of these
 import { proof, ask, Q, R, sum } from "./kit.mjs";
 import { tableTools } from "./tables.mjs";
-import { purseTools, UNIT, PERIODS, fix, back, times, over, biggest, least as lesser, periodRate, walkSavings, walkGrowth, openEnd, loanPayment, shareUnits } from "./purse.mjs";
+import { purseTools, UNIT, PERIODS, fix, back, times, over, biggest, least as lesser, periodRate, walkSavings, walkGrowth, openEnd, fewestPayments, loanPayment, shareUnits } from "./purse.mjs";
 
 const t = proof("everyday");
 const purseTables = tableTools(t), { ways: purseWays, roundAs: purseRound, give: purseGive } = purseTables;
@@ -411,16 +411,6 @@ t.refuses("home_budget", { income: 100, plan: "needs=60;wants=40", spending: "Re
 t.refuses("home_budget", { income: 100, plan: "needs=60;needs=40", spending: "Rent=needs=10" }, /needs|twice|once/);
 t.refuses("home_budget", { income: 0, plan: "needs=60", spending: "Rent=needs=10" }, /income/);
 
-/** The smallest number of payments: everybody who is not even, less the most groups that are even among themselves. */
-const fewestPayments = (units) => {
-  const open = units.filter((x) => x !== 0n), n = open.length, all = new Array(1 << n).fill(0n), groups = new Int8Array(1 << n);
-  for (let set = 1; set < 1 << n; set++) {
-    const low = 31 - Math.clz32(set & -set); all[set] = all[set & (set - 1)] + open[low]; let best = 0;
-    for (let k = 0; k < n; k++) if (set >> k & 1) best = Math.max(best, groups[set ^ (1 << k)]);
-    groups[set] = best + (all[set] === 0n ? 1 : 0);
-  }
-  return n - groups[(1 << n) - 1];
-};
 const PEOPLE = ["Asha", "Ben", "Carla", "Dev", "Eva", "Finn", "Gita", "Hans", "Ines", "Jai", "Kim", "Lena", "Max", "Nia"];
 const costCase = (people, costs, places) => {
   const unit = 10n ** BigInt(places ?? 2), name = people.map((p) => p[0]), part = people.map((p) => Q(p[1] ?? 1)), paid = name.map(() => NIL), own = name.map(() => NIL);
