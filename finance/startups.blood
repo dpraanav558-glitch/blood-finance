@@ -524,7 +524,7 @@ pub fn Exit.json(e: Exit) -> str {
 }
 
 /// How one preferred class is served when one common share gets a certain amount.
-@derive(Copy)
+@derive(Copy, std.Eq)
 priv enum StartupWay {
     Preference
     Shares
@@ -642,48 +642,67 @@ pub fn exit_payout(amount: decimal.Decimal, common: [Holder], preferred: [Prefer
         }
     }
     let ways: Vec<StartupWay> = []
+    for p in preferred { ways.push(if enough { startup_way(p, low)? } else { .Preference }) }
     let fixed_amounts: Vec<decimal.Decimal> = []
     let sharing: Vec<decimal.Decimal> = []
-    for h in common { sharing.push(h.shares) }
-    for i in 0..preferred.len() {
-        let way: StartupWay = if enough { startup_way(preferred[i], low)? } else { .Preference }
-        ways.push(way)
-        match way {
-            .Preference => fixed_amounts.push(owns[i]),
-            .Shares => sharing.push(preferred[i].shares),
-            .Both => {
-                fixed_amounts.push(owns[i])
-                sharing.push(preferred[i].shares)
-            },
-            .Cap => fixed_amounts.push(startup_most(preferred[i])?),
-        }
-    }
-    let held: decimal.Decimal = sum_of(fixed_amounts)?
-    let shared: decimal.Decimal = sum_of(sharing)?
-    let rest: decimal.Decimal = if enough { sub(amount, held)? } else { decimal.Decimal.ZERO }
-    let x: decimal.Decimal = div(rest, shared)?
-    // What one share gets has 28 places at most. With very many shares it has too few digits left to give the money again.
-    let need: u64 = std.num.clamp(saving_whole(amount) + std.num.min(round.places, 6u8).to_u64() + 2, 13, 27)
-    if !rest.is_zero() && x.lt(one_at((28 - need).to_u8())) { fail Trouble.TooLarge }
-
+    let held: decimal.Decimal = decimal.Decimal.ZERO
+    let shared: decimal.Decimal = decimal.Decimal.ONE
+    let x: decimal.Decimal = decimal.Decimal.ZERO
     // The payouts, unrounded. A share of the rest is multiplied before it is divided, so no digit of `x` is lost.
     let exact: Vec<decimal.Decimal> = []
-    for h in common { exact.push(startup_mul_div(h.shares, rest, shared)?) }
-    for i in 0..preferred.len() {
-        let turned: decimal.Decimal = startup_mul_div(preferred[i].shares, rest, shared)?
-        let gets: decimal.Decimal = if !enough {
-            startup_mul_div(amount, owns[i], preferences)?
-        } else {
+    // On a corner two ways give the same. Then the class takes the one that does not depend on the amount for one share:
+    // its preference, or its cap. What one share gets stays the same, so a second pass is enough.
+    for _ in 0..2 {
+        fixed_amounts = []
+        sharing = []
+        for h in common { sharing.push(h.shares) }
+        for i in 0..preferred.len() {
             match ways[i] {
+                .Preference => fixed_amounts.push(owns[i]),
+                .Shares => sharing.push(preferred[i].shares),
+                .Both => {
+                    fixed_amounts.push(owns[i])
+                    sharing.push(preferred[i].shares)
+                },
+                .Cap => fixed_amounts.push(startup_most(preferred[i])?),
+            }
+        }
+        held = sum_of(fixed_amounts)?
+        shared = sum_of(sharing)?
+        let rest: decimal.Decimal = if enough { sub(amount, held)? } else { decimal.Decimal.ZERO }
+        x = div(rest, shared)?
+        // What one share gets has 28 places at most. With very many shares it has too few digits left to give the money again.
+        let need: u64 = std.num.clamp(saving_whole(amount) + std.num.min(round.places, 6u8).to_u64() + 2, 13, 27)
+        if !rest.is_zero() && x.lt(one_at((28 - need).to_u8())) { fail Trouble.TooLarge }
+
+        exact = []
+        for h in common { exact.push(startup_mul_div(h.shares, rest, shared)?) }
+        let moved: bool = false
+        for i in 0..preferred.len() {
+            if !enough {
+                exact.push(startup_mul_div(amount, owns[i], preferences)?)
+                continue
+            }
+            let turned: decimal.Decimal = startup_mul_div(preferred[i].shares, rest, shared)?
+            let most: decimal.Decimal = startup_most(preferred[i])?
+            let gets: decimal.Decimal = match ways[i] {
                 .Preference => owns[i],
                 .Shares => turned,
                 .Both => add(owns[i], turned)?,
-                .Cap => startup_most(preferred[i])?,
+                .Cap => most,
+            }
+            exact.push(gets)
+            let other: StartupWay = match preferred[i].kind {
+                .Plain if same(tidy(gets), tidy(owns[i])) => .Preference,
+                .Capped(_) if same(tidy(gets), tidy(most)) && !owns[i].is_zero() => .Cap,
+                _ => ways[i],
+            }
+            if other != ways[i] {
+                ways[i] = other
+                moved = true
             }
         }
-        exact.push(gets)
-        // Exactly at its cap a class gets the same in both ways. It is called the cap.
-        if enough && preferred[i].kind is .Capped(_) && same(tidy(gets), tidy(startup_most(preferred[i])?)) { ways[i] = .Cap }
+        if !moved { break }
     }
     let amounts: Vec<decimal.Decimal> = []
     for e in exact { amounts.push(settle(e, round)?) }

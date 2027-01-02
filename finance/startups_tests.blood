@@ -148,3 +148,9 @@ test "a class exactly at its cap is called so" {
     let x: Exit = exit_payout(int(28400000), [Holder { name: "Founder", shares: int(600000) }], [Preferred { name: "B", shares: int(1900000), invested: int(7100000), times: int(1), kind }], paise())?
     assert x.per_share.to_str() == "8.52" && x.payouts[1].how == "cap" && x.payouts[1].amount.to_str() == "23288000.00"
 }
+
+test "a plain class whose preference and shares give the same keeps its preference" {
+    // 4,300,000 / 2,600,000 has no end as a decimal number, and 14,300,000 common shares at that price are 23,650,000.
+    let x: Exit = exit_payout(int(27950000), [Holder { name: "All", shares: int(14300000) }], [Preferred { name: "A", shares: int(2600000), invested: int(4300000), times: int(1), kind: .Plain }], paise())?
+    assert x.payouts[1].how == "preference" && x.payouts[1].amount.to_str() == "4300000.00" && x.payouts[0].amount.to_str() == "23650000.00"
+}
