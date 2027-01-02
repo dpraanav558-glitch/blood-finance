@@ -22,6 +22,8 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Volatility, Sharpe, beta, drawdown, portfolios and rebalancing are right | [`risk.mjs`](risk.mjs) works with exact fractions, and takes only the roots with 80 decimals | 4,692 cases, 0 wrong; 939,084 more with 200 other sets, 0 wrong |
 | Cap tables, rounds with SAFEs and notes, dilution, the money of a sale, runway and the measures of customers are right | [`startups.mjs`](startups.mjs) works with exact fractions, and finds the shares of a round and what a share gets in a sale in its own way | @COUNT@ cases, 0 wrong |
 | e^x, ln, the normal distribution, prices of options, their risks, implied volatility, parity and trees are right | [`options.mjs`](options.mjs) works with whole numbers of 60 decimals, checked against known digits | @COUNT@ cases, 0 wrong |
+| GST, provident funds and the Public Provident Fund of India are right | [`india.mjs`](india.mjs) works with exact fractions, month by month | @COUNT@ |
+| Income tax of India for 2026-27 in both regimes, slabs and gains are right | [`tax.mjs`](tax.mjs) works with exact fractions, and starts from the Finance Act 2026 | @COUNT@ |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
@@ -52,6 +54,8 @@ node proof/saving.mjs
 node proof/risk.mjs
 node proof/startups.mjs
 node proof/options.mjs
+node proof/india.mjs
+node proof/tax.mjs
 node proof/broken.mjs
 ```
 
@@ -98,6 +102,44 @@ Both scripts also type every printed formula into [`calculator.mjs`](calculator.
 **Options** ([`options.mjs`](options.mjs)). e^x, ln and the normal distribution are series with 100 decimals in [`calculator.mjs`](calculator.mjs). They are compared with known digits first, and the tails of the normal distribution also with a continued fraction. The risks of an option are compared with the slopes of the price. The volatility is found by halving, and a tree is worked out node by node. Then calls, puts and parity have to fit, the volatility of a price has to come back, and a tree of 500 steps has to come near the formula. The calculator now also reads `ln(...)`, `e^(...)` and `N(...)`.
 
 Both scripts were written from the specification alone, by somebody who had not seen the library.
+
+## How the proofs of version 0.7 work
+
+**GST and provident funds** ([`india.mjs`](india.mjs)). Every tax is a fraction, rounded once in the way that is named. A price with the tax in it is taken apart first, and taken apart again it must give the price without the tax. A year of a provident fund is walked month by month, and in the Public Provident Fund a deposit counts for its own month only up to the 5th. A plan of several years must be the same as its years one by one. Cases crowd around the wage limit, the change of 17 September 2026, and the limits of 500 and 1,50,000 a year.
+
+**Income tax** ([`tax.mjs`](tax.mjs)). The rules are written a second time: rounding to 10, the slabs, the free amount that a resident takes off gains, the rebate, the surcharge, marginal relief and the cess. For marginal relief the whole tax is worked out again at exactly 50 lakh, 1, 2 or 5 crore. Cases crowd around every limit, 1 and 10 rupees beside it, with salary, dividends and gains mixed.
+
+More income must not leave less after tax, apart from the cess and the rounding. The law has two places where it does, and the check leaves them out:
+
+- In the old regime the rebate ends at 5,00,000, with no relief above it.
+- The surcharge of 25% looks at the income without gains and dividends, but marginal relief looks at the total. With 10,00,000 of gains beside them, 10 rupees more salary above 2,00,00,000 cost more than 5 lakh.
+
+Both scripts were written from the specification and the official pages alone, by somebody who had not seen the library. Later the lines of the working that the library shows beyond the specification were added, each with a value that the script works out itself.
+
+**Which rule was seen on which official page** (2 January 2027):
+
+| Rule | Where it was seen |
+|---|---|
+| Slabs of the old regime, by age | [Finance Act 2026](https://egazette.gov.in/WriteReadData/2026/271439.pdf), First Schedule |
+| Surcharge 10, 15, 25 and 37%, at most 15% on gains and dividends, and marginal relief on tax and surcharge together | [Finance Act 2026](https://egazette.gov.in/WriteReadData/2026/271439.pdf), section 3 and First Schedule |
+| Worked examples with surcharge, relief, cess, and rounding to 10 (section 516) | [questions and answers of the department](https://www.incometaxindia.gov.in/documents/d/guest/faqs-on-computation-of-tax) |
+| Rebate of 12,500 and 60,000, and the relief above 12,00,000 | [section 156](https://www.incometaxindia.gov.in/w/section-156-84) |
+| Rates on gains, the free amount against gains, the choice for land, the cost of shares of 31 January 2018 | [pages](https://www.incometaxindia.gov.in/w/tax-on-long-term-capital-gains%E2%80%8B) [of the department](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1), in the numbering of the Act of 1961 |
+| No rebate against the tax on the gains of section 198 (its subsection 7) | [a copy of the section](https://indiankanoon.org/doc/76321359/) on indiankanoon.org, which is not a page of the government |
+| 20% on short-term gains of section 196 | [section 196](https://www.incometaxindia.gov.in/w/section-196-78) |
+| Standard deduction of 75,000 and 50,000 | [section 19](https://www.incometaxindia.gov.in/w/section-19-206) |
+| Wage limit 25,000 from 17 September 2026, 12% and 12%, 8.33% to the pension | [press release](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2311548&reg=48&lang=2) |
+| Each contribution to the nearest rupee, interest of a provident fund | [provident fund scheme](https://egazette.gov.in/WriteReadData/2026/273957.pdf) and [pension scheme](https://egazette.gov.in/WriteReadData/2026/273951.pdf) of 2026 |
+| 500 to 1,50,000 a year in steps of 50, the 5th day of the month, 15 years | [rules of the Public Provident Fund](https://www.nsiindia.gov.in/writereaddata/SchemeRules/PublicProvidentFundSchemeRule.pdf) |
+
+**Not confirmed** on an official page by these proofs. The scripts follow the specification there:
+
+- The text of sections 197, 202 and 516 of the Income-tax Act 2025. So the slabs of the new regime were not read in the law itself.
+- The text of section 198 on a page of the government.
+- The rates of GST since 22 September 2025, the halves for centre and state, and the rounding of section 170.
+- The rates of interest of 8.25% and 7.1% that are in force today, and that the interest of the Public Provident Fund is rounded to the rupee: its rules do not say it.
+- The start of the limit of 15,000 on 1 September 2014.
+- No published example with amounts was found for GST, for contributions to a provident fund, or for a year of the Public Provident Fund.
 
 ## Why "exactly one rate" is a proof and not a guess
 
@@ -257,5 +299,21 @@ The words in capitals stand for several values:
 node proof/lab.mjs "I|payment|1000000|9|quarter|8|beginning|200000|2h"
 node proof/lab.mjs "I|bond_yield|indian 2035-05-05 6.33 same unrounded|2025-06-30|100.19"
 ```
+
+These came with version 0.7. A place is `same` or `other` (state), a regime `new` or `old`, an age `under60`, `from60` or `from80`:
+
+| Request | What it gives |
+|---|---|
+| `gst\|value\|percent\|place\|rounding` `gst_inside\|total\|percent\|place\|rounding` | GST on a value, or inside a price |
+| `gst_bill\|name=value=percent;...\|place\|rounding\|rounding of the total` | a bill with many lines |
+| `epf_limit\|date` `epf_month\|wage\|limit\|above limit\|pension member` | the provident fund of a month |
+| `epf_year\|opening\|12 amounts\|percent` | a year of a provident fund |
+| `ppf_year\|opening\|amount@date ...\|first year\|percent` `ppf_plan\|a year\|years\|percent` | the Public Provident Fund |
+| `slab_tax\|income\|above=percent;...` | tax by slabs |
+| `income_tax\|year\|age\|resident\|normal\|dividends\|short gains\|long gains\|other gains\|regime` | income tax; 2026 is the tax year 2026-27 |
+| `both_regimes\|year\|age\|resident\|five incomes for new\|five incomes for old` | both taxes side by side |
+| `salary_after_standard\|year\|salary\|regime` | a salary after the standard deduction |
+| `land_tax\|sold for\|cost of sale\|bought for\|improvements\|index then\|index now` | land bought before 23 July 2024 |
+| `share_cost_2018\|bought for\|price on 31 January 2018\|sold for` | the cost of a share bought before February 2018 |
 
 All kinds are in [`library/proof.blood`](library/proof.blood).

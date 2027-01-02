@@ -140,6 +140,25 @@ const make = {
   volatility: () => pick(["20", "40", "1", "150", "1000", "0.0001", make.number()]),
   yesno: () => (below(10) ? pick(["yes", "no"]) : pick(["", "Yes", "x"])),
   steps: () => (below(8) ? String(pick([1, 2, 3, 10, 50, 100, 500])) : make.count()),
+  // The words of 0.7. Mostly the choices are right and the numbers ordinary, so that answers come out too.
+  place: () => (below(8) ? pick(["same", "other"]) : pick(["", "Same", "x"])),
+  age: () => (below(8) ? pick(["under60", "from60", "from80"]) : pick(["", "60", "x"])),
+  regime: () => (below(8) ? pick(["new", "old"]) : pick(["", "New", "x"])),
+  taxyear: () => (below(8) ? "2026" : pick(["2025", "2027", make.count()])),
+  rupees: () => (below(6) ? String(pick([0, 500, 15000, 25000, 150000, 400000, 1200000, 5000000, 10000000, 20000000, 50000000, below(2000000000)])
+    + pick([-1, 0, 1, 10])) : make.number()),
+  bill: () => many(pick([0, 1, 2, below(7), below(40), below(60) ? 3 : 201]),
+    () => `${pick(["A", "Pen", "न", make.text()])}=${make.rupees()}=${pick(["5", "18", "40", make.percent()])}`).join(";"),
+  months: () => many(below(10) ? 12 : pick([0, 11, 13]), () => (below(15) ? String(below(100000)) : make.number())).join(" "),
+  deposits: () => many(pick([0, 1, 2, below(12), below(60) ? 3 : 400]),
+    () => `${below(12) ? 50 * (1 + below(300)) : make.number()}@${below(8) ? `2026-${pick(["04", "09", "12"])}-${10 + below(19)}` : make.date()}`).join(" "),
+  slabs: () => {
+    let at = 0;
+    return many(pick([0, 1, 2, 3, below(8), below(60) ? 4 : 25]), (_, i) => {
+      if (i) at += 1 + below(1000000);
+      return `${below(20) ? at : make.number()}=${below(20) ? below(45) : make.number()}`;
+    }).join(";");
+  },
   years: () => (below(6) ? String(1 + below(40)) : make.count()),
   // A loan with a payment that fits, so that long plans come out too.
   loan: () => {
@@ -204,7 +223,14 @@ const kinds = ["emi number percent count rounding", "plan number percent count n
   "option_risks side price price time percent percent volatility", "implied_volatility side price price time number percent percent",
   "parity number number price price time percent percent",
   "option_tree side price price time percent percent volatility yesno steps rounding", "at_the_end side price number number",
-  "exp number", "ln number", "normal number", "continuous_rate percent"];
+  "exp number", "ln number", "normal number", "continuous_rate percent",
+  // 0.7
+  "gst rupees percent place rounding", "gst_inside rupees percent place rounding", "gst_bill bill place rounding rounding",
+  "epf_limit date", "epf_month rupees rupees yesno yesno", "epf_year rupees months percent",
+  "ppf_year rupees deposits taxyear percent", "ppf_plan rupees years percent", "slab_tax rupees slabs",
+  "income_tax taxyear age yesno rupees rupees rupees rupees rupees regime", "salary_after_standard taxyear rupees regime",
+  "both_regimes taxyear age yesno rupees rupees rupees rupees rupees rupees rupees rupees rupees rupees",
+  "land_tax rupees rupees rupees rupees number number", "share_cost_2018 number number number"];
 /** One request of a kind. Now and then a part gets lost, or a strange one comes in. */
 function request(kind) {
   const [name, ...parts] = kind.split(" ");

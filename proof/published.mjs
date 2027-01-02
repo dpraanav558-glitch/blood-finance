@@ -76,6 +76,8 @@ function pick(reply, what) {
   if (holder) return (reply.json.payouts ?? reply.json.holders).find((x) => x.name === holder[2])[holder[1]];
   // "step year 1" is the line of this name.
   if (what.startsWith("step ")) return step(reply, what.slice(5));
+  // "field cess" is this part of the reply itself.
+  if (what.startsWith("field ")) return reply[what.slice(6)];
   const [, name, number] = /^(.+) (\d+)$/.exec(what);
   if (name === "rate") return reply.json.rates[number - 1];
   if (name === "charge") return reply.rows[number - 1][2];
