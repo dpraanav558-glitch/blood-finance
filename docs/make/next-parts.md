@@ -10,6 +10,7 @@ Nothing here is known to be wrong. It is what nobody has looked up yet.
 
 - **Numbers from memory.** Examples from Microsoft, the standards (IFRS, IAS) and textbooks were written into tests and proofs from memory, and the library agrees with them. Before 2.0 each one must be looked up, and its source linked in `proof/published.csv`. Until then don't quote them as sources.
 - **Conventions to look up:** the last years of the French declining method (AMORDEGRC); basis 1 of Excel against ISDA actual/actual; COUPDAYSNC at the end of February; the constants D4 of control charts for 3 and 5 pieces (older tables print 2.575 and 2.115, here stand 2.574 and 2.114).
+- **One rule known by one side only:** in `investment_accounts`, money that comes back and is more than the cost of a purchase comes off the purchases before it, the nearest first. The builder wrote this into the library and into the proof, so somebody else has to confirm it.
 - **Not tried:** most upper limits (1,200 payments, 5,000 rows), the real Excel and Google Sheets, groups with more than four subsidiaries.
 - **Size:** with 669 functions the core has 6.2 MB, and 2.0 MB packed. A free Cloudflare Worker may have 3 MB packed, so it must be cut by area before about 1,000 functions. The first call ever in Python needs some seconds to prepare the core; after that it is kept.
 - **Left out for now:** returns of goods, run rules in control charts, unused input in the efficiency frontier.
