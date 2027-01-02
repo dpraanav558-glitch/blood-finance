@@ -23,6 +23,14 @@ test "a salary slip with limits and unpaid days" {
     assert why_not(try salary_slip(bad, m, paise(), paise())).contains("must stand above") && why_not(try salary_slip([a_pay("A", .Earning, "0", "10", "gross")?], m, paise(), paise())).contains("cannot be a part of gross")
 }
 
+test "the rest of an unrounded gross pay" {
+    let three: Vec<PayLine> = [a_pay("a", .Earning, "50", "0", "")?, a_pay("b", .Rest, "0", "0", "")?, a_pay("c", .Earning, "5", "0", "")?]
+    let m: PayMonth = PayMonth { days: int(30), paid_days: int(30), gross: .Some(d("90.126")?), net: .None, find: "" }
+    let s: Statement = salary_slip(three, m, paise(), paise())?
+    let .Some(line) = s.worked.find("b") else { fail Trouble.Input("no line b") }
+    assert line.formula == "90.126 - the other earnings of 55" && line.shown == "35.13" && is_value(s, "90.13")?
+}
+
 test "from the net pay back to the gross pay" {
     let m: PayMonth = PayMonth { days: int(30), paid_days: int(30), gross: .None, net: .Some(int(60000)), find: "gross" }
     let s: Statement = salary_slip(a_slip()?, m, paise(), paise())?

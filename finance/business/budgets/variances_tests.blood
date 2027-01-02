@@ -54,5 +54,8 @@ test "what is worth a look" {
     // 3500 is 7% and 2.33 deviations; 1000 + 0.4 x 2000 = 1800 is below 0.4 x 9000 = 3600.
     assert is_value(variance_control([c.clone()], limits, true)?, "1")?
     limits.times = .Some(int(3))
+    let same_cost: WatchedCost = c.clone()
+    same_cost.real = int(50000)
+    assert is_value(variance_control([same_cost], limits, false)?, "0")?
     assert is_value(variance_control([c.clone()], limits, true)?, "0")? && is_value(variance_control([c], limits, false)?, "1")?
 }
