@@ -1,12 +1,189 @@
 /// Agreements about the rate of a loan: swaps, forward rate agreements, caps, floors and futures.
+///
+/// A floating rate for a later period is taken to be the forward rate that is hidden in the curve. One curve gives the
+/// forward rates and the discount factors. Since 2008 banks use two of them; for a loan of a company the difference is small.
 namespace finance
 
-pub fn interest_swap(amount: decimal.Decimal, percent: decimal.Decimal, pays_fixed: bool, years: decimal.Decimal, c: RateCurve, every: Every, float_percent: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The forward rate of each payment period as a part of 1: m x (factor at its start / factor at its end - 1).
+priv fn swap_forwards(factors: [decimal.Decimal], m: u32) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    let before: decimal.Decimal = decimal.Decimal.ONE
+    for f in factors {
+        out.push(mul(sub(div(before, f)?, decimal.Decimal.ONE)?, int(m.to_i64()))?)
+        before = f
+    }
+    out
+}
 
-pub fn forward_rate_agreement(amount: decimal.Decimal, percent: decimal.Decimal, market_percent: decimal.Decimal, days_long: u32, buyer: bool, year_days: u32, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn swap_check_amount(amount: decimal.Decimal) fails { Trouble } {
+    if !amount.is_positive() || amount.gt(stat_largest()) { fail Trouble.Input("the amount must be above 0, and 1000000000000 at most") }
+}
 
-pub fn rate_cap(amount: decimal.Decimal, strike: decimal.Decimal, volatility: decimal.Decimal, years: decimal.Decimal, c: RateCurve, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn swap_check_rate(percent: decimal.Decimal, what: str) fails { Trouble } {
+    if percent.abs().gt(int(1000)) { fail Trouble.Input("$what must be from -1000% to 1000%") }
+}
 
-pub fn rate_floor(amount: decimal.Decimal, strike: decimal.Decimal, volatility: decimal.Decimal, years: decimal.Decimal, c: RateCurve, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is a swap worth, and which fixed rate would be fair? On a day of payment, and for the one who asks.
+///
+/// The fixed side is worth amount x rate / m x all factors. The floating side is worth its forward rates in the same way,
+/// which comes to amount x (1 - last factor).
+pub fn interest_swap(amount: decimal.Decimal, percent: decimal.Decimal, pays_fixed: bool, years: decimal.Decimal, c: RateCurve, every: Every, float_percent: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    swap_check_amount(amount)?
+    swap_check_rate(percent, "the fixed rate")?
+    let count: u32 = curve_payments(years, every)?
+    let m: u32 = every.a_year()
+    let factors: Vec<decimal.Decimal> = curve_factors(c, count, every)?
+    let forwards: Vec<decimal.Decimal> = swap_forwards(factors, m)?
+    if float_percent is .Some(p) {
+        swap_check_rate(p, "the floating rate")?
+        forwards[0] = div(p, int(100))?
+    }
+    let title: str = "Swap of ${plain(amount)} for ${plain(years)} years, ${if pays_fixed { "paying" } else { "getting" }} ${plain(percent)}% fixed"
+    let t: Table = new_table("Payments", ["years", "factor", "fixed", "forward", "floating", "worth"])
+    let fixed_one: decimal.Decimal = div(mul(amount, percent)?, int(100 * m.to_i64()))?
+    let fixed_side: decimal.Decimal = decimal.Decimal.ZERO
+    let float_side: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..factors.len() {
+        let floating: decimal.Decimal = div(mul(amount, forwards[k])?, int(m.to_i64()))?
+        let a: decimal.Decimal = mul(fixed_one, factors[k])?
+        let b: decimal.Decimal = mul(floating, factors[k])?
+        fixed_side = add(fixed_side, a)?
+        float_side = add(float_side, b)?
+        t.rows.push([.Number { value: kept(curve_time(k.to_u32() + 1, every)?), places: .None }, .Number { value: kept(factors[k]), places: .Some(8) }, curve_cell(fixed_one, 2), .Number { value: kept(mul(forwards[k], int(100))?), places: .Some(6) }, curve_cell(floating, 2), curve_cell(if pays_fixed { sub(b, a)? } else { sub(a, b)? }, 2)])
+    }
+    let w: Worked = start(title)
+    let sum: decimal.Decimal = sum_of(factors)?
+    let sum_text: str = curve_text(sum, amount)
+    put(mut w, "sum of the factors", curve_sum_text(factors, amount), sum, sum_text)
+    remark(mut w, "what 1 at every payment is worth today")
+    put(mut w, "fixed side", "${plain(amount)} x ${typed(percent)} / 100 / $m x $sum_text", tidy(fixed_side), show(fixed_side, 6))
+    if float_percent is .Some(p) {
+        put(mut w, "floating side", "${plain(amount)} x (${typed(p)} / 100 / $m x ${curve_text(factors[0], amount)} + ${curve_text(factors[0], amount)} - ${curve_text(factors[factors.len() - 1], amount)})", tidy(float_side), show(float_side, 6))
+        remark(mut w, "the next payment is known, and the others are forward rates, which add up to the first factor less the last one")
+    } else {
+        put(mut w, "floating side", "${plain(amount)} x (1 - ${curve_text(factors[factors.len() - 1], amount)})", tidy(float_side), show(float_side, 6))
+        remark(mut w, "all forward rates, each discounted, add up to 1 less the last factor")
+    }
+    let (first, second) = if pays_fixed { (float_side, fixed_side) } else { (fixed_side, float_side) }
+    let worth: decimal.Decimal = put_money(mut w, "worth", "${show(first, 6)} - ${in_brackets(show(second, 6))}", sub(first, second)?, round)?
+    let fair: decimal.Decimal = kept(div(mul(float_side, int(100 * m.to_i64()))?, mul(amount, sum)?)?)
+    put(mut w, "fair rate", "${show(float_side, 10)} / (${plain(amount)} x $sum_text / $m) x 100", fair, "${show(fair, 8)}%")
+    remark(mut w, "the fixed rate at which both sides are worth the same")
+    w.value = worth
+    Statement { title, tables: [t], worked: w }
+}
 
-pub fn rate_futures_hedge(amount: decimal.Decimal, months: decimal.Decimal, borrows: bool, contract_amount: decimal.Decimal, contract_months: decimal.Decimal, price_now: Option<decimal.Decimal>, price_then: Option<decimal.Decimal>, percent_then: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is paid for a forward rate agreement when its day comes? Paid at the start of the loan, so it is discounted.
+pub fn forward_rate_agreement(amount: decimal.Decimal, percent: decimal.Decimal, market_percent: decimal.Decimal, days_long: u32, buyer: bool, year_days: u32, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    swap_check_rate(percent, "the agreed rate")?
+    swap_check_rate(market_percent, "the market rate")?
+    if days_long == 0 || days_long > LONGEST_BILL { fail Trouble.Input("the days must be from 1 to $LONGEST_BILL") }
+    if year_days != 360 && year_days != 365 { fail Trouble.Input("a year has 360 or 365 days here") }
+    let n: decimal.Decimal = int(days_long.to_i64())
+    let whole_year: decimal.Decimal = int(100 * year_days.to_i64())
+    let growth: decimal.Decimal = add(decimal.Decimal.ONE, div(mul(market_percent, n)?, whole_year)?)?
+    if !growth.is_positive() { fail Trouble.Input("at a market rate of ${plain(market_percent)}% nothing is left at the end") }
+    let (high, low) = if buyer { (market_percent, percent) } else { (percent, market_percent) }
+    let w: Worked = start("Forward rate agreement over ${plain(amount)} at ${plain(percent)}%, for the ${if buyer { "buyer" } else { "seller" }}")
+    let end: decimal.Decimal = div(mul(mul(amount, sub(high, low)?)?, n)?, whole_year)?
+    let end_formula: str = "${plain(amount)} x (${plain(high)} - ${typed(low)}) / 100 x $days_long / $year_days"
+    put(mut w, "difference at the end", end_formula, tidy(end), show(end, 8))
+    remark(mut w, "what the other rate costs or saves over the time of the loan")
+    let paid: decimal.Decimal = put_money(mut w, "payment", "$end_formula / (1 + ${typed(market_percent)} / 100 x $days_long / $year_days)", div(end, growth)?, round)?
+    remark(mut w, if paid.is_negative() { "below 0, so it is paid to the other side" } else { "paid at the start of the loan, and so discounted" })
+    w
+}
+
+// Caps and floors ------------------------------------------------------------------------------------------------------
+
+/// Black's model for each period: the forward rate takes the place of the share, and the factor at the end discounts.
+priv fn swap_cap(cap: bool, amount: decimal.Decimal, strike: decimal.Decimal, volatility: decimal.Decimal, years: decimal.Decimal, c: RateCurve, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    swap_check_amount(amount)?
+    if !strike.is_positive() || strike.gt(int(1000)) { fail Trouble.Input("the agreed rate must be above 0% and 1000% at most") }
+    if !volatility.is_positive() || volatility.gt(int(1000)) { fail Trouble.Input("the volatility must be above 0% and 1000% at most") }
+    let count: u32 = curve_payments(years, every)?
+    if count < 2 { fail Trouble.Input("there must be at least 2 periods, because the rate of the first one is known today") }
+    let m: u32 = every.a_year()
+    let what: str = if cap { "cap" } else { "floor" }
+    let factors: Vec<decimal.Decimal> = curve_factors(c, count, every)?
+    let forwards: Vec<decimal.Decimal> = swap_forwards(factors, m)?
+    let title: str = "Price of a $what at ${plain(strike)}% on ${plain(amount)} for ${plain(years)} years"
+    let t: Table = new_table("Periods", ["from", "to", "forward", "factor", "price"])
+    let w: Worked = start(title)
+    let k: decimal.Decimal = div(strike, int(100))?
+    let s: decimal.Decimal = div(volatility, int(100))?
+    let s_text: str = "${plain(volatility)} / 100"
+    let prices: Vec<decimal.Decimal> = []
+    for i in 1..factors.len() {
+        let f: decimal.Decimal = forwards[i]
+        let time: decimal.Decimal = curve_time(i.to_u32(), every)?
+        if !f.gt(one_at(12)) { fail Trouble.Input("the forward rate after ${plain(kept(time))} years is ${show(mul(f, int(100))?, 6)}%, and this model needs rates above 0") }
+        let number_text: str = "${i + 1}"
+        let wide: decimal.Decimal = mul(s, root(time, 2)?)?
+        if wide.lt(one_at(6)) { fail Trouble.Input("the volatility is too small for this model") }
+        let middle: decimal.Decimal = div(sub(ln(f)?, ln(k)?)?, wide)?
+        let half: decimal.Decimal = div(wide, decimal.Decimal.TWO)?
+        let d1: decimal.Decimal = option_clean(add(middle, half)?)
+        let d2: decimal.Decimal = option_clean(sub(middle, half)?)
+        let time_text: str = if same(time, decimal.Decimal.ONE) { "1" } else { "($i / $m)" }
+        let f_text: str = curve_text(f, amount)
+        let place: str = "period $number_text"
+        put(mut w, "forward rate of $place", "$m x (${curve_text(factors[i - 1], amount)} / ${curve_text(factors[i], amount)} - 1)", f, f_text)
+        put(mut w, "d1 of $place", "(ln($f_text / (${plain(strike)} / 100)) + ($s_text)^2 x $time_text / 2) / ($s_text x $time_text^(1/2))", d1, show(d1, 18))
+        put(mut w, "d2 of $place", "${in_brackets(show(d1, 18))} - $s_text x $time_text^(1/2)", d2, show(d2, 18))
+        let x: OptionChances = option_chances(if cap { .Call } else { .Put }, d1, d2)?
+        let raw: decimal.Decimal = if cap { sub(mul(f, x.first)?, mul(k, x.second)?)? } else { sub(mul(k, x.second)?, mul(f, x.first)?)? }
+        let price: decimal.Decimal = div(mul(mul(amount, factors[i])?, if raw.gt(one_at(22)) { raw } else { decimal.Decimal.ZERO })?, int(m.to_i64()))?
+        let inside: str = if cap { "$f_text x N(${show(d1, 18)}) - ${plain(strike)} / 100 x N(${show(d2, 18)})" } else { "${plain(strike)} / 100 x N(${option_negated(show(d2, 18))}) - $f_text x N(${option_negated(show(d1, 18))})" }
+        put(mut w, "price of $place", "${plain(amount)} / $m x ${curve_text(factors[i], amount)} x ($inside)", tidy(price), show(price, 6))
+        let rounded: decimal.Decimal = settle(price, round)?
+        prices.push(rounded)
+        t.rows.push([.Number { value: kept(time), places: .None }, .Number { value: kept(curve_time(i.to_u32() + 1, every)?), places: .None }, .Number { value: kept(mul(f, int(100))?), places: .Some(6) }, .Number { value: kept(factors[i]), places: .Some(8) }, money_cell(rounded, round)])
+    }
+    let total: decimal.Decimal = sum_of(prices)?
+    put(mut w, "price", accounts_terms(prices), total, money(total, round))
+    remark(mut w, "each period rounded ${round.words()}; the first period has no option, because its rate is known")
+    Statement { title, tables: [t], worked: w }
+}
+
+/// What does it cost to make sure that the rate of a loan never goes above a limit?
+pub fn rate_cap(amount: decimal.Decimal, strike: decimal.Decimal, volatility: decimal.Decimal, years: decimal.Decimal, c: RateCurve, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    swap_cap(true, amount, strike, volatility, years, c, every, round)?
+}
+
+/// What does it cost to make sure that a rate never goes below a limit?
+pub fn rate_floor(amount: decimal.Decimal, strike: decimal.Decimal, volatility: decimal.Decimal, years: decimal.Decimal, c: RateCurve, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    swap_cap(false, amount, strike, volatility, years, c, every, round)?
+}
+
+// Futures --------------------------------------------------------------------------------------------------------------
+
+/// How many futures protect a loan, and which rate comes out? The price of such a future is 100 less the rate.
+pub fn rate_futures_hedge(amount: decimal.Decimal, months: decimal.Decimal, borrows: bool, contract_amount: decimal.Decimal, contract_months: decimal.Decimal, price_now: Option<decimal.Decimal>, price_then: Option<decimal.Decimal>, percent_then: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    swap_check_amount(contract_amount)?
+    for x in [months, contract_months] { if !x.is_positive() || x.gt(int(1200)) { fail Trouble.Input("the months must be above 0, and 1200 at most") } }
+    let given: u32 = 0
+    for there in [price_now is .Some(_), price_then is .Some(_), percent_then is .Some(_)] { if there { given += 1 } }
+    if given != 0 && given != 3 { fail Trouble.Input("price_now, price_then and percent_then belong together; give all three or none") }
+    let w: Worked = start("Futures to protect ${if borrows { "a loan" } else { "money to be lent" }} of ${plain(amount)} for ${plain(months)} months")
+    let many: decimal.Decimal = div(mul(amount, months)?, mul(contract_amount, contract_months)?)?
+    let contracts: decimal.Decimal = put_money(mut w, "contracts", "${plain(amount)} / ${plain(contract_amount)} x ${plain(months)} / ${plain(contract_months)}", many, round)?
+    remark(mut w, if borrows { "they are sold now, and bought back when the loan starts" } else { "they are bought now, and sold when the money is lent" })
+    let .Some(now) = price_now else { return w }
+    let .Some(then) = price_then else { return w }
+    let .Some(percent) = percent_then else { return w }
+    swap_check_rate(percent, "the rate of the loan")?
+    for x in [now, then] { if x.abs().gt(int(1000)) { fail Trouble.Input("a price of futures must be from -1000 to 1000") } }
+    let interest: decimal.Decimal = div(mul(mul(amount, percent)?, months)?, int(1200))?
+    put(mut w, "interest", "${plain(amount)} x ${typed(percent)} / 100 x ${plain(months)} / 12", tidy(interest), show(interest, 8))
+    let (high, low) = if borrows { (now, then) } else { (then, now) }
+    let gain: decimal.Decimal = div(mul(mul(mul(contracts, contract_amount)?, sub(high, low)?)?, contract_months)?, int(1200))?
+    put(mut w, "gain on futures", "${plain(contracts)} x ${plain(contract_amount)} x (${plain(high)} - ${typed(low)}) / 100 x ${plain(contract_months)} / 12", tidy(gain), show(gain, 8))
+    if gain.is_negative() { remark(mut w, "below 0, so this is a loss; the loan itself is better than expected then") }
+    let whole: decimal.Decimal = if borrows { sub(interest, gain)? } else { add(interest, gain)? }
+    put_percent(mut w, "rate in the end", "(${show(interest, 8)} ${if borrows { "-" } else { "+" }} ${in_brackets(show(gain, 8))}) / (${plain(amount)} x ${plain(months)} / 12) x 100", div(mul(whole, int(1200))?, mul(amount, months)?)?)
+    w.value = contracts
+    w
+}

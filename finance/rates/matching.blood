@@ -36,10 +36,239 @@ pub struct ShockLine {
     pub convexity: decimal.Decimal
 }
 
-pub fn cash_matching(debts: [decimal.Decimal], bonds: [MatchBond], every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which bonds pay exactly what is owed? From the last debt back to the first one.
+///
+/// The bond that ends with the last debt pays it, with its last coupon. Its earlier coupons pay a part of the earlier
+/// debts, and the bond that ends with each of those pays the rest.
+pub fn cash_matching(debts: [decimal.Decimal], bonds: [MatchBond], every: Every, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = debts.len()
+    if n == 0 || n > 200 { fail Trouble.Input("there must be from 1 to 200 debts") }
+    stat_check(debts, 1)?
+    for x in debts { if x.is_negative() { fail Trouble.Input("a debt must not be below 0") } }
+    if debts[n - 1].is_zero() { fail Trouble.Input("the last debt must be above 0") }
+    if bonds.len() == 0 || bonds.len() > 1000 { fail Trouble.Input("there must be from 1 to 1000 bonds") }
+    if every is .Week | .Fortnight { fail Trouble.Input("a period is a month, a quarter, a half-year or a year here") }
+    let m: i64 = every.a_year().to_i64()
+    let names: Vec<str> = []
+    for b in bonds {
+        names.push(b.name.clone())
+        if !b.price.is_positive() { fail Trouble.Input("the price of ${b.name} must be above 0") }
+        if b.coupon.is_negative() || b.coupon.gt(int(1000)) { fail Trouble.Input("the coupon of ${b.name} must be from 0% to 1000%") }
+        if b.ends == 0 { fail Trouble.Input("${b.name} must end after at least 1 period") }
+        for other in bonds { if other.name != b.name && other.ends == b.ends { fail Trouble.Input("${b.name} and ${other.name} both end after ${b.ends}; give one bond for each period") } }
+    }
+    accounts_once(names, "bond")?
+    let w: Worked = start("Bonds that pay ${count_of(n, "debt")} exactly, one period is a ${every.words()}")
+    let face: Vec<decimal.Decimal> = []
+    for _ in bonds { face.push(decimal.Decimal.ZERO) }
+    let left: Vec<decimal.Decimal> = debts.to_vec()
+    // The coupons of all bonds that end later.
+    let coupons_later: decimal.Decimal = decimal.Decimal.ZERO
+    for back in 0..n {
+        let k: u64 = n - 1 - back
+        let need: decimal.Decimal = option_clean(sub(debts[k], coupons_later)?)
+        left[k] = decimal.Decimal.ZERO
+        if !need.is_positive() {
+            left[k] = need.neg()
+            if !debts[k].is_zero() || !coupons_later.is_zero() {
+                put(mut w, "left over in period ${k + 1}", "${carried(coupons_later)} - ${plain(debts[k])}", left[k], carried(left[k]))
+                remark(mut w, "the coupons of later bonds pay this debt, and no bond is needed")
+            }
+            continue
+        }
+        let at: Option<u64> = .None
+        for i in 0..bonds.len() { if bonds[i].ends.to_u64() == k + 1 { at = .Some(i) } }
+        let .Some(i) = at else { fail Trouble.Input("period ${k + 1} needs ${show(need, 2)}, and there is no bond that ends then") }
+        let growth: decimal.Decimal = add(decimal.Decimal.ONE, div(bonds[i].coupon, int(100 * m))?)?
+        face[i] = div(need, growth)?
+        put(mut w, "face value of ${bonds[i].name}", "(${plain(debts[k])} - ${carried(coupons_later)}) / (1 + ${plain(bonds[i].coupon)} / 100${if m == 1 { "" } else { " / $m" }})", tidy(face[i]), show(face[i], 10))
+        remark(mut w, "period ${k + 1}: what is owed, less the coupons of the later bonds")
+        coupons_later = add(coupons_later, div(mul(face[i], bonds[i].coupon)?, int(100 * m))?)?
+    }
+    let t: Table = new_table("Bonds", ["name", "ends after", "face value", "cost"])
+    let costs: Vec<decimal.Decimal> = []
+    for i in 0..bonds.len() {
+        let cost: decimal.Decimal = settle(div(mul(face[i], bonds[i].price)?, int(100))?, round)?
+        costs.push(cost)
+        t.rows.push([words_cell(bonds[i].name), number_cell(int(bonds[i].ends.to_i64())), curve_cell(face[i], 2), money_cell(cost, round)])
+        if !face[i].is_zero() { put(mut w, "cost of ${bonds[i].name}", "${show(face[i], 10)} x ${plain(bonds[i].price)} / 100, rounded", cost, money(cost, round)) }
+    }
+    let total: decimal.Decimal = sum_of(costs)?
+    t.rows.push([words_cell("total"), .Empty, .Empty, money_cell(total, round)])
+    t.total = true
+    let p: Table = new_table("Periods", ["period", "owed", "paid by bonds", "left over"])
+    for k in 0..n { p.rows.push([number_cell(int(k.to_i64() + 1)), number_cell(debts[k]), curve_cell(add(debts[k], left[k])?, 2), curve_cell(left[k], 2)]) }
+    put(mut w, "cost", accounts_terms(costs), total, money(total, round))
+    Statement { title: w.title.clone(), tables: [t, p], worked: w }
+}
 
-pub fn immunise(assets: [MatchAsset], debts: [TimedAmount], percent: decimal.Decimal, compounding: Compounding) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The worth, the worth times years, and the worth times years times years.
+@derive(Copy)
+priv struct MatchSide {
+    worth: decimal.Decimal
+    timed: decimal.Decimal
+    squared: decimal.Decimal
+}
 
-pub fn maturity_gap(times: [GapTime]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn match_side(flows: [TimedAmount], percent: decimal.Decimal, c: Compounding) -> MatchSide fails { Trouble } {
+    let out: MatchSide = MatchSide { worth: decimal.Decimal.ZERO, timed: decimal.Decimal.ZERO, squared: decimal.Decimal.ZERO }
+    for f in flows {
+        let worth: decimal.Decimal = mul(f.amount, curve_factor(percent, f.years, c)?)?
+        let timed: decimal.Decimal = mul(worth, f.years)?
+        out.worth = add(out.worth, worth)?
+        out.timed = add(out.timed, timed)?
+        out.squared = add(out.squared, mul(timed, f.years)?)?
+    }
+    out
+}
 
-pub fn rate_shock(lines: [ShockLine], points: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Do they differ by less than a millionth?
+priv fn match_near(a: decimal.Decimal, b: decimal.Decimal) -> bool { a.saturating_sub(b).abs().le(b.abs().saturating_mul(one_at(6))) }
+
+/// Is the money protected when rates move? Redington's three tests, and the stronger one for a move of any size.
+///
+/// For a move that is the same for all years: with the same worth and the same duration, a small move changes both sides
+/// by the same. With more convexity the assets win in both directions. With one debt only, this holds for every move.
+pub fn immunise(assets: [MatchAsset], debts: [TimedAmount], percent: decimal.Decimal, compounding: Compounding) -> Statement fails { Trouble } {
+    curve_check_flows(debts)?
+    for f in debts { if !f.amount.is_positive() || f.amount.gt(stat_largest()) { fail Trouble.Input("every debt must be above 0, and 1000000000000 at most") } }
+    curve_check_percent(percent, compounding)?
+    if assets.len() == 0 || assets.len() > CURVE_MOST_AMOUNTS { fail Trouble.Input("there must be from 1 to $CURVE_MOST_AMOUNTS assets") }
+    let without: u64 = 0
+    for a in assets {
+        curve_check_years(a.years, "the years of an asset", true)?
+        if a.amount is .Some(x) { if !x.is_positive() || x.gt(stat_largest()) { fail Trouble.Input("the amount of an asset must be above 0, and 1000000000000 at most") } } else { without += 1 }
+    }
+    let owed: MatchSide = match_side(debts, percent, compounding)?
+    let title: str = "Protection against a move of rates, at ${plain(percent)}%, ${compounding_words(compounding)}"
+    let w: Worked = start(title)
+    put(mut w, "worth of the debts", if debts.len() == 1 { "${plain(debts[0].amount)} / ${curve_growth_text(typed(percent), plain(debts[0].years), compounding)}" } else { "all ${debts.len()} debts, each one discounted" }, tidy(owed.worth), show(owed.worth, 10))
+    put(mut w, "duration of the debts", if debts.len() == 1 { "the years of the only one" } else { "their years, weighted with their worth" }, kept(div(owed.timed, owed.worth)?), carried(kept(div(owed.timed, owed.worth)?)))
+    let flows: Vec<TimedAmount> = []
+    if without == 0 {
+        for a in assets { flows.push(TimedAmount { years: a.years, amount: a.amount.unwrap_or(decimal.Decimal.ZERO) }) }
+    } else {
+        if assets.len() != 2 || without != 2 { fail Trouble.Input("give every asset an amount, or give exactly two assets without one, and both are worked out") }
+        if same(assets[0].years, assets[1].years) { fail Trouble.Input("the two assets must come at different times") }
+        let duration: decimal.Decimal = div(owed.timed, owed.worth)?
+        for i in 0..2 {
+            let here: decimal.Decimal = assets[i].years
+            let other: decimal.Decimal = assets[1 - i].years
+            let part: decimal.Decimal = div(sub(other, duration)?, sub(other, here)?)?
+            if !part.is_positive() { fail Trouble.Input("the duration of the debts, ${show(duration, 6)} years, must lie between the two assets; otherwise one of them would have to be below 0") }
+            let growth: decimal.Decimal = curve_growth(percent, here, compounding)?
+            let amount: decimal.Decimal = tidy(mul(mul(owed.worth, part)?, growth)?)
+            put(mut w, "asset after ${plain(here)} years", "${show(owed.worth, 10)} x (${plain(other)} - ${carried(duration)}) / (${plain(other)} - ${plain(here)}) x ${curve_growth_text(typed(percent), plain(here), compounding)}", amount, show(amount, 8))
+            remark(mut w, "so that worth and duration are those of the debts")
+            flows.push(TimedAmount { years: here, amount })
+        }
+    }
+    let owned: MatchSide = match_side(flows, percent, compounding)?
+    let worth_fits: bool = match_near(owned.worth, owed.worth)
+    let timed_fits: bool = match_near(owned.timed, owed.timed)
+    let bent: bool = owned.squared.gt(owed.squared) && !match_near(owned.squared, owed.squared)
+    let one_day: bool = true
+    for f in debts { if !same(f.years, debts[0].years) { one_day = false } }
+    let sides: Table = new_table("Sides", ["side", "worth today", "duration", "convexity"])
+    for (name, x) in [("assets", owned), ("debts", owed)] {
+        sides.rows.push([words_cell(name), curve_cell(x.worth, 2), .Number { value: kept(div(x.timed, x.worth)?), places: .Some(6) }, .Number { value: kept(div(x.squared, x.worth)?), places: .Some(6) }])
+    }
+    let list_of: Table = new_table("Assets", ["years", "amount", "worth today"])
+    for f in flows { list_of.rows.push([number_cell(f.years), curve_cell(f.amount, 2), curve_cell(mul(f.amount, curve_factor(percent, f.years, compounding)?)?, 2)]) }
+    let tests: Table = new_table("Tests", ["test", "answer"])
+    for (name, good) in [("worth fits", worth_fits), ("duration fits", timed_fits), ("convexity is larger", bent), ("Redington", worth_fits && timed_fits && bent), ("full", worth_fits && timed_fits && one_day)] {
+        tests.rows.push([words_cell(name), words_cell(if good { "yes" } else { "no" })])
+    }
+    put(mut w, "duration of the assets", "their years, weighted with their worth", kept(div(owned.timed, owned.worth)?), carried(kept(div(owned.timed, owned.worth)?)))
+    put(mut w, "worth of the assets", "all ${flows.len()} assets, each one discounted", tidy(owned.worth), show(owned.worth, 10))
+    remark(mut w, if worth_fits && timed_fits && (bent || one_day) { "protected, as long as rates move by the same for all years" } else { "not protected; the table Tests says what does not fit" })
+    Statement { title, tables: [sides, list_of, tests], worked: w }
+}
+
+priv fn gap_ratio(assets: decimal.Decimal, debts: decimal.Decimal) -> Cell {
+    match (try div(assets, debts)) { .Ok(x) => .Number { value: kept(x), places: .Some(4) }, .Err(_) => .Empty }
+}
+
+/// How much more money than debts comes due or gets a new rate in each stretch of time?
+pub fn maturity_gap(times: [GapTime]) -> Statement fails { Trouble } {
+    accounts_count(times.len(), 200, "stretches of time")?
+    let names: Vec<str> = []
+    let assets: Vec<decimal.Decimal> = []
+    let debts: Vec<decimal.Decimal> = []
+    for x in times {
+        names.push(x.name.clone())
+        accounts_not_below_0(x.assets, "the assets of ${x.name}")?
+        accounts_not_below_0(x.debts, "the debts of ${x.name}")?
+        assets.push(x.assets)
+        debts.push(x.debts)
+    }
+    accounts_once(names, "stretch of time")?
+    let places: u8 = std.num.max(accounts_places(assets), accounts_places(debts))
+    let t: Table = new_table("Gaps", ["time", "assets", "debts", "gap", "gap so far", "ratio"])
+    let w: Worked = start("Gap between assets and debts over time")
+    let so_far: decimal.Decimal = decimal.Decimal.ZERO
+    let lowest: decimal.Decimal = decimal.Decimal.ZERO
+    let highest: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..times.len() {
+        let gap: decimal.Decimal = sub(assets[i], debts[i])?
+        so_far = add(so_far, gap)?
+        lowest = if i == 0 { so_far } else { std.num.min(lowest, so_far) }
+        highest = if i == 0 { so_far } else { std.num.max(highest, so_far) }
+        t.rows.push([words_cell(names[i]), accounts_cell(assets[i], places), accounts_cell(debts[i], places), accounts_cell(gap, places), accounts_cell(so_far, places), gap_ratio(assets[i], debts[i])])
+    }
+    let all_assets: decimal.Decimal = accounts_put(mut w, "assets", assets)?
+    let all_debts: decimal.Decimal = accounts_put(mut w, "debts", debts)?
+    put(mut w, "lowest gap so far", "the lowest of the sums from the first stretch on", lowest, plain(lowest))
+    if lowest.is_negative() { remark(mut w, "until then more debts than assets get a new rate, so higher rates cost income") }
+    put(mut w, "highest gap so far", "the highest of these sums", highest, plain(highest))
+    let gap: decimal.Decimal = sub(all_assets, all_debts)?.normalize()
+    put(mut w, "gap", "${plain(all_assets)} - ${plain(all_debts)}", gap, plain(gap))
+    t.rows.push([words_cell("total"), accounts_cell(all_assets, places), accounts_cell(all_debts, places), accounts_cell(gap, places), .Empty, gap_ratio(all_assets, all_debts)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What does a sudden move of rates do to the income of the next 12 months and to what is owned?
+pub fn rate_shock(lines: [ShockLine], points: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), 1000, "lines")?
+    if points.abs().gt(int(100)) { fail Trouble.Input("the move must be from -100 to 100 points") }
+    let t: Table = new_table("Lines", ["name", "kind", "amount", "change of income", "change of worth"])
+    let w: Worked = start("A move of all rates by ${plain(points)} points")
+    let net: decimal.Decimal = decimal.Decimal.ZERO
+    let incomes: Vec<decimal.Decimal> = []
+    let worths: Vec<decimal.Decimal> = []
+    for x in lines {
+        accounts_not_below_0(x.amount, "the amount of ${x.name}")?
+        if x.duration.is_negative() || x.duration.gt(int(1000)) { fail Trouble.Input("the duration of ${x.name} must be from 0 to 1000") }
+        if x.convexity.abs().gt(int(1_000_000)) { fail Trouble.Input("the convexity of ${x.name} is too large") }
+        let signed: decimal.Decimal = if x.asset { x.amount } else { minus(x.amount) }
+        net = add(net, signed)?
+        let income: decimal.Decimal = decimal.Decimal.ZERO
+        if x.reset_months is .Some(after) {
+            if after.is_negative() { fail Trouble.Input("the months of ${x.name} must not be below 0") }
+            if after.lt(int(12)) {
+                income = settle(div(mul(mul(signed, points)?, sub(int(12), after)?)?, int(1200))?, round)?
+                put(mut w, "income of ${x.name}", "${typed(signed)} x ${typed(points)} / 100 x (12 - ${plain(after)}) / 12, rounded", income, money(income, round))
+            }
+        }
+        let bend: decimal.Decimal = div(mul(mul(mul(signed, x.convexity)?, points)?, points)?, int(20_000))?
+        let worth: decimal.Decimal = settle(sub(bend, div(mul(mul(signed, x.duration)?, points)?, int(100))?)?, round)?
+        put(mut w, "worth of ${x.name}", "-(${typed(signed)}) x ${plain(x.duration)} x ${typed(points)} / 100${if x.convexity.is_zero() { "" } else { " + ${typed(signed)} x ${typed(x.convexity)} x ${typed(points)} x ${typed(points)} / 20000" }}, rounded", worth, money(worth, round))
+        incomes.push(income)
+        worths.push(worth)
+        t.rows.push([words_cell(x.name), words_cell(if x.asset { "asset" } else { "debt" }), number_cell(x.amount), money_cell(income, round), money_cell(worth, round)])
+    }
+    let income: decimal.Decimal = sum_of(incomes)?
+    let worth: decimal.Decimal = sum_of(worths)?
+    put(mut w, "change of income", accounts_terms(incomes), income, money(income, round))
+    remark(mut w, "in the next 12 months; lines without a new rate in that time change nothing")
+    if net.is_positive() {
+        let part: decimal.Decimal = kept(div(mul(worth, int(100))?, net)?)
+        put(mut w, "change of worth in percent", "${typed(worth)} / ${plain(net)} x 100", part, "${never_0(part, 6)}%")
+        remark(mut w, "of assets less debts")
+    }
+    put(mut w, "change of worth", accounts_terms(worths), worth, money(worth, round))
+    t.rows.push([words_cell("total"), .Empty, number_cell(net), money_cell(income, round), money_cell(worth, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

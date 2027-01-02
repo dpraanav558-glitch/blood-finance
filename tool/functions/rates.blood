@@ -9,7 +9,7 @@ fn between_in() -> Input { pick("between", "how the curve goes between two point
 /// Amounts after some years.
 fn timed_in(name: str, about: str) -> Input { rows_in(name, "$about; 1200 at most", [num("years", "after how many years it comes, such as 0.5; 0 is today, and 100 is the most"), num("amount", "how much it is")]) }
 
-fn spot_curve_in() -> Input { rows_in("curve", "the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point; only with between=factors the curve goes from a factor of 1 today to the first point", [num("years", "the years of this point, above 0 and 100 at most; each one once"), pct("percent", "the spot rate in percent a year, with interest added as compounding says")]) }
+fn spot_curve_in() -> Input { rows_in("curve", "the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point", [num("years", "the years of this point, above 0 and 100 at most; each one once"), pct("percent", "the spot rate in percent a year, with interest added as compounding says")]) }
 
 fn Args.compounding(a: Args) -> finance.Compounding fails { finance.Trouble } {
     match a.word("compounding", "year half-year quarter month continuous")? { 0 => .Times(1), 1 => .Times(2), 2 => .Times(4), 3 => .Times(12), _ => .Continuous }
@@ -90,7 +90,7 @@ fn rate_funs() -> Vec<Fun> {
             "flows=1=6;2=6;3=106|curve=1=5;2=6;3=6.5", "0",
             { a => try { stated(finance.price_on_curve(a.timed("flows")?, a.spot_curve()?, a.pct("spread")?, a.round("round")?)?, a) } }),
         fun("curve_rate", "What is the rate between two points of a rate curve?",
-            "the spot rate at years in percent a year. With between=rates it lies on a straight line between the two points next to it. With between=factors the logarithm of the discount factor lies on a straight line, and the rate follows from it. Before the first point and after the last one the rate is that of the nearest point; only with factors and before the first point, the line goes from a factor of 1 today. The working also has \"factor\", the discount factor. $FACTOR",
+            "the spot rate at years in percent a year. With between=rates it lies on a straight line between the two points next to it. With between=factors the logarithm of the discount factor lies on a straight line, and the rate follows from it. Before the first point and after the last one the rate is that of the nearest point. The working also has \"factor\", the discount factor. $FACTOR",
             [spot_curve_in(), num("years", "the time that is asked for, above 0 and 100 at most"), compounding_in(), between_in()],
             "curve=1=5;2=6;5=7|years=3", "6.333333333333333",
             { a => try { worked(finance.curve_rate(a.spot_curve()?, a.num("years")?)?, a) } }),

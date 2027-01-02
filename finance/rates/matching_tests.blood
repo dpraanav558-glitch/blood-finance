@@ -1,0 +1,43 @@
+namespace finance
+
+priv fn answer_of(s: Statement, row: str) -> str {
+    for t in s.tables { if t.name == "Tests" { for r in t.rows { if cell_text(r[0], .Plain) == row { return cell_text(r[1], .Plain) } } } }
+    "no such test"
+}
+
+test "bonds that pay the debts exactly" {
+    let bonds: Vec<MatchBond> = [MatchBond { name: "A", price: int(99), coupon: int(5), ends: 1 }, MatchBond { name: "B", price: int(98), coupon: int(8), ends: 2 }]
+    // 108,000 after two years is 100,000 of B, which pays 8000 after one year; 113,000 less 8000 is 100,000 of A.
+    let s: Statement = cash_matching([int(113_000), int(108_000)], bonds, .Year, paise())?
+    assert s.worked.value.to_str() == "197000.00" && s.number("Bonds", "A", "face value") is .Some(x) && same(x, int(100_000))
+    let over: Statement = cash_matching([int(1000), int(108_000)], bonds, .Year, paise())?
+    assert over.number("Periods", "1", "left over") is .Some(x) && same(x, int(7000)) && over.worked.value.to_str() == "98000.00"
+    assert why_not(try cash_matching([int(1), int(1), int(1)], bonds, .Year, paise())).contains("period 3 needs")
+}
+
+test "protected against moves of rates" {
+    let debts: Vec<TimedAmount> = timed_of("5=1000000")?
+    let two: Vec<MatchAsset> = [MatchAsset { years: int(2), amount: .None }, MatchAsset { years: int(8), amount: .None }]
+    let s: Statement = immunise(two, debts, int(7), .Times(1))?
+    // Half of the worth comes after 2 years and half after 8: 1,000,000 / 1.07^5 / 2 x 1.07^2.
+    assert s.number("Assets", "2", "amount") is .Some(x) && is_about(x, "408148.93845")?
+    assert answer_of(s, "Redington") == "yes" && answer_of(s, "full") == "yes"
+    let not: Statement = immunise([MatchAsset { years: int(3), amount: .Some(int(1_000_000)) }], debts, int(7), .Times(1))?
+    assert answer_of(not, "duration fits") == "no" && answer_of(not, "full") == "no"
+    let many: Statement = immunise([MatchAsset { years: int(3), amount: .None }, MatchAsset { years: int(4), amount: .None }], timed_of("2=100;5=100")?, int(5), .Continuous)?
+    assert answer_of(many, "duration fits") == "yes" && answer_of(many, "Redington") == "no" && answer_of(many, "full") == "no"
+    assert why_not(try immunise(two, timed_of("9=100")?, int(7), .Times(1))).contains("must lie between")
+}
+
+test "gaps and a shock" {
+    let s: Statement = maturity_gap([GapTime { name: "up to 1 year", assets: int(700), debts: int(1000) }, GapTime { name: "later", assets: int(900), debts: int(400) }])?
+    assert same(s.worked.value, int(200)) && s.worked.find("lowest gap so far") is .Some(x) && same(x.value, int(-300))
+    let lines: Vec<ShockLine> = [
+        ShockLine { name: "Loans", asset: true, amount: int(1000), duration: int(4), reset_months: .Some(int(3)), convexity: int(20) },
+        ShockLine { name: "Deposits", asset: false, amount: int(900), duration: int(1), reset_months: .Some(int(0)), convexity: int(0) },
+    ]
+    let shock: Statement = rate_shock(lines, int(2), paise())?
+    // Income 20 x 9 / 12 - 18. Worth -80 + 1000 x 20 x 4 / 20000 + 18.
+    assert shock.number("Lines", "total", "change of income") is .Some(x) && x.to_str() == "-3.00"
+    assert shock.worked.value.to_str() == "-58.00" && shock.worked.find("change of worth in percent") is .Some(x) && same(x.value, int(-58))
+}
