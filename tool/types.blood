@@ -1,0 +1,71 @@
+/// What a function of the catalogue is, and what a call of it is.
+namespace tool
+
+/// The version of the catalogue and of the command.
+pub const VERSION: str = "1.1.0"
+
+/// What an input looks like. `blood guide` words: see the table in docs/connect.md.
+@derive(Copy, Eq)
+pub enum Kind { Number, Whole, Percent, Date, Text, YesNo, Choice, Numbers, Dated, Rows, Round }
+
+/// One word of a choice, and what it means.
+pub struct Choice { pub name: str, pub about: str }
+
+/// One input of a function, or one column of an input with rows.
+pub struct Input {
+    pub name: str
+    pub kind: Kind
+    pub about: str
+    pub required: bool
+    /// What is used when the input is not given. Empty when nothing is.
+    pub fallback: str
+    pub choices: Vec<Choice>
+    pub columns: Vec<Input>
+    /// The text is a whole file: a command line takes a file name.
+    pub file: bool
+}
+
+/// What a function gives back.
+pub struct Out {
+    /// The one number that the question asks for, or nothing when there is no single one.
+    pub value: Option<str>
+    /// What a person reads first: a table or a working.
+    pub text: str
+    /// The working, when `text` is a table.
+    pub steps: Option<str>
+    /// The library's own JSON.
+    pub answer: str
+}
+
+/// One function: what the catalogue says about it, and how it is called. Both stand in one place.
+pub struct Fun {
+    pub name: str
+    pub asks: str
+    pub gives: str
+    pub inputs: Vec<Input>
+    /// `name=value` pairs with `|` between them.
+    pub example: str
+    /// The value of the example. Empty when it has none.
+    pub example_value: str
+    pub run: fn(Args) -> Result<Out, finance.Trouble>
+}
+
+/// Functions that belong together.
+pub struct Group { pub name: str, pub funs: Vec<Fun> }
+
+/// A value as it came in: text, or an array or object in JSON.
+pub enum Raw { Text { s: str }, Json { s: str } }
+
+/// A value with the name of its input.
+pub struct Given { pub name: str, pub raw: Raw }
+
+/// The inputs of one call, or the cells of one row.
+pub struct Args {
+    pub given: Vec<Given>
+    pub style: finance.Style
+    /// Stands before an input's name in a message, such as `parts, row 2: `.
+    pub place: str
+}
+
+/// A calculation that cannot be done. `input` is empty when no single input is at fault.
+pub struct Refusal { pub why: str, pub input: str }

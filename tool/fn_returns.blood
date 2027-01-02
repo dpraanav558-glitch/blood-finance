@@ -1,0 +1,21 @@
+/// Returns on money that went out and came back.
+namespace tool
+
+/// The rates of return: the value is the rate only when there is exactly one.
+fn rates_out(r: finance.Rates, a: Args) -> Out {
+    let value: Option<str> = match (try r.only()) { .Ok(x) => .Some(x.to_str()), .Err(_) => .None }
+    plain_out(value, r.text(a.style), r.json())
+}
+
+fn return_funs() -> Vec<Fun> {
+    [
+        fun("irr", "What is the rate of return of these amounts, one period apart?", "the rate in percent for one period; no value when there are several rates or none",
+            [list_in("flows", "the amounts in order, one period apart; money you pay out is below 0")],
+            "flows=-1000 400 400 400", "9.701025740327293",
+            { a => try { rates_out(finance.irr(a.numbers("flows")?)?, a) } }),
+        fun("xirr", "What is the yearly rate of return of amounts on dates?", "the rate in percent a year; no value when there are several rates or none",
+            [dated_in("flows", "each date with its amount; money you pay out is below 0")],
+            "flows=2026-04-10=-50000 2027-04-10=60000", "20",
+            { a => try { rates_out(finance.xirr(a.dated("flows")?)?, a) } }),
+    ]
+}

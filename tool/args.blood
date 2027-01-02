@@ -1,0 +1,306 @@
+/// Reads the values of a call, from JSON or from one text. Nothing is calculated here.
+namespace tool
+
+/// A refusal that belongs to one input travels through the library's kind of trouble: a tab, the name, a tab, the reason.
+fn bad(input: str, why: str) -> finance.Trouble { finance.Trouble.Input("\t$input\t$why") }
+
+fn refusal_of(t: finance.Trouble) -> Refusal {
+    let words: str = t.words()
+    if words.starts_with("\t") {
+        let parts: Vec<str> = words.split("\t")
+        if parts.len() >= 3 { return Refusal { why: parts[2].clone(), input: parts[1].clone() } }
+    }
+    Refusal { why: words, input: "" }
+}
+
+priv fn Args.find(a: Args, name: str) -> Option<u64> {
+    for i in 0..a.given.len() { if a.given[i].name == name { return .Some(i) } }
+    .None
+}
+
+pub fn Args.has(a: Args, name: str) -> bool { a.find(name) is .Some(_) }
+
+fn Args.fault(a: Args, name: str, why: str) -> finance.Trouble {
+    if a.place == "" { return bad(name, why) }
+    let list: Vec<str> = a.place.split(",")
+    bad(list[0], "${a.place}$why")
+}
+
+priv fn Args.raw_at(a: Args, name: str) -> u64 fails { finance.Trouble } {
+    let .Some(i) = a.find(name) else { fail a.fault(name, "$name is missing") }
+    i
+}
+
+/// The text of an input. Arrays and objects are not text.
+fn Args.str_of(a: Args, name: str) -> str fails { finance.Trouble } {
+    let i: u64 = a.raw_at(name)?
+    match a.given[i].raw {
+        .Text(s) => s.clone(),
+        .Json(_) => fail a.fault(name, "$name takes one value and not a list"),
+    }
+}
+
+priv fn Args.parse_number(a: Args, name: str, text: str) -> decimal.Decimal fails { finance.Trouble } {
+    match (try finance.number(text.trim())) {
+        .Ok(x) => x,
+        .Err(t) => fail a.fault(name, "$name: ${t.words()}"),
+    }
+}
+
+fn Args.num(a: Args, name: str) -> decimal.Decimal fails { finance.Trouble } { a.parse_number(name, a.str_of(name)?)? }
+
+priv fn without_percent(text: str) -> str {
+    let t: str = text.trim().clone()
+    if t.ends_with("%") { return t[0..t.len() - 1].clone() }
+    t
+}
+
+fn Args.pct(a: Args, name: str) -> decimal.Decimal fails { finance.Trouble } { a.parse_number(name, without_percent(a.str_of(name)?))? }
+
+/// A number that may be left out.
+fn Args.maybe_num(a: Args, name: str) -> Option<decimal.Decimal> fails { finance.Trouble } {
+    if !a.has(name) { return .None }
+    .Some(a.num(name)?)
+}
+
+fn Args.count(a: Args, name: str) -> u32 fails { finance.Trouble } {
+    let x: decimal.Decimal = a.num(name)?
+    if !x.is_integer() || x.is_negative() || x.gt(decimal.Decimal.from_i64(1_000_000_000)) {
+        fail a.fault(name, "$name must be a whole number from 0 to 1000000000")
+    }
+    (x.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u32()
+}
+
+priv fn Args.parse_date(a: Args, name: str, text: str) -> std.time.Date fails { finance.Trouble } {
+    std.time.parse_date(text.trim()) catch { std.Malformed { .. } => fail a.fault(name, "$name: \"$text\" is not a date such as 2026-06-01") }
+}
+
+fn Args.date(a: Args, name: str) -> std.time.Date fails { finance.Trouble } { a.parse_date(name, a.str_of(name)?)? }
+
+fn Args.yes(a: Args, name: str) -> bool fails { finance.Trouble } {
+    let s: str = a.str_of(name)?
+    if s == "yes" || s == "true" { return true }
+    if s == "no" || s == "false" { return false }
+    fail a.fault(name, "$name must be yes or no, and not \"$s\"")
+}
+
+/// One of the words of a choice. The words are those of the catalogue.
+fn Args.word(a: Args, name: str, words: str) -> u64 fails { finance.Trouble } {
+    let s: str = a.str_of(name)?
+    let all: Vec<str> = words.split(" ")
+    for i in 0..all.len() { if all[i] == s { return i } }
+    fail a.fault(name, "$name: \"$s\" is not one of these: ${std.text.join(words.split(" "), ", ")}")
+}
+
+/// Cuts a text at blanks, and at `;`.
+priv fn pieces(text: str, blanks: bool, by: str) -> Vec<str> {
+    let t: str = text.replace("\r", " ").replace("\t", " ").replace("\n", if blanks { " " } else { by }).replace(";", by)
+    let out: Vec<str> = []
+    for part in t.split(by) {
+        let p: str = part.trim().clone()
+        if p != "" { out.push(p) }
+    }
+    out
+}
+
+/// A JSON string or number as text.
+fn scalar(c: std.json.Cursor) -> Option<str> {
+    let text: Option<str> = try {
+        let kind: std.json.Kind = c.kind()?
+        match kind {
+            .Str => c.as_str()?,
+            .Number => std.text.from_utf8_lossy(c.raw()?),
+            .Bool => std.text.from_utf8_lossy(c.raw()?),
+            _ => return .None,
+        }
+    }
+    text
+}
+
+/// The elements of a JSON array, each one as JSON.
+priv fn elements(json: str) -> Option<Vec<str>> {
+    let out: Option<Vec<str>> = try {
+        let c: std.json.Cursor = std.json.Cursor.new(json)
+        let all: Vec<str> = []
+        while c.next_elem()? is .Some(e) { all.push(std.text.from_utf8_lossy(e.raw()?)) }
+        all
+    }
+    out
+}
+
+fn Args.numbers(a: Args, name: str) -> Vec<decimal.Decimal> fails { finance.Trouble } {
+    let i: u64 = a.raw_at(name)?
+    let texts: Vec<str> = match a.given[i].raw {
+        .Text(s) => pieces(s, true, " "),
+        .Json(s) => {
+            let .Some(all) = elements(s) else { fail a.fault(name, "$name must be a list of numbers") }
+            let out: Vec<str> = []
+            for one in all {
+                let .Some(t) = scalar(std.json.Cursor.new(one)) else { fail a.fault(name, "$name must be a list of numbers") }
+                out.push(t)
+            }
+            out
+        }
+    }
+    let out: Vec<decimal.Decimal> = []
+    for t in texts { out.push(a.parse_number(name, t)?) }
+    out
+}
+
+priv fn Args.one_dated(a: Args, name: str, on: str, amount: str) -> finance.Dated fails { finance.Trouble } {
+    finance.Dated { on: a.parse_date(name, on)?, amount: a.parse_number(name, amount)? }
+}
+
+/// Amounts on dates: `2026-04-10=-50000 2027-04-10=60000`, or a JSON array.
+fn Args.dated(a: Args, name: str) -> Vec<finance.Dated> fails { finance.Trouble } {
+    let i: u64 = a.raw_at(name)?
+    let shape: str = "$name: write each one as 2026-04-10=-50000"
+    let out: Vec<finance.Dated> = []
+    match a.given[i].raw {
+        .Text(s) => {
+            for one in pieces(s, true, " ") {
+                let two: Vec<str> = one.split("=")
+                if two.len() != 2 { fail a.fault(name, shape) }
+                out.push(a.one_dated(name, two[0], two[1])?)
+            }
+        }
+        .Json(s) => {
+            let .Some(all) = elements(s) else { fail a.fault(name, shape) }
+            for one in all {
+                if one.starts_with("\"") {
+                    let .Some(t) = scalar(std.json.Cursor.new(one)) else { fail a.fault(name, shape) }
+                    let two: Vec<str> = t.split("=")
+                    if two.len() != 2 { fail a.fault(name, shape) }
+                    out.push(a.one_dated(name, two[0], two[1])?)
+                } else if one.starts_with("[") {
+                    let .Some(two) = elements(one) else { fail a.fault(name, shape) }
+                    if two.len() != 2 { fail a.fault(name, shape) }
+                    let .Some(on) = scalar(std.json.Cursor.new(two[0])) else { fail a.fault(name, shape) }
+                    let .Some(amount) = scalar(std.json.Cursor.new(two[1])) else { fail a.fault(name, shape) }
+                    out.push(a.one_dated(name, on, amount)?)
+                } else {
+                    let .Some(fields) = members(one) else { fail a.fault(name, shape) }
+                    let on: str = ""
+                    let amount: str = ""
+                    for f in fields {
+                        let .Some(t) = scalar(std.json.Cursor.new(f.1)) else { fail a.fault(name, shape) }
+                        if f.0 == "date" { on = t } else if f.0 == "amount" { amount = t } else { fail a.fault(name, "$name: each one has a date and an amount, and no \"${f.0}\"") }
+                    }
+                    out.push(a.one_dated(name, on, amount)?)
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The members of a JSON object: each key with its value as JSON.
+fn members(json: str) -> Option<Vec<(str, str)>> {
+    let out: Option<Vec<(str, str)>> = try {
+        let c: std.json.Cursor = std.json.Cursor.new(json)
+        let all: Vec<(str, str)> = []
+        while c.next_field()? is .Some(f) { all.push((f.key_str()?, std.text.from_utf8_lossy(f.value.raw()?))) }
+        all
+    }
+    out
+}
+
+/// A value of a request as it is kept: a text or a number as text, an array or object as JSON. `null` is nothing.
+fn raw_of(json: str) -> Option<Raw> {
+    if json == "null" { return .None }
+    if json.starts_with("[") || json.starts_with("{") { return .Some(.Json(json.clone())) }
+    match scalar(std.json.Cursor.new(json)) {
+        .Some(t) => .Some(.Text(t)),
+        .None => .Some(.Json(json.clone())),
+    }
+}
+
+/// The rows of an input, each one with its cells under the names of the columns.
+fn Args.rows(a: Args, name: str, columns: str) -> Vec<Args> fails { finance.Trouble } {
+    let i: u64 = a.raw_at(name)?
+    let heads: Vec<str> = columns.split(" ")
+    let out: Vec<Args> = []
+    match a.given[i].raw {
+        .Text(s) => {
+            for line in pieces(s, false, ";") {
+                let cells: Vec<str> = line.split("=")
+                let place: str = "$name, row ${out.len() + 1}: "
+                if cells.len() > heads.len() { fail bad(name, "${place}there are more cells than ${std.text.join(columns.split(" "), ", ")}") }
+                let given: Vec<Given> = []
+                for k in 0..cells.len() {
+                    let cell: str = cells[k].trim().clone()
+                    if cell != "" { given.push(Given { name: heads[k].clone(), raw: .Text(cell) }) }
+                }
+                out.push(Args { given, style: a.style, place })
+            }
+        }
+        .Json(s) => {
+            let .Some(all) = elements(s) else { fail a.fault(name, "$name must be a list of rows") }
+            for one in all {
+                let place: str = "$name, row ${out.len() + 1}: "
+                let given: Vec<Given> = []
+                if one.starts_with("[") {
+                    let .Some(cells) = elements(one) else { fail bad(name, "${place}not a row") }
+                    if cells.len() > heads.len() { fail bad(name, "${place}there are more cells than ${std.text.join(columns.split(" "), ", ")}") }
+                    for k in 0..cells.len() {
+                        if raw_of(cells[k]) is .Some(raw) { given.push(Given { name: heads[k].clone(), raw: raw.clone() }) }
+                    }
+                } else {
+                    let .Some(fields) = members(one) else { fail bad(name, "${place}a row is an object with ${std.text.join(columns.split(" "), ", ")}") }
+                    for f in fields {
+                        if !heads.contains(f.0) { fail bad(name, "${place}there is no column \"${f.0}\"; the columns are ${std.text.join(columns.split(" "), ", ")}") }
+                        if raw_of(f.1) is .Some(raw) { given.push(Given { name: f.0.clone(), raw: raw.clone() }) }
+                    }
+                }
+                out.push(Args { given, style: a.style, place })
+            }
+        }
+    }
+    out
+}
+
+/// `2`, `0 up`, `2 down`, `2 half even`, `2 half down` or `none`.
+fn Args.round(a: Args, name: str) -> finance.Rounded fails { finance.Trouble } {
+    let s: str = a.str_of(name)?
+    if s == "none" { return finance.unrounded() }
+    let words: Vec<str> = pieces(s, true, " ")
+    let shape: str = "$name: \"$s\" is no way to round; write 2, 0 up, 2 down, 2 half even, 2 half down or none"
+    if words.len() == 0 || words.len() > 3 { fail a.fault(name, shape) }
+    let places: decimal.Decimal = a.parse_number(name, words[0])?
+    if !places.is_integer() || places.is_negative() || places.gt(decimal.Decimal.from_i64(28)) { fail a.fault(name, shape) }
+    let rest: str = std.text.join(words.slice(1, words.len()), " ")
+    let how: decimal.Rounding = if rest == "" || rest == "half up" { .HalfAwayFromZero } else if rest == "up" { .AwayFromZero } else if rest == "down" { .TowardZero } else if rest == "half even" { .HalfEven } else if rest == "half down" { .HalfTowardZero } else { fail a.fault(name, shape) }
+    finance.Rounded { places: (places.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u8(), how }
+}
+
+fn Args.every(a: Args, name: str) -> finance.Every fails { finance.Trouble } {
+    match a.word(name, "week fortnight month quarter half-year year")? {
+        0 => .Week, 1 => .Fortnight, 2 => .Month, 3 => .Quarter, 4 => .HalfYear, _ => .Year,
+    }
+}
+
+fn Args.when(a: Args, name: str) -> finance.When fails { finance.Trouble } {
+    match a.word(name, "end beginning")? { 0 => .End, _ => .Beginning }
+}
+
+fn Args.split(a: Args, name: str) -> finance.RateSplit fails { finance.Trouble } {
+    match a.word(name, "divided root")? { 0 => .Divided, _ => .Root }
+}
+
+fn Args.spread(a: Args, name: str) -> finance.Spread fails { finance.Trouble } {
+    match a.word(name, "sample population")? { 0 => .Sample, _ => .Population }
+}
+
+fn Args.day_of_month(a: Args, name: str) -> finance.DayOfMonth fails { finance.Trouble } {
+    match a.word(name, "same last")? { 0 => .SameDay, _ => .LastDay }
+}
+
+/// The day rule, with the input `matures` for the rule `isda`.
+fn Args.rule(a: Args, name: str) -> finance.DayRule fails { finance.Trouble } {
+    let i: u64 = a.word(name, "act365 act360 actact bond us euro isda")?
+    if i != 6 && a.has("matures") { fail a.fault("matures", "matures is only used with the rule isda") }
+    match i {
+        0 => .Actual365, 1 => .Actual360, 2 => .ActualActual, 3 => .BondBasis30, 4 => .Us30, 5 => .Euro30,
+        _ => .Isda30(a.date("matures")?),
+    }
+}

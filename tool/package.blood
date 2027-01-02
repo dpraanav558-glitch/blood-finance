@@ -1,0 +1,12 @@
+/// The core of every connector: requests as JSON go in, JSON comes out. It calculates nothing itself.
+Package {
+    name: "tool"
+    version: "1.1.0"
+    caps: [.Stdio, .Fs, .Env]
+    ffi: Ffi { symbols: ["finance_*"] }
+    deps: [
+        Dep { name: "finance", caps: [] }
+        Dep { name: "decimal", source: .Blood, caps: [] }
+        Dep { name: "mcp", source: .Blood, caps: [] }
+    ]
+}

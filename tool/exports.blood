@@ -1,0 +1,13 @@
+/// The way in for other languages, through WebAssembly or a shared library.
+namespace tool
+
+/// Answers one request. The reply is written into `reply` when it fits there. The result is its full length,
+/// so a host can ask again with more room.
+@export("finance_run")
+pub fn exports(request: [u8], mut reply: [u8]) -> u32 {
+    let text: str = answer(request)
+    if text.len() <= reply.len() {
+        for i in 0..text.len() { reply[i] = text.byte(i) }
+    }
+    text.len().to_u32()
+}

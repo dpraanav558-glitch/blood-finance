@@ -1,0 +1,152 @@
+/// Words as on a command line, so that every command is the same: native, npx and python -m.
+namespace tool
+
+const SHORT_HELP: str = "blood-finance: finance that shows its work.\n\n  blood-finance emi 1000000 9 12\n  blood-finance xirr \"2026-04-10=-50000 2027-04-10=60000\"\n  blood-finance emi --loan 10,00,000 --percent 9 --months 240 --value\n  blood-finance cap_table \"Asha=6000000;Ravi=4000000\"\n  blood-finance irr \"-1000 400 400 400\" --style international\n\n  blood-finance list [words]    the functions, by group\n  blood-finance help emi        the inputs of one function\n  blood-finance mcp             for an assistant that speaks MCP\n\n  --json       the whole reply as JSON\n  --value      only the value\n  --style      indian (10,00,000) or international (1,000,000)\n  --version\n\nAn input can be read from a file with @name, and from standard input with @-.\n"
+
+priv fn cli_out(out: str, err: str, code: u32) -> str { "{\"out\":${quoted(out)},\"err\":${quoted(err)},\"code\":$code}" }
+
+priv fn cli_said(text: str) -> str { cli_out(if text.ends_with("\n") { text.clone() } else { "$text\n" }, "", 0) }
+
+priv fn cli_wrong(why: str) -> str { cli_out("", "blood-finance: $why\n", 2) }
+
+fn cli_answer(args_json: str, files_json: Option<str>) -> str {
+    let .Some(items) = elements(args_json) else { return failed("", "\"args\" must be a list of words", "") }
+    let words: Vec<str> = []
+    for item in items {
+        if !item.starts_with("\"") { return failed("", "\"args\" must be a list of words", "") }
+        let .Some(word) = scalar(std.json.Cursor.new(item)) else { return failed("", "\"args\" must be a list of words", "") }
+        words.push(word)
+    }
+    let files: Vec<(str, str)> = []
+    if files_json is .Some(json) {
+        let .Some(all) = members(json) else { return failed("", "\"files\" must be an object", "") }
+        files = move all
+    }
+
+    let plain_words: Vec<str> = []
+    let named: Vec<(str, str)> = []
+    let whole_json: bool = false
+    let only_value: bool = false
+    let style_name: str = "indian"
+    let wants_help: bool = false
+    let at: u64 = 0
+    while at < words.len() {
+        let word: str = words[at].clone()
+        at += 1
+        if word == "--json" { whole_json = true } else if word == "--value" { only_value = true } else if word == "--help" || word == "-h" { wants_help = true } else if word == "--version" { return cli_said("blood-finance $VERSION") } else if word.starts_with("--") && word.len() > 2 && !"0123456789".contains(word[2..3]) {
+            let name: str = word[2..word.len()].clone()
+            let value: str = ""
+            match (try name.find("=")) {
+                .Ok(cut) => {
+                    value = name[cut + 1..name.len()].clone()
+                    name = name[0..cut].clone()
+                }
+                .Err(_) => {
+                    if at >= words.len() { return cli_wrong("--$name needs a value") }
+                    value = words[at].clone()
+                    at += 1
+                }
+            }
+            if name == "style" { style_name = value } else { named.push((name.replace("-", "_"), value)) }
+        } else {
+            plain_words.push(word)
+        }
+    }
+    let .Some(style) = style_of(style_name) else { return cli_wrong("style must be indian or international, and not \"$style_name\"") }
+
+    if plain_words.len() == 0 {
+        if named.len() > 0 { return cli_wrong("say which function; \"list\" shows them") }
+        return cli_said(SHORT_HELP)
+    }
+    let command: str = plain_words[0].clone()
+    let rest: Vec<str> = []
+    for i in 1..plain_words.len() { rest.push(plain_words[i].clone()) }
+    if command == "list" { return cli_said(list_text(rest)) }
+    if command == "help" && rest.len() == 0 { return cli_said(SHORT_HELP) }
+    if command == "mcp" { return cli_wrong("mcp is served by the command itself, and not through \"args\"") }
+
+    let name: str = if command == "help" { rest[0].clone() } else { command }
+    let groups: Vec<Group> = catalogue()
+    let .Some((g, i)) = find(groups, name) else { return cli_wrong(no_such(groups, name)) }
+    if command == "help" || wants_help { return cli_said(help_text(groups[g].name, groups[g].funs[i], true)) }
+
+    // Names first, then the words by position into the inputs that are still free.
+    let inputs: u64 = groups[g].funs[i].inputs.len()
+    let given: Vec<(str, str)> = []
+    for pair in named {
+        let known: bool = false
+        for k in 0..inputs { if groups[g].funs[i].inputs[k].name == pair.0 { known = true } }
+        if !known { return cli_wrong("$name has no input \"${pair.0}\"; it has ${input_names(groups[g].funs[i])}") }
+        for before in given { if before.0 == pair.0 { return cli_wrong("${pair.0} is given twice") } }
+        given.push((pair.0.clone(), pair.1.clone()))
+    }
+    let next: u64 = 0
+    for word in rest {
+        let placed: bool = false
+        while next < inputs && !placed {
+            let input_name: str = groups[g].funs[i].inputs[next].name.clone()
+            next += 1
+            let taken: bool = false
+            for before in given { if before.0 == input_name { taken = true } }
+            if taken { continue }
+            given.push((input_name, word.clone()))
+            placed = true
+        }
+        if !placed { return cli_wrong("too many words: $name takes ${input_names(groups[g].funs[i])}") }
+    }
+
+    // Files: ask the host for those that are not here yet.
+    let need: Vec<str> = []
+    let values: Vec<Given> = []
+    for pair in given {
+        let file: bool = false
+        for k in 0..inputs { if groups[g].funs[i].inputs[k].name == pair.0 { file = groups[g].funs[i].inputs[k].file } }
+        let value: str = pair.1.clone()
+        let from_file: bool = file || (value.len() > 1 && value.starts_with("@"))
+        if from_file {
+            let path: str = if value.len() > 1 && value.starts_with("@") { value[1..value.len()].clone() } else { value.clone() }
+            let found: Option<str> = .None
+            for f in files {
+                if f.0 != path { continue }
+                found = scalar(std.json.Cursor.new(f.1))
+                if found is .None || !f.1.starts_with("\"") { return cli_wrong("cannot read $path") }
+            }
+            match found {
+                .Some(text) => values.push(Given { name: pair.0.clone(), raw: .Text(if file { text.clone() } else { text.trim().clone() }) }),
+                .None => if !need.contains(path) { need.push(path) },
+            }
+        } else {
+            values.push(Given { name: pair.0.clone(), raw: .Text(value) })
+        }
+    }
+    if need.len() > 0 {
+        let paths: Vec<str> = []
+        for p in need { paths.push(quoted(p)) }
+        return "{\"need\":[${std.text.join(paths, ",")}],\"args\":$args_json}"
+    }
+
+    match call(groups[g].funs[i], move values, style) {
+        .Ok(out) => {
+            if whole_json { return cli_said(succeeded(name, out)) }
+            if only_value {
+                return match out.value {
+                    .Some(v) => cli_said(v),
+                    .None => cli_out("", "blood-finance: $name has no single value here; leave --value away to see the result\n", 1),
+                }
+            }
+            let text: str = out.text.clone()
+            if out.steps is .Some(steps) {
+                if !text.ends_with("\n") { text.push("\n") }
+                text.push("\n$steps")
+            }
+            cli_said(text)
+        }
+        .Err(r) => {
+            // A required input that is not there is a wrong command.
+            let code: u32 = if r.why.starts_with("${r.input} is missing:") { 2 } else { 1 }
+            if whole_json { return cli_out("${failed(name, r.why, r.input)}\n", "", code) }
+            let hint: str = if code == 2 { "\n  see: blood-finance help $name" } else { "" }
+            cli_out("", "blood-finance: ${r.why}$hint\n", code)
+        }
+    }
+}

@@ -1,0 +1,27 @@
+/// Goods and services tax of India.
+namespace tool
+
+fn place_in() -> Input { pick("place", "where the buyer is, as the law counts it", "same: in the state of the seller, so CGST and SGST|other: in another state, so IGST") }
+
+fn Args.tax_place(a: Args) -> finance.Place fails { finance.Trouble } {
+    match a.word("place", "same other")? { 0 => .SameState, _ => .OtherState }
+}
+
+fn gst_funs() -> Vec<Fun> {
+    [
+        fun("gst_bill", "What does a bill come to with GST?", "the grand total of the bill",
+            [
+                rows_in("lines", "the lines of the bill, without tax", [text_in("name", "what is sold"), num("value", "the price without tax"), pct("percent", "the GST rate")]),
+                place_in(),
+                money_round(),
+                round_in("last", "how the grand total is rounded, usually to whole rupees: $ROUNDING").or("0"),
+            ],
+            "lines=Chairs=10000=18;Books=500=0|place=same", "12300",
+            { a => try {
+                let lines: Vec<finance.GstLine> = []
+                for r in a.rows("lines", "name value percent")? { lines.push(finance.GstLine { name: r.str_of("name")?, value: r.num("value")?, percent: r.pct("percent")? }) }
+                let b: finance.GstBill = finance.gst_bill(lines, a.tax_place()?, a.round("round")?, a.round("last")?)?
+                tabled(.Some(b.total.to_str()), b.text(a.style), b.steps_text(a.style), b.json())
+            } }),
+    ]
+}

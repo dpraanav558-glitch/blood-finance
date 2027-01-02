@@ -1,0 +1,58 @@
+/// Owners, funding rounds and sales of a company.
+namespace tool
+
+fn holders_in(name: str, about: str) -> Input {
+    rows_in(name, about, [text_in("name", "the owner"), num("shares", "the number of shares")])
+}
+
+fn Args.holders(a: Args, name: str) -> Vec<finance.Holder> fails { finance.Trouble } {
+    let out: Vec<finance.Holder> = []
+    for r in a.rows(name, "name shares")? { out.push(finance.Holder { name: r.str_of("name")?, shares: r.num("shares")? }) }
+    out
+}
+
+fn Args.convertibles(a: Args, name: str) -> Vec<finance.Convertible> fails { finance.Trouble } {
+    let out: Vec<finance.Convertible> = []
+    if !a.has(name) { return out }
+    for r in a.rows(name, "name amount cap discount basis")? {
+        let basis: finance.Basis = if r.has("basis") { match r.word("basis", "post pre")? { 0 => .PostMoney, _ => .PreMoney } } else { .PostMoney }
+        let discount: decimal.Decimal = if r.has("discount") { r.pct("discount")? } else { decimal.Decimal.ZERO }
+        out.push(finance.Convertible { name: r.str_of("name")?, amount: r.num("amount")?, cap: r.maybe_num("cap")?, discount, basis })
+    }
+    out
+}
+
+fn startup_funs() -> Vec<Fun> {
+    [
+        fun("cap_table", "Who owns how much of the company?", "all shares together",
+            [holders_in("holders", "each owner with their shares")],
+            "holders=Asha=6000000;Ravi=4000000", "10000000",
+            { a => try {
+                let c: finance.CapTable = finance.cap_table(a.holders("holders")?)?
+                tabled(.Some(c.worked.value.to_str()), c.text(a.style), c.steps_text(a.style), c.json())
+            } }),
+        fun("funding_round", "What does each owner have after a funding round, with SAFEs, notes and an option pool?", "the price of one new share",
+            [
+                holders_in("holders", "the owners before the round, with their shares"),
+                num("pre_money", "what the company is worth before the new money"),
+                num("investment", "the new money of the round"),
+                rows_in("convertibles", "SAFEs and convertible notes that turn into shares now", [
+                    text_in("name", "who gave the money"),
+                    num("amount", "the money, for a note with its interest in it"),
+                    num("cap", "the highest company value at which it turns into shares").opt(),
+                    pct("discount", "percent off the price of the round").or("0"),
+                    pick("basis", "what the cap means", "post: the company after the new money|pre: the company before it").or("post"),
+                ]).opt(),
+                pct("pool", "the option pool as a percentage of all shares after the round").opt(),
+                text_in("pool_name", "the name of the pool as it stands among the owners").or("Pool"),
+                text_in("investor", "the name of the new investor").or("New investor"),
+                round_in("round_shares", "how a number of shares is rounded: $ROUNDING").or("0 down"),
+            ],
+            "holders=Asha=6000000;Ravi=4000000|pre_money=40000000|investment=10000000|convertibles=Seed=2000000=20000000|pool=10", "3.15",
+            { a => try {
+                let pool: Option<finance.Pool> = if a.has("pool") { .Some(finance.Pool { name: a.str_of("pool_name")?, percent: a.pct("pool")? }) } else { .None }
+                let r: finance.Round = finance.funding_round(a.holders("holders")?, a.convertibles("convertibles")?, a.num("pre_money")?, a.num("investment")?, a.str_of("investor")?, pool, a.round("round_shares")?)?
+                tabled(.Some(r.price.to_str()), r.text(a.style), r.steps_text(a.style), r.json())
+            } }),
+    ]
+}

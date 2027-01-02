@@ -1,0 +1,53 @@
+/// Bonds and treasury bills.
+namespace tool
+
+/// The inputs that describe a bond, after the required inputs of the question.
+fn bond_in(move more: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = [
+        pick("bond", "which kind of bond", "indian: a bond of the Indian government, a coupon every half-year, 30E/360|treasury: a United States Treasury note or bond|own: another bond; also give every, days and part_period"),
+        date_in("maturity", "the day on which the bond is paid back"),
+        pct("coupon", "the interest of the bond in percent a year of a face value of 100"),
+    ]
+    for i in move more { out.push(i) }
+    out.push(day_of_month_in())
+    out.push(round_in("accrued", "how the accrued interest is rounded: $ROUNDING").or("none"))
+    out.push(pick("part_period", "for treasury and own: how a part of a coupon period is discounted", "compound: interest on interest|end: the same, but simple interest when one coupon is left, as spreadsheets do|simple: simple interest, as the US Treasury prices new notes").opt())
+    out.push(pick("every", "only for own: how often the coupon is paid", EVERY).opt())
+    out.push(pick("days", "only for own: how days in a coupon period are counted", "euro: months of 30 days, 30E/360|bond: months of 30 days, 30/360|actual: real days over the real period").opt())
+    out
+}
+
+fn Args.bond(a: Args) -> finance.Bond fails { finance.Trouble } {
+    let kind: u64 = a.word("bond", "indian treasury own")?
+    for extra in ["every", "days"] { if kind != 2 && a.has(extra) { fail a.fault(extra, "$extra is only used with bond=own") } }
+    if kind == 0 {
+        if a.has("part_period") { fail a.fault("part_period", "part_period is not used with bond=indian") }
+        return finance.indian_government_bond(a.date("maturity")?, a.pct("coupon")?, a.day_of_month("day")?, a.round("accrued")?)
+    }
+    let part: finance.PartPeriod = match a.word("part_period", "compound end simple")? { 0 => .Compound, 1 => .SimpleAtTheEnd, _ => .Simple }
+    if kind == 1 { return finance.us_treasury(a.date("maturity")?, a.pct("coupon")?, a.day_of_month("day")?, part, a.round("accrued")?) }
+    let days: finance.BondDays = match a.word("days", "euro bond actual")? { 0 => .Euro30, 1 => .BondBasis30, _ => .ActualPeriod }
+    finance.Bond {
+        maturity: a.date("maturity")?,
+        coupon: a.pct("coupon")?,
+        every: a.every("every")?,
+        day: a.day_of_month("day")?,
+        days,
+        part_period: part,
+        accrued: a.round("accrued")?,
+    }
+}
+
+fn settle_in() -> Input { date_in("settle", "the day on which the bond is paid for and changes hands") }
+
+fn bond_funs() -> Vec<Fun> {
+    [
+        fun("bond_yield", "What does a bond yield at this price?", "the yield in percent a year, compounded as often as the coupon is paid",
+            bond_in([settle_in(), num("clean", "the quoted price for a face value of 100, without accrued interest")]),
+            "bond=indian|maturity=2034-10-07|coupon=6.79|settle=2025-07-24|clean=102.5", "6.424072073234995",
+            { a => try {
+                let y: finance.BondYield = finance.bond_yield(a.bond()?, a.date("settle")?, a.num("clean")?)?
+                plain_out(.Some(y.percent.to_str()), y.text(a.style), y.json())
+            } }),
+    ]
+}

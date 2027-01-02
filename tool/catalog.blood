@@ -1,0 +1,89 @@
+/// The catalogue: every function, in groups. Each one is described where it is called, in the files `fn_*.blood`.
+namespace tool
+
+fn catalogue() -> Vec<Group> {
+    [
+        Group { name: "Loans", funs: loan_funs() },
+        Group { name: "Returns", funs: return_funs() },
+        Group { name: "Bonds and bills", funs: bond_funs() },
+        Group { name: "Startups", funs: startup_funs() },
+        Group { name: "Tax", funs: gst_funs() },
+        Group { name: "Checks", funs: check_funs() },
+    ]
+}
+
+fn fun(name: str, asks: str, gives: str, move inputs: Vec<Input>, example: str, example_value: str, run: fn(Args) -> Result<Out, finance.Trouble>) -> Fun {
+    Fun { name: name.clone(), asks: asks.clone(), gives: gives.clone(), inputs, example: example.clone(), example_value: example_value.clone(), run }
+}
+
+const KINDS: [str; 11] = ["number", "whole", "percent", "date", "text", "yesno", "choice", "numbers", "dated", "rows", "round"]
+
+fn Kind.word(k: Kind) -> str {
+    let i: u64 = match k {
+        .Number => 0, .Whole => 1, .Percent => 2, .Date => 3, .Text => 4, .YesNo => 5, .Choice => 6, .Numbers => 7, .Dated => 8, .Rows => 9, .Round => 10,
+    }
+    KINDS[i].clone()
+}
+
+fn input_json(i: Input, mut out: str) {
+    out.push("{\"name\":${quoted(i.name)},\"kind\":\"${i.kind.word()}\",\"about\":${quoted(i.about)},\"required\":${i.required}")
+    if i.fallback != "" { out.push(",\"default\":${quoted(i.fallback)}") }
+    if i.file { out.push(",\"file\":true") }
+    if i.choices.len() > 0 {
+        out.push(",\"choices\":[")
+        for k in 0..i.choices.len() {
+            if k > 0 { out.push(",") }
+            out.push("{\"name\":${quoted(i.choices[k].name)},\"about\":${quoted(i.choices[k].about)}}")
+        }
+        out.push("]")
+    }
+    if i.columns.len() > 0 {
+        out.push(",\"columns\":[")
+        for k in 0..i.columns.len() {
+            if k > 0 { out.push(",") }
+            input_json(i.columns[k], mut out)
+        }
+        out.push("]")
+    }
+    out.push("}")
+}
+
+/// The pairs of an example.
+fn example_of(f: Fun) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for part in f.example.split("|") {
+        let .Ok(at) = try part.find("=") else { continue }
+        out.push((part[0..at].clone(), part[at + 1..part.len()].clone()))
+    }
+    out
+}
+
+fn fun_json(group: str, f: Fun, mut out: str) {
+    out.push("{\"name\":${quoted(f.name)},\"group\":${quoted(group)},\"asks\":${quoted(f.asks)},\"gives\":${quoted(f.gives)},\"inputs\":[")
+    for k in 0..f.inputs.len() {
+        if k > 0 { out.push(",") }
+        input_json(f.inputs[k], mut out)
+    }
+    out.push("],\"example\":{")
+    let pairs: Vec<(str, str)> = example_of(f)
+    for k in 0..pairs.len() {
+        if k > 0 { out.push(",") }
+        out.push("${quoted(pairs[k].0)}:${quoted(pairs[k].1)}")
+    }
+    let value: str = if f.example_value == "" { "null" } else { quoted(f.example_value) }
+    out.push("},\"example_value\":$value}")
+}
+
+fn catalog_json() -> str {
+    let out: str = "{\"ok\":true,\"version\":\"$VERSION\",\"functions\":["
+    let first: bool = true
+    for g in catalogue() {
+        for f in g.funs {
+            if !first { out.push(",") }
+            first = false
+            fun_json(g.name, f, mut out)
+        }
+    }
+    out.push("]}")
+    out
+}

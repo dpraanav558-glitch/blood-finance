@@ -1,0 +1,35 @@
+/// Do the numbers add up?
+namespace tool
+
+fn check_funs() -> Vec<Fun> {
+    [
+        fun("adds_up_named", "Do these named parts give this total, or is it more than rounding?", "the total less the sum of the parts",
+            [
+                rows_in("parts", "the parts of the sum; a part that is taken away is below 0", [
+                    text_in("name", "what the number is"),
+                    num("value", "the number"),
+                    num("unit", "what it is rounded to: 1000 for thousands, 1 for whole numbers, 0 when exact").or("0"),
+                ]),
+                num("total", "the total as it is stated"),
+                num("total_unit", "what the total is rounded to, and 0 when it is exact").or("0"),
+                text_in("total_name", "what the total is called").or("total"),
+            ],
+            "parts=Cash=120=1;Stock=80=1|total=201|total_unit=1", "1",
+            { a => try {
+                let parts: Vec<finance.Part> = []
+                for r in a.rows("parts", "name value unit")? {
+                    let unit: decimal.Decimal = if r.has("unit") { r.num("unit")? } else { decimal.Decimal.ZERO }
+                    parts.push(finance.part(r.str_of("name")?, r.num("value")?, unit))
+                }
+                let c: finance.Check = finance.adds_up_named(parts, finance.part(a.str_of("total_name")?, a.num("total")?, a.num("total_unit")?))?
+                plain_out(.Some(c.difference.to_str()), c.text(a.style), c.json())
+            } }),
+        fun("check_report", "Do the sums of a company report in XBRL add up?", "no single value",
+            [file_in("report", "the report: the text of its XML file"), file_in("links", "its calculation links: the text of that XML file")],
+            "report=<xbrl xmlns=\"http://www.xbrl.org/2003/instance\" xmlns:iso=\"http://www.xbrl.org/2003/iso4217\" xmlns:a=\"http://example.com/a\"><context id=\"c\"><entity><identifier scheme=\"x\">1</identifier></entity><period><instant>2025-03-31</instant></period></context><unit id=\"u\"><measure>iso:INR</measure></unit><a:Cash contextRef=\"c\" unitRef=\"u\" decimals=\"0\">120</a:Cash><a:Stock contextRef=\"c\" unitRef=\"u\" decimals=\"0\">80</a:Stock><a:Assets contextRef=\"c\" unitRef=\"u\" decimals=\"0\">200</a:Assets></xbrl>|links=<linkbase xmlns=\"http://www.xbrl.org/2003/linkbase\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><calculationLink xlink:type=\"extended\" xlink:role=\"http://example.com/role/balance\"><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Assets\" xlink:label=\"t\"/><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Cash\" xlink:label=\"c\"/><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Stock\" xlink:label=\"s\"/><calculationArc xlink:type=\"arc\" xlink:arcrole=\"http://www.xbrl.org/2003/arcrole/summation-item\" xlink:from=\"t\" xlink:to=\"c\" weight=\"1\"/><calculationArc xlink:type=\"arc\" xlink:arcrole=\"http://www.xbrl.org/2003/arcrole/summation-item\" xlink:from=\"t\" xlink:to=\"s\" weight=\"1\"/></calculationLink></linkbase>", "",
+            { a => try {
+                let r: finance.Report = finance.check_report(a.str_of("report")?, a.str_of("links")?)?
+                plain_out(.None, r.text(a.style), r.json())
+            } }),
+    ]
+}

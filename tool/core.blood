@@ -1,0 +1,144 @@
+/// One request in, one reply out.
+namespace tool
+
+/// The reply to a request. Both are JSON text. A request that cannot be read gets its reason, never a crash.
+pub fn answer(request: [u8]) -> str {
+    match (try std.json.Doc.parse_bytes(request)) {
+        .Ok(_) => (),
+        .Err(e) => return failed("", "the request is not valid JSON: ${e.format()}", ""),
+    }
+    let .Some(fields) = members(std.text.from_utf8_lossy(request).trim().clone()) else {
+        return failed("", "the request must be a JSON object such as {\"do\":\"emi\",\"with\":{}}", "")
+    }
+    if field(fields, "mcp") is .Some(message) {
+        // The message itself, or the line that came in as a JSON string.
+        return mcp_answer(if message.starts_with("\"") { scalar(std.json.Cursor.new(message)) ?? message.clone() } else { message.clone() })
+    }
+    if field(fields, "catalog") is .Some(_) { return catalog_json() }
+    if field(fields, "args") is .Some(args) { return cli_answer(args, field(fields, "files")) }
+    let .Some(name_json) = field(fields, "do") else { return failed("", "the request needs \"do\", \"catalog\", \"args\" or \"mcp\"", "") }
+    let .Some(name) = scalar(std.json.Cursor.new(name_json)) else { return failed("", "\"do\" must be the name of a function", "") }
+    for f in fields {
+        if f.0 != "do" && f.0 != "with" && f.0 != "style" { return failed(name, "a request has no \"${f.0}\"; it has do, with and style", "") }
+    }
+    let style_name: str = match field(fields, "style") { .Some(s) => scalar(std.json.Cursor.new(s)) ?? s.clone(), .None => "indian" }
+    let .Some(style) = style_of(style_name) else { return failed(name, "style must be indian or international, and not \"$style_name\"", "style") }
+    let groups: Vec<Group> = catalogue()
+    let .Some((g, i)) = find(groups, name) else { return failed(name, no_such(groups, name), "") }
+    let with_json: str = match field(fields, "with") { .Some(w) => w.clone(), .None => "{}" }
+    let given: Vec<Given> = []
+    if with_json.starts_with("[") {
+        let .Some(all) = elements(with_json) else { return failed(name, "\"with\" must be an object or an array", "") }
+        let inputs: u64 = groups[g].funs[i].inputs.len()
+        if all.len() > inputs { return failed(name, "$name takes $inputs inputs at most: ${input_names(groups[g].funs[i])}", "") }
+        for k in 0..all.len() {
+            if raw_of(all[k]) is .Some(raw) { given.push(Given { name: groups[g].funs[i].inputs[k].name.clone(), raw: raw.clone() }) }
+        }
+    } else {
+        let .Some(all) = members(with_json) else { return failed(name, "\"with\" must be an object or an array", "") }
+        for one in all {
+            for before in given { if before.name == one.0 { return failed(name, "\"with\" has \"${one.0}\" twice", one.0) } }
+            if raw_of(one.1) is .Some(raw) { given.push(Given { name: one.0.clone(), raw: raw.clone() }) }
+        }
+    }
+    match call(groups[g].funs[i], move given, style) {
+        .Ok(out) => succeeded(name, out),
+        .Err(r) => failed(name, r.why, r.input),
+    }
+}
+
+fn field(fields: Vec<(str, str)>, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for f in fields { if f.0 == name { found = .Some(f.1.clone()) } }
+    found
+}
+
+fn style_of(name: str) -> Option<finance.Style> {
+    if name == "indian" { return .Some(.Indian) }
+    if name == "international" { return .Some(.Western) }
+    .None
+}
+
+fn succeeded(name: str, out: Out) -> str {
+    let value: str = match out.value { .Some(v) => quoted(v), .None => "null" }
+    let steps: str = match out.steps { .Some(s) => quoted(s), .None => "null" }
+    "{\"ok\":true,\"do\":${quoted(name)},\"value\":$value,\"text\":${quoted(out.text)},\"steps\":$steps,\"answer\":${out.answer}}"
+}
+
+fn failed(name: str, why: str, input: str) -> str {
+    let named: str = if name == "" { "" } else { ",\"do\":${quoted(name)}" }
+    let at: str = if input == "" { "" } else { ",\"input\":${quoted(input)}" }
+    "{\"ok\":false$named,\"error\":${quoted(why)}$at}"
+}
+
+fn input_names(f: Fun) -> str {
+    let all: Vec<str> = []
+    for i in f.inputs { all.push(i.name.clone()) }
+    std.text.join(all, ", ")
+}
+
+/// Checks the names of the inputs, puts the defaults in, and calls the function.
+fn call(f: Fun, move given: Vec<Given>, style: finance.Style) -> Result<Out, Refusal> {
+    for g in given {
+        let known: bool = false
+        for i in f.inputs { if i.name == g.name { known = true } }
+        if !known { return .Err(Refusal { why: "${f.name} has no input \"${g.name}\"; it has ${input_names(f)}", input: g.name.clone() }) }
+    }
+    let args: Args = Args { given, style, place: "" }
+    for i in f.inputs {
+        if args.has(i.name) { continue }
+        if i.required { return .Err(Refusal { why: "${i.name} is missing: ${i.about}", input: i.name.clone() }) }
+        if i.fallback != "" { args.given.push(Given { name: i.name.clone(), raw: .Text(i.fallback.clone()) }) }
+    }
+    let run = f.run
+    match run(args) {
+        .Ok(out) => .Ok(out.clone_out()),
+        .Err(t) => .Err(refusal_of(t)),
+    }
+}
+
+fn Out.clone_out(o: Out) -> Out { Out { value: o.value.clone(), text: o.text.clone(), steps: o.steps.clone(), answer: o.answer.clone() } }
+
+/// The group and the place of a function.
+fn find(groups: Vec<Group>, name: str) -> Option<(u64, u64)> {
+    for g in 0..groups.len() {
+        for i in 0..groups[g].funs.len() { if groups[g].funs[i].name == name { return .Some((g, i)) } }
+    }
+    .None
+}
+
+/// How many letters must be changed, added or taken away to make `b` of `a`.
+priv fn distance(a: str, b: str) -> u64 {
+    let row: Vec<u64> = []
+    for j in 0..=b.len() { row.push(j) }
+    for i in 0..a.len() {
+        let across: u64 = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let keep: u64 = if a.byte(i) == b.byte(j) { across } else { across + 1 }
+            across = row[j + 1]
+            row[j + 1] = std.num.min(keep, std.num.min(row[j] + 1, row[j + 1] + 1))
+        }
+    }
+    row[b.len()]
+}
+
+/// The reason for an unknown name, with the nearest ones.
+fn no_such(groups: Vec<Group>, name: str) -> str {
+    if name.len() > 60 { return "there is no function with that name; \"list\" shows them all" }
+    let best: u64 = 1000
+    let near: Vec<str> = []
+    for g in groups {
+        for f in g.funs {
+            let d: u64 = distance(name, f.name)
+            let far: u64 = if name.len() >= 3 && f.name.contains(name) { 2 } else { d }
+            if far < best {
+                best = far
+                near.clear()
+            }
+            if far == best && near.len() < 4 { near.push(f.name.clone()) }
+        }
+    }
+    if best > std.num.max(2, name.len() / 3) { return "there is no \"$name\"; \"list\" shows all functions" }
+    "there is no \"$name\"; did you mean ${std.text.join(near, ", ")}?"
+}

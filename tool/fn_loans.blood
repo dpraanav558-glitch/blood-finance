@@ -1,0 +1,18 @@
+/// Loans.
+namespace tool
+
+fn loan_funs() -> Vec<Fun> {
+    [
+        fun("emi", "What do I pay every month?", "the payment each month",
+            [loan_in(), rate_in(), count_in("months", "the number of monthly payments"), money_round()],
+            "loan=1000000|percent=9|months=12", "87451.48",
+            { a => try { worked(finance.emi(a.num("loan")?, a.pct("percent")?, a.count("months")?, a.round("round")?)?, a) } }),
+        fun("plan", "How much of each payment is interest, month by month?", "all interest of the loan together",
+            [loan_in(), rate_in(), count_in("months", "the number of monthly payments"), num("payment", "what is paid each month, such as the EMI"), money_round()],
+            "loan=1000000|percent=9|months=12|payment=87451.48", "49417.73",
+            { a => try {
+                let p: finance.Plan = finance.plan(a.num("loan")?, a.pct("percent")?, a.count("months")?, a.num("payment")?, a.round("round")?)?
+                plain_out(.Some(p.interest.to_str()), p.text(a.style, p.rounding.places, 0), p.json())
+            } }),
+    ]
+}

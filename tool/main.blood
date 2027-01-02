@@ -1,0 +1,88 @@
+/// The native command: it passes its words to the core, and reads files only when the core asks for them.
+namespace tool
+
+priv fn say(text: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out_no_sigpipe(text)? } catch { std.sys.IoError { .. } => () }
+}
+
+priv fn read_input(path: str) -> Option<str> needs { std.sys.Stdio, std.sys.Fs } {
+    if path == "-" {
+        let got: Option<str> = try { std.sys.Stdio.read_all_bytes(16_000_000)?.to_str()? }
+        return got
+    }
+    let got: Option<str> = try { std.sys.Fs.read_text(path)? }
+    got
+}
+
+priv fn mcp_line(line: [u8]) needs { std.sys.Stdio } {
+    let reply: str = match (try std.text.from_utf8_slice(line)) {
+        .Ok(text) => mcp_answer(text),
+        .Err(_) => "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}",
+    }
+    if reply != "null" { say("$reply\n") }
+}
+
+/// One JSON message on each line, until the input ends.
+priv fn serve_mcp() -> u8 needs { std.sys.Stdio } {
+    let framer: mcp.LineFramer = match (try mcp.LineFramer.new(8_000_000)) { .Ok(f) => f, .Err(_) => return 1 }
+    let chunk: std.bytes.Bytes = std.bytes.Bytes.new()
+    let line: std.bytes.Bytes = std.bytes.Bytes.new()
+    loop {
+        chunk.clear()
+        let got: u64 = match (try std.sys.Stdio.read_in(mut chunk)) { .Ok(n) => n, .Err(_) => return 1 }
+        if got == 0 { break }
+        let at: u64 = 0
+        while at < chunk.len() {
+            match framer.feed(chunk.view_of()[at..chunk.len()], mut line) {
+                .Line(used) => {
+                    mcp_line(line.view_of())
+                    at += used
+                }
+                .TooLong(used) => {
+                    say("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"the message is too long\"}}\n")
+                    at += used
+                }
+                .NeedMore => at = chunk.len(),
+            }
+        }
+    }
+    if framer.finish_into(mut line) is .Line { mcp_line(line.view_of()) }
+    0
+}
+
+priv fn run_words(words: [str]) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    let quoted_words: Vec<str> = []
+    for w in words { quoted_words.push(quoted(w)) }
+    let args: str = "[${std.text.join(quoted_words, ",")}]"
+    let request: str = "{\"args\":$args}"
+    let files: Vec<str> = []
+    loop {
+        let reply: str = answer(request)
+        let .Some(fields) = members(reply) else { return 1 }
+        if field(fields, "need") is .Some(need) {
+            let .Some(paths) = elements(need) else { return 1 }
+            for p in paths {
+                let path: str = scalar(std.json.Cursor.new(p)) ?? ""
+                let .Some(text) = read_input(path) else {
+                    std.sys.Stdio.eprintln("blood-finance: cannot read $path")
+                    return 2
+                }
+                files.push("${quoted(path)}:${quoted(text)}")
+            }
+            request = "{\"args\":$args,\"files\":{${std.text.join(files, ",")}}}"
+            continue
+        }
+        let out: str = match field(fields, "out") { .Some(s) => scalar(std.json.Cursor.new(s)) ?? "", .None => "" }
+        let err: str = match field(fields, "err") { .Some(s) => scalar(std.json.Cursor.new(s)) ?? "", .None => "" }
+        let code: str = field(fields, "code") ?? "1"
+        say(out)
+        if err != "" { std.sys.Stdio.eprintln(err.trim().clone()) }
+        return if code == "0" { 0 } else if code == "2" { 2 } else { 1 }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let words: Vec<str> = std.os.args()
+    if words.len() == 1 && words[0] == "mcp" { return serve_mcp() }
+    run_words(words)
+}
