@@ -308,6 +308,9 @@ priv const MOST_WRITTEN: u64 = 5
 ///
 /// With days the growth stands there for a year. For very fast gains and losses that is no number to write down, and then
 /// it stands there for one day.
+///
+/// Dividing by a small growth hundreds of times makes numbers that no growth of 28 digits brings back to 0.00. Then the
+/// line says what the amounts have grown to on the last day: `-901000 x 0.93^721 + 815041 x 0.93^16 - 276861`.
 priv fn check_words(flows: [Flow], growth_once: decimal.Decimal, per_year: u32) -> str {
     let per: u32 = per_year
     let whole: decimal.Decimal = growth_once
@@ -317,6 +320,16 @@ priv fn check_words(flows: [Flow], growth_once: decimal.Decimal, per_year: u32) 
     }
     let places: u8 = places_for(whole, 6)
     while places < 28 && flows.len() <= MOST_WRITTEN && !gives_nothing(flows, growth_once, whole, cut(whole, places), per) { places += 1 }
+    let last: i64 = flows[flows.len() - 1].when
+    let later: bool = false
+    if places == 28 && flows.len() <= MOST_WRITTEN && growth_once.lt(decimal.Decimal.ONE) && !gives_nothing(flows, growth_once, whole, whole, per) {
+        for more in places_for(whole, 6)..29 {
+            if !later && grows_to_nothing(flows, growth_once, whole, cut(whole, more), per) {
+                later = true
+                places = more
+            }
+        }
+    }
     let growth: str = show(whole, places)
     let out: str = ""
     for i in 0..flows.len() {
@@ -327,17 +340,35 @@ priv fn check_words(flows: [Flow], growth_once: decimal.Decimal, per_year: u32) 
         let f: Flow = flows[i]
         if i > 0 { out.push(if f.amount.is_negative() { " - " } else { " + " }) }
         out.push(plain(if i > 0 { f.amount.abs() } else { f.amount }))
-        if f.when > 0 { out.push(if per == 1 { "/$growth^${f.when}" } else { "/$growth^(${f.when}/$per)" }) }
+        let times: i64 = if later { last - f.when } else { f.when }
+        let sign: str = if later { " x " } else { "/" }
+        if times > 0 { out.push(if per == 1 { "$sign$growth^$times" } else { "$sign$growth^($times/$per)" }) }
     }
     out
+}
+
+/// The growth of one period for somebody who types `typed` instead of the whole growth.
+priv fn typed_once(growth_once: decimal.Decimal, whole: decimal.Decimal, typed: decimal.Decimal, per: u32) -> decimal.Decimal fails { Trouble } {
+    // The small error of a year, spread over its days.
+    let off: decimal.Decimal = div(sub(div(typed, whole)?, decimal.Decimal.ONE)?, int(per.to_i64()))?
+    mul(growth_once, add(decimal.Decimal.ONE, off)?)?
+}
+
+/// Is what the amounts have grown to on the last day 0.00 with the typed growth?
+priv fn grows_to_nothing(flows: [Flow], growth_once: decimal.Decimal, whole: decimal.Decimal, typed: decimal.Decimal, per: u32) -> bool {
+    let result: Result<bool, Trouble> = try {
+        let once: decimal.Decimal = typed_once(growth_once, whole, typed, per)?
+        let total: decimal.Decimal = decimal.Decimal.ZERO
+        for f in flows { total = add(total, mul(f.amount, raised(once, (flows[flows.len() - 1].when - f.when).to_u32())?)?)? }
+        cut(total, 2).is_zero()
+    }
+    result.ok().unwrap_or(false)
 }
 
 /// Is the present value 0.00 for somebody who types `typed` instead of the whole growth?
 priv fn gives_nothing(flows: [Flow], growth_once: decimal.Decimal, whole: decimal.Decimal, typed: decimal.Decimal, per: u32) -> bool {
     let result: Result<bool, Trouble> = try {
-        // The small error of a year, spread over its days.
-        let off: decimal.Decimal = div(sub(div(typed, whole)?, decimal.Decimal.ONE)?, int(per.to_i64()))?
-        let once: decimal.Decimal = mul(growth_once, add(decimal.Decimal.ONE, off)?)?
+        let once: decimal.Decimal = typed_once(growth_once, whole, typed, per)?
         let total: decimal.Decimal = decimal.Decimal.ZERO
         for f in flows { total = add(total, discounted(f.amount, once, f.when.to_u32())?)? }
         cut(total, 2).is_zero()

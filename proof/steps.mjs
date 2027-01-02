@@ -3,6 +3,8 @@
 // This script asks for thousands of random loans, rates and plans, and reads the printed text like a person with a
 // calculator: "9 / 1200 = 0.0075". It types the left side into calculator.mjs, which knows 60 decimals and nothing
 // about finance, and compares with the right side. The difference may be half a unit in the last place, not more.
+// A printed 1.0152833... ends after 28 digits, so a result that lies exactly between two roundings can arrive a hair
+// beside it. What lies behind the 21st digit is noise, as the guide says, and it does not decide here either.
 // Zeros at the end are not printed, so the places that each kind of line must have are written down below.
 // One thing is counted apart and shown: a rate or a factor, never money, whose last digit is one off, because the
 // number in front of it was itself rounded for printing.
@@ -107,7 +109,8 @@ function fault({ name, formula, shown }, before, places, how) {
   const least = PLACES[name] === "r" ? Math.min(places + 2, 15) : PLACES[name] ?? 6;
   const unit = ONE / 10n ** BigInt(Math.max(least, shown.split(".")[1]?.length ?? 0));
   const off = value > printed ? value - printed : printed - value;
-  if (2n * off <= unit) return null;
+  const noise = (value < 0n ? -value : value) / 10n ** 21n;
+  if (2n * (off - noise) <= unit) return null;
   return off <= unit && PLACES[name] >= 8 ? "close" : show(value, 20);
 }
 

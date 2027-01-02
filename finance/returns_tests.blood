@@ -289,3 +289,14 @@ test "a rate between two roundings is shown with its ninth place" {
     let close: str = irr(list("20000000000 -34000000000 19200000000 -3600000000.01")?)?.words()
     assert close.contains("-49.999999995%, -40.00022361% and -39.9997764%")
 }
+
+test "the check of a very fast loss comes out on the last day" {
+    // Divided by 0.93 705 times, 28 digits leave 0.26 and not 0.00.
+    let flows: Vec<Dated> = []
+    for (on, amount) in [("2020-01-23", -901000i64), ("2021-12-28", 815041), ("2022-01-13", -276861)] {
+        flows.push(Dated { on: std.time.parse_date(on)?, amount: int(amount) })
+    }
+    let text: str = xirr(flows)?.text(.Plain)
+    assert text.contains("-901000 x 0.934743912^721 + 815041 x 0.934743912^16 - 276861 ") && text.contains("-99.99999999799176%")
+    assert text.contains("815041/0.763399875^(705/365)")
+}
