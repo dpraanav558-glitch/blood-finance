@@ -1,0 +1,40 @@
+/// Numbers, money in other currencies, and three functions of mathematics.
+namespace tool
+
+priv fn code_in() -> Input { text_in("code", "the three letters of the currency, such as INR, USD, JPY or KWD") }
+
+priv fn single(x: decimal.Decimal, text: str) -> Out { plain_out(.Some(x.to_str()), text, "{\"value\":${quoted(x.to_str())}}") }
+
+priv fn money_out(x: str) -> Out { plain_out(.Some(x.clone()), "$x\n", "{\"value\":${quoted(x)}}") }
+
+fn number_funs() -> Vec<Fun> {
+    [
+        fun("number", "What number is this text, as people write it?", "the number without separators",
+            [text_in("text", "a number such as 10,00,000 or 1,000,000 or -12.5; wrong groups are refused")], "text=10,00,000", "1000000",
+            { a => try { single(a.num("text")?, "${a.num("text")?.to_str()}\n") } }),
+        fun("amount", "How is an amount of money written in its currency?", "the amount as text",
+            [num("x", "the amount; it may not have more decimals than the currency"), code_in()], "x=1234567.89|code=INR", "₹12,34,567.89",
+            { a => try { money_out(finance.amount(a.num("x")?, a.str_of("code")?, a.style)?) } }),
+        fun("rounded_amount", "How is an amount written after rounding it to the decimals of its currency?", "the amount as text",
+            [num("x", "the amount"), code_in()], "x=1234.5675|code=KWD", "KWD 1,234.568",
+            { a => try { money_out(finance.rounded_amount(a.num("x")?, a.str_of("code")?, a.style)?) } }),
+        fun("exp", "What is e to this power?", "e to the power of x",
+            [num("x", "the power")], "x=1", "2.718281828459045235360287471",
+            { a => try {
+                let y: decimal.Decimal = finance.exp(a.num("x")?)?
+                single(y, "e^${a.num("x")?.to_str()} = ${y.to_str()}\n")
+            } }),
+        fun("ln", "What is the natural logarithm?", "the natural logarithm of x",
+            [num("x", "a number above 0")], "x=10", "2.3025850929940456840179914545",
+            { a => try {
+                let y: decimal.Decimal = finance.ln(a.num("x")?)?
+                single(y, "ln(${a.num("x")?.to_str()}) = ${y.to_str()}\n")
+            } }),
+        fun("normal", "Which part of the normal distribution lies below this number?", "a part from 0 to 1",
+            [num("x", "the number of standard deviations from the average")], "x=1.96", "0.9750021048517795658634157309",
+            { a => try {
+                let y: decimal.Decimal = finance.normal(a.num("x")?)?
+                single(y, "N(${a.num("x")?.to_str()}) = ${y.to_str()}\n")
+            } }),
+    ]
+}

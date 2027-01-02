@@ -1,0 +1,118 @@
+/// Risk and portfolios.
+namespace tool
+
+priv fn returns_in() -> Input { list_in("returns", "the returns in percent, one for each period, in order") }
+priv fn market_in() -> Input { list_in("market", "the returns of the market in percent, for the same periods") }
+priv fn risk_free_in() -> Input { pct("risk_free", "the return without risk in percent a year") }
+
+priv fn table_in() -> Input { text_in("correlations", "how each holding moves with each other one: a row for each holding with blanks between the numbers, and ; between the rows, such as 1 0.2;0.2 1") }
+
+priv fn Args.table(a: Args, name: str) -> Vec<Vec<decimal.Decimal>> fails { finance.Trouble } {
+    let i: u64 = a.raw_at(name)?
+    let lines: Vec<str> = []
+    match a.given[i].raw {
+        .Text(s) => { lines = pieces(s, false, ";") }
+        .Json(s) => {
+            let .Some(rows) = elements(s) else { fail a.fault(name, "$name must be a list of rows") }
+            lines = move rows
+        }
+    }
+    let out: Vec<Vec<decimal.Decimal>> = []
+    for line in lines {
+        let raw: Raw = if line.starts_with("[") { .Json(line.clone()) } else { .Text(line.clone()) }
+        let one: Args = Args { given: [Given { name: name.clone(), raw }], style: a.style, place: "" }
+        out.push(one.numbers(name)?)
+    }
+    out
+}
+
+fn risk_funs() -> Vec<Fun> {
+    [
+        fun("returns_of", "What are the returns behind a list of prices?", "no single value; the returns in percent",
+            [list_in("prices", "the prices in the order of time")], "prices=100 120 90 105", "",
+            { a => try {
+                let all: Vec<decimal.Decimal> = finance.returns_of(a.numbers("prices")?)?
+                let text: str = "${all.len()} returns in percent\n"
+                for i in 0..all.len() { text.push("\n  ${i + 1}  ${all[i].to_str()}%") }
+                text.push("\n")
+                plain_out(.None, text, "{\"values\":${quoted_numbers(all)}}")
+            } }),
+        fun("average_return", "What is the plain average of the returns?", "the average in percent",
+            [returns_in()], "returns=12 -5 8 10", "6.25",
+            { a => try { worked(finance.average_return(a.numbers("returns")?)?, a) } }),
+        fun("yearly_return", "Which return a year gives the same growth as all periods together?", "the return in percent a year",
+            [returns_in(), a_year_in()], "returns=2 -1 3 1|a_year=12", "15.926278581289462",
+            { a => try { worked(finance.yearly_return(a.numbers("returns")?, a.count("a_year")?)?, a) } }),
+        fun("volatility", "How much do the returns jump around?", "the volatility in percent a year",
+            [returns_in(), a_year_in(), spread_in()], "returns=2 -1 3 1 -2|a_year=12|spread=sample", "7.183313998427188",
+            { a => try { worked(finance.volatility(a.numbers("returns")?, a.count("a_year")?, a.spread("spread")?)?, a) } }),
+        fun("tracking_error", "How far do the returns move away from a benchmark?", "the tracking error in percent a year",
+            [returns_in(), list_in("benchmark", "the returns of the benchmark for the same periods"), a_year_in(), spread_in()],
+            "returns=2 -1 3 1 -2|benchmark=1 -1 2 2 -1|a_year=12|spread=sample", "3.464101615137755",
+            { a => try { worked(finance.tracking_error(a.numbers("returns")?, a.numbers("benchmark")?, a.count("a_year")?, a.spread("spread")?)?, a) } }),
+        fun("downside_risk", "How large is the risk of falling below a target?", "the downside risk in percent a year",
+            [returns_in(), a_year_in(), pct("target", "returns below this count, in percent a period").or("0")], "returns=2 -1 3 1 -2|a_year=12", "3.464101615137755",
+            { a => try { worked(finance.downside_risk(a.numbers("returns")?, a.pct("target")?, a.count("a_year")?)?, a) } }),
+        fun("sharpe", "Was the return worth the risk (Sharpe ratio)?", "the Sharpe ratio",
+            [returns_in(), risk_free_in(), a_year_in(), split_in(), spread_in()], "returns=2 -1 3 1 -2 4|risk_free=6|a_year=12|split=divided|spread=sample", "0.996889572558454",
+            { a => try { worked(finance.sharpe(a.numbers("returns")?, a.pct("risk_free")?, a.count("a_year")?, a.split("split")?, a.spread("spread")?)?, a) } }),
+        fun("sortino", "Was the return worth the risk of losses (Sortino ratio)?", "the Sortino ratio",
+            [returns_in(), risk_free_in(), a_year_in(), split_in()], "returns=2 -1 3 1 -2 4|risk_free=6|a_year=12|split=divided", "1.940285000290664",
+            { a => try { worked(finance.sortino(a.numbers("returns")?, a.pct("risk_free")?, a.count("a_year")?, a.split("split")?)?, a) } }),
+        fun("correlation", "Do two lists of returns move together?", "the correlation, from -1 to 1",
+            [list_in("a", "the first returns"), list_in("b", "the second returns, for the same periods")], "a=2 -1 3 1 -2|b=1 -1 2 2 -1", "0.890348201048451",
+            { a => try { worked(finance.correlation(a.numbers("a")?, a.numbers("b")?)?, a) } }),
+        fun("market_risk", "How did the returns move with the market (beta and alpha)?", "the beta",
+            [returns_in(), market_in(), risk_free_in(), a_year_in(), split_in()], "returns=2 -1 3 1 -2|market=1 -1 2 2 -1|risk_free=6|a_year=12|split=divided", "1.217391304347826",
+            { a => try {
+                let m: finance.MarketRisk = finance.market_risk(a.numbers("returns")?, a.numbers("market")?, a.pct("risk_free")?, a.count("a_year")?, a.split("split")?)?
+                plain_out(.Some(m.beta.to_str()), m.text(a.style), m.json())
+            } }),
+        fun("time_weighted", "What did the money grow by, whatever was paid in or taken out?", "the time-weighted return in percent",
+            [rows_in("stretches", "the stretches between two payments in or out", [num("start", "the value at the start, after any money came in or went out"), num("end", "the value right before the next time")])],
+            "stretches=100000=110000;160000=152000", "4.5",
+            { a => try {
+                let all: Vec<finance.Stretch> = []
+                for r in a.rows("stretches", "start end")? { all.push(finance.Stretch { start: r.num("start")?, end: r.num("end")? }) }
+                worked(finance.time_weighted(all)?, a)
+            } }),
+        fun("drawdown", "How deep did it fall from a high to a later low?", "the deepest fall in percent",
+            [list_in("values", "the values in the order of time")], "values=100 120 90 105 130 125", "25",
+            { a => try {
+                let d: finance.Drawdown = finance.drawdown(a.numbers("values")?)?
+                plain_out(.Some(d.percent.to_str()), d.text(a.style), d.json())
+            } }),
+        fun("portfolio", "What do my holdings bring together, and how much do they move?", "the volatility of the whole in percent a year",
+            [rows_in("holdings", "what is held", [text_in("name", "the holding"), num("amount", "what it is worth"), pct("percent", "its expected return in percent a year"), pct("volatility", "its volatility in percent a year")]), table_in()],
+            "holdings=Shares=600000=12=18;Bonds=400000=7=5|correlations=1 0.2;0.2 1", "11.370136322841516",
+            { a => try {
+                let all: Vec<finance.Holding> = []
+                for r in a.rows("holdings", "name amount percent volatility")? { all.push(finance.Holding { name: r.str_of("name")?, amount: r.num("amount")?, percent: r.pct("percent")?, volatility: r.pct("volatility")? }) }
+                let p: finance.Portfolio = finance.portfolio(all, a.table("correlations")?)?
+                plain_out(.Some(p.volatility.to_str()), p.text(a.style), p.json())
+            } }),
+        fun("least_risk", "Which mix of two holdings moves least?", "the share of the first holding in percent",
+            [pct("volatility_a", "the volatility of the first in percent"), pct("volatility_b", "the volatility of the second in percent"), num("correlation", "how they move together, from -1 to 1")],
+            "volatility_a=18|volatility_b=5|correlation=0.2", "2.236421725239617",
+            { a => try { worked(finance.least_risk(a.pct("volatility_a")?, a.pct("volatility_b")?, a.num("correlation")?)?, a) } }),
+        fun("concentration", "To how many holdings of equal size does my portfolio compare?", "that number of holdings",
+            [list_in("amounts", "what each holding is worth")], "amounts=500000 200000 200000 100000", "2.941176470588235",
+            { a => try { worked(finance.concentration(a.numbers("amounts")?)?, a) } }),
+        fun("rebalance", "What must I buy or sell to get back to my plan?", "no single value; the trades",
+            [rows_in("holdings", "what is held", [text_in("name", "the holding"), num("amount", "what it is worth now"), pct("target", "its share in your plan, in percent")]),
+                num("new_money", "money paid in, or below 0 taken out").or("0"), money_round()],
+            "holdings=Shares=700000=60;Bonds=300000=40", "",
+            { a => try {
+                let names: Vec<str> = []
+                let amounts: Vec<decimal.Decimal> = []
+                let targets: Vec<decimal.Decimal> = []
+                for r in a.rows("holdings", "name amount target")? {
+                    names.push(r.str_of("name")?)
+                    amounts.push(r.num("amount")?)
+                    targets.push(r.pct("target")?)
+                }
+                let x: finance.Rebalancing = finance.rebalance(names, amounts, targets, a.num("new_money")?, a.round("round")?)?
+                plain_out(.None, x.text(a.style), x.json())
+            } }),
+    ]
+}

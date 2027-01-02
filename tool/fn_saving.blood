@@ -1,0 +1,62 @@
+/// Saving, inflation and taking money out.
+namespace tool
+
+priv fn start_in() -> Input { num("start_amount", "what is there at the start").or("0") }
+priv fn return_in() -> Input { pct("percent", "the return in percent a year") }
+priv fn periods_in() -> Input { count_in("count", "the number of payments, such as 120 months") }
+priv fn saver_when() -> Input { pick("when", "where in its period a payment is made", "end: at the end of each period|beginning: at the start of each period, as a SIP is often shown").or("end") }
+priv fn inflation_in() -> Input { pct("inflation", "how much prices rise, in percent a year") }
+priv fn goal_in() -> Input { num("goal", "the amount that you want to have") }
+
+fn saving_funs() -> Vec<Fun> {
+    [
+        fun("savings_plan", "What do my regular savings (such as a SIP) grow to?", "the value at the end",
+            [num("payment", "what is paid in every period"), return_in(), periods_in(), split_in(), start_in(), every_in(), saver_when(), money_round()],
+            "payment=5000|percent=12|count=120|split=divided|when=beginning", "1161695.38",
+            { a => try {
+                let s: finance.Savings = finance.savings_plan(a.num("start_amount")?, a.num("payment")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.split("split")?, a.round("round")?)?
+                plain_out(.Some(s.value.to_str()), s.text(a.style), s.json())
+            } }),
+        fun("rising_savings", "What do my savings grow to when the payment rises every year?", "the value at the end",
+            [num("payment", "what is paid in every period of the first year"), pct("rise_percent", "by how much the payment rises once a year, in percent"), return_in(),
+                count_in("years", "the number of years"), split_in(), start_in(), every_in(), saver_when(), money_round()],
+            "payment=5000|rise_percent=10|percent=12|years=10|split=divided|when=beginning", "1687163.26",
+            { a => try {
+                let r: finance.Rounded = a.round("round")?
+                let s: finance.RisingSavings = finance.rising_savings(a.num("start_amount")?, a.num("payment")?, a.pct("rise_percent")?, a.pct("percent")?, a.every("every")?, a.count("years")?, a.when("when")?, a.split("split")?, r)?
+                tabled(.Some(s.value.to_str()), s.text(a.style, r.places), s.steps_text(a.style), s.json())
+            } }),
+        fun("savings_needed", "How much must I save each time to reach a goal?", "the payment in every period",
+            [goal_in(), return_in(), periods_in(), split_in(), start_in(), every_in(), saver_when(), money_round()],
+            "goal=5000000|percent=12|count=120|split=divided", "21735.47",
+            { a => try { worked(finance.savings_needed(a.num("goal")?, a.num("start_amount")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.split("split")?, a.round("round")?)?, a) } }),
+        fun("payments_to_goal", "How long does it take to reach a goal?", "the number of payments",
+            [goal_in(), num("payment", "what is paid in every period"), return_in(), split_in(), start_in(), every_in(), saver_when()],
+            "goal=1000000|payment=10000|percent=10|split=divided", "74",
+            { a => try { worked(finance.payments_to_goal(a.num("goal")?, a.num("start_amount")?, a.num("payment")?, a.pct("percent")?, a.every("every")?, a.when("when")?, a.split("split")?)?, a) } }),
+        fun("withdrawal", "How much can I take out each time so that the money lasts?", "the amount of each withdrawal",
+            [num("amount", "the money at the start"), return_in(), count_in("count", "how many times money is taken out"), split_in(),
+                num("left", "what should be left at the end").or("0"), every_in(), when_in(), money_round()],
+            "amount=5000000|percent=8|count=240|split=divided", "41822.00",
+            { a => try { worked(finance.withdrawal(a.num("amount")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.split("split")?, a.num("left")?, a.round("round")?)?, a) } }),
+        fun("how_long", "How long does my money last?", "how many full withdrawals there are; 0 when it lasts for ever",
+            [num("amount", "the money at the start"), num("takes", "what is taken out each time"), return_in(), split_in(), every_in(), when_in(), money_round()],
+            "amount=1000000|takes=10000|percent=7|split=divided", "150",
+            { a => try {
+                let x: finance.Lasts = finance.how_long(a.num("amount")?, a.num("takes")?, a.pct("percent")?, a.every("every")?, a.when("when")?, a.split("split")?, a.round("round")?)?
+                plain_out(.Some(x.worked.value.to_str()), x.text(a.style), x.json())
+            } }),
+        fun("real_return", "What is left of a return after inflation?", "the return after inflation in percent",
+            [return_in(), inflation_in()],
+            "percent=12|inflation=6", "5.660377358490566",
+            { a => try { worked(finance.real_return(a.pct("percent")?, a.pct("inflation")?)?, a) } }),
+        fun("future_cost", "What will something cost after some years of inflation?", "the price after those years",
+            [num("amount", "what it costs today"), inflation_in(), count_in("years", "the number of years"), money_round()],
+            "amount=100000|inflation=6|years=10", "179084.77",
+            { a => try { worked(finance.future_cost(a.num("amount")?, a.pct("inflation")?, a.count("years")?, a.round("round")?)?, a) } }),
+        fun("todays_money", "What can money that comes later buy, in the money of today?", "the value in money of today",
+            [num("amount", "the amount that comes later"), inflation_in(), count_in("years", "after how many years it comes"), money_round()],
+            "amount=1000000|inflation=6|years=10", "558394.78",
+            { a => try { worked(finance.todays_money(a.num("amount")?, a.pct("inflation")?, a.count("years")?, a.round("round")?)?, a) } }),
+    ]
+}

@@ -1,0 +1,233 @@
+/// The numbers of a company.
+namespace tool
+
+/// A number of the balance sheet: one number, or two for the middle of the start and the end of the year.
+priv fn held_in(name: str, what: str) -> Input {
+    list_in(name, "$what: one number as it stands at the end of the year, or two numbers, start and end, for the middle of both")
+}
+
+priv fn Args.held(a: Args, name: str) -> finance.Held fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = a.numbers(name)?
+    if x.len() == 1 { return .AtEnd(x[0]) }
+    if x.len() == 2 { return .Average { before: x[0], after: x[1] } }
+    fail a.fault(name, "$name takes one number, or two: start and end")
+}
+
+/// A function of one, two or three plain numbers with the names of its inputs.
+priv fn Args.one(a: Args, name: str) -> decimal.Decimal fails { finance.Trouble } { a.num(name)? }
+
+priv fn revenue_in() -> Input { num("revenue", "the sales of the year") }
+priv fn cost_of_sales_in() -> Input { num("cost_of_sales", "what the goods that were sold cost") }
+priv fn op_in() -> Input { num("operating_profit", "the profit of the business before interest and tax") }
+priv fn profit_in() -> Input { num("profit", "the profit after everything") }
+priv fn debt_in_ratios() -> Input { num("debt", "all borrowed money that costs interest") }
+priv fn equity_in_ratios() -> Input { num("equity", "what belongs to the owners") }
+priv fn cash_in() -> Input { num("cash", "cash and what is as good as cash") }
+priv fn ca_in() -> Input { num("current_assets", "what becomes money within a year") }
+priv fn cl_in() -> Input { num("current_liabilities", "what is due within a year") }
+priv fn interest_paid_in() -> Input { num("interest", "the interest of the year") }
+priv fn year_days_in() -> Input { count_in("days", "the length of the year that you count with, such as 365 or 360") }
+priv fn shares_in() -> Input { num("shares", "the number of shares") }
+priv fn price_in_ratios() -> Input { num("price", "the price of one share") }
+priv fn market_value_in() -> Input { num("market_value", "the price of all shares together") }
+priv fn ev_in() -> Input { num("enterprise_value", "what the whole business costs, see enterprise_value") }
+priv fn ebitda_in() -> Input { num("ebitda", "operating profit before depreciation") }
+priv fn tax_in_ratios() -> Input { pct("tax_percent", "the tax rate on profit in percent") }
+
+/// The fifteen numbers of a year, each with the year before first.
+priv fn year_in_ratios(name: str, what: str) -> Input { list_in(name, "$what: two numbers, the year before and this year") }
+
+priv fn company_in(move more: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = [
+        year_in_ratios("revenue", "sales"),
+        year_in_ratios("operating_profit", "profit before interest and tax"),
+        year_in_ratios("profit", "profit after everything"),
+        year_in_ratios("assets", "everything that the company has"),
+        year_in_ratios("equity", "what belongs to the owners"),
+        count_in("days", "the length of the year that you count with, such as 365"),
+    ]
+    for i in move more { out.push(i) }
+    out.push(text_in("name", "the name of the company").or("The company"))
+    let tail5: Vec<Input> = [
+        year_in_ratios("cost_of_sales", "cost of the goods sold"), year_in_ratios("depreciation", "depreciation"), year_in_ratios("interest", "interest paid"),
+        year_in_ratios("current_assets", "what becomes money within a year"), year_in_ratios("inventory", "goods in store"), year_in_ratios("receivables", "what customers owe"),
+        year_in_ratios("cash", "cash"), year_in_ratios("current_liabilities", "what is due within a year"), year_in_ratios("payables", "what is owed to suppliers"), year_in_ratios("debt", "borrowed money"),
+    ]
+    for i in move tail5 { out.push(i.or("0 0")) }
+    out
+}
+
+priv fn Args.two(a: Args, name: str) -> Vec<decimal.Decimal> fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = a.numbers(name)?
+    if x.len() != 2 { fail a.fault(name, "$name takes two numbers: the year before and this year") }
+    x
+}
+
+priv fn Args.year(a: Args, i: u64) -> finance.Year fails { finance.Trouble } {
+    finance.Year {
+        revenue: a.two("revenue")?[i], cost_of_sales: a.two("cost_of_sales")?[i], operating_profit: a.two("operating_profit")?[i],
+        depreciation: a.two("depreciation")?[i], interest: a.two("interest")?[i], profit: a.two("profit")?[i], assets: a.two("assets")?[i],
+        current_assets: a.two("current_assets")?[i], inventory: a.two("inventory")?[i], receivables: a.two("receivables")?[i], cash: a.two("cash")?[i],
+        current_liabilities: a.two("current_liabilities")?[i], payables: a.two("payables")?[i], debt: a.two("debt")?[i], equity: a.two("equity")?[i],
+    }
+}
+
+priv fn Args.company(a: Args) -> finance.Company fails { finance.Trouble } {
+    finance.read_company(a.str_of("name")?, a.year(0)?, a.year(1)?, a.count("days")?)?
+}
+
+priv const A_COMPANY: str = "revenue=1000 1200|operating_profit=150 200|profit=90 130|assets=800 900|equity=400 500|days=365"
+
+fn company_funs() -> Vec<Fun> {
+    [
+        fun("read_company", "How is a company doing? All its ratios for two years.", "no single value; the table of ratios",
+            company_in([]),
+            A_COMPANY, "",
+            { a => try {
+                let c: finance.Company = a.company()?
+                plain_out(.None, c.text(a.style), c.json())
+            } }),
+        fun("explain_company", "How is one ratio of read_company worked out for this year?", "that ratio",
+            company_in([text_in("ratio", "the name of the ratio as read_company shows it, such as net margin")]),
+            "revenue=1000 1200|operating_profit=150 200|profit=90 130|assets=800 900|equity=400 500|days=365|ratio=net margin", "10.833333333333333",
+            { a => try { worked(a.company()?.explain(a.str_of("ratio")?)?, a) } }),
+    ]
+}
+
+fn ratio_funs() -> Vec<Fun> {
+    [
+        fun("gross_margin", "What is left of sales after the cost of the goods?", "the gross margin in percent",
+            [revenue_in(), cost_of_sales_in()], "revenue=1200|cost_of_sales=700", "41.666666666666667",
+            { a => try { worked(finance.gross_margin(a.one("revenue")?, a.one("cost_of_sales")?)?, a) } }),
+        fun("ebitda_margin", "What is the EBITDA margin?", "operating profit before depreciation, in percent of sales",
+            [revenue_in(), op_in(), num("depreciation", "the depreciation of the year")], "revenue=1200|operating_profit=200|depreciation=50", "20.833333333333333",
+            { a => try { worked(finance.ebitda_margin(a.one("revenue")?, a.one("operating_profit")?, a.one("depreciation")?)?, a) } }),
+        fun("operating_margin", "What is the operating margin?", "operating profit in percent of sales",
+            [revenue_in(), op_in()], "revenue=1200|operating_profit=200", "16.666666666666667",
+            { a => try { worked(finance.operating_margin(a.one("revenue")?, a.one("operating_profit")?)?, a) } }),
+        fun("net_margin", "How much of each sale is profit?", "profit in percent of sales",
+            [revenue_in(), profit_in()], "revenue=1200|profit=130", "10.833333333333333",
+            { a => try { worked(finance.net_margin(a.one("revenue")?, a.one("profit")?)?, a) } }),
+        fun("return_on_equity", "What does the company earn on the owners' money (ROE)?", "the return on equity in percent",
+            [profit_in(), held_in("equity", "what belongs to the owners")], "profit=130|equity=400 500", "28.888888888888889",
+            { a => try { worked(finance.return_on_equity(a.one("profit")?, a.held("equity")?)?, a) } }),
+        fun("return_on_assets", "What does the company earn on everything it has (ROA)?", "the return on assets in percent",
+            [profit_in(), held_in("assets", "everything that the company has")], "profit=130|assets=900", "14.444444444444444",
+            { a => try { worked(finance.return_on_assets(a.one("profit")?, a.held("assets")?)?, a) } }),
+        fun("return_on_capital", "What does the business earn on the capital at work (ROCE)?", "the return on capital employed in percent, before tax",
+            [op_in(), held_in("capital", "the capital at work")], "operating_profit=200|capital=700", "28.571428571428571",
+            { a => try { worked(finance.return_on_capital(a.one("operating_profit")?, a.held("capital")?)?, a) } }),
+        fun("return_on_invested_capital", "What does the business earn on the money put into it, after tax (ROIC)?", "the return on invested capital in percent",
+            [op_in(), tax_in_ratios(), held_in("invested", "the capital that was put into the business")], "operating_profit=200|tax_percent=25|invested=700", "21.428571428571429",
+            { a => try { worked(finance.return_on_invested_capital(a.one("operating_profit")?, a.pct("tax_percent")?, a.held("invested")?)?, a) } }),
+        fun("debt_to_equity", "How large is the debt next to the owners' money?", "debt divided by equity",
+            [debt_in_ratios(), equity_in_ratios()], "debt=300|equity=500", "0.6",
+            { a => try { worked(finance.debt_to_equity(a.one("debt")?, a.one("equity")?)?, a) } }),
+        fun("debt_to_assets", "Which part of the assets is paid for with debt?", "debt in percent of the assets",
+            [debt_in_ratios(), num("assets", "everything that the company has")], "debt=300|assets=900", "33.333333333333333",
+            { a => try { worked(finance.debt_to_assets(a.one("debt")?, a.one("assets")?)?, a) } }),
+        fun("net_debt", "What debt is left after paying with all the cash?", "the net debt",
+            [debt_in_ratios(), cash_in()], "debt=300|cash=80", "220",
+            { a => try { worked(finance.net_debt(a.one("debt")?, a.one("cash")?)?, a) } }),
+        fun("net_debt_to_ebitda", "How many years of EBITDA would pay the net debt?", "the number of years",
+            [debt_in_ratios(), cash_in(), ebitda_in()], "debt=300|cash=80|ebitda=250", "0.88",
+            { a => try { worked(finance.net_debt_to_ebitda(a.one("debt")?, a.one("cash")?, a.one("ebitda")?)?, a) } }),
+        fun("interest_cover", "How many times does the profit pay the interest?", "the interest cover, in times",
+            [op_in(), interest_paid_in()], "operating_profit=200|interest=30", "6.666666666666667",
+            { a => try { worked(finance.interest_cover(a.one("operating_profit")?, a.one("interest")?)?, a) } }),
+        fun("debt_service_cover", "How many times is a year of interest and repayments covered (DSCR)?", "the debt service cover, in times",
+            [num("available", "the money that is there to pay with in the year"), interest_paid_in(), num("principal", "the repayments of the year")], "available=250|interest=30|principal=70", "2.5",
+            { a => try { worked(finance.debt_service_cover(a.one("available")?, a.one("interest")?, a.one("principal")?)?, a) } }),
+        fun("current_ratio", "Can the company pay what is due within a year?", "the current ratio, in times",
+            [ca_in(), cl_in()], "current_assets=500|current_liabilities=250", "2",
+            { a => try { worked(finance.current_ratio(a.one("current_assets")?, a.one("current_liabilities")?)?, a) } }),
+        fun("quick_ratio", "Can it pay without selling its goods first?", "the quick ratio, in times",
+            [ca_in(), num("inventory", "the goods in store"), cl_in()], "current_assets=500|inventory=200|current_liabilities=250", "1.2",
+            { a => try { worked(finance.quick_ratio(a.one("current_assets")?, a.one("inventory")?, a.one("current_liabilities")?)?, a) } }),
+        fun("cash_ratio", "Can it pay with its cash alone?", "the cash ratio, in times",
+            [cash_in(), cl_in()], "cash=80|current_liabilities=250", "0.32",
+            { a => try { worked(finance.cash_ratio(a.one("cash")?, a.one("current_liabilities")?)?, a) } }),
+        fun("working_capital", "What is the working capital?", "current assets less current liabilities",
+            [ca_in(), cl_in()], "current_assets=500|current_liabilities=250", "250",
+            { a => try { worked(finance.working_capital(a.one("current_assets")?, a.one("current_liabilities")?)?, a) } }),
+        fun("turnover", "How many times a year do the sales turn over what is held, such as the assets?", "the turnover, in times",
+            [revenue_in(), held_in("held", "what is held, such as all assets")], "revenue=1200|held=800 900", "1.411764705882353",
+            { a => try { worked(finance.turnover(a.one("revenue")?, a.held("held")?)?, a) } }),
+        fun("inventory_days", "How many days do the goods lie in store?", "the days",
+            [held_in("inventory", "the goods in store"), cost_of_sales_in(), year_days_in()], "inventory=200|cost_of_sales=700|days=365", "104.285714285714286",
+            { a => try { worked(finance.inventory_days(a.held("inventory")?, a.one("cost_of_sales")?, a.count("days")?)?, a) } }),
+        fun("receivable_days", "How many days do customers take to pay?", "the days",
+            [held_in("receivables", "what customers owe"), revenue_in(), year_days_in()], "receivables=150|revenue=1200|days=365", "45.625",
+            { a => try { worked(finance.receivable_days(a.held("receivables")?, a.one("revenue")?, a.count("days")?)?, a) } }),
+        fun("payable_days", "How many days does the company take to pay its suppliers?", "the days",
+            [held_in("payables", "what is owed to suppliers"), num("purchases", "what was bought from them in the year"), year_days_in()], "payables=100|purchases=720|days=365", "50.694444444444444",
+            { a => try { worked(finance.payable_days(a.held("payables")?, a.one("purchases")?, a.count("days")?)?, a) } }),
+        fun("cash_cycle", "How many days pass from paying a supplier to being paid by a customer?", "the days of the cash cycle",
+            [num("inventory_days", "the days that goods lie in store"), num("receivable_days", "the days that customers take"), num("payable_days", "the days that you take to pay")],
+            "inventory_days=104|receivable_days=46|payable_days=51", "99",
+            { a => try { worked(finance.cash_cycle(a.one("inventory_days")?, a.one("receivable_days")?, a.one("payable_days")?)?, a) } }),
+        fun("growth", "By how many percent did a number grow?", "the growth in percent",
+            [num("before", "the number before"), num("now", "the number now")], "before=1000|now=1200", "20",
+            { a => try { worked(finance.growth(a.one("before")?, a.one("now")?)?, a) } }),
+        fun("earnings_per_share", "What profit belongs to one share (EPS)?", "the earnings per share",
+            [profit_in(), shares_in(), num("preferred_dividend", "the dividend of preferred shares, which comes first").or("0")], "profit=1300000|shares=100000", "13",
+            { a => try { worked(finance.earnings_per_share(a.one("profit")?, a.one("preferred_dividend")?, a.one("shares")?)?, a) } }),
+        fun("diluted_earnings_per_share", "What is the profit for one share if more shares existed already?", "the diluted earnings per share",
+            [profit_in(), shares_in(), num("added_shares", "the shares that could come on top"), num("added_profit", "what the company would save then, such as interest after tax").or("0"), num("preferred_dividend", "the dividend of preferred shares").or("0")],
+            "profit=1300000|shares=100000|added_shares=20000", "10.833333333333333",
+            { a => try { worked(finance.diluted_earnings_per_share(a.one("profit")?, a.one("preferred_dividend")?, a.one("shares")?, a.one("added_profit")?, a.one("added_shares")?)?, a) } }),
+        fun("weighted_shares", "How many shares earned the profit, when shares were issued or bought back in the year?", "the weighted number of shares",
+            [num("at_start", "the shares on the first day of the year"), date_in("from", "the first day of the year"), date_in("to", "the last day of the year"),
+                dated_in("changes", "shares issued (above 0) or bought back (below 0) with their days").opt()],
+            "at_start=100000|from=2025-04-01|to=2026-03-31|changes=2025-10-01=20000", "109972.602739726027397",
+            { a => try {
+                let changes: Vec<finance.Dated> = if a.has("changes") { a.dated("changes")? } else { [] }
+                worked(finance.weighted_shares(a.one("at_start")?, changes, a.date("from")?, a.date("to")?)?, a)
+            } }),
+        fun("book_value_per_share", "What equity belongs to one share?", "the book value of one share",
+            [equity_in_ratios(), shares_in(), num("preferred", "the part of the equity that belongs to preferred shares").or("0")], "equity=5000000|shares=100000", "50",
+            { a => try { worked(finance.book_value_per_share(a.one("equity")?, a.one("preferred")?, a.one("shares")?)?, a) } }),
+        fun("payout", "Which part of the profit was paid out as dividends?", "the payout in percent",
+            [num("dividends", "the dividends of the year"), profit_in()], "dividends=40|profit=130", "30.769230769230769",
+            { a => try { worked(finance.payout(a.one("dividends")?, a.one("profit")?)?, a) } }),
+        fun("price_to_earnings", "How many years of earnings does a share cost (P/E)?", "the price to earnings ratio",
+            [price_in_ratios(), num("earnings_per_share", "the profit for one share")], "price=260|earnings_per_share=13", "20",
+            { a => try { worked(finance.price_to_earnings(a.one("price")?, a.one("earnings_per_share")?)?, a) } }),
+        fun("price_to_book", "How many times the book value does a share cost?", "the price to book ratio",
+            [price_in_ratios(), num("book_value_per_share", "the equity for one share")], "price=260|book_value_per_share=50", "5.2",
+            { a => try { worked(finance.price_to_book(a.one("price")?, a.one("book_value_per_share")?)?, a) } }),
+        fun("price_to_sales", "How many years of sales do all shares cost?", "the price to sales ratio",
+            [market_value_in(), revenue_in()], "market_value=2600|revenue=1200", "2.166666666666667",
+            { a => try { worked(finance.price_to_sales(a.one("market_value")?, a.one("revenue")?)?, a) } }),
+        fun("dividend_yield", "What does the dividend bring on the price?", "the dividend yield in percent",
+            [num("dividend", "the dividend of a year for one share"), price_in_ratios()], "dividend=4|price=260", "1.538461538461538",
+            { a => try { worked(finance.dividend_yield(a.one("dividend")?, a.one("price")?)?, a) } }),
+        fun("peg", "Is the price high for the growth (PEG)?", "the P/E divided by the growth",
+            [num("price_to_earnings", "the price to earnings ratio"), pct("growth_percent", "the yearly growth of the earnings in percent")], "price_to_earnings=20|growth_percent=16", "1.25",
+            { a => try { worked(finance.peg(a.one("price_to_earnings")?, a.pct("growth_percent")?)?, a) } }),
+        fun("enterprise_value", "What does the whole business cost?", "the enterprise value",
+            [market_value_in(), debt_in_ratios(), cash_in(), num("minority", "what belongs to minority owners of subsidiaries").or("0"), num("preferred", "preferred shares").or("0")],
+            "market_value=2600|debt=300|cash=80", "2820",
+            { a => try { worked(finance.enterprise_value(a.one("market_value")?, a.one("debt")?, a.one("minority")?, a.one("preferred")?, a.one("cash")?)?, a) } }),
+        fun("ev_to_ebitda", "How many years of EBITDA does the whole business cost?", "EV / EBITDA",
+            [ev_in(), ebitda_in()], "enterprise_value=2820|ebitda=250", "11.28",
+            { a => try { worked(finance.ev_to_ebitda(a.one("enterprise_value")?, a.one("ebitda")?)?, a) } }),
+        fun("ev_to_sales", "How many years of sales does the whole business cost?", "EV / sales",
+            [ev_in(), revenue_in()], "enterprise_value=2820|revenue=1200", "2.35",
+            { a => try { worked(finance.ev_to_sales(a.one("enterprise_value")?, a.one("revenue")?)?, a) } }),
+        fun("dupont", "Where does the return on equity come from (DuPont)?", "the return on equity in percent",
+            [profit_in(), revenue_in(), held_in("assets", "everything that the company has"), held_in("equity", "what belongs to the owners")],
+            "profit=130|revenue=1200|assets=900|equity=500", "26",
+            { a => try {
+                let d: finance.DuPont = finance.dupont(a.one("profit")?, a.one("revenue")?, a.held("assets")?, a.held("equity")?)?
+                plain_out(.Some(d.worked.value.to_str()), d.text(a.style), d.json())
+            } }),
+        fun("dupont_five", "Where does the return on equity come from, in five parts?", "the return on equity in percent",
+            [profit_in(), num("before_tax", "the profit before tax"), op_in(), revenue_in(), held_in("assets", "everything that the company has"), held_in("equity", "what belongs to the owners")],
+            "profit=130|before_tax=170|operating_profit=200|revenue=1200|assets=900|equity=500", "26",
+            { a => try {
+                let d: finance.DuPontFive = finance.dupont_five(a.one("profit")?, a.one("before_tax")?, a.one("operating_profit")?, a.one("revenue")?, a.held("assets")?, a.held("equity")?)?
+                plain_out(.Some(d.worked.value.to_str()), d.text(a.style), d.json())
+            } }),
+    ]
+}

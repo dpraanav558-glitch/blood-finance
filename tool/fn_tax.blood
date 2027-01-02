@@ -1,0 +1,80 @@
+/// Income tax of India, and the tax on gains.
+namespace tool
+
+priv fn year_in_tax() -> Input { count_in("year", "the tax year by its first year: 2026 means 2026-27") }
+priv fn regime_in() -> Input { pick("regime", "the way of taxing", "new: the normal way (section 202(1))|old: the way that the taxpayer can choose") }
+priv fn age_in() -> Input { pick("age", "the age on any day of the tax year", "under60: below 60|from60: 60 or more, and below 80|from80: 80 or more").or("under60") }
+priv fn resident_in() -> Input { yes_in("resident", "does the person live in India as the tax law counts it?").or("yes") }
+
+priv fn income_in(name: str, about: str) -> Input { num(name, about).or("0") }
+
+priv fn other_incomes(before: str, of_which: str) -> Vec<Input> {
+    [
+        income_in("${before}dividends", "dividends$of_which"),
+        income_in("${before}short_gains", "gains from shares and equity funds held 12 months or less$of_which"),
+        income_in("${before}long_gains", "gains from shares and equity funds held more than 12 months$of_which"),
+        income_in("${before}other_gains", "all other long-term gains, such as on land or gold$of_which"),
+    ]
+}
+
+priv fn Args.regime(a: Args) -> finance.Regime fails { finance.Trouble } {
+    match a.word("regime", "new old")? { 0 => .New, _ => .Old }
+}
+
+priv fn Args.taxpayer(a: Args) -> finance.Taxpayer fails { finance.Trouble } {
+    let age: finance.Age = match a.word("age", "under60 from60 from80")? { 0 => .Under60, 1 => .From60, _ => .From80 }
+    finance.Taxpayer { age, resident: a.yes("resident")? }
+}
+
+priv fn Args.incomes(a: Args, before: str) -> finance.Incomes fails { finance.Trouble } {
+    finance.Incomes {
+        normal: a.num("${before}normal")?,
+        dividends: a.num("${before}dividends")?,
+        short_gains: a.num("${before}short_gains")?,
+        long_gains: a.num("${before}long_gains")?,
+        other_gains: a.num("${before}other_gains")?,
+    }
+}
+
+priv const NORMAL: str = "salary, rent, interest, business and all else at normal rates, without dividends, after all deductions"
+
+fn tax_funs() -> Vec<Fun> {
+    let one: Vec<Input> = [year_in_tax(), num("normal", NORMAL), regime_in(), age_in(), resident_in()]
+    for i in move other_incomes("", "") { one.push(i) }
+    let both: Vec<Input> = [year_in_tax(), num("normal", "in the new regime: $NORMAL"), num("old_normal", "in the old regime: $NORMAL"), age_in(), resident_in()]
+    for i in move other_incomes("", ", in the new regime") { both.push(i) }
+    for i in move other_incomes("old_", ", in the old regime") { both.push(i) }
+    [
+        fun("income_tax", "How much income tax do I pay in India?", "the tax to pay",
+            move one, "year=2026|normal=1500000|regime=new", "109200",
+            { a => try {
+                let x: finance.IncomeTax = finance.income_tax(a.count("year")?, a.taxpayer()?, a.incomes("")?, a.regime()?)?
+                plain_out(.Some(x.tax.to_str()), x.text(a.style), x.json())
+            } }),
+        fun("both_regimes", "Which is cheaper for me, the new or the old tax regime?", "what is saved with the cheaper one",
+            move both, "year=2026|normal=1500000|old_normal=1200000", "70200",
+            { a => try {
+                let x: finance.Regimes = finance.both_regimes(a.count("year")?, a.taxpayer()?, a.incomes("")?, a.incomes("old_")?)?
+                plain_out(.Some(x.saved.to_str()), x.text(a.style), x.json())
+            } }),
+        fun("salary_after_standard", "What is left of a salary after the standard deduction?", "the salary after the deduction",
+            [year_in_tax(), num("salary", "the salary or pension of the year"), regime_in()], "year=2026|salary=1500000|regime=new", "1425000",
+            { a => try { worked(finance.salary_after_standard(a.count("year")?, a.num("salary")?, a.regime()?)?, a) } }),
+        fun("slab_tax", "What is the tax by slabs, for slabs that I give?", "the tax",
+            [num("income", "the income"), rows_in("slabs", "the slabs from the lowest up; the first one starts at 0", [num("above", "the rate counts on the part above this"), pct("percent", "the rate in percent")])],
+            "income=1500000|slabs=0=0;400000=5;800000=10;1200000=15", "105000",
+            { a => try {
+                let all: Vec<finance.Slab> = []
+                for r in a.rows("slabs", "above percent")? { all.push(finance.Slab { above: r.num("above")?, percent: r.pct("percent")? }) }
+                worked(finance.slab_tax(a.num("income")?, all)?, a)
+            } }),
+        fun("land_tax", "What is the tax on selling land or a house bought before 23 July 2024?", "the smaller tax of the two ways, without surcharge and cess",
+            [num("sold_for", "what it was sold for"), num("cost_of_sale", "what the sale cost"), num("bought_for", "what it was bought for"), num("index_then", "the cost inflation index of the year of purchase"), num("index_now", "the cost inflation index of the year of sale"), num("improvements", "what was spent on improvements").or("0")],
+            "sold_for=10000000|cost_of_sale=100000|bought_for=3000000|index_then=200|index_now=376", "852000",
+            { a => try { worked(finance.land_tax(a.num("sold_for")?, a.num("cost_of_sale")?, a.num("bought_for")?, a.num("improvements")?, a.num("index_then")?, a.num("index_now")?)?, a) } }),
+        fun("share_cost_2018", "What is the cost of a share bought before 1 February 2018, for the tax on its sale?", "the cost that counts",
+            [num("bought_for", "what was paid"), num("price_2018", "the highest price of 31 January 2018"), num("sold_for", "what it was sold for")],
+            "bought_for=100|price_2018=250|sold_for=400", "250",
+            { a => try { worked(finance.share_cost_2018(a.num("bought_for")?, a.num("price_2018")?, a.num("sold_for")?)?, a) } }),
+    ]
+}

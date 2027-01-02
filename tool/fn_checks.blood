@@ -1,8 +1,28 @@
 /// Do the numbers add up?
 namespace tool
 
+priv const A_REPORT: str = "<xbrl xmlns=\"http://www.xbrl.org/2003/instance\" xmlns:iso=\"http://www.xbrl.org/2003/iso4217\" xmlns:a=\"http://example.com/a\"><context id=\"c\"><entity><identifier scheme=\"x\">1</identifier></entity><period><instant>2025-03-31</instant></period></context><unit id=\"u\"><measure>iso:INR</measure></unit><a:Cash contextRef=\"c\" unitRef=\"u\" decimals=\"0\">120</a:Cash><a:Stock contextRef=\"c\" unitRef=\"u\" decimals=\"0\">80</a:Stock><a:Assets contextRef=\"c\" unitRef=\"u\" decimals=\"0\">200</a:Assets></xbrl>"
+
+priv const A_LINKS: str = "<linkbase xmlns=\"http://www.xbrl.org/2003/linkbase\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><calculationLink xlink:type=\"extended\" xlink:role=\"http://example.com/role/balance\"><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Assets\" xlink:label=\"t\"/><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Cash\" xlink:label=\"c\"/><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Stock\" xlink:label=\"s\"/><calculationArc xlink:type=\"arc\" xlink:arcrole=\"http://www.xbrl.org/2003/arcrole/summation-item\" xlink:from=\"t\" xlink:to=\"c\" weight=\"1\"/><calculationArc xlink:type=\"arc\" xlink:arcrole=\"http://www.xbrl.org/2003/arcrole/summation-item\" xlink:from=\"t\" xlink:to=\"s\" weight=\"1\"/></calculationLink></linkbase>"
+
+priv fn reports_in() -> Vec<Input> {
+    [file_in("report", "the report: the text of its XML file"), file_in("links", "its calculation links: the text of that XML file")]
+}
+
+priv fn report_out(r: finance.Report, a: Args) -> Out { plain_out(.None, r.text(a.style), r.json()) }
+
 fn check_funs() -> Vec<Fun> {
+    let report_example: str = "report=$A_REPORT|links=$A_LINKS"
+    let sum_inputs: Vec<Input> = reports_in()
+    sum_inputs.push(count_in("number", "which sum of the report, numbered from 1 as check_report lists them"))
     [
+        fun("adds_up", "Do these numbers give this total, or is it more than rounding?", "the total less the sum of the parts",
+            [list_in("parts", "the numbers that are added; one that is taken away is below 0"), num("total", "the total as it is stated"), num("unit", "what all of them are rounded to: 1000 for thousands, 1 for whole numbers, 0 when exact").or("0")],
+            "parts=1250 3400 980|total=4650|unit=0", "-980",
+            { a => try {
+                let c: finance.Check = finance.adds_up(a.numbers("parts")?, a.num("total")?, a.num("unit")?)?
+                plain_out(.Some(c.difference.to_str()), c.text(a.style), c.json())
+            } }),
         fun("adds_up_named", "Do these named parts give this total, or is it more than rounding?", "the total less the sum of the parts",
             [
                 rows_in("parts", "the parts of the sum; a part that is taken away is below 0", [
@@ -25,11 +45,18 @@ fn check_funs() -> Vec<Fun> {
                 plain_out(.Some(c.difference.to_str()), c.text(a.style), c.json())
             } }),
         fun("check_report", "Do the sums of a company report in XBRL add up?", "no single value",
-            [file_in("report", "the report: the text of its XML file"), file_in("links", "its calculation links: the text of that XML file")],
-            "report=<xbrl xmlns=\"http://www.xbrl.org/2003/instance\" xmlns:iso=\"http://www.xbrl.org/2003/iso4217\" xmlns:a=\"http://example.com/a\"><context id=\"c\"><entity><identifier scheme=\"x\">1</identifier></entity><period><instant>2025-03-31</instant></period></context><unit id=\"u\"><measure>iso:INR</measure></unit><a:Cash contextRef=\"c\" unitRef=\"u\" decimals=\"0\">120</a:Cash><a:Stock contextRef=\"c\" unitRef=\"u\" decimals=\"0\">80</a:Stock><a:Assets contextRef=\"c\" unitRef=\"u\" decimals=\"0\">200</a:Assets></xbrl>|links=<linkbase xmlns=\"http://www.xbrl.org/2003/linkbase\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><calculationLink xlink:type=\"extended\" xlink:role=\"http://example.com/role/balance\"><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Assets\" xlink:label=\"t\"/><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Cash\" xlink:label=\"c\"/><loc xlink:type=\"locator\" xlink:href=\"a.xsd#a_Stock\" xlink:label=\"s\"/><calculationArc xlink:type=\"arc\" xlink:arcrole=\"http://www.xbrl.org/2003/arcrole/summation-item\" xlink:from=\"t\" xlink:to=\"c\" weight=\"1\"/><calculationArc xlink:type=\"arc\" xlink:arcrole=\"http://www.xbrl.org/2003/arcrole/summation-item\" xlink:from=\"t\" xlink:to=\"s\" weight=\"1\"/></calculationLink></linkbase>", "",
+            reports_in(), report_example, "",
+            { a => try { report_out(finance.check_report(a.str_of("report")?, a.str_of("links")?)?, a) } }),
+        fun("check_report_own", "Do the sums that I write myself hold in a company report in XBRL?", "no single value",
+            [file_in("report", "the report: the text of its XML file"), file_in("sums", "the sums, one a line, such as Assets = Liabilities + Equity - Other; lines that begin with # are left out")],
+            "report=$A_REPORT|sums=Assets = Cash + Stock", "",
+            { a => try { report_out(finance.check_report_own(a.str_of("report")?, a.str_of("sums")?)?, a) } }),
+        fun("report_sum", "How is one sum of a report worked out?", "no single value; the working of that sum",
+            move sum_inputs, "report=$A_REPORT|links=$A_LINKS|number=1", "",
             { a => try {
                 let r: finance.Report = finance.check_report(a.str_of("report")?, a.str_of("links")?)?
-                plain_out(.None, r.text(a.style), r.json())
+                let text: str = r.sum_text(a.count("number")?, a.style)?
+                plain_out(.None, text, "{\"text\":${quoted(text)}}")
             } }),
     ]
 }

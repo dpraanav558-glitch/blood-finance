@@ -97,7 +97,7 @@ fn example_command(f: Fun) -> str {
             by_place = false
             continue
         }
-        if i.file { value = "${i.name}.xml" }
+        if i.file { value = if i.name == "sums" { "sums.txt" } else { "${i.name}.xml" } }
         if by_place && at < f.inputs.len() { words.push(quoted_word(value)) } else {
             words.push("--${i.name}")
             words.push(quoted_word(value))

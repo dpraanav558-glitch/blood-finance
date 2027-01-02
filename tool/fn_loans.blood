@@ -1,18 +1,48 @@
-/// Loans.
+/// Loans, loans with real dates, and late payments.
 namespace tool
+
+fn months_in() -> Input { count_in("months", "the number of monthly payments") }
+fn payment_in() -> Input { num("payment", "what is paid each time, such as the EMI") }
+
+/// A plan as a table.
+priv fn plan_out(p: finance.Plan, a: Args) -> Out {
+    plain_out(.Some(p.interest.to_str()), p.text(a.style, p.rounding.places, 0), p.json())
+}
 
 fn loan_funs() -> Vec<Fun> {
     [
         fun("emi", "What do I pay every month?", "the payment each month",
-            [loan_in(), rate_in(), count_in("months", "the number of monthly payments"), money_round()],
+            [loan_in(), rate_in(), months_in(), money_round()],
             "loan=1000000|percent=9|months=12", "87451.48",
             { a => try { worked(finance.emi(a.num("loan")?, a.pct("percent")?, a.count("months")?, a.round("round")?)?, a) } }),
+        fun("payment", "What do I pay every week, quarter or half-year, also with a sum left for the end?", "the payment each time",
+            [loan_in(), rate_in(), count_in("count", "the number of payments"), every_in(), when_in(),
+                num("last", "a sum that is paid at the end, often called a balloon").or("0"), money_round()],
+            "loan=1000000|percent=9|count=20|every=quarter|when=end|last=100000", "58627.86",
+            { a => try { worked(finance.payment(a.num("loan")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.num("last")?, a.round("round")?)?, a) } }),
         fun("plan", "How much of each payment is interest, month by month?", "all interest of the loan together",
-            [loan_in(), rate_in(), count_in("months", "the number of monthly payments"), num("payment", "what is paid each month, such as the EMI"), money_round()],
+            [loan_in(), rate_in(), months_in(), payment_in(), money_round()],
             "loan=1000000|percent=9|months=12|payment=87451.48", "49417.73",
+            { a => try { plan_out(finance.plan(a.num("loan")?, a.pct("percent")?, a.count("months")?, a.num("payment")?, a.round("round")?)?, a) } }),
+        fun("plan_until_paid", "How long does it take when I keep paying this much, and what is the plan?", "all interest of the loan together",
+            [loan_in(), rate_in(), payment_in(), money_round()],
+            "loan=500000|percent=10|payment=25000", "49243.61",
+            { a => try { plan_out(finance.plan_until_paid(a.num("loan")?, a.pct("percent")?, a.num("payment")?, a.round("round")?)?, a) } }),
+        fun("explain", "How is one payment of a monthly plan worked out?", "what is still owed after that payment",
+            [loan_in(), rate_in(), months_in(), payment_in(), count_in("number", "which payment of the plan, from 1 on"), money_round()],
+            "loan=12000|percent=12|months=3|payment=4080.27|number=2", "4039.86",
+            { a => try { worked(finance.plan(a.num("loan")?, a.pct("percent")?, a.count("months")?, a.num("payment")?, a.round("round")?)?.explain(a.count("number")?)?, a) } }),
+        fun("prepay", "What do I save when I pay something early: fewer months, or a smaller payment?", "no single value; the text has both ways",
+            [loan_in(), rate_in(), months_in(), payment_in(),
+                num("extra", "the money that is paid early"), count_in("after", "the number of the payment that it comes with"), money_round()],
+            "loan=1000000|percent=9|months=60|payment=20758.36|extra=100000|after=12", "",
             { a => try {
-                let p: finance.Plan = finance.plan(a.num("loan")?, a.pct("percent")?, a.count("months")?, a.num("payment")?, a.round("round")?)?
-                plain_out(.Some(p.interest.to_str()), p.text(a.style, p.rounding.places, 0), p.json())
+                let r: finance.Prepaid = finance.prepay(a.num("loan")?, a.pct("percent")?, a.count("months")?, a.num("payment")?, a.num("extra")?, a.count("after")?, a.round("round")?)?
+                plain_out(.None, r.text(a.style), r.json())
             } }),
+        fun("apr", "What does a loan really cost a year, with all its fees?", "the yearly cost in percent (APR), as the Reserve Bank of India works it out",
+            [num("received", "the money that was really paid out: the loan less the fees that were kept back"), list_in("payments", "all monthly payments, in order")],
+            "received=980000|payments=87451.48 87451.48 87451.48 87451.48 87451.48 87451.48 87451.48 87451.48 87451.48 87451.48 87451.48 87451.48", "12.827156961876648",
+            { a => try { worked(finance.apr(a.num("received")?, a.numbers("payments")?)?, a) } }),
     ]
 }

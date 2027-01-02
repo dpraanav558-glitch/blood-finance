@@ -26,7 +26,7 @@ fn Args.fault(a: Args, name: str, why: str) -> finance.Trouble {
     bad(list[0], "${a.place}$why")
 }
 
-priv fn Args.raw_at(a: Args, name: str) -> u64 fails { finance.Trouble } {
+fn Args.raw_at(a: Args, name: str) -> u64 fails { finance.Trouble } {
     let .Some(i) = a.find(name) else { fail a.fault(name, "$name is missing") }
     i
 }
