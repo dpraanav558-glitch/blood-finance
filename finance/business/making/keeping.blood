@@ -1,0 +1,34 @@
+/// Keeping machines and quality as they should be: control charts, service, spare parts and stoppages.
+namespace finance
+
+/// What a control chart watches.
+@derive(Copy, std.Eq)
+pub enum ChartOf { Mean, Range, Single, Part, Number, Faults, FaultsEach }
+
+/// A cause why the work stood still.
+pub struct Stoppage {
+    pub name: str
+    pub times: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub repair: decimal.Decimal
+}
+
+/// What an hour without work costs.
+@derive(Copy)
+pub struct StandingCost {
+    pub pieces: decimal.Decimal
+    pub margin: decimal.Decimal
+    pub idle: decimal.Decimal
+}
+
+/// Is my process steady, or did something change?
+pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How often should I service machines before they fail?
+pub fn maintenance_plan(machines: decimal.Decimal, chances: [decimal.Decimal], service: decimal.Decimal, failure: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How many spare parts must I keep?
+pub fn spare_parts(parts: decimal.Decimal, failures: decimal.Decimal, days: decimal.Decimal, a_year: decimal.Decimal, percent: decimal.Decimal, price: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What do stoppages cost me, and which cause costs most?
+pub fn downtime_cost(stops: [Stoppage], hour: StandingCost, planned_hours: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

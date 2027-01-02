@@ -1,0 +1,61 @@
+/// When a bill is due, bills for a project in stages, and bills for hours.
+namespace finance
+
+/// A part of a bill and when it is due.
+@derive(Copy)
+pub struct PaymentPart {
+    pub percent: decimal.Decimal
+    pub days: u32
+    /// The days are counted from the end of the month of the bill, and not from the bill.
+    pub month_end: bool
+}
+
+/// A stage of a project: its price, how much of it is done, and what was billed for it before.
+pub struct ProjectStage {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub done: decimal.Decimal
+    pub billed: decimal.Decimal
+}
+
+/// What a stage bill takes off and adds.
+@derive(Copy)
+pub struct ProgressTerms {
+    /// Only stages that are finished are billed.
+    pub finished_only: bool
+    pub kept_percent: decimal.Decimal
+    pub advance_percent: decimal.Decimal
+    pub advance_left: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+    /// The tax is on the whole bill, and not on what is left of it.
+    pub tax_on_all: bool
+}
+
+/// A line of a time sheet.
+pub struct TimeLine {
+    pub name: str
+    pub hours: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub billed: bool
+}
+
+/// What a bill for hours takes off and adds.
+@derive(Copy)
+pub struct TimeTerms {
+    pub minutes: decimal.Decimal
+    pub expenses: decimal.Decimal
+    pub discount_percent: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+    pub most: Option<decimal.Decimal>
+    /// Each line is rounded, and not only their sum.
+    pub round_lines: bool
+}
+
+/// When must a bill be paid, and how much each time?
+pub fn payment_terms(amount: decimal.Decimal, on: std.time.Date, parts: [PaymentPart], early_percent: decimal.Decimal, early_days: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What can I bill for a project now, and which work is not billed yet?
+pub fn progress_bill(stages: [ProjectStage], terms: ProgressTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What do I bill for a time sheet?
+pub fn time_bill(lines: [TimeLine], terms: TimeTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

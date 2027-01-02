@@ -1,0 +1,65 @@
+/// How much can be made, with how many people, on how many stations, and how well.
+namespace finance
+
+/// Machines or people, and their time.
+@derive(Copy)
+pub struct MakingTime {
+    pub machines: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub shifts: decimal.Decimal
+    pub days: decimal.Decimal
+    pub minutes: decimal.Decimal
+    pub running_percent: decimal.Decimal
+    pub speed_percent: decimal.Decimal
+}
+
+/// How many people work in each month of a plan.
+pub enum StaffBy { Chase, Level, NeverShort, Own { people: Vec<decimal.Decimal> } }
+
+/// What a plan for many months begins with, and what things cost in it.
+@derive(Copy)
+pub struct PlanTerms {
+    pub people: decimal.Decimal
+    pub each: decimal.Decimal
+    pub stock: decimal.Decimal
+    pub reserve: decimal.Decimal
+    pub wage: decimal.Decimal
+    pub hire: decimal.Decimal
+    pub let_go: decimal.Decimal
+    pub hold: decimal.Decimal
+    pub short: decimal.Decimal
+}
+
+/// A piece of work on a line, with the work that must be done before it.
+pub struct LineTask {
+    pub name: str
+    pub time: decimal.Decimal
+    pub after: Vec<str>
+}
+
+/// Which task is taken next when several could be.
+@derive(Copy, std.Eq)
+pub enum LineBy { Longest, Followers, Weight }
+
+/// Something that goes into the work, now and before.
+pub struct WorkInput {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub before: Option<decimal.Decimal>
+}
+
+/// How much can I make?
+pub fn capacity(x: MakingTime, need: Option<decimal.Decimal>, made: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How many people do I need in each month, and what does the plan cost?
+pub fn production_plan(demand: [decimal.Decimal], terms: PlanTerms, by: StaffBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How do I share out the work of a line over its stations?
+pub fn line_balance(tasks: [LineTask], cycle: decimal.Decimal, by: LineBy) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How much do I get out of what I put in?
+pub fn productivity(output: decimal.Decimal, inputs: [WorkInput], output_before: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How long does a job take when several work on it together?
+pub fn work_together(times: [decimal.Decimal], done: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

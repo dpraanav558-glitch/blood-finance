@@ -1,0 +1,41 @@
+/// Customers, sellers and suppliers: how much credit, how much commission, and which offer.
+namespace finance
+
+/// What a customer can be trusted with.
+@derive(Copy)
+pub struct CreditBasis {
+    pub sales: decimal.Decimal
+    pub days: decimal.Decimal
+    pub a_year: decimal.Decimal
+    pub equity: Option<decimal.Decimal>
+    pub equity_percent: decimal.Decimal
+    pub most: Option<decimal.Decimal>
+    pub trust_percent: decimal.Decimal
+}
+
+/// At this part of the target, this part of the commission is paid.
+@derive(Copy)
+pub struct TargetStep {
+    pub reached: decimal.Decimal
+    pub paid: decimal.Decimal
+}
+
+/// An offer of a supplier.
+pub struct SupplierOffer {
+    pub name: str
+    pub price: decimal.Decimal
+    pub discount: decimal.Decimal
+    pub costs: decimal.Decimal
+    pub tax: decimal.Decimal
+    pub days: decimal.Decimal
+    pub faulty: decimal.Decimal
+}
+
+/// How much may a customer owe me?
+pub fn credit_limit(x: CreditBasis, open: decimal.Decimal, order: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How much commission do I get when I am above or below my target?
+pub fn sales_target(sales: decimal.Decimal, target: decimal.Decimal, pay: decimal.Decimal, steps: [TargetStep], in_line: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Which supplier is really the cheapest?
+pub fn compare_offers(quantity: decimal.Decimal, offers: [SupplierOffer], percent: decimal.Decimal, a_year: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

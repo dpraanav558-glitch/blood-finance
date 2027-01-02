@@ -1,0 +1,62 @@
+/// Prices that depend on the quantity, goods that are free, points and coupons, and freight.
+namespace finance
+
+/// What a step of a price list changes.
+@derive(Copy, std.Eq)
+pub enum PriceStepOf { Percent, Price, Off }
+
+/// From this quantity on, this percentage, price or amount holds.
+@derive(Copy)
+pub struct PriceStep {
+    pub from: decimal.Decimal
+    pub value: decimal.Decimal
+}
+
+/// What a customer may take off once.
+@derive(Copy)
+pub enum Coupon { None, Amount { off: decimal.Decimal }, Percent { percent: decimal.Decimal, most: Option<decimal.Decimal> } }
+
+/// Points for what is bought.
+@derive(Copy)
+pub struct PointRules {
+    /// This much money gives `points` once.
+    pub every: decimal.Decimal
+    pub points: decimal.Decimal
+    pub value: decimal.Decimal
+    pub used_percent: decimal.Decimal
+}
+
+/// What is sent: its weight, its room, and what it is worth.
+@derive(Copy)
+pub struct Freight {
+    pub weight: decimal.Decimal
+    pub volume: decimal.Decimal
+    pub divisor: decimal.Decimal
+    pub unit: decimal.Decimal
+    pub goods: decimal.Decimal
+}
+
+/// What a carrier asks.
+pub struct FreightTerms {
+    pub rates: Vec<PriceStep>
+    pub next_step: bool
+    pub value_percent: decimal.Decimal
+    pub least: decimal.Decimal
+    pub on_top_percent: decimal.Decimal
+}
+
+/// What the freight is counted on.
+@derive(Copy, std.Eq)
+pub enum FreightBy { Weight, Value, Higher, Both }
+
+/// What do I pay for a quantity, with the price list and all discounts?
+pub fn price_rule(quantity: decimal.Decimal, price: decimal.Decimal, steps: [PriceStep], what: PriceStepOf, in_parts: bool, discounts: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What does one piece really cost when some are free?
+pub fn free_goods(quantity: u32, price: decimal.Decimal, buy: u32, free: u32, on_top: bool, most: Option<u32>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What are my points and my coupon worth?
+pub fn loyalty_value(spend: decimal.Decimal, points: PointRules, coupon: Coupon, coupon_from: decimal.Decimal, fee: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What does it cost to send goods?
+pub fn freight_charge(x: Freight, terms: FreightTerms, by: FreightBy, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

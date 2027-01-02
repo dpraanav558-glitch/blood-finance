@@ -1,0 +1,49 @@
+/// Products that are made of parts: what to order and when, what the product costs, and what an order cost in the end.
+namespace finance
+
+/// A part or a product, and how it is ordered.
+pub struct PlannedPart {
+    pub name: str
+    pub stock: decimal.Decimal
+    /// How many periods lie between the order and the goods.
+    pub lead: u32
+    /// Orders are a multiple of this. 0 when any quantity can be ordered.
+    pub lot: decimal.Decimal
+    pub least: decimal.Decimal
+    /// The stock that must always be left.
+    pub reserve: decimal.Decimal
+}
+
+/// A part that is used in something larger.
+pub struct PartUse {
+    pub into: str
+    pub part: str
+    pub quantity: decimal.Decimal
+    /// What is used up on top, in percent, because some of it is lost.
+    pub extra: decimal.Decimal
+}
+
+/// A quantity of something in a period; the first period is 1.
+pub struct InPlan {
+    pub part: str
+    pub period: u32
+    pub quantity: decimal.Decimal
+}
+
+/// A line of an order, as it was planned and as it came.
+pub struct OrderLine {
+    pub name: str
+    pub planned: decimal.Decimal
+    pub planned_price: decimal.Decimal
+    pub used: decimal.Decimal
+    pub price: decimal.Decimal
+}
+
+/// Which parts must I order, how many, and when?
+pub fn material_plan(parts: [PlannedPart], uses: [PartUse], needs: [InPlan], coming: [InPlan], periods: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What does a product cost that is made of parts, which are made of parts themselves?
+pub fn parts_list_cost(product: str, parts: [NamedAmount], uses: [PartUse], units: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What did an order cost, against its plan?
+pub fn work_order_cost(lines: [OrderLine], units: decimal.Decimal, made: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
