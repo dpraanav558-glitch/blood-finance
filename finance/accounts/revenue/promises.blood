@@ -8,6 +8,16 @@ pub struct Fault {
     pub cost: decimal.Decimal
 }
 
+/// Signs that somebody controls goods before the customer gets them.
+@derive(Copy)
+pub struct ControlSigns {
+    /// Must make it good when something is wrong.
+    pub responsible: bool
+    /// Carries the loss when the goods are not sold.
+    pub stock_risk: bool
+    pub sets_price: bool
+}
+
 /// A year of a company whose prices are set by the state.
 pub struct RegulatedYear {
     pub name: str
@@ -94,14 +104,14 @@ pub fn contract_cost(amount: decimal.Decimal, periods: u32, done: u32, only_if_w
 
 /// Is the whole price my revenue, or only my commission? Who controls the goods before the customer gets them has the whole price
 /// as revenue; the other signs only help to see it (IFRS 15, paragraphs B34 to B38).
-pub fn principal_or_agent(price: decimal.Decimal, supplier: decimal.Decimal, controls: bool, responsible: bool, stock_risk: bool, sets_price: bool) -> Worked fails { Trouble } {
+pub fn principal_or_agent(price: decimal.Decimal, supplier: decimal.Decimal, controls: bool, signs: ControlSigns) -> Worked fails { Trouble } {
     rules_not_below_0(price, "the price")?
     rules_not_below_0(supplier, "the part of the other company")?
     let w: Worked = start("Revenue from ${plain(price)}, of which another company gets ${plain(supplier)}")
-    let signs: i64 = 0
-    for sign in [responsible, stock_risk, sets_price] { if sign == controls { signs += 1 } }
-    put(mut w, "signs that fit", "of 3: who makes it good, who carries the stock, who sets the price", int(signs), "$signs")
-    if signs < 2 { remark(mut w, "most signs speak against your answer; look again at who controls the goods") }
+    let fitting: i64 = 0
+    for sign in [signs.responsible, signs.stock_risk, signs.sets_price] { if sign == controls { fitting += 1 } }
+    put(mut w, "signs that fit", "of 3: who makes it good, who carries the stock, who sets the price", int(fitting), "$fitting")
+    if fitting < 2 { remark(mut w, "most signs speak against your answer; look again at who controls the goods") }
     let net: decimal.Decimal = sub(price, supplier)?
     posted_sum(mut w, "profit", "${plain(price)} - ${plain(supplier)}", net)
     remark(mut w, if net.is_negative() { "strange: the other company gets more than the customer pays" } else { "the same both ways" })

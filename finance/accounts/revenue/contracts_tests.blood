@@ -1,0 +1,32 @@
+namespace finance
+
+test "a contract adds up in every period" {
+    let promises: Vec<Promise> = [Promise { name: "a", own_price: int(7), from: 1, until: 1 }, Promise { name: "b", own_price: int(11), from: 2, until: 7 }, Promise { name: "c", own_price: int(3), from: 1, until: 9 }]
+    let changes: Vec<PriceChange> = [PriceChange { period: 4, amount: d("-33.33")? }, PriceChange { period: 11, amount: int(5) }]
+    let s: Statement = contract_revenue(promises, int(1000), [int(500), int(300)], changes, paise())?
+    assert s.worked.value.to_str() == "971.67"
+    assert s.tables[1].rows.len() == 12 && same(posted_at(s, "Balance", "11", "contract balance")?, d("171.67")?)
+    assert (try contract_revenue(promises, int(10), [], changes, paise())) is .Err(_)
+    assert (try contract_revenue([Promise { name: "a", own_price: int(7), from: 3, until: 2 }], int(10), [], [], paise())) is .Err(_)
+}
+
+test "the prices of IFRS 15" {
+    // Example 33 of IFRS 15: 50, 25 and 75 alone, 100 together: 33, 17 and 50.
+    let s: Statement = allocate_price(int(100), [OwnPrice { name: "A", own_price: .Some(int(50)) }, OwnPrice { name: "B", own_price: .Some(int(25)) }, OwnPrice { name: "C", own_price: .Some(int(75)) }], whole())?
+    assert same(posted_at(s, "Shares", "A", "share")?, int(33)) && same(posted_at(s, "Shares", "B", "share")?, int(17)) && same(posted_at(s, "Shares", "C", "share")?, int(50))
+    // Nobody knows the price of D, so it gets the rest.
+    let rest: Statement = allocate_price(int(130), [OwnPrice { name: "A", own_price: .Some(int(100)) }, OwnPrice { name: "D", own_price: .None }], paise())?
+    assert same(posted_at(rest, "Shares", "D", "share")?, int(30)) && rest.worked.value.is_zero()
+    assert (try allocate_price(int(100), [OwnPrice { name: "A", own_price: .Some(int(100)) }, OwnPrice { name: "D", own_price: .None }], paise())) is .Err(_)
+}
+
+test "a price that can change" {
+    let cases: Vec<Outcome> = [Outcome { value: int(-50), percent: int(40) }, Outcome { value: int(20), percent: int(40) }, Outcome { value: int(100), percent: int(20) }]
+    assert variable_price(int(1000), cases, false, .None, int(0), paise())?.value.to_str() == "1008.00"
+    assert variable_price(int(1000), cases, true, .None, int(0), paise())?.value.to_str() == "950.00"
+    assert variable_price(int(1000), cases, false, .Some(int(60)), int(0), paise())?.value.to_str() == "1008.00"
+    assert variable_price(int(1000), cases, false, .Some(int(61)), int(0), paise())?.value.to_str() == "950.00"
+    // Example 22 of IFRS 15: 100 things for 100 each, 3 come back: 9700.
+    assert variable_price(int(10_000), [Outcome { value: int(0), percent: int(100) }], false, .None, int(3), paise())?.value.to_str() == "9700.00"
+    assert (try variable_price(int(1000), [Outcome { value: int(0), percent: int(99) }], false, .None, int(3), paise())) is .Err(_)
+}

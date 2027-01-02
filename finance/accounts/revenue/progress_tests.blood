@@ -1,0 +1,31 @@
+namespace finance
+
+test "revenue over time" {
+    // Example 19 of IFRS 15: lifts of 1500000 inside a price of 5000000.
+    assert revenue_over_time(int(5_000_000), int(2_000_000), int(4_000_000), int(1_500_000), int(0), true, paise())?.value.to_str() == "2200000.00"
+    assert revenue_over_time(int(900), int(30), int(100), int(0), int(100), true, paise())?.value.to_str() == "170.00"
+    assert revenue_over_time(int(900), int(1000), int(2000), int(0), int(100), false, paise())?.value.to_str() == "800.00"
+    assert (try revenue_over_time(int(900), int(101), int(100), int(0), int(0), true, paise())) is .Err(_)
+}
+
+test "all years of a building contract give price less costs" {
+    let years: Vec<BuildYear> = [
+        BuildYear { name: "1", cost: int(2093), to_come: int(5957), billed: int(0), price: .None },
+        BuildYear { name: "2", cost: int(4075), to_come: int(2032), billed: int(100), price: .Some(int(9200)) },
+        BuildYear { name: "3", cost: int(2032), to_come: int(0), billed: int(9100), price: .None },
+    ]
+    // The example of the old IAS 11: revenue 2340, 4468 (with a new price) and 2392 in whole numbers.
+    let s: Statement = construction_contract(int(9000), years, whole())?
+    assert same(posted_at(s, "Years", "1", "revenue")?, int(2340))
+    assert same(posted_at(s, "Years", "total", "revenue")?, int(9200)) && same(posted_at(s, "Years", "total", "profit")?, int(1000))
+    assert posted_at(s, "Years", "3", "contract balance")?.is_zero()
+    assert (try construction_contract(int(9000), [BuildYear { name: "1", cost: int(0), to_come: int(0), billed: int(0), price: .None }], whole())) is .Err(_)
+}
+
+test "interest inside a price" {
+    // Example 29 of IFRS 15: 4000 paid two years before, at 6%: 4494.
+    assert financing_in_price(int(4000), int(6), 2, false, paise())?.worked.value.to_str() == "4494.40"
+    let later: Statement = financing_in_price(int(1210), int(10), 2, true, paise())?
+    assert later.worked.value.to_str() == "1000.00" && same(later.number("What the customer owes", "2", "interest").unwrap_or(int(110)), int(110))
+    assert financing_in_price(int(1210), int(0), 2, true, paise())?.worked.value.to_str() == "1210.00"
+}

@@ -1,0 +1,67 @@
+namespace finance
+
+test "interest in the cost, with a special loan and a limit" {
+    let spending: Vec<Dated> = dated("2026-10-01 2000000 2026-04-01 1000000")?
+    let to: std.time.Date = day("2027-03-31")?
+    // The special loan of 1500000 pays for the first million and half a million of the second.
+    let s: Statement = capitalised_interest(spending, int(10), to, int(1_500_000), int(90_000), .None, 365, paise())?
+    assert s.worked.value.to_str() == "164383.56"
+    let limit: Statement = capitalised_interest(spending, int(10), to, int(0), int(0), .Some(int(50_000)), 365, paise())?
+    assert same(limit.worked.value, int(50_000))
+    assert (try capitalised_interest(spending, int(10), day("2026-10-01")?, int(0), int(0), .None, 365, paise())) is .Err(_)
+    assert (try capitalised_interest(spending, int(10), to, int(0), int(5), .None, 365, paise())) is .Err(_)
+}
+
+test "parts of an asset end one by one" {
+    let parts: Vec<AssetPart> = [AssetPart { name: "a", cost: int(100), residual: int(0), life: 3 }, AssetPart { name: "b", cost: int(1000), residual: int(0), life: 10 }]
+    let all: decimal.Decimal = int(0)
+    for year in 1u32..=12 { all = add(all, asset_components(parts, year, paise())?.worked.value)? }
+    assert same(all, int(1100))
+    assert asset_components(parts, 3, paise())?.worked.value.to_str() == "133.34"
+}
+
+test "a new estimate, an improvement and a sale" {
+    assert changed_estimate(int(100_000), int(10_000), 10, 4, 8, int(70_000), paise())?.value.is_zero()
+    assert (try changed_estimate(int(100_000), int(10_000), 10, 10, 8, int(0), paise())) is .Err(_)
+    let kept_running: Worked = asset_improvement(int(500), int(200), false, 5, int(0), int(0), paise())?
+    assert same(kept_running.value, int(500)) && same(posted_line(kept_running, "cost of the year")?, int(200))
+    assert (try asset_improvement(int(500), int(200), false, 5, int(10), int(0), paise())) is .Err(_)
+    assert same(asset_sale(int(500), int(300), int(150), int(10), int(40))?.value, int(-60))
+    assert (try asset_sale(int(500), int(501), int(150), int(10), int(40))) is .Err(_)
+}
+
+test "both ways for a grant cost the same over the whole life" {
+    let sums: Vec<decimal.Decimal> = [int(0), int(0)]
+    for year in 1u32..=7 {
+        sums[0] = add(sums[0], government_grant(int(1000), int(5000), int(300), 7, .Income, year, paise())?.value)?
+        sums[1] = add(sums[1], government_grant(int(1000), int(5000), int(300), 7, .Cost, year, paise())?.value)?
+    }
+    assert same(sums[0], int(3700)) && same(sums[1], int(3700))
+    assert (try government_grant(int(4800), int(5000), int(300), 7, .Cost, 1, paise())) is .Err(_)
+}
+
+test "two books meet again at the end" {
+    // Tax in equal parts of 25% of the cost for 4 years, the books in 8 years.
+    let s: Statement = two_books(int(8000), int(0), 8, int(25), false, int(30), 8, paise())?
+    assert s.worked.value.is_zero()
+    assert same(s.number("Years", "4", "deferred tax").unwrap_or(int(0)), int(1200))
+    assert two_books(int(8000), int(0), 2, int(10), true, int(30), 2, paise())?.worked.value.is_negative()
+}
+
+test "a pool of assets" {
+    // Sold for more than the pool: nothing to write off, and a gain.
+    let gain: Worked = asset_pool(int(1000), int(15), int(0), int(0), int(50), int(1500), false, paise())?
+    assert gain.value.is_zero() && same(posted_line(gain, "gain")?, int(500))
+    let empty: Worked = asset_pool(int(1000), int(15), int(0), int(0), int(50), int(400), true, paise())?
+    assert empty.value.is_zero() && same(posted_line(empty, "loss")?, int(600))
+    // The late assets cost 800 and only 300 is left in the pool, so all of it gets half the rate.
+    assert asset_pool(int(1000), int(10), int(0), int(800), int(50), int(1500), false, paise())?.value.to_str() == "15.00"
+}
+
+test "the last year prints what it really takes" {
+    let s: Statement = asset_components([AssetPart { name: "A", cost: d("61.2")?, residual: d("18.72")?, life: 31 }], 31, paise())?
+    assert s.worked.steps[0].formula == "61.2 - 18.72 - 41.1" && s.worked.value.to_str() == "1.38"
+    let up: Rounded = whole_up()
+    let w: Worked = changed_estimate(d("770.72")?, d("750.68")?, 25, 22, 5, d("750.68")?, up)?
+    assert w.steps[1].formula == "750.68"
+}

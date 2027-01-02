@@ -1,0 +1,21 @@
+// Small helpers for the tests of the books.
+
+namespace finance
+
+/// The value of a line of a working.
+priv fn posted_line(w: Worked, name: str) -> decimal.Decimal fails { Trouble } {
+    let .Some(s) = w.find(name) else { fail Trouble.Input("there is no line $name") }
+    s.value
+}
+
+/// The number in a table.
+priv fn posted_at(s: Statement, table: str, row: str, column: str) -> decimal.Decimal fails { Trouble } {
+    let .Some(x) = s.number(table, row, column) else { fail Trouble.Input("there is no $column of $row in $table") }
+    x
+}
+
+test "shares add up and the last one takes the rest" {
+    let shares: Vec<decimal.Decimal> = posted_shares(int(100), [int(1), int(1), int(1)], paise())?
+    assert shares[0].to_str() == "33.33" && shares[2].to_str() == "33.34"
+    assert posted_terms([int(5), int(-3)]) == "5 - 3" && posted_terms([]) == "0"
+}

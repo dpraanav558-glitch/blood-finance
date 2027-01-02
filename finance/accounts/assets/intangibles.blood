@@ -84,8 +84,10 @@ pub fn amortisation(cost: decimal.Decimal, residual: decimal.Decimal, life: Opti
         t.rows.push([number_cell(int(r.year.to_i64())), money_cell(r.opening, round), money_cell(r.charge, round), money_cell(r.closing, round)])
         if r.year != year { continue }
         value = add(r.charge, value)?
-        let last: bool = r.year.to_u64() == s.rows.len()
-        formula = if last { "${plain(r.opening)} - ${plain(residual)}" } else { "(${plain(cost)} - ${plain(residual)}) / $used${if year == 1 && months < 12 { " x $months / 12" } else { "" }}" }
+        let exact: decimal.Decimal = div(sub(cost, residual)?, int(used.to_i64()))?
+        if year == 1 && months < 12 { exact = div(mul(exact, int(months.to_i64()))?, int(12))? }
+        let rest: bool = !same(settle(exact, round)?, r.charge)
+        formula = if rest { "${plain(r.opening)} - ${plain(residual)}" } else { "(${plain(cost)} - ${plain(residual)}) / $used${if year == 1 && months < 12 { " x $months / 12" } else { "" }}" }
     }
     t.rows.push([words_cell("total"), .Empty, money_cell(sub(cost, residual)?, round), .Empty])
     t.total = true

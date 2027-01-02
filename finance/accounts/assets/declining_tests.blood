@@ -1,0 +1,105 @@
+namespace finance
+
+/// The value with two decimals.
+priv fn declining_value(w: Worked) -> str { w.value.to_str() }
+
+test "the examples of Microsoft for DB" {
+    // support.microsoft.com, page of DB: cost 1000000, salvage 100000, life 6, 7 months in the first year.
+    let wanted: Vec<str> = ["186083.33", "259639.42", "176814.44", "120410.64", "81999.64", "55841.76", "15845.10"]
+    for k in 0..wanted.len() { assert declining_value(fixed_declining(int(1_000_000), int(100_000), 6, (k + 1).to_u32(), 7, paise())?) == wanted[k] }
+    assert (try fixed_declining(int(1_000_000), int(100_000), 6, 7, 12, paise())) is .Err(_)
+    assert fixed_declining(int(1000), int(0), 5, 2, 12, paise())?.value.is_zero()
+}
+
+test "the examples of Microsoft for DDB" {
+    assert declining_value(double_declining(int(2400), int(300), 3650, 1, int(2), paise())?) == "1.32"
+    assert declining_value(double_declining(int(2400), int(300), 120, 1, int(2), paise())?) == "40.00"
+    assert declining_value(double_declining(int(2400), int(300), 10, 1, int(2), paise())?) == "480.00"
+    assert declining_value(double_declining(int(2400), int(300), 10, 2, d("1.5")?, paise())?) == "306.00"
+    assert declining_value(double_declining(int(2400), int(300), 10, 10, int(2), paise())?) == "22.12"
+}
+
+test "the examples of Microsoft for VDB" {
+    let two: decimal.Decimal = int(2)
+    assert declining_value(variable_declining(int(2400), int(300), 3650, int(0), int(1), two, true, paise())?) == "1.32"
+    assert declining_value(variable_declining(int(2400), int(300), 120, int(0), int(1), two, true, paise())?) == "40.00"
+    assert declining_value(variable_declining(int(2400), int(300), 120, int(6), int(18), two, true, paise())?) == "396.31"
+    assert declining_value(variable_declining(int(2400), int(300), 120, int(6), int(18), d("1.5")?, true, paise())?) == "311.81"
+    assert declining_value(variable_declining(int(2400), int(300), 10, int(0), d("0.875")?, d("1.5")?, true, paise())?) == "315.00"
+    // With the change to equal parts everything above the residual value goes, and without it a rest can stay.
+    assert declining_value(variable_declining(int(2400), int(300), 10, int(0), int(10), d("1.5")?, true, paise())?) == "2100.00"
+    assert variable_declining(int(2400), int(300), 10, int(0), int(10), d("1.5")?, false, paise())?.value.lt(int(2100))
+    assert variable_declining(int(2400), int(300), 10, int(3), int(3), two, true, paise())?.value.is_zero()
+    assert (try variable_declining(int(2400), int(300), 10, int(3), int(11), two, true, paise())) is .Err(_)
+}
+
+test "the examples of Microsoft for SYD" {
+    assert declining_value(sum_of_years(int(30000), int(7500), 10, 1, paise())?) == "4090.91"
+    assert declining_value(sum_of_years(int(30000), int(7500), 10, 10, paise())?) == "409.09"
+}
+
+test "all periods together give what is above the residual value" (seed: u64) {
+    for k in 0u64..10 {
+        let n: u64 = seed * 10 + k + 1
+        let cost: decimal.Decimal = int((1000 + n * 7919 % 100_000).to_i64())
+        let residual: decimal.Decimal = div(cost, int((2 + n % 9).to_i64()))?
+        let life: u32 = (1 + n % 20).to_u32()
+        let digits: decimal.Decimal = int(0)
+        let parts: decimal.Decimal = int(0)
+        for p in 1..=life {
+            digits = add(digits, sum_of_years(cost, residual, life, p, unrounded())?.value)?
+            parts = add(parts, variable_declining(cost, residual, life, int(p.to_i64() - 1), int(p.to_i64()), int(2), true, unrounded())?.value)?
+        }
+        assert sub(digits, sub(cost, residual)?)?.abs().lt(one_at(10))
+        assert sub(parts, sub(cost, residual)?)?.abs().lt(one_at(10))
+    }
+}
+
+test "units made" {
+    let s: Statement = units_of_production(int(100_000), int(10_000), int(90_000), [int(20_000), int(25_000), int(50_000), int(10)], paise())?
+    assert same(s.number("Periods", "3", "depreciation").unwrap_or(int(0)), int(45_000))
+    assert s.worked.value.is_zero()
+    assert s.worked.text(.Plain).contains("strange")
+    assert (try units_of_production(int(100), int(0), int(0), [int(1)], paise())) is .Err(_)
+}
+
+test "the French methods" {
+    let bought: std.time.Date = day("2008-08-19")?
+    let end: std.time.Date = day("2008-12-31")?
+    // The examples of Microsoft: 360 and 776.
+    assert declining_value(french_linear(int(2400), int(300), int(15), bought, end, 1, .ActualActual, paise())?) == "360.00"
+    assert declining_value(french_declining(int(2400), int(300), int(15), bought, end, 1, .ActualActual)?) == "776"
+    let all: decimal.Decimal = int(0)
+    for p in 0u32..9 { all = add(all, french_linear(int(2400), int(300), int(15), bought, end, p, .ActualActual, unrounded())?.value)? }
+    assert sub(all, int(2100))?.abs().lt(one_at(10))
+    let wanted: Vec<str> = ["330", "776", "485", "303", "190", "158", "0", "0"]
+    for p in 0..wanted.len() { assert declining_value(french_declining(int(2400), int(300), int(15), bought, end, p.to_u32(), .ActualActual)?) == wanted[p] }
+    // Lives of 2.5 and 4.5 years are not known; 3, 4 and 5 are.
+    assert (try french_declining(int(2400), int(300), int(40), bought, end, 1, .ActualActual)) is .Err(_)
+    assert (try french_declining(int(2400), int(300), int(22), bought, end, 1, .ActualActual)) is .Err(_)
+    for percent in [33i64, 25, 20] { assert (try french_declining(int(2400), int(300), int(percent), bought, end, 1, .ActualActual)) is .Ok(_) }
+    assert (try french_linear(int(2400), int(300), int(15), end, bought, 1, .ActualActual, paise())) is .Err(_)
+}
+
+test "a part of a year" {
+    let from: std.time.Date = day("2026-10-16")?
+    let to: std.time.Date = day("2027-03-31")?
+    let year: decimal.Decimal = int(12_000)
+    assert declining_value(part_year_depreciation(year, from, to, .Months, 365, paise())?) == "6000.00"
+    assert declining_value(part_year_depreciation(year, from, to, .Nearest, 365, paise())?) == "5000.00"
+    assert declining_value(part_year_depreciation(year, day("2026-10-15")?, to, .Nearest, 365, paise())?) == "6000.00"
+    assert declining_value(part_year_depreciation(year, from, to, .HalfYear, 365, paise())?) == "6000.00"
+    assert declining_value(part_year_depreciation(year, from, to, .WholeYear, 365, paise())?) == "12000.00"
+    assert declining_value(part_year_depreciation(int(36_500), to, to, .Days, 365, paise())?) == "100.00"
+    // A leap year has one day more, and still not more than a whole charge.
+    assert declining_value(part_year_depreciation(year, day("2027-04-01")?, day("2028-03-31")?, .Days, 365, paise())?) == "12000.00"
+    assert (try part_year_depreciation(year, to, from, .Days, 365, paise())) is .Err(_)
+    assert (try part_year_depreciation(year, from, day("2027-10-16")?, .Days, 365, paise())) is .Err(_)
+}
+
+test "a printed difference has brackets, and a first period is a year at most" {
+    let w: Worked = variable_declining(d("2436.3")?, d("1045.17")?, 10, d("6.98")?, d("9.871")?, int(3), true, paise())?
+    assert w.steps[1].formula == "(1045.17 - 1045.17) x 0.02"
+    assert (try french_linear(int(2400), int(300), int(15), day("2008-08-19")?, day("2012-12-31")?, 0, .ActualActual, paise())) is .Err(_)
+    assert (try french_declining(int(2400), int(300), int(15), day("2008-08-19")?, day("2012-12-31")?, 0, .ActualActual)) is .Err(_)
+}

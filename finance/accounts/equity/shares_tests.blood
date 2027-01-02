@@ -1,0 +1,63 @@
+namespace finance
+
+test "earlier earnings per share of IAS 33" {
+    // The illustrative example of a bonus issue: 2 for each of 200 shares. A profit of 180 was 0.90 a share, and is 0.30 after it.
+    let before: Vec<EarningsYear> = [EarningsYear { name: "20X0", profit: int(180), shares: int(200) }]
+    assert restated_earnings_per_share(before, .Bonus, int(2), int(1), paise())?.worked.value.to_str() == "0.30"
+    // The illustrative example of a rights issue: rights of 1 for 5 at 5, market 11: 10 after it, a factor of 1.1, and 2.20 becomes 2.00.
+    let s: Statement = restated_earnings_per_share([EarningsYear { name: "20X0", profit: int(1100), shares: int(500) }], .Rights { price: int(5), market: int(11) }, int(1), int(5), paise())?
+    assert s.worked.value.to_str() == "2.00" && same(posted_line(s.worked, "factor")?, d("1.1")?)
+    assert restated_earnings_per_share(before, .Split, int(5), int(1), paise())?.worked.value.to_str() == "0.18"
+    assert (try restated_earnings_per_share(before, .Rights { price: int(11), market: int(11) }, int(1), int(5), paise())) is .Err(_)
+}
+
+test "shares issued in steps" {
+    let steps: Vec<CallStep> = [CallStep { name: "application", amount: int(3), premium: int(0), unpaid: 0 }, CallStep { name: "allotment", amount: int(6), premium: int(2), unpaid: 50 }]
+    let s: Statement = share_issue(1000, int(10), int(12), steps, int(500))?
+    assert same(s.worked.value, int(8200)) && same(posted_line(s.worked, "share capital")?, int(7000)) && same(posted_line(s.worked, "share premium")?, int(1500)) && same(posted_line(s.worked, "arrears")?, int(300))
+    let whole_price: Statement = share_issue(1000, int(10), int(12), [], int(2500))?
+    assert same(whole_price.worked.value, int(9500)) && posted_line(whole_price.worked, "share premium")?.is_zero()
+    assert (try share_issue(1000, int(10), int(9), [], int(0))) is .Err(_)
+    assert (try share_issue(1000, int(5), int(12), steps, int(0))) is .Err(_)
+}
+
+test "bonus and rights" {
+    let reserves: Vec<NamedSum> = [NamedSum { name: "premium", amount: int(15) }, NamedSum { name: "free", amount: int(100) }]
+    let s: Statement = bonus_issue(10, 1, 3, int(10), reserves, .Some(int(130)), paise())?
+    assert same(s.worked.value, int(30)) && same(posted_line(s.worked, "new shares")?, int(3)) && same(posted_line(s.worked, "price after the issue")?, int(100))
+    assert (try bonus_issue(100, 1, 1, int(10), reserves, .None, paise())) is .Err(_)
+    let w: Worked = rights_issue(int(5), int(1), int(5), int(11), .Some(23), paise())?
+    assert w.value.to_str() == "10.00" && same(posted_line(w, "right of one held share")?, int(1)) && same(posted_line(w, "gain on one new share")?, int(5))
+    assert same(posted_line(w, "new shares for the holder")?, int(4)) && same(posted_line(w, "all rights when sold")?, int(23))
+}
+
+test "shares taken back" {
+    let w: Worked = share_forfeiture(200, int(10), int(6), 150, int(8), int(10))?
+    assert same(w.value, int(600)) && same(posted_line(w, "forfeited shares left")?, int(300)) && same(posted_line(w, "arrears gone")?, int(800))
+    let dear: Worked = share_forfeiture(200, int(10), int(6), 200, int(13), int(10))?
+    assert same(dear.value, int(1200)) && same(posted_line(dear, "share premium")?, int(600))
+    assert (try share_forfeiture(200, int(10), int(6), 150, int(3), int(10))) is .Err(_)
+}
+
+priv fn taker(name: str, shares: u32, marked: u32, firm: u32) -> Underwriter { Underwriter { name: name.clone(), shares, marked, firm } }
+
+test "what underwriters must take" {
+    // A surplus of one goes to the others in the ratio of what they underwrite.
+    let all: Vec<Underwriter> = [taker("A", 50_000, 10_000, 1000), taker("B", 30_000, 35_000, 0), taker("C", 20_000, 5000, 500)]
+    let s: Statement = underwriting(100_000, all, 70_000, false, int(10), int(2), paise())?
+    // Without a mark 20000: 10000, 6000, 4000. Left: 29000, -11000, 10500. Shared 7857 and 3143.
+    assert same(posted_at(s, "Underwriters", "A", "to take")?, int(21_143)) && same(posted_at(s, "Underwriters", "B", "to take")?, int(0)) && same(posted_at(s, "Underwriters", "C", "to take")?, int(7357))
+    assert same(s.worked.value, int(28_500)) && same(posted_line(s.worked, "commission of all")?, int(20_000))
+    // However the firm shares count, all shares are taken in the end.
+    let free: Statement = underwriting(100_000, all, 70_000, true, int(10), int(2), paise())?
+    assert same(free.worked.value, int(28_500))
+    assert underwriting(100_000, all, 100_000, false, int(0), int(0), paise())?.worked.value.is_zero()
+    assert (try underwriting(99_999, all, 70_000, false, int(0), int(0), paise())) is .Err(_)
+}
+
+test "shares for work" {
+    let s: Statement = sweat_equity(1000, int(100), int(10), int(0), 3, int(0), paise())?
+    assert s.worked.value.to_str() == "100000.00" && posted_at(s, "Years", "total", "cost of the year")?.to_str() == "100000.00"
+    assert sweat_equity(1000, int(100), int(10), int(100), 0, int(0), paise())?.worked.value.is_zero()
+    assert (try sweat_equity(1000, int(100), int(10), int(101), 0, int(0), paise())) is .Err(_)
+}

@@ -31,7 +31,14 @@ fn equity_funs() -> Vec<Fun> {
             "the cash that goes out, and by which equity falls: shares x price + costs. way=kept: all of it stands as one amount taken off equity (IAS 32), and no account changes. way=cancelled: the capital falls by shares x face; what was paid above it, with the costs, is taken from the share premium as far as it lasts, and then from the other reserves. With reserve=yes the law asks for a redemption reserve: an amount like the capital that fell moves into it from the other reserves. Nothing is rounded; it is refused when the reserves are not enough",
             [count_in("shares", "how many shares are bought back, above 0"), num("price", "what is paid for one share, above 0"), face_in(), pick("way", "what happens to the shares", "cancelled: they are gone|kept: the company keeps them as treasury shares"), num("costs", "the costs and taxes of the buyback").or("0"), num("premium", "the share premium the company has").or("0"), num("reserves", "the other reserves that may be used for it").or("0"), yes_in("reserve", "for way=cancelled: does the law ask for a redemption reserve?").or("no")],
             "shares=1000|price=150|face=10|way=cancelled|premium=100000|reserves=500000|reserve=yes", "150000",
-            { a => try { worked(finance.share_buyback_books(a.count("shares")?, a.num("price")?, a.num("face")?, a.num("costs")?, a.num("premium")?, a.num("reserves")?, a.word("way", "cancelled kept")? == 1, a.yes("reserve")?)?, a) } }),
+            { a => try {
+                let reserve: bool = a.yes("reserve")?
+                let way: finance.BuybackWay = if a.word("way", "cancelled kept")? == 0 { .Cancelled(reserve) } else {
+                    if reserve { fail a.fault("reserve", "reserve=yes is only used with way=cancelled: shares that are kept stay in the capital") }
+                    .Kept
+                }
+                worked(finance.share_buyback_books(a.count("shares")?, a.num("price")?, a.num("face")?, a.num("costs")?, a.num("premium")?, a.num("reserves")?, way)?, a)
+            } }),
         fun("bonus_issue", "How many shares are given out in a bonus issue, and which reserves become capital?",
             "the amount that moves from reserves into share capital: new shares x face. New shares: shares x new / held, cut to whole shares. The reserves are used in the order of the list. With market the working also has the price after the issue, market x shares / all shares after it, rounded. Equity as a whole stays the same. It is refused when the reserves are not enough",
             [count_in("shares", "how many shares there are, above 0"), count_in("new", "how many new shares are given for the held ones, above 0"), count_in("held", "for how many held shares, above 0"), face_in(), rows_in("reserves", "the reserves that may be used, in the order in which they are used; 20 at most", [text_in("name", "the reserve"), num("amount", "how much is in it, not below 0")]), num("market", "the market price of a share before it").opt(), money_round()],
