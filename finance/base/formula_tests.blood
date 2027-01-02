@@ -8,7 +8,7 @@ priv fn formula_is(text: str, want: str) -> bool fails { Trouble } {
 test "formulas are read as people read them" {
     assert formula_is("2 + 3 x 4 ^ 2", "50")? && formula_is("10 - 3 - 2", "5")? && formula_is("100 / 10 / 2", "5")?
     assert formula_is("-2^2", "-4")? && formula_is("(-2)^2", "4")? && formula_is("2^-2", "0.25")? && formula_is("5 - -a", "8")?
-    assert formula_is("(a + b) * (a - b)", "-7")? && formula_is("b ^ 0.5", "2")? && formula_is("0.5", "0.5")?
+    assert formula_is("(a + b) * (a - b)", "-7")? && formula_is("(a + 1) ^ 0.5", "2")? && formula_is("0.5", "0.5")?
     assert formula_shown(read_formula("-a*(b+ 1)^2")?, { n => "<$n>" }) == "-<a> x (<b> + 1)^2"
 }
 
