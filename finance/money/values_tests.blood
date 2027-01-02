@@ -1,0 +1,29 @@
+namespace finance
+
+priv fn due(period: u32, amount: i64) -> Due { Due { period, amount: int(amount) } }
+
+test "the equation of value" {
+    // 1000 now and 1210 after 2 periods at 10%, settled after 1: 1100 + 1100.
+    assert equation_of_value([due(0, 1000), due(2, 1210)], int(10), 1, [], paise())?.value.to_str() == "2200.00"
+    assert equation_of_value([due(0, 1000), due(2, 1210)], int(10), 1, [due(0, 2000)], paise())?.value.to_str() == "0.00"
+    let back: Worked = equation_of_value([due(0, 1000)], int(10), 1, [due(1, 1200)], paise())?
+    assert back.value.to_str() == "-100.00" && back.text(.Plain).contains("comes back")
+    assert why_not(try equation_of_value([], int(10), 1, [], paise())).contains("no amounts") && why_not(try equation_of_value([due(0, -5)], int(10), 1, [], paise())).contains("other side")
+}
+
+test "amounts on any day" {
+    let flows: Vec<Dated> = dated("2025-01-01 100 2027-01-01 121")?
+    // 2025, 2026 and 2027 have 365 days each.
+    assert value_at(int(10), flows, day("2026-01-01")?, paise())?.value.to_str() == "220.00"
+    assert value_at(int(10), flows, day("2028-01-01")?, paise())?.value.to_str() == "266.20"
+    assert future_value_on_dates(int(10), flows, paise())?.value.to_str() == "242.00"
+    let list_of_flows: Vec<Dated> = dated("2026-01-01 -1000 2026-07-01 400 2027-01-01 800")?
+    assert same(value_at(int(10), list_of_flows, day("2026-01-01")?, paise())?.value, xnpv(int(10), list_of_flows, paise())?.value)
+    assert why_not(try value_at(int(10), flows, day("1900-01-01")?, paise())).contains("36600 days apart")
+}
+
+test "the value at the end" {
+    assert future_value_of_flows(int(10), list("-1000 400 400 400")?, paise())?.value.to_str() == "-7.00"
+    assert future_value_of_flows(int(10), list("5")?, paise())?.value.to_str() == "5.00"
+    assert why_not(try future_value_of_flows(int(-100), list("5 6")?, paise())).contains("above -100%")
+}

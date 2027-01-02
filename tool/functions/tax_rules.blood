@@ -73,7 +73,7 @@ fn tax_rule_funs() -> Vec<Fun> {
             { a => try { worked(finance.minimum_tax(a.num("tax")?, a.num("profit")?, a.pct("percent")?, a.round("round")?)?, a) } }),
         fun("advance_tax_plan", "How much tax must be paid on each date of the year?",
             "all parts together. The table has each date with the percentage that must be paid by then, the amount in all until then, which is rounded, and the amount to pay on that date, which is that less what was due before",
-            [num("tax", "the tax of the whole year that is to be paid in parts, not below 0"), dated_in("parts", "each date with the percentage of the tax that must be paid in all by then, such as 2026-06-15=15 2026-09-15=45; dates and percentages rise, and no percentage is above 100"), money_round()],
+            [num("tax", "the tax of the whole year that is to be paid in parts, not below 0"), dated_in("parts", "each date with the percentage of the tax that must be paid in all by then, such as 2026-06-15=15 2026-09-15=45; each date is later than the one before it, and the percentages do not fall and are 100 at most"), money_round()],
             "tax=100000|parts=2026-06-15=15 2026-09-15=45 2026-12-15=75 2027-03-15=100", "100000.00",
             { a => try { stated(finance.advance_tax_plan(a.num("tax")?, a.dated("parts")?, a.round("round")?)?, a) } }),
         fun("tax_withheld", "How much tax is held back from a payment?",

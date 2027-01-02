@@ -1,0 +1,24 @@
+namespace finance
+
+test "coupon dates and days, with the examples of Excel's help pages" {
+    let settle: std.time.Date = day("2011-01-25")?
+    let maturity: std.time.Date = day("2011-11-15")?
+    let c: CouponDates = coupon_dates(settle, maturity, .HalfYear, .SameDay)?
+    assert date_text(c.last) == "2010-11-15" && date_text(c.next) == "2011-05-15" && c.coming.len() == 2 && date_text(c.coming[1]) == "2011-11-15"
+    for (which, want) in [(CouponPart.Gone, 71i64), (CouponPart.Whole, 181i64), (CouponPart.Left, 110i64)] { assert same(coupon_days(settle, maturity, .HalfYear, .RealPeriod, which, .SameDay)?.value, int(want)) }
+    assert same(coupon_count(day("2007-01-25")?, day("2008-11-15")?, .HalfYear, .SameDay)?.value, int(4))
+}
+
+test "coupon days by other rules" {
+    let settle: std.time.Date = day("2011-01-25")?
+    let maturity: std.time.Date = day("2011-11-15")?
+    assert same(coupon_days(settle, maturity, .HalfYear, .Real365, .Whole, .SameDay)?.value, d("182.5")?) && same(coupon_days(settle, maturity, .HalfYear, .Real360, .Left, .SameDay)?.value, int(110))
+    // 15 November to 25 January is 2 months and 10 days.
+    for by in [CouponDays.Us30, CouponDays.Euro30, CouponDays.Bond30] { assert same(coupon_days(settle, maturity, .HalfYear, by, .Gone, .SameDay)?.value, int(70)) && same(coupon_days(settle, maturity, .HalfYear, by, .Left, .SameDay)?.value, int(110)) }
+    // From 28 February to 30 August months of 30 days count 182 days, and the period has 180.
+    assert coupon_days(day("2026-08-30")?, day("2026-08-31")?, .HalfYear, .Euro30, .Left, .LastDay)?.value.is_zero()
+    // On a coupon date that coupon is the last one.
+    let on: CouponDates = coupon_dates(day("2026-02-28")?, day("2026-08-31")?, .HalfYear, .LastDay)?
+    assert date_text(on.last) == "2026-02-28" && date_text(on.next) == "2026-08-31"
+    assert why_not(try coupon_count(maturity, maturity, .Year, .SameDay)).contains("not before the maturity") && why_not(try coupon_count(settle, maturity, .Year, .LastDay)).contains("not the last day")
+}

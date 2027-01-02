@@ -85,7 +85,7 @@ pub fn losses_carried(income: decimal.Decimal, year: u32, losses: [OldLoss], mos
     }
     let sorted: Vec<OldLoss> = losses.to_vec()
     if order is .Oldest { sorted.sort_by { a, b => a.year.cmp(b.year) } }
-    let title: str = "Income of ${plain(income)} in $year less ${count_of(losses.len(), "loss").replace("losss", "losses")} of earlier years"
+    let title: str = "Income of ${plain(income)} less ${count_of(losses.len(), "loss").replace("losss", "losses")} of earlier years"
     let w: Worked = start(title)
     let room: decimal.Decimal = income
     if most_percent.lt(int(100)) {

@@ -42,13 +42,13 @@ priv fn prices_index(title: str, what: str, numbers: [Named], base: str, base_va
 
 /// Prices as an index: the price of every period in percent of the price of the base period, when the base value is 100.
 pub fn price_index(prices: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
-    prices_index("Price index, $base = ${plain(base_value)}", "price", prices, base, base_value, round)?
+    prices_index("Price index, with ${plain(base_value)} for the base period", "price", prices, base, base_value, round)?
 }
 
 /// Index numbers on another base period. All of them change by the same factor, so the changes from one period to the next
 /// stay as they were. The numbers that go in are often rounded already, and that stays in the result.
 pub fn rebase_index(numbers: [Named], base: str, base_value: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
-    prices_index("Index on a new base, $base = ${plain(base_value)}", "old index", numbers, base, base_value, round)?
+    prices_index("Index on a new base, with ${plain(base_value)} for the new base period", "old index", numbers, base, base_value, round)?
 }
 
 /// One of the goods in a basket.
