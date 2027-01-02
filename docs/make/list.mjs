@@ -1,11 +1,12 @@
 // Is list.csv true? What it calls "done" must be in the catalogue of the core, and what the catalogue has must be in the
 // list, unless it belongs to a country. Prints how much is done.
-//   node docs/make/list.mjs            (needs tool/finance.wasm: sh connect/make.sh)
-import { readFileSync } from "node:fs";
+//   node docs/make/list.mjs            (asks tool/finance.wasm when it was built, or else the core that is in the repository)
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { load } from "../../tool/host.mjs";
 
-const ask = await load(fileURLToPath(new URL("../../tool/finance.wasm", import.meta.url)));
+const built = fileURLToPath(new URL("../../tool/finance.wasm", import.meta.url));
+const ask = await load(existsSync(built) ? built : fileURLToPath(new URL("../../page/get/finance.wasm", import.meta.url)));
 const groups = new Map(JSON.parse(ask('{"catalog":true}')).functions.map((f) => [f.name, f.group]));
 const cells = (line) => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] ?? m[2]).replaceAll('""', '"'));
 const rows = readFileSync(new URL("list.csv", import.meta.url), "utf8").trim().split("\n").slice(1).map(cells);
