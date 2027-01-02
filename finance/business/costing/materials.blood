@@ -47,9 +47,9 @@ pub fn material_loss(quantity: decimal.Decimal, price: decimal.Decimal, extra: d
     put(mut w, "abnormal loss", "${plain(lost)} - ${plain(normal_loss)}", more.normalize(), plain(more))
     if more.is_negative() { remark(mut w, "below 0: less was lost than usual, which is an abnormal gain") }
     let more_cost: decimal.Decimal = stock_put(mut w, "cost of the abnormal loss", "${typed(more)} x ${carried(one)}", div(mul(more, net)?, expected)?, round)?
-    let back: decimal.Decimal = stock_round(mul(more, scrap_price)?, round)?
+    let back: decimal.Decimal = stock_put(mut w, "scrap of the abnormal loss", "${typed(more)} x ${plain(scrap_price)}", mul(more, scrap_price)?, round)?
     let into: decimal.Decimal = sub(back, more_cost)?
-    put(mut w, "into the profit", "${typed(more)} x ${plain(scrap_price)} - ${in_brackets(money(more_cost, round))}", into, money(into, round))
+    put(mut w, "into the profit", "${in_brackets(money(back, round))} - ${in_brackets(money(more_cost, round))}", into, money(into, round))
     remark(mut w, if into.is_negative() { "a loss of its own, which the good units do not bear" } else if into.is_zero() { "no loss beyond the normal one" } else { "a gain" })
     let t: Table = new_table("Material", ["what", "units", "amount"])
     t.rows.push([words_cell("bought"), number_cell(quantity.normalize()), stock_cell(stock_round(cost, round)?, round)])
@@ -74,7 +74,7 @@ pub fn batch_size(demand: decimal.Decimal, setup: decimal.Decimal, holding: deci
         costing_above_0(m, "the number that could be made")?
         if !m.gt(demand) { fail Trouble.Input("more must be made in a year than the demand, or the batches never end") }
         keep = div(mul(holding, sub(m, demand)?)?, m)?
-        put(mut w, "keeping one while others leave", "${plain(holding)} x (1 - ${plain(demand)} / ${plain(m)})", kept(keep), carried(keep))
+        put(mut w, "keeping one while others leave", "${plain(holding)} x (1 - ${plain(demand)} / ${plain(m)})", costing_kept(keep), carried(keep))
     }
     let square: decimal.Decimal = div(mul(mul(decimal.Decimal.TWO, demand)?, setup)?, keep)?
     let best: decimal.Decimal = tidy(root(square, 2)?)
@@ -96,8 +96,8 @@ pub fn batch_size(demand: decimal.Decimal, setup: decimal.Decimal, holding: deci
         let store: decimal.Decimal = div(mul(r.1, keep)?, decimal.Decimal.TWO)?
         let both: decimal.Decimal = add(ready, store)?
         costs.push(both)
-        put(mut w, "cost a year, ${r.0}", "${plain(demand)} / ${carried(r.1)} x ${plain(setup)} + ${carried(r.1)} / 2 x ${carried(keep)}", kept(both), carried(both))
-        t.rows.push([words_cell(r.0), number_cell(kept(r.1)), number_cell(kept(times)), .Number { value: kept(ready), places: .Some(2) }, .Number { value: kept(store), places: .Some(2) }, .Number { value: kept(both), places: .Some(2) }])
+        put(mut w, "cost a year, ${r.0}", "${plain(demand)} / ${carried(r.1)} x ${plain(setup)} + ${carried(r.1)} / 2 x ${carried(keep)}", costing_kept(both), carried(both))
+        t.rows.push([words_cell(r.0), number_cell(costing_kept(r.1)), number_cell(costing_kept(times)), .Number { value: costing_kept(ready), places: .Some(2) }, .Number { value: costing_kept(store), places: .Some(2) }, .Number { value: costing_kept(both), places: .Some(2) }])
     }
     if costs.len() == 3 { let _ = costing_put(mut w, "saved with whole units", "${carried(costs[2])} - ${carried(costs[1])}", sub(costs[2], costs[1])?) }
     w.value = value

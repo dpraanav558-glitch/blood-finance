@@ -42,7 +42,7 @@ pub fn cost_behaviour(levels: [CostLevel], by: BehaviourBy, units: Option<decima
         let change: decimal.Decimal = sub(high.cost, low.cost)?
         let width: decimal.Decimal = sub(high.units, low.units)?
         one = costing_put(mut w, "variable cost of one", "(${plain(high.cost)} - ${plain(low.cost)}) / (${plain(high.units)} - ${plain(low.units)})", div(change, width)?)
-        fixed = costing_put(mut w, "fixed cost", "${plain(high.cost)} - ${plain(high.units)} x ${in_brackets(carried(one))}", tidy(sub(high.cost, div(mul(high.units, change)?, width)?)?))
+        fixed = costing_put(mut w, "fixed cost", "(${plain(high.units)} x ${plain(low.cost)} - ${plain(low.units)} x ${plain(high.cost)}) / (${plain(high.units)} - ${plain(low.units)})", tidy(sub(high.cost, div(mul(high.units, change)?, width)?)?))
     } else {
         let xs: Vec<decimal.Decimal> = []
         let ys: Vec<decimal.Decimal> = []
@@ -53,13 +53,16 @@ pub fn cost_behaviour(levels: [CostLevel], by: BehaviourBy, units: Option<decima
         stat_check(ys, 2)?
         let f: Fitted = line_fit([xs.clone()], ys, "the number of units")?
         let x: Scatter = stat_scatter(xs)?
-        let mean: decimal.Decimal = mean_of(ys)?
-        let _ = costing_put(mut w, "average units", "all units added / ${levels.len()}", x.mean)
-        let _ = costing_put(mut w, "average cost", "all costs added / ${levels.len()}", mean)
-        one = costing_put(mut w, "variable cost of one", "${in_brackets(carried(together(xs, x.mean, ys, mean)?))} / ${carried(x.squares)}", f.slopes[0])
-        remark(mut w, "the sum of (units - average) x (cost - average), divided by the sum of (units - average)^2")
-        fixed = costing_put(mut w, "fixed cost", "${carried(mean)} - ${carried(x.mean)} x ${in_brackets(carried(one))}", f.constant)
-        put_percent(mut w, "explained in percent", "R squared x 100", mul(line_r2(f)?, decimal.Decimal.ONE_HUNDRED)?)
+        let n: decimal.Decimal = int(levels.len().to_i64())
+        let all_units: decimal.Decimal = sum_of(xs)?
+        let all_costs: decimal.Decimal = sum_of(ys)?
+        put(mut w, "all units", "the units of all ${levels.len()} rows, added", all_units.normalize(), plain(all_units))
+        put(mut w, "all costs", "the costs of all ${levels.len()} rows, added", all_costs.normalize(), plain(all_costs))
+        let slope: str = "${in_brackets(plain(tidy(mul(n, together(xs, x.mean, ys, mean_of(ys)?)?)?)))} / ${plain(tidy(mul(n, x.squares)?))}"
+        one = costing_put(mut w, "variable cost of one", slope, f.slopes[0])
+        remark(mut w, "above: rows x (units x cost, added) - all units x all costs; below: rows x (units^2, added) - all units^2")
+        fixed = costing_put(mut w, "fixed cost", "(${plain(all_costs)} - ${plain(all_units)} x $slope) / ${levels.len()}", f.constant)
+        if f.all.is_positive() { put_percent(mut w, "explained in percent", "R squared x 100", mul(line_r2(f)?, decimal.Decimal.ONE_HUNDRED)?) }
     }
     if fixed.is_negative() { remark(mut w, "a fixed cost below 0 makes no sense by itself: the cost does not follow a straight line down to 0 units") }
     if one.is_negative() { remark(mut w, "the cost falls with more units, so something else moves it") }

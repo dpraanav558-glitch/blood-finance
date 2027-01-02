@@ -51,6 +51,14 @@ const amounts = (name, lines, column = "amount") => (reply) => {
   return "";
 };
 
+/** An amount shared out: cut off at the smallest unit, and the units that are left go to those that lost most, the first one first. */
+function choiceShares(amount, weights, places) {
+  const all = sum(weights.map((w) => Q(w))), unit = Q(10).pow(-places), right = weights.map((w) => amount.mul(w).div(all)), got = right.map((x) => x.round(places, "down"));
+  const order = right.map((x, i) => i).sort((i, j) => right[j].sub(got[j]).cmp(right[i].sub(got[i])) || i - j);
+  for (let left = amount.sub(sum(got)), k = 0; left.sign > 0 && k < order.length; left = left.sub(unit), k++) got[order[k]] = got[order[k]].add(unit);
+  return got;
+}
+
 // Break-even of a mix ------------------------------------------------------------------------------------------------------
 for (let n = 0; n < 200; n++) {
   const fixed = choiceCash(), profit = t.one(["0", choiceCash()]), round = way(), goods = t.list(1, 7, (i) => { const price = choicePrice(); return [`Good ${i + 1}`, price, t.chance(85) ? partOf(price, 0, 100) : Q(price).mul("1.2").text(4), t.one([String(t.pick(1, 9)), t.decimal(0.1, 20)])]; });
@@ -326,7 +334,7 @@ for (let n = 0; n < 200; n++) {
     test: (reply) => {
       const lines = amounts("Target", [["price", price], ["allowed cost", a], ...(now ? [["cost today", now], ["to save", now.sub(a)]] : [])])(reply);
       if (lines || !parts) return lines;
-      const places = round === "none" ? 15 : Number(round.split(" ")[0]), share = parts.map((p) => money(a.mul(p[2]).div(weights), String(places))); share[share.length - 1] = a.sub(sum(share.slice(0, -1)));
+      const places = round === "none" ? 15 : Number(round.split(" ")[0]), share = choiceShares(a, parts.map((p) => p[2]), places);
       return tableFault(reply, "Parts", [...parts.map((p, i) => ({ part: p[0], "cost today": Q(p[1]), "allowed cost": share[i], "to save": Q(p[1]).sub(share[i]), ...(Q(p[1]).sign ? { "value index": Q(p[2]).div(weights).div(Q(p[1]).div(now)) } : { "value index": "" }) })), { part: "total", "cost today": now, "allowed cost": a, "to save": now.sub(a) }]);
     },
   });

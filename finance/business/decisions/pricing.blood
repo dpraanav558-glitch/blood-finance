@@ -59,7 +59,7 @@ pub fn cost_plus_price(variable: decimal.Decimal, fixed: decimal.Decimal, units:
     let _ = costing_put(mut w, "profit in one", match on { .Cost => "${carried(cost)} x $p / 100", .Price => "${carried(cost)} x $p / (100 - $p)", .Capital => "${plain(capital)} x $p / 100 / ${plain(units)}" }, profit)
     let price: decimal.Decimal = tidy(add(cost, profit)?)
     let _ = costing_put(mut w, "price", "${carried(cost)} + ${carried(profit)}", price)
-    put_rounded(mut w, settle(price, round)?, round)
+    if round.places < 15 { put_rounded(mut w, settle(price, round)?, round) }
     w
 }
 
@@ -106,10 +106,18 @@ pub fn target_cost(price: decimal.Decimal, percent: decimal.Decimal, on: ProfitO
             let all: decimal.Decimal = sum_of(weights)?
             if all.is_zero() { fail Trouble.Input("at least one part must matter: all weights are 0") }
             let list: Table = new_table("Parts", ["part", "cost today", "allowed cost", "to save", "value index"])
-            let left: decimal.Decimal = allowed
+            // Without a rounding there are no smallest units that could be given out, so the last part takes the rest.
+            let shares: Vec<decimal.Decimal> = []
+            if round.places > 10 {
+                let left: decimal.Decimal = allowed
+                for i in 0..parts.len() {
+                    let share: decimal.Decimal = if i + 1 == parts.len() { left } else { stock_round(div(mul(allowed, weights[i])?, all)?, round)? }
+                    left = sub(left, share)?
+                    shares.push(share)
+                }
+            } else { shares = accounts_shares(allowed, weights, round.places)? }
             for i in 0..parts.len() {
-                let share: decimal.Decimal = if i + 1 == parts.len() { left } else { stock_round(div(mul(allowed, weights[i])?, all)?, round)? }
-                left = sub(left, share)?
+                let share: decimal.Decimal = shares[i]
                 let index: Cell = if costs[i].is_zero() { .Empty } else { costing_one(div(div(mul(weights[i], now)?, all)?, costs[i])?) }
                 list.rows.push([words_cell(names[i]), number_cell(costs[i].normalize()), stock_cell(share, round), number_cell(sub(costs[i], share)?.normalize()), index])
             }
@@ -159,12 +167,12 @@ pub fn best_price(points: [DemandPoint], variable: decimal.Decimal, fixed: decim
         }
         put(mut w, "best price", "the price with the highest profit", prices[best].normalize(), plain(prices[best]))
         remark(mut w, if highest.is_negative() { "every one of these prices makes a loss, and this one the smallest" } else { "the profit is ${plain(highest)}" })
-        put_rounded(mut w, settle(prices[best], round)?, round)
+        if round.places < 15 { put_rounded(mut w, settle(prices[best], round)?, round) }
         return w
     }
     let f: Fitted = line_fit([prices.clone()], quantities, "the price")?
-    let step: decimal.Decimal = tidy(minus(f.slopes[0]))
-    let start_at: decimal.Decimal = tidy(f.constant)
+    let step: decimal.Decimal = minus(f.slopes[0])
+    let start_at: decimal.Decimal = f.constant
     if !step.is_positive() { fail Trouble.Input("the quantity does not fall when the price rises, so there is no best price on this line") }
     let _ = costing_put(mut w, "lost for each step of the price", "the slope of the line through the points, with the other sign", step)
     remark(mut w, "so many fewer are sold when the price is higher by 1")
@@ -184,8 +192,8 @@ pub fn best_price(points: [DemandPoint], variable: decimal.Decimal, fixed: decim
     }
     let _ = costing_put(mut w, "best price", formula, best)
     remark(mut w, why)
-    let price: decimal.Decimal = settle(best, round)?
-    put_rounded(mut w, price, round)
+    let price: decimal.Decimal = stock_round(best, round)?
+    if round.places < 15 { put_rounded(mut w, price, round) }
     let line: decimal.Decimal = tidy(sub(start_at, mul(step, price)?)?).max(decimal.Decimal.ZERO)
     let sold: decimal.Decimal = line.min(most.unwrap_or(line))
     let _ = costing_put(mut w, "quantity", if same(sold, line) { "${carried(start_at)} - ${carried(step)} x ${plain(price)}" } else { "all that can be made" }, sold)

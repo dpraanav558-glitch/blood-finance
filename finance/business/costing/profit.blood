@@ -74,7 +74,7 @@ pub fn break_even_mix(fixed: decimal.Decimal, products: [MixProduct], profit: de
         let one: decimal.Decimal = sub(x.price, x.variable)?
         let units: decimal.Decimal = div(mul(needed, x.share)?, left_one)?
         t.rows.push([
-            words_cell(x.name), number_cell(x.share.normalize()), number_cell(one.normalize()), number_cell(kept(units)), number_cell(div_to(mul(needed, x.share)?, left_one, whole_up())?),
+            words_cell(x.name), number_cell(x.share.normalize()), number_cell(one.normalize()), number_cell(costing_kept(units)), number_cell(div_to(mul(needed, x.share)?, left_one, whole_up())?),
             stock_cell(stock_round(mul(units, x.price)?, round)?, round), stock_cell(stock_round(mul(units, one)?, round)?, round),
         ])
     }
@@ -95,7 +95,7 @@ priv fn leverage_left(mut w: Worked, ebit: decimal.Decimal, interest: decimal.De
     let left: decimal.Decimal = sub(sub(ebit, interest)?, div(mul(preferred, decimal.Decimal.ONE_HUNDRED)?, rest)?)?
     let formula: str = "${plain(ebit)} - ${plain(interest)}"
     if !preferred.is_zero() { formula = if percent.is_zero() { "$formula - ${plain(preferred)}" } else { "$formula - ${plain(preferred)} / (1 - ${plain(percent)} / 100)" } }
-    if !kept(left).is_positive() { fail Trouble.Input("nothing is left for the owners after interest and preference dividends, so this number has no meaning") }
+    if !costing_kept(left).is_positive() { fail Trouble.Input("nothing is left for the owners after interest and preference dividends, so this number has no meaning") }
     let _ = costing_put(mut w, "left for the owners before tax", formula, left)
     left
 }
@@ -194,21 +194,23 @@ pub fn target_profit(fixed: decimal.Decimal, price: decimal.Decimal, variable: d
     w
 }
 
-/// The parts that both ways of finding the profit need. Money is rounded.
+/// The parts that both ways of finding the profit need. Nothing is rounded.
 priv struct StockProfit {
     rate: decimal.Decimal
     left: decimal.Decimal
     /// Of the units at the end: made in this period, and still there from the start.
     new_left: decimal.Decimal
     old_left: decimal.Decimal
-    opening_rate: decimal.Decimal
+    /// The two rates as a formula has them: the number when it ends, and the division when it does not.
+    rate_text: str
+    opening_text: str
     fixed_at_start: decimal.Decimal
     fixed_at_end: decimal.Decimal
     sales: decimal.Decimal
     selling: decimal.Decimal
 }
 
-priv fn stock_profit_parts(m: MadeAndSold, round: Rounded) -> StockProfit fails { Trouble } {
+priv fn stock_profit_parts(m: MadeAndSold) -> StockProfit fails { Trouble } {
     stock_check(m.opening, "the stock at the start")?
     costing_above_0(m.made, "the number of units made")?
     stock_check(m.sold, "the number of units sold")?
@@ -224,14 +226,13 @@ priv fn stock_profit_parts(m: MadeAndSold, round: Rounded) -> StockProfit fails 
     let new_left: decimal.Decimal = left.min(m.made)
     let old_left: decimal.Decimal = sub(left, new_left)?
     let rate: decimal.Decimal = div(m.fixed, m.normal)?
-    let opening_rate: decimal.Decimal = m.opening_fixed.unwrap_or(rate)
     // Products first and the division last, so that whole numbers stay whole.
     let at_start: decimal.Decimal = if m.opening_fixed is .Some(x) { mul(m.opening, x)? } else { div(mul(m.opening, m.fixed)?, m.normal)? }
     let at_end: decimal.Decimal = div(mul(new_left, m.fixed)?, m.normal)?
     at_end = add(at_end, if m.opening_fixed is .Some(x) { mul(old_left, x)? } else { div(mul(old_left, m.fixed)?, m.normal)? })?
+    let rate_text: str = if same(cut(rate, 12), rate) { plain(rate) } else { "${plain(m.fixed)} / ${plain(m.normal)}" }
     StockProfit {
-        rate, left, new_left, old_left, opening_rate, fixed_at_start: stock_round(at_start, round)?, fixed_at_end: stock_round(at_end, round)?,
-        sales: stock_round(mul(m.sold, m.price)?, round)?, selling: stock_round(mul(m.sold, m.selling)?, round)?,
+        rate, left, new_left, old_left, opening_text: if m.opening_fixed is .Some(x) { plain(x) } else { rate_text.clone() }, rate_text, fixed_at_start: at_start, fixed_at_end: at_end, sales: mul(m.sold, m.price)?, selling: mul(m.sold, m.selling)?,
     }
 }
 
@@ -239,20 +240,21 @@ priv fn stock_profit_parts(m: MadeAndSold, round: Rounded) -> StockProfit fails 
 priv fn absorption_lines(mut w: Worked, m: MadeAndSold, p: StockProfit, round: Rounded) -> Table fails { Trouble } {
     let t: Table = new_table("Profit", ["line", "amount"])
     let _ = costing_put(mut w, "fixed costs in one unit", "${plain(m.fixed)} / ${plain(m.normal)}", p.rate)
-    let _ = stock_put(mut w, "sales", "${plain(m.sold)} x ${plain(m.price)}", p.sales, round)?
-    let at_start: decimal.Decimal = stock_put(mut w, "stock at the start", "${plain(m.opening)} x (${plain(m.variable)} + ${carried(p.opening_rate)})", add(mul(m.opening, m.variable)?, p.fixed_at_start)?, round)?
+    let sales: decimal.Decimal = stock_put(mut w, "sales", "${plain(m.sold)} x ${plain(m.price)}", p.sales, round)?
+    let at_start: decimal.Decimal = stock_put(mut w, "stock at the start", "${plain(m.opening)} x (${plain(m.variable)} + ${p.opening_text})", add(mul(m.opening, m.variable)?, p.fixed_at_start)?, round)?
     let variable: decimal.Decimal = stock_put(mut w, "variable costs of making", "${plain(m.made)} x ${plain(m.variable)}", mul(m.made, m.variable)?, round)?
-    let charged: decimal.Decimal = stock_put(mut w, "fixed costs charged", "${plain(m.made)} x ${carried(p.rate)}", div(mul(m.made, m.fixed)?, m.normal)?, round)?
-    let end_text: str = "${plain(p.new_left)} x (${plain(m.variable)} + ${carried(p.rate)})${if p.old_left.is_zero() { "" } else { " + ${plain(p.old_left)} x (${plain(m.variable)} + ${carried(p.opening_rate)})" }}"
+    let charged: decimal.Decimal = stock_put(mut w, "fixed costs charged", "${plain(m.made)} x ${p.rate_text}", div(mul(m.made, m.fixed)?, m.normal)?, round)?
+    let end_text: str = "${plain(p.new_left)} x (${plain(m.variable)} + ${p.rate_text})${if p.old_left.is_zero() { "" } else { " + ${plain(p.old_left)} x (${plain(m.variable)} + ${p.opening_text})" }}"
     let at_end: decimal.Decimal = stock_put(mut w, "stock at the end", end_text, add(mul(p.left, m.variable)?, p.fixed_at_end)?, round)?
     let cost: decimal.Decimal = accounts_put(mut w, "cost of sales", [at_start, variable, charged, minus(at_end)])?
     let fixed: decimal.Decimal = stock_round(m.fixed, round)?
     let missing: decimal.Decimal = accounts_put(mut w, "fixed costs not charged", [fixed, minus(charged)])?
     if missing.is_negative() { remark(mut w, "below 0: more was made than usual, so more was charged than there was") }
-    let gross: decimal.Decimal = accounts_put(mut w, "gross profit", [p.sales, minus(cost), minus(missing)])?
+    let gross: decimal.Decimal = accounts_put(mut w, "gross profit", [sales, minus(cost), minus(missing)])?
+    let selling: decimal.Decimal = stock_put(mut w, "variable selling costs", "${plain(m.sold)} x ${plain(m.selling)}", p.selling, round)?
     let other: decimal.Decimal = stock_round(m.other_fixed, round)?
-    let profit: decimal.Decimal = accounts_put(mut w, "profit", [gross, minus(p.selling), minus(other)])?
-    for x in [("sales", p.sales), ("stock at the start", at_start), ("variable costs of making", variable), ("fixed costs charged", charged), ("stock at the end", minus(at_end)), ("cost of sales", cost), ("fixed costs not charged", missing), ("gross profit", gross), ("variable selling costs", p.selling), ("other fixed costs", other), ("profit", profit)] {
+    let profit: decimal.Decimal = accounts_put(mut w, "profit", [gross, minus(selling), minus(other)])?
+    for x in [("sales", sales), ("stock at the start", at_start), ("variable costs of making", variable), ("fixed costs charged", charged), ("stock at the end", minus(at_end)), ("cost of sales", cost), ("fixed costs not charged", missing), ("gross profit", gross), ("variable selling costs", selling), ("other fixed costs", other), ("profit", profit)] {
         t.rows.push([words_cell(x.0), stock_cell(x.1, round)])
     }
     t
@@ -261,36 +263,38 @@ priv fn absorption_lines(mut w: Worked, m: MadeAndSold, p: StockProfit, round: R
 /// The profit without fixed costs in the stock.
 priv fn marginal_lines(mut w: Worked, m: MadeAndSold, p: StockProfit, round: Rounded) -> Table fails { Trouble } {
     let t: Table = new_table("Profit", ["line", "amount"])
-    let _ = stock_put(mut w, "sales", "${plain(m.sold)} x ${plain(m.price)}", p.sales, round)?
+    let sales: decimal.Decimal = stock_put(mut w, "sales", "${plain(m.sold)} x ${plain(m.price)}", p.sales, round)?
     let variable: decimal.Decimal = stock_put(mut w, "variable costs of what was sold", "${plain(m.sold)} x ${plain(m.variable)}", mul(m.sold, m.variable)?, round)?
-    let _ = stock_put(mut w, "variable selling costs", "${plain(m.sold)} x ${plain(m.selling)}", p.selling, round)?
-    let left: decimal.Decimal = accounts_put(mut w, "contribution", [p.sales, minus(variable), minus(p.selling)])?
+    let selling: decimal.Decimal = stock_put(mut w, "variable selling costs", "${plain(m.sold)} x ${plain(m.selling)}", p.selling, round)?
+    let left: decimal.Decimal = accounts_put(mut w, "contribution", [sales, minus(variable), minus(selling)])?
     let fixed: decimal.Decimal = stock_round(m.fixed, round)?
     let other: decimal.Decimal = stock_round(m.other_fixed, round)?
     let profit: decimal.Decimal = accounts_put(mut w, "profit", [left, minus(fixed), minus(other)])?
-    for x in [("sales", p.sales), ("variable costs of what was sold", variable), ("variable selling costs", p.selling), ("contribution", left), ("fixed costs of making", fixed), ("other fixed costs", other), ("profit", profit)] { t.rows.push([words_cell(x.0), stock_cell(x.1, round)]) }
+    for x in [("sales", sales), ("variable costs of what was sold", variable), ("variable selling costs", selling), ("contribution", left), ("fixed costs of making", fixed), ("other fixed costs", other), ("profit", profit)] { t.rows.push([words_cell(x.0), stock_cell(x.1, round)]) }
     t
 }
 
 /// The profit by one way, and how the other way gets to another one.
 priv fn stock_profit(m: MadeAndSold, absorbed: bool, round: Rounded) -> Statement fails { Trouble } {
-    let p: StockProfit = stock_profit_parts(m, round)?
+    let p: StockProfit = stock_profit_parts(m)?
     let with_fixed: Worked = start("Profit with fixed costs in the stock")
     let without: Worked = start("Profit without fixed costs in the stock")
     let t: Table = absorption_lines(mut with_fixed, m, p, round)?
     let u: Table = marginal_lines(mut without, m, p, round)?
     let a: decimal.Decimal = with_fixed.value
     let b: decimal.Decimal = without.value
+    let at_end: decimal.Decimal = stock_round(p.fixed_at_end, round)?
+    let at_start: decimal.Decimal = stock_round(p.fixed_at_start, round)?
     let r: Table = new_table("Reconciliation", ["line", "amount"])
-    for x in [("profit with fixed costs in stock", a), ("fixed costs in the stock at the end", minus(p.fixed_at_end)), ("fixed costs in the stock at the start", p.fixed_at_start)] { r.rows.push([words_cell(x.0), stock_cell(x.1, round)]) }
-    let gap: decimal.Decimal = sub(b, sum_of([a, minus(p.fixed_at_end), p.fixed_at_start])?)?
+    for x in [("profit with fixed costs in stock", a), ("fixed costs in the stock at the end", minus(at_end)), ("fixed costs in the stock at the start", at_start)] { r.rows.push([words_cell(x.0), stock_cell(x.1, round)]) }
+    let gap: decimal.Decimal = sub(b, sum_of([a, minus(at_end), at_start])?)?
     if !gap.is_zero() { r.rows.push([words_cell("rounding"), stock_cell(gap, round)]) }
     r.rows.push([words_cell("profit without them"), stock_cell(b, round)])
     let w: Worked = if absorbed { move with_fixed } else { move without }
     let value: decimal.Decimal = w.value
-    let end_text: str = "${plain(p.new_left)} x ${carried(p.rate)}${if p.old_left.is_zero() { "" } else { " + ${plain(p.old_left)} x ${carried(p.opening_rate)}" }}"
+    let end_text: str = "${plain(p.new_left)} x ${p.rate_text}${if p.old_left.is_zero() { "" } else { " + ${plain(p.old_left)} x ${p.opening_text}" }}"
     let _ = stock_put(mut w, "fixed costs in the stock at the end", end_text, p.fixed_at_end, round)?
-    let _ = stock_put(mut w, "fixed costs in the stock at the start", "${plain(m.opening)} x ${carried(p.opening_rate)}", p.fixed_at_start, round)?
+    let _ = stock_put(mut w, "fixed costs in the stock at the start", "${plain(m.opening)} x ${p.opening_text}", p.fixed_at_start, round)?
     let other: decimal.Decimal = sub(if absorbed { b } else { a }, value)?
     remark(mut w, if other.is_zero() { "the other way gives the same profit" } else { "the other way gives a profit that is ${if other.is_negative() { "lower" } else { "higher" }} by ${plain(other.abs())}" })
     w.value = stock_round(value, round)?

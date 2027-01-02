@@ -324,7 +324,7 @@ pub fn activity_costing(activities: [WeightedCost], products: [CostedProduct], p
             row.push(accounts_cell(s[i], places))
         }
         let cost: decimal.Decimal = accounts_put(mut w, names[i], terms)?
-        let one: decimal.Decimal = kept(div(cost, products[i].units)?)
+        let one: decimal.Decimal = costing_kept(div(cost, products[i].units)?)
         remark(mut w, "${carried(one)} for one")
         row.push(accounts_cell(cost, places))
         row.push(costing_one(one))

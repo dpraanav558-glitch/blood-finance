@@ -27,6 +27,9 @@ test "four ways for departments that serve each other" {
 test "a rate, and what was charged too little" {
     let w: Worked = overhead_rate(int(450000), int(30000), false, .Some(int(12)), paise())?
     assert same(w.value, int(15)) && w.find("charged") is .Some(_) && same(overhead_rate(int(60), int(40), true, .None, paise())?.value, int(150))
+    // What is printed and the value have the same digits.
+    let small: Worked = overhead_rate(int(5), int(13), false, .None, paise())?
+    assert same(small.value, d("0.3846153846153846")?) && small.find("rate") is .Some(r) && r.shown == "0.3846153846153846"
     let s: Statement = overhead_difference(int(500000), int(25000), int(530000), int(26000), sheet_amounts("Sold 18000; Finished 5000; Half 3000")?, 2)?
     assert is_value(s, "-10000")? && has_step(s, "because of the costs", "-30000")? && has_step(s, "because of the work", "20000")?
     assert has_cell(s, "Parts", "Sold", "correction", "6923.08")? && has_cell(s, "Parts", "Half", "correction", "1153.84")? && has_cell(s, "Parts", "total", "correction", "10000")?

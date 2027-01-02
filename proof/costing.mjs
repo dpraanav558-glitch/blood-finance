@@ -244,10 +244,10 @@ check("service_departments", { production: "M=1", services: "P=100000=1 0 10000;
 
 // Overhead rates ------------------------------------------------------------------------------------------------------------------
 for (let n = 0; n < 160; n++) {
-  const overhead = costCash(), base = t.one([costCount, costMore])(), as = t.one(["each", "percent"]), used = t.chance(50) ? t.one(["0", costCount()]) : undefined, round = way();
-  check("overhead_rate", { overhead, base, as, used, ...maybe("round", round, "2") }, { value: Q(overhead).div(base).mul(as === "percent" ? 100 : 1), steps: used === undefined ? {} : { charged: money(Q(used).div(base).mul(overhead), round) } });
+  const overhead = costCash(), base = t.one([costCount, costMore])(), written = t.one(["each", "percent"]), used = t.chance(50) ? t.one(["0", costCount()]) : undefined, round = way();
+  check("overhead_rate", { overhead, base, written, used, ...maybe("round", round, "2") }, { value: Q(overhead).div(base).mul(written === "percent" ? 100 : 1), steps: used === undefined ? {} : { charged: money(Q(used).div(base).mul(overhead), round) } });
 }
-for (const bad of [{ base: "0" }, { overhead: "-1" }, { as: "part" }, { used: "-1" }, { as: undefined }]) t.refuses("overhead_rate", { overhead: "100", base: "5", as: "each", ...bad });
+for (const bad of [{ base: "0" }, { overhead: "-1" }, { written: "part" }, { used: "-1" }, { written: undefined }]) t.refuses("overhead_rate", { overhead: "100", base: "5", written: "each", ...bad });
 for (let n = 0; n < 200; n++) {
   const places = t.one([2, 2, 2, 0, 3]), planned = costCash(places), base_planned = costCount(), base_real = t.one([() => base_planned, () => Q(base_planned).mul(Q(t.pick(50, 150), 100n)).text(6), costCount, () => "0"])(), real = t.one([() => costCash(places), () => planned, () => Q(planned).mul(Q(t.pick(80, 120), 100n)).round(places).text()])();
   const names = costTitles(t.pick(1, 6)), weights = costWeights(names.length), parts = t.chance(60);

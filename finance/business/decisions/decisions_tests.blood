@@ -49,6 +49,8 @@ test "prices from cost, and cost from a price" {
     let parts: Vec<TargetPart> = [TargetPart { name: "Motor", cost: int(450), weight: int(40) }, TargetPart { name: "Case", cost: int(250), weight: int(20) }, TargetPart { name: "Battery", cost: int(200), weight: int(40) }]
     let s: Statement = target_cost(int(1000), int(20), .Price, .None, parts, paise())?
     assert is_value(s, "800")? && has_step(s, "to save", "100")? && has_cell(s, "Parts", "Motor", "value index", "0.8")? && has_cell(s, "Parts", "Battery", "to save", "-120")?
+    for x in mut parts { x.weight = int(1) }
+    assert has_cell(target_cost(int(100), int(0), .Price, .None, parts, whole_up())?, "Parts", "Motor", "allowed cost", "34")?
     assert is_value(target_cost(int(1000), int(25), .Cost, .Some(int(790)), [], paise())?, "800")?
 }
 
@@ -58,6 +60,9 @@ test "the price with the most profit" {
     assert same(w.value, int(130)) && w.find("quantity") is .Some(q) && same(q.value, int(3500)) && w.find("profit") is .Some(p) && same(p.value, int(195000))
     assert same(best_price(points, int(60), int(50000), .Line, .Some(int(3000)), paise())?.value, int(140))
     assert same(best_price(points, int(60), int(50000), .Points, .None, paise())?.value, int(120)) && same(best_price(points, int(60), int(0), .Points, .Some(int(4000)), paise())?.value, int(120))
+    // Half of 365 is 182.5, whatever the divisions on the way leave behind.
+    let half: Vec<DemandPoint> = [DemandPoint { price: int(365), quantity: int(0) }, DemandPoint { price: d("32.56")?, quantity: int(141) }]
+    assert same(best_price(half, int(0), int(100), .Line, .None, whole())?.value, int(183)) && best_price(half, int(0), int(100), .Line, .None, unrounded())?.find("rounded") is .None
     assert why_not(try best_price(points, int(200), int(0), .Line, .None, paise())).contains("nobody pays more")
     points[1].quantity = int(5000)
     assert why_not(try best_price(points, int(60), int(0), .Line, .None, paise())).contains("does not fall")

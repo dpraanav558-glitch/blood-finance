@@ -86,14 +86,32 @@ priv fn costing_margin(x: decimal.Decimal, on: ProfitOn, what: str) fails { Trou
     if on == ProfitOn.Price && !x.lt(int(100)) { fail Trouble.Input("$what on the price must be below 100 percent, because something must be left for the cost") }
 }
 
-/// A result that is not rounded: fifteen decimals are kept.
+/// A result that is not rounded: fifteen decimals, or sixteen digits that count when it is below 1. So it has every digit
+/// that `carried` prints.
+priv fn costing_kept(x: decimal.Decimal) -> decimal.Decimal {
+    if x.is_zero() || !x.abs().lt(decimal.Decimal.ONE) { return kept(x) }
+    let short: decimal.Decimal = cut(x, places_for(x, 16)).normalize()
+    if short.is_zero() { x.normalize() } else { short }
+}
+
+/// A result that is not rounded, with all digits that are kept: for numbers that later lines take from each other.
+priv fn costing_all(mut w: Worked, name: str, formula: str, x: decimal.Decimal) { put(mut w, name, formula, costing_kept(x), plain(costing_kept(x))) }
+
+/// The rounded result in a line of its own, when the rounding changes it.
+priv fn costing_end(mut w: Worked, name: str, exact: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let rounded: decimal.Decimal = stock_round(exact, round)?
+    if round.places < 15 && !same(rounded, exact) { put(mut w, name, "${typed(exact)}, rounded ${round.words()}", rounded, money(rounded, round)) }
+    rounded
+}
+
+/// A result that is not rounded.
 priv fn costing_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal) -> decimal.Decimal {
-    put(mut w, name, formula, kept(x), carried(x))
-    kept(x)
+    put(mut w, name, formula, costing_kept(x), carried(x))
+    costing_kept(x)
 }
 
 /// An amount for one unit in a table: four decimals are printed, and the data has fifteen.
-priv fn costing_one(x: decimal.Decimal) -> Cell { .Number { value: kept(x), places: .Some(4) } }
+priv fn costing_one(x: decimal.Decimal) -> Cell { .Number { value: costing_kept(x), places: .Some(4) } }
 
 priv fn costing_hundred(x: decimal.Decimal, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } { div(mul(x, percent)?, decimal.Decimal.ONE_HUNDRED)? }
 
@@ -186,13 +204,14 @@ pub fn cost_sheet(lines: [AccountLine<CostGroup>], sales: Option<decimal.Decimal
     sheet_add(mut s, lines, .Office, false, mut sum)
     sheet_add(mut s, lines, .Selling, false, mut sum)
     let cost: decimal.Decimal = accounts_total(mut s, mut w, "cost of sales", sum)?
+    let value: decimal.Decimal = costing_end(mut w, "cost of sales, rounded", cost, round)?
     if sales is .Some(all) {
         accounts_line(mut s, "sales", all)
         let profit: decimal.Decimal = accounts_total(mut s, mut w, "profit", [all, minus(cost)])?
         if all.is_positive() { put_percent(mut w, "profit in percent of sales", "${typed(profit)} / ${plain(all)} x 100", div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, all)?) }
     }
     if units is .Some(n) { let _ = stock_put(mut w, "cost of one unit made", "${typed(made)} / ${plain(n)}", div(made, n)?, round)? }
-    w.value = stock_round(cost, round)?
+    w.value = value
     Statement { title: "Cost sheet", tables: [s.table], worked: w }
 }
 
@@ -233,6 +252,7 @@ pub fn job_cost(lines: [AccountLine<JobGroup>], terms: JobTerms, round: Rounded)
         accounts_line(mut s, "office overhead", total[1])
     }
     let cost: decimal.Decimal = accounts_total(mut s, mut w, "total cost", total)?
+    let value: decimal.Decimal = costing_end(mut w, "total cost, rounded", cost, round)?
     let price: decimal.Decimal = cost
     if !terms.profit_percent.is_zero() {
         let profit: decimal.Decimal = costing_profit(mut w, cost, terms.profit_percent, terms.profit_on, round)?
@@ -241,7 +261,7 @@ pub fn job_cost(lines: [AccountLine<JobGroup>], terms: JobTerms, round: Rounded)
     }
     let _ = costing_put(mut w, "cost of one", "${plain(cost)} / ${plain(terms.units)}", div(cost, terms.units)?)
     let _ = costing_put(mut w, "price of one", "${plain(price)} / ${plain(terms.units)}", div(price, terms.units)?)
-    w.value = stock_round(cost, round)?
+    w.value = value
     Statement { title: "Cost of a job", tables: [s.table], worked: w }
 }
 
@@ -278,9 +298,9 @@ pub fn service_cost(costs: [AccountLine<ServiceGroup>], trips: [Trip], by: Servi
     }
     if by == ServiceBy.Commercial {
         units = div(mul(loads, way)?, times)?
-        put(mut w, "average load", "${plain(loads)} / ${plain(times)}", kept(div(loads, times)?), carried(div(loads, times)?))
+        put(mut w, "average load", "${plain(loads)} / ${plain(times)}", costing_kept(div(loads, times)?), carried(div(loads, times)?))
         put(mut w, "all distance", "distance x times of all trips, added", way.normalize(), plain(way))
-        put(mut w, "units of service", "${plain(loads)} x ${plain(way)} / ${plain(times)}", kept(units), carried(units))
+        put(mut w, "units of service", "${plain(loads)} x ${plain(way)} / ${plain(times)}", costing_kept(units), carried(units))
         remark(mut w, "the average load x all distance")
     } else {
         put(mut w, "units of service", if terms.len() > TIME_MOST_WRITTEN { "load x distance x times of all ${terms.len()} trips, added" } else { std.text.join(terms, " + ") }, units.normalize(), plain(units))
