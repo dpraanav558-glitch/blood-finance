@@ -19,7 +19,9 @@ const NODE = process.execPath;
 execFileSync(NODE, [join(root, "connect", "build.mjs"), "--check"], { stdio: "inherit" });
 
 const packs = temporary("pack");
-const [packed] = JSON.parse(npm("npm", ["pack", "--json", "--pack-destination", packs], here));
+// Older versions of npm give a list, and npm 12 an object with the names of the packages.
+const said = JSON.parse(npm("npm", ["pack", "--json", "--pack-destination", packs], here));
+const packed = said.filename ? said : Object.values(said)[0];
 const tarball = join(packs, packed.filename);
 const app = project("app", [tarball]);
 const home = join(app, "node_modules", "blood-finance");

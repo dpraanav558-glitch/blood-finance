@@ -2,7 +2,7 @@
 
 A finance library for the language [Blood](https://github.com/anomalyco/blood). It works out loans, savings, returns, bonds and options. It reads a company's numbers, says what it could be worth, shares out a startup, works out income tax and GST in India, and finds the totals in a company report that do not add up. **And it always shows how**, line by line, so you can check every number with a calculator.
 
-**[Install it](#install-it)** &nbsp;|&nbsp; **[What it can do](#what-it-can-do)** &nbsp;|&nbsp; **[What comes next](#what-comes-next)** &nbsp;|&nbsp; **[The guide](docs/guide.md)** &nbsp;|&nbsp; **[The proofs](proof/README.md)**
+**[Use it anywhere](#use-it-anywhere)** &nbsp;|&nbsp; **[In Blood](#in-blood)** &nbsp;|&nbsp; **[What it can do](#what-it-can-do)** &nbsp;|&nbsp; **[What comes next](#what-comes-next)** &nbsp;|&nbsp; **[The guide](docs/guide.md)** &nbsp;|&nbsp; **[The proofs](proof/README.md)**
 
 <p align="center"><img src="docs/page.png" width="820" alt="A page like a school exercise book. Loan 10,00,000, 9 percent, 12 months. The answer is 87,451.48, and below it stand four lines of working. In the payment plan the interest of month 2 is opened and shows how it was worked out."></p>
 
@@ -18,7 +18,25 @@ Nothing to install. Tap a question:
 | **Startups** | [a funding round](https://blood-finance.pranavdhabale.workers.dev/#round), [who gets what in a sale](https://blood-finance.pranavdhabale.workers.dev/#sale), [how long the cash lasts](https://blood-finance.pranavdhabale.workers.dev/#cash), [what a customer brings](https://blood-finance.pranavdhabale.workers.dev/#customer) |
 | **India** | [income tax, both regimes](https://blood-finance.pranavdhabale.workers.dev/#tax), [GST](https://blood-finance.pranavdhabale.workers.dev/#gst), [PPF](https://blood-finance.pranavdhabale.workers.dev/#ppf), [provident fund](https://blood-finance.pranavdhabale.workers.dev/#epf) |
 
-## Install it
+## Use it anywhere
+
+You don't need Blood for it. All 170 functions work on Linux, Mac and Windows, and every way in asks the same library. So the answers are the same everywhere, with the same working.
+
+| You use | Do this |
+|---|---|
+| **A terminal, with Node** | `npx https://blood-finance.pranavdhabale.workers.dev/get/blood-finance.tgz emi 1000000 9 12` |
+| **Python** | `pip install https://blood-finance.pranavdhabale.workers.dev/get/blood_finance-1.1.0-py3-none-any.whl`, then [`finance.emi(...)`](connect/python/README.md) |
+| **JavaScript** | `npm install https://blood-finance.pranavdhabale.workers.dev/get/blood-finance.tgz`, then [`finance.emi(...)`](connect/npm/README.md) |
+| **Excel** | `=FINANCE.EMI(1000000, 9, 12)` with [the add-in](connect/excel/README.md) |
+| **Google Sheets** | `=FINANCE("emi", 1000000, 9, 12)` with [the script](connect/sheets/README.md) |
+| **An assistant that speaks MCP** | give it the address `https://blood-finance.pranavdhabale.workers.dev/mcp`, or [run it on your computer](docs/connect.md#mcp) |
+| **Any other program** | [open a web address](https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&show=text), or import [`openapi.json`](https://blood-finance.pranavdhabale.workers.dev/openapi.json) |
+| **Your own website** | [a calculator in a frame](docs/connect.md#a-calculator-on-your-website) |
+| **C, Go and others** | [JSON in, JSON out](connect/c/README.md) |
+
+Google Sheets and the web address send your numbers to a small program on Cloudflare, which stores and logs nothing. Everything else stays on your computer. The add-in for Excel and the script for Google Sheets are new: they pass their tests, but nobody has tried them in the real Excel and Google Sheets yet. [More about all of them](docs/connect.md)
+
+## In Blood
 
 **1. Get Blood.** Follow [Blood's own steps](https://github.com/anomalyco/blood#get-started). It runs on a Mac with Apple chip and on Linux. On Windows it is still an experiment.
 
@@ -224,8 +242,8 @@ The goal is a complete pack for finance work. Each part comes with its steps and
 | 0.5 Investing | Monthly savings plans, goals, inflation, taking money out, volatility, Sharpe, beta, drawdown, portfolios |
 | 0.6 Startups and options | Cap tables, dilution, SAFE and convertible notes, runway, unit economics, options |
 | 0.7 India | GST, income tax, capital gains, provident funds, with the official page behind each rate |
-| **1.0 Company reports** | A checker that reads a company report (XBRL) and says which totals do not add up. **This is what you get today** |
-| 1.1 From everywhere | A command for Linux, Mac and Windows, packages for JavaScript and Python, Excel, Google Sheets, a web API, and a way in for assistants |
+| 1.0 Company reports | A checker that reads a company report (XBRL) and says which totals do not add up |
+| **1.1 From everywhere** | A command for Linux, Mac and Windows, packages for JavaScript and Python, Excel, Google Sheets, a web API, and a way in for assistants. **This is what you get today** |
 
 Is something missing that you need? [Tell me](https://github.com/dpraanav558-glitch/blood-finance/issues).
 

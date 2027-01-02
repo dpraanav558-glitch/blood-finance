@@ -373,7 +373,7 @@ test("the page has every element that the script asks for, and no HTML from text
   assert.doesNotMatch(code, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|eval\(/);
   assert.doesNotMatch(html, / style=| on[a-z]+=|<style|<script(?![^>]*src=)/);
   const outside = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => /^https?:/.test(u));
-  assert.deepEqual(outside, ["https://github.com/dpraanav558-glitch/blood-finance/blob/main/docs/reports.md#how-to-get-the-two-files", "https://github.com/dpraanav558-glitch/blood-finance", "https://pranavdhabale.vercel.app"]);
+  assert.deepEqual(outside, ["https://github.com/dpraanav558-glitch/blood-finance/blob/main/docs/reports.md#how-to-get-the-two-files", "https://github.com/dpraanav558-glitch/blood-finance#use-it-anywhere", "https://github.com/dpraanav558-glitch/blood-finance", "https://pranavdhabale.vercel.app"]);
 });
 
 console.log(`${count} tests, all good`);

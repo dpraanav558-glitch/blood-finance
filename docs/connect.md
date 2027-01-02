@@ -2,21 +2,35 @@
 
 Blood-finance works out money questions in decimals and shows each line of the working. This guide says how to use it from outside the Blood language. Every way in calls the same code, so the numbers are the same.
 
-Nothing you give it is stored, logged or sent anywhere.
+| You use | The way in | Your numbers |
+|---|---|---|
+| Nothing yet, or a phone | [the page](https://blood-finance.pranavdhabale.workers.dev) | stay on your device |
+| A terminal on Linux, Mac or Windows | [the command line](#the-command-line) | stay on your computer |
+| An assistant that speaks MCP | [MCP](#mcp) | stay on your computer, or go to the web API |
+| JavaScript, Node, a web page | [JavaScript](#javascript) | stay on your computer |
+| Python, a notebook | [Python](#python) | stay on your computer |
+| Excel | [Excel](#excel) | stay on your computer |
+| Google Sheets | [Google Sheets](#google-sheets) | go to the web API |
+| Zapier, Make, n8n, Postman, or any program that can open a web address | [Web API](#web-api) | go to the web API |
+| Your own website, WordPress, Notion | [A calculator on your website](#a-calculator-on-your-website) | stay on the visitor's device |
+| C, Go, Rust, Java and all others | [C and other languages](#c-and-other-languages) | stay on your computer |
+
+The web API stores nothing and logs nothing.
 
 ## The command line
 
-### Make the command
+### Get the command
 
-You need the Blood toolchain, version 0.0.30. In the main folder of this library, type:
+Take the way that suits you. The command is the same.
 
-```sh
-blood build tool.main --release -o blood-finance
-```
+- **With Node:** `npx https://blood-finance.pranavdhabale.workers.dev/get/blood-finance.tgz emi 1000000 9 12`, or install it with `npm install -g` and that address.
+- **With Python:** `pip install https://blood-finance.pranavdhabale.workers.dev/get/blood_finance-1.1.0-py3-none-any.whl`.
+- **As one file without anything else:** from the [releases on GitHub](https://github.com/dpraanav558-glitch/blood-finance/releases), for Linux, Mac (both kinds) and Windows, from version 1.1 on. Until that release is there, take one of the other ways.
+- **From the source,** with [Blood](https://github.com/anomalyco/blood) 0.0.30, in the main folder of this library: `blood build tool.main --release -o blood-finance`.
 
-You get one file, `blood-finance`, of about 3 MB. On Windows write `-o blood-finance.exe`.
+GitHub builds the file for each system and tries it there. The files are not signed. So a Mac or Windows can warn you when you start it for the first time.
 
-This was tried on Linux only. It was not built or run on macOS or on Windows. The examples below leave out the folder: put the file in a folder that your system searches for commands, or type `./blood-finance`.
+The examples below leave out the folder: put the file in a folder that your system searches for commands, or type `./blood-finance`.
 
 ### Ask a question
 
@@ -136,7 +150,7 @@ $ echo 1000000 | blood-finance emi @- 9 12 --value
 
 The functions that check a report take file names without `@`, for example `blood-finance check_report report.xml links.xml`.
 
-In PowerShell, put quotes around a word that starts with `@`. This was not tried.
+In PowerShell, put quotes around a word that starts with `@`.
 
 ### What each input takes
 
@@ -161,7 +175,15 @@ MCP is a way for an assistant to use a program. With it, an assistant that speak
 
 ### Set it up
 
-Use the command from the section above. Many assistants take a setting of this shape. Write the full path of the file. Where the setting is kept differs: see the help of your assistant.
+**With a web address.** If your assistant asks for the address of a connector or a remote server, give it this one:
+
+```text
+https://blood-finance.pranavdhabale.workers.dev/mcp
+```
+
+It needs no account and no key. What the assistant sends goes to the web API.
+
+**On your own computer.** Use the command from the section above. Many assistants take a setting of this shape. Write the full path of the file. Where the setting is kept differs: see the help of your assistant.
 
 ```json
 {
@@ -200,16 +222,57 @@ You do not need an assistant to see it work. `blood-finance mcp` reads one messa
 < {"jsonrpc":"2.0","result":{"content":[{"type":"text","text":"emi cannot be worked out: percent is missing: the interest rate in percent a year, such as 9. Change the input \"percent\"; finance_help shows what it takes."}],"isError":true},"id":3}
 ```
 
-The messages were tried by hand and by the tests, on Linux. No real assistant was connected to it.
+The tests connect the official MCP client, over the command and over the web. No real assistant was connected to it.
 
 ## JavaScript
 
-## Web API
+```js
+import { finance } from "blood-finance";
+const { value, text } = await finance.emi({ loan: "10,00,000", percent: 9, months: 12 }); // value is "87451.48"
+```
+
+For Node, Deno, Bun and the browser, with types, and without any other package. [How to install and use it](../connect/npm/README.md)
 
 ## Python
 
+```python
+from blood_finance import finance
+finance.emi(loan="10,00,000", percent=9, months=12).value  # Decimal("87451.48")
+```
+
+For Python 3.9 and newer, also in a notebook. [How to install and use it](../connect/python/README.md)
+
 ## Excel
+
+`=FINANCE.EMI(1000000, 9, 12)` gives the answer, and `=FINANCE.STEPS("emi", 1000000, 9, 12)` the working. It is an add-in that works out everything inside Excel. It was not tried in Excel itself yet. [How to add it](../connect/excel/README.md)
 
 ## Google Sheets
 
+`=FINANCE("emi", 1000000, 9, 12)` gives the answer, and `=FINANCE_STEPS(...)` the working. It asks the web API, so the numbers leave your sheet. It was not tried in Google Sheets itself yet. [How to add it](../connect/sheets/README.md)
+
+## Web API
+
+```sh
+curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&show=value"
+```
+
+Every function has an address, without an account. [`/openapi.json`](https://blood-finance.pranavdhabale.workers.dev/openapi.json) describes all of them for tools that can import it. [Everything about it](../connect/web/README.md)
+
+## A calculator on your website
+
+One question of the page, in a frame, with your own numbers to start with:
+
+```html
+<iframe src="https://blood-finance.pranavdhabale.workers.dev/#loan?only&amount=50,00,000&rate=8.5&months=240"
+        title="Loan calculator" width="100%" height="900" style="border:0"></iframe>
+```
+
+- `loan` is the question. The others are `late`, `lease`, `save`, `goal`, `last`, `return`, `bond`, `risk`, `rebalance`, `option`, `company`, `worth`, `report`, `sum`, `round`, `sale`, `cash`, `customer`, `tax`, `gst`, `ppf` and `epf`.
+- `only` shows this question alone. Without it, the address is a link to the whole page with your numbers filled in.
+- After it stand the numbers. Their names are the ends of the names of the fields, such as `amount` for `loan-amount` in [`page/index.html`](../page/index.html).
+
+Everything after the `#` stays in the browser and is not sent to the server. WordPress, Notion, Wix and many others take such a frame as an "embed" or as HTML.
+
 ## C and other languages
+
+JSON goes in and JSON comes out, through a shared library or through [the WebAssembly file](https://blood-finance.pranavdhabale.workers.dev/get/finance.wasm), which needs nothing from its host. There are examples in C and Go. [The protocol in ten lines](../connect/c/README.md)

@@ -1,6 +1,6 @@
 # The guide
 
-Everything in detail. For a first look, start with the [README](../README.md).
+Everything in detail. For a first look, start with the [README](../README.md). To use the library without Blood, from a terminal, Python, JavaScript, Excel or a web address, see [all ways in](connect.md).
 
 - [All functions](#what-is-in-it)
 - [Four rules](#four-rules)

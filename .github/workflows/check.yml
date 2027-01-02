@@ -79,7 +79,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-latest]
-        node: [18, latest]
+        node: [18, lts/*, latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -141,6 +141,23 @@ jobs:
       - run: node connect/sheets/test.mjs
       - run: node connect/excel/test.mjs
       - run: sh connect/c/test.sh
+
+  # The page and the web API as they are online.
+  online:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      SITE: https://blood-finance.pranavdhabale.workers.dev
+    steps:
+      - run: |
+          test "$(curl -fsS "$SITE/api/emi?loan=1000000&percent=9&months=12&show=value")" = "87451.48"
+          test "$(curl -fsS "$SITE/api/both_regimes?show=value" -d '{"year":"2026","normal":"14,25,000","old_normal":"14,50,000"}')" = "159900"
+          curl -fsS "$SITE/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"finance_calculate","arguments":{"function":"emi","inputs":{"loan":"1000000","percent":"9","months":"12"}}}}' | grep -q '87,451.48'
+          curl -fsSI "$SITE/" | grep -i 'content-security-policy'
+          curl -fsSI "$SITE/excel/manifest.xml" | head -n 1
+          npx -y "$SITE/get/blood-finance.tgz" emi 1000000 9 12 --value
+          python3 -m venv trial && trial/bin/pip install -q "$SITE/get/blood_finance-1.1.0-py3-none-any.whl" && trial/bin/blood-finance emi 1000000 9 12 --value
 
   # New random cases every day: the number of the run decides which.
   more:
