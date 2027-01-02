@@ -23,7 +23,7 @@ priv fn loan_last_in() -> Input { num("last", "a sum that is paid back at the en
 priv fn no_loan_round() -> Input { round_in("round", "how money is rounded: $ROUNDING").or("none") }
 priv fn loan_day_money(name: str, about: str) -> Input { num(name, "$about, 0 or more, $LOAN_MONEY").or("0") }
 
-priv fn Args.even_loan(a: Args) -> finance.EvenLoan fails { finance.Trouble } { finance.EvenLoan { loan: a.num("loan")?, percent: a.pct("percent")?, count: a.count("count")?, every: a.every("every")? } }
+fn Args.even_loan(a: Args) -> finance.EvenLoan fails { finance.Trouble } { finance.EvenLoan { loan: a.num("loan")?, percent: a.pct("percent")?, count: a.count("count")?, every: a.every("every")? } }
 
 priv fn Args.loan_part(a: Args, principal: bool) -> finance.Worked fails { finance.Trouble } {
     let x: finance.EvenLoan = a.even_loan()?
@@ -38,7 +38,7 @@ priv fn Args.loan_parts(a: Args, principal: bool) -> finance.Worked fails { fina
     finance.interest_of_payments(x, a.count("first")?, a.count("until")?, a.when("when")?, a.num("last")?, a.round("round")?)?
 }
 
-priv fn Args.loan_dated(a: Args, name: str) -> Vec<finance.Dated> fails { finance.Trouble } { if a.has(name) { a.dated(name)? } else { [] } }
+fn Args.loan_dated(a: Args, name: str) -> Vec<finance.Dated> fails { finance.Trouble } { if a.has(name) { a.dated(name)? } else { [] } }
 
 priv fn Args.daily_terms(a: Args, over: bool, fee: bool, added: bool) -> finance.DailyTerms fails { finance.Trouble } {
     finance.DailyTerms {
@@ -116,7 +116,7 @@ fn more_loan_funs() -> Vec<Fun> {
                 stated(finance.payment_holiday(a.even_loan()?, finance.Holiday { made: a.count("made")?, periods: a.count("periods")?, added: a.word("during", "added paid")? == 0, after }, a.round("round")?)?, a)
             } }).known_as("moratorium"),
         fun("floating_loan", "What happens to my loan when its rate changes (floating rate)?",
-            "all interest of the loan together. $LOAN_FIRST. $LOAN_EVEN. The loan begins with percent and the equal payment for count payments. From the period of payment number on, a change has its own rate. keep=time: at each change the payment becomes the equal payment for what is owed then, at the new rate, for the payments that are left of count. keep=payment: the first payment stays; $LOAN_REST; it is refused when the payment is not above the interest at some time (the rate is then too high for this payment), and changes after the end are not used. $LOAN_ROWS. $LOAN_TABLE, and after number the column percent with the rate of the period (empty in the total). Steps: \"payment\", for each change with keep=time \"payment from N\" (N is the number of the payment), \"payments in all\", \"interest at the first rate\" (the loan without changes), \"extra interest\" = interest - interest at the first rate, and last \"interest\"; $LOAN_SUM. $LOAN_TO_15",
+            "all interest of the loan together. $LOAN_FIRST. $LOAN_EVEN. The loan begins with percent and the equal payment for count payments. From the period of payment number on, a change has its own rate. When the bank sets a new rate on a date, type the number of the payment that follows this date: its whole period then has the new rate. keep=time: at each change the payment becomes the equal payment for what is owed then, at the new rate, for the payments that are left of count. keep=payment: the first payment stays; $LOAN_REST; it is refused when the payment is not above the interest at some time (the rate is then too high for this payment), and changes after the end are not used. $LOAN_ROWS. $LOAN_TABLE, and after number the column percent with the rate of the period (empty in the total). Steps: \"payment\", for each change with keep=time \"payment from N\" (N is the number of the payment), \"payments in all\", \"interest at the first rate\" (the loan without changes), \"extra interest\" = interest - interest at the first rate, and last \"interest\"; $LOAN_SUM. $LOAN_TO_15",
             [loan_money_in(), loan_rate_in(), loan_count_in(), rows_in("changes", "the changes of the rate, in order; 1200 at most", [count_in("number", "the payment whose period is the first with the new rate, from 2 on; larger than in the row before, and with keep=time not above count"), pct("percent", "the new rate in percent a year, from 0 to 1000")]), pick("keep", "what stays as it is when the rate changes", "time: the number of payments, and the payment changes|payment: the payment, and the number of payments changes"), every_in(), money_round()],
             "loan=1000000|percent=8|count=60|changes=13=9;25=8.5|keep=time", "229972.60",
             { a => try {

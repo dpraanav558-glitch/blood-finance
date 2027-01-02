@@ -1,0 +1,100 @@
+namespace finance
+
+test "a small loan in a group" {
+    let x: GroupTerms = GroupTerms { percent: int(12), flat: true, count: 4, every: .Week, fee_percent: int(1), deposit_percent: int(5) }
+    let members: Vec<GroupMember> = [GroupMember { name: "A", loan: int(1000) }, GroupMember { name: "B", loan: int(500) }]
+    let s: Statement = group_loan(members, x, paise())?
+    assert s.worked.value.to_str() == "378.47" && shape_line(s.worked, "received in all").to_str() == "1410.00" && shape_at(s, "Members", "A", "last payment") == "252.30"
+    check_shape_ends(s, "1500.00")
+    // Without a fee and a deposit the yearly cost of a flat rate is its reducing rate.
+    let plain_terms: GroupTerms = GroupTerms { fee_percent: int(0), deposit_percent: int(0), ..x }
+    let flat: decimal.Decimal = flat_rate(EvenLoan { loan: int(1500), percent: int(12), count: 4, every: .Week }, .Flat, .None, unrounded())?.value
+    assert same(cut(shape_line(group_loan(members, plain_terms, unrounded())?.worked, "yearly cost in percent"), 9), cut(flat, 9))
+    assert shape_line(group_loan(members, GroupTerms { flat: false, ..plain_terms }, unrounded())?.worked, "yearly cost in percent").saturating_sub(int(12)).abs().lt(one_at(9))
+    assert (try group_loan(members, GroupTerms { fee_percent: int(95), ..x }, paise())) is .Err(t) && t.words().contains("nothing would be handed out")
+}
+
+priv fn lending_bank(name: str, share: i64, percent: i64) -> CoLender { CoLender { name: name.clone(), share: int(share), percent: int(percent) } }
+
+test "a loan from several lenders" {
+    let x: EvenLoan = EvenLoan { loan: int(1000), percent: int(0), count: 3, every: .Month }
+    let s: Statement = shared_loan(x, .Some(int(11)), [lending_bank("Fund", 20, 14), lending_bank("Bank", 80, 9)], paise())?
+    assert s.worked.value.to_str() == "339.46" && shape_at(s, "Lenders", "Fund", "gets in all") == "206.35" && shape_line(s.worked, "extra for the first lender").to_str() == "1.68"
+    // At the blended rate nothing is left over.
+    let even: Statement = shared_loan(x, .None, [lending_bank("Fund", 20, 14), lending_bank("Bank", 80, 9)], unrounded())?
+    assert shape_line(even.worked, "blended rate in percent").to_str() == "10" && shape_line(even.worked, "extra for the first lender").abs().lt(one_at(12))
+    // In whole numbers no lender lends again.
+    let small: Statement = shared_loan(EvenLoan { loan: int(37), count: 37, ..x }, .None, [lending_bank("A", 33, 12), lending_bank("B", 57, 9), lending_bank("C", 10, 0)], whole())?
+    for k in 1..=30 { assert !shape_near(small, "Shares", "$k", "C principal").is_negative() }
+    assert shape_at(small, "Shares", "total", "C principal") == "4"
+    assert (try shared_loan(x, .None, [lending_bank("A", 20, 14), lending_bank("B", 79, 9)], paise())) is .Err(t) && t.words().contains("99")
+}
+
+test "written off, and money back later" {
+    let on: std.time.Date = day("2026-04-01")?
+    let back: Vec<Dated> = [Dated { on: day("2027-04-01")?, amount: int(112) }, Dated { on: on, amount: int(50) }]
+    let s: Statement = write_off(int(1000), int(600), on, back, int(12), int(0), paise())?
+    // 112 after a year are 100 today.
+    assert s.worked.value.to_str() == "850.00" && shape_line(s.worked, "charge now").to_str() == "400.00" && shape_line(s.worked, "loss in the books").to_str() == "838.00"
+    assert write_off(int(1000), int(0), on, back, int(0), int(10), paise())?.worked.value.to_str() == "854.20"
+    assert write_off(int(1000), int(0), on, [], int(12), int(10), paise())?.worked.value.to_str() == "1000.00"
+    assert (try write_off(int(161), int(0), on, back, int(12), int(0), paise())) is .Err(_)
+}
+
+test "promises to the bank" {
+    let p: fn(str, i64, i64, LimitRule) -> Covenant = { name, value, limit, rule => Covenant { name: name.clone(), value: int(value), limit: int(limit), rule } }
+    let s: Statement = covenant_check([p("A", 100, 100, .AtMost), p("B", 90, 100, .AtMost), p("C", 99, 100, .AtLeast), p("D", -5, 0, .AtLeast)], int(10))?
+    // Exactly at the limit is kept, but close. Exactly 10% of room is not close any more.
+    assert s.worked.value.to_str() == "2" && shape_line(s.worked, "close").to_str() == "1" && shape_line(s.worked, "least room in percent").to_str() == "-1"
+    assert (try covenant_check([], int(10))) is .Err(_)
+}
+
+test "a loan that is sold" {
+    let x: SoldLoan = SoldLoan { loan: shape_sample(), payment: .None, service_percent: int(0), ends: .None }
+    // At its own rate it is worth what is owed.
+    assert loan_price(x, int(12), unrounded())?.worked.value.saturating_sub(int(1000)).abs().lt(one_at(11))
+    let s: Statement = loan_price(SoldLoan { service_percent: int(1), ends: .Some(3), ..x }, int(18), paise())?
+    // The price and the yield lead to each other.
+    let y: Statement = loan_yield(SoldLoan { loan: shape_sample(), payment: .None, service_percent: int(1), ends: .Some(3) }, loan_price(SoldLoan { loan: shape_sample(), payment: .None, service_percent: int(1), ends: .Some(3) }, int(18), paise())?.worked.value, paise())?
+    assert y.worked.value.saturating_sub(int(18)).abs().lt(d("0.01")?) && shape_at(s, "Cash", "3", "owed after") == "0.00"
+    let same_sum: SoldLoan = SoldLoan { loan: EvenLoan { percent: int(0), ..shape_sample() }, payment: .None, service_percent: int(0), ends: .None }
+    assert loan_yield(same_sum, int(1000), paise())?.worked.value.is_zero()
+    assert (try loan_yield(same_sum, int(1001), paise())) is .Err(t) && t.words().contains("below 0")
+}
+
+test "a new loan around an old one" {
+    let old: EvenLoan = EvenLoan { loan: int(600), percent: int(6), count: 3, every: .Month }
+    let s: Statement = wrap_loan(old, .None, WrapTerms { loan: int(1000), percent: int(12), count: 5 }, paise())?
+    assert is_about(s.worked.value, "16.0201801")? && shape_line(s.worked, "new money").to_str() == "400.00" && shape_line(s.worked, "gain").to_str() == "24.18"
+    // At the same rate and for the same time it is a loan at this rate.
+    let even: Statement = wrap_loan(EvenLoan { percent: int(12), ..old }, .None, WrapTerms { loan: int(1000), percent: int(12), count: 3 }, unrounded())?
+    assert even.worked.value.saturating_sub(int(12)).abs().lt(one_at(9))
+    assert (try wrap_loan(old, .None, WrapTerms { loan: int(1000), percent: int(12), count: 2 }, paise())) is .Err(_)
+    assert (try wrap_loan(old, .None, WrapTerms { loan: int(600), percent: int(12), count: 5 }, paise())) is .Err(_)
+}
+
+test "large loans" {
+    let banks: Vec<NamedAmount> = [NamedAmount { name: "A", amount: int(50) }, NamedAmount { name: "B", amount: int(50) }, NamedAmount { name: "C", amount: int(50) }]
+    let terms: SyndicateTerms = SyndicateTerms { used: int(100), percent: int(8), days: 90, year_days: 360, commitment_percent: int(1), upfront_percent: int(1), arranger_percent: int(2), agent_fee: int(1) }
+    let s: Statement = syndicated_loan(banks, terms, paise())?
+    // 2 of interest, 0.125 rounded to 0.13, 1.50, and 3 + 1 for the first one. The last one takes what is left.
+    assert s.worked.value.to_str() == "7.63" && shape_at(s, "Lenders", "C", "interest") == "0.66" && shape_at(s, "Lenders", "A", "arranger and agent") == "4.00"
+    assert (try syndicated_loan(banks, SyndicateTerms { used: int(151), ..terms }, paise())) is .Err(_)
+    let two: TwoRanks = TwoRanks { loan: int(50), percent: int(11), first: int(20), first_percent: int(8), worth: .Some(int(35)), earnings: .Some(int(10)) }
+    let u: Worked = unitranche(two, paise())?
+    assert u.value.to_str() == "13" && shape_line(u, "last part gets back").to_str() == "15.00" && shape_line(u, "loan in years of earnings").to_str() == "5"
+    assert (try unitranche(TwoRanks { first_percent: int(28), ..two }, paise())) is .Err(_)
+}
+
+test "a margin that follows goals" {
+    let goal: fn(str, i64, LimitRule) -> LoanGoal = { name, result, rule => LoanGoal { name: name.clone(), rule, goal: int(10), result: int(result), reached: int(-1), missed: int(2) } }
+    let goals: Vec<LoanGoal> = [goal("A", 10, .AtMost), goal("B", 10, .AtLeast), goal("C", 9, .AtLeast)]
+    // Exactly at the goal is reached both ways: -1 - 1 + 2.
+    let s: Statement = goal_linked_loan(int(1000), int(6), int(2), goals, .None, paise())?
+    assert s.worked.value.to_str() == "8" && shape_line(s.worked, "goals reached").to_str() == "2"
+    let two: Vec<LoanGoal> = [goal("A", 10, .AtMost), goal("B", 11, .AtMost)]
+    assert goal_linked_loan(int(1000), int(6), int(2), two, .Some(d("0.5")?), paise())?.worked.value.to_str() == "8.5"
+    // The margin never falls below 0.
+    let best: Vec<LoanGoal> = [goal("A", 1, .AtMost)]
+    assert goal_linked_loan(int(1000), int(6), d("0.4")?, best, .None, paise())?.worked.value.to_str() == "6"
+}

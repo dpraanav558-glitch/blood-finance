@@ -13,6 +13,9 @@ priv fn shape_line(w: Worked, name: str) -> decimal.Decimal { match w.find(name)
 /// A number of any table as text, or nothing when it is not there.
 priv fn shape_at(s: Statement, table: str, row: str, column: str) -> str { match s.number(table, row, column) { .Some(x) => x.to_str(), .None => "" } }
 
+/// The number itself, or one that no table has.
+priv fn shape_near(s: Statement, table: str, row: str, column: str) -> decimal.Decimal { s.number(table, row, column) ?? int(-999_999_999) }
+
 /// Every plan pays the loan back and ends at exactly 0.
 priv fn check_shape_ends(s: Statement, loan: str) {
     let t: Table = s.tables[s.tables.len() - 1]
