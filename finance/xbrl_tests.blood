@@ -1,0 +1,162 @@
+/// Reading the two files.
+namespace finance
+
+/// A report with these contexts, units and numbers, and the usual two contexts and one unit.
+priv fn xbrl_test_report(body: str) -> str {
+    let head: str = "<?xml version=\"1.0\"?><xbrl xmlns=\"http://www.xbrl.org/2003/instance\" xmlns:i=\"http://www.xbrl.org/2003/iso4217\" xmlns:a=\"http://example.com/a\" xmlns:d=\"http://xbrl.org/2006/xbrldi\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">"
+    let context: str = "<context id=\"c\"><entity><identifier scheme=\"s\">e</identifier></entity><period><instant>2025-12-31</instant></period></context>"
+    "$head$context<unit id=\"u\"><measure>i:INR</measure></unit>$body</xbrl>"
+}
+
+priv fn xbrl_test_number(name: str, value: str, decimals: str) -> str {
+    "<a:$name contextRef=\"c\" unitRef=\"u\" decimals=\"$decimals\">$value</a:$name>"
+}
+
+/// The reason why something is refused, or "read".
+priv fn xbrl_test_why(report: str) -> str {
+    match try xbrl_read_report(report) {
+        .Ok(_) => "read",
+        .Err(t) => t.words(),
+    }
+}
+
+test "what is not a report is refused with a reason" {
+    assert xbrl_test_why("<a/>") == "this is not an XBRL report"
+    // The same name in another namespace is not a report.
+    assert xbrl_test_why("<xbrl xmlns=\"http://example.com\"/>") == "this is not an XBRL report"
+    assert xbrl_test_why("<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"></html>").starts_with("this is inline XBRL")
+    for broken in ["", "hello", "<a", "<p:a/>", "<a p:b=\"1\"/>"] {
+        assert xbrl_test_why(broken).starts_with("the report is not well-formed XML at line 1")
+    }
+    // Faults inside a report, and behind it.
+    for inside in ["<a>", "<a></b>", "<a b=\"1\" b=\"2\"/>", "&nbsp;", "<p:a/>", "<a b=\"<\"/>", "</xbrl><b/>", "</xbrl>y<!--"] {
+        assert xbrl_test_why(xbrl_test_report(inside)).starts_with("the report is not well-formed XML at line 1")
+    }
+    assert xbrl_test_why("${xbrl_test_report("")}\n\n</b>").starts_with("the report is not well-formed XML at line 3")
+    assert xbrl_test_why(xbrl_test_report("")) == "read"
+}
+
+test "namespaces count, not prefixes, and a byte order mark is no fault" {
+    let text: str = "\u{feff}<x:xbrl xmlns:x=\"http://www.xbrl.org/2003/instance\"><x:context id=\"c\"><x:entity><x:identifier scheme=\"s\">e</x:identifier></x:entity><x:period><x:forever/></x:period></x:context><x:unit id=\"u\"><x:measure>x:pure</x:measure></x:unit><b:N xmlns:b=\"u\" contextRef=\"c\" unitRef=\"u\" decimals=\"0\"><![CDATA[7]]></b:N></x:xbrl>"
+    let r: XbrlReport = xbrl_read_report(text)?
+    assert r.numbers == 1 && r.facts[0].value.to_str() == "7"
+    assert r.contexts[0].when == "forever" && r.units[0] == "pure"
+}
+
+test "numbers as XML writes them" {
+    for (text, value) in [("-1200", "-1200"), ("+3.5", "3.5"), (".5", "0.5"), ("5.", "5"), ("1.2E6", "1200000"), ("25e-2", "0.25")] {
+        let (x, state) = xbrl_decimal(text)
+        assert state == 0 && x.normalize().to_str() == value
+    }
+    for text in ["", "-", ".", "1,000", "1 000", "NaN", "INF", "1e", "0x10", "12a"] {
+        let (_, state) = xbrl_decimal(text)
+        assert state == XBRL_NOT_A_NUMBER
+    }
+    let (_, long) = xbrl_decimal("1.00000000000000000000000000000000000001")
+    assert long == XBRL_TOO_LONG
+}
+
+test "precision, and digits behind it" {
+    let x: decimal.Decimal = d("1234.5")?
+    let (a, _) = xbrl_places(x, .Some("-3"), .None)
+    let (b, _) = xbrl_places(x, .Some("INF"), .None)
+    let (c, _) = xbrl_places(x, .None, .None)
+    assert a == -3 && b == XBRL_EXACT && c == XBRL_EXACT
+    // 4 digits that count in 1234.5 are whole numbers.
+    let (p, fine) = xbrl_places(x, .None, .Some("4"))
+    let (q, _) = xbrl_places(d("0.012")?, .None, .Some("2"))
+    assert p == 0 && fine == 0 && q == 3
+    let (_, zero) = xbrl_places(x, .None, .Some("0"))
+    assert zero == XBRL_BAD_PRECISION
+    assert xbrl_digits_behind(int(1234), -3) && !xbrl_digits_behind(int(1000), -3)
+    assert xbrl_digits_behind(x, 0) && !xbrl_digits_behind(x, 1)
+    assert xbrl_step(-3).to_str() == "1000" && xbrl_step(2).to_str() == "0.01" && xbrl_half(-3).to_str() == "500"
+    assert xbrl_half(0).to_str() == "0.5"
+}
+
+test "dates and times of a context" {
+    assert xbrl_moment("2022-12-31", true) == "2023-01-01T00:00:00"
+    assert xbrl_moment("2022-12-31", false) == "2022-12-31T00:00:00"
+    assert xbrl_moment("2024-02-28", true) == "2024-02-29T00:00:00"
+    assert xbrl_moment("2022-12-31T24:00:00", true) == "2023-01-01T00:00:00"
+    assert xbrl_moment("2022-12-31T12:00:00", true) == "2022-12-31T12:00:00"
+    assert xbrl_moment("soon", true) == "soon"
+}
+
+test "words from names" {
+    assert xbrl_concept_words("us-gaap_StockholdersEquity") == "Stockholders equity"
+    assert xbrl_words("EBITDAMargin") == "EBITDA margin"
+    assert xbrl_words("A1.375NotesDue2024") == "A1.375 notes due 2024"
+    assert xbrl_role_words("http://x/role/ConsolidatedBalanceSheets") == "Consolidated Balance Sheets"
+    assert xbrl_role_words("http://x/role/CONSOLIDATEDBALANCESHEETS") == "CONSOLIDATEDBALANCESHEETS"
+}
+
+test "equal contexts count as one, whatever their id and the order of the dimensions" {
+    let one: str = "<d:explicitMember dimension=\"a:BAxis\">a:XMember</d:explicitMember>"
+    let two: str = "<d:explicitMember dimension=\"a:AAxis\">a:YMember</d:explicitMember>"
+    let period: str = "<period><startDate>2025-01-01</startDate><endDate>2025-12-31</endDate></period>"
+    let first: str = "<context id=\"d1\"><entity><identifier scheme=\"s\">e</identifier><segment>$one$two</segment></entity>$period</context>"
+    // The same, with the dimensions in the other order and in the scenario.
+    let again: str = "<context id=\"d2\"><entity><identifier scheme=\"s\">e</identifier></entity>$period<scenario>$two$one</scenario></context>"
+    let other: str = "<context id=\"d3\"><entity><identifier scheme=\"s\">e</identifier><segment>$one</segment></entity>$period</context>"
+    let r: XbrlReport = xbrl_read_report(xbrl_test_report("$first$again$other"))?
+    assert r.contexts.len() == 3
+    assert r.contexts[1].members[0] == "A: Y" && r.contexts[1].members[1] == "B: X"
+    assert r.contexts[1].when == "2025-01-01 to 2025-12-31"
+}
+
+test "numbers in tuples and with unknown references are not used" {
+    let body: str = "<a:Group>${xbrl_test_number("In", "1", "0")}</a:Group><a:Lost contextRef=\"no\" unitRef=\"u\">1</a:Lost><a:Text contextRef=\"c\">words</a:Text>${xbrl_test_number("Out", "1", "0")}"
+    let r: XbrlReport = xbrl_read_report(xbrl_test_report(body))?
+    assert r.numbers == 1 && r.facts.len() == 1 && r.notes.len() == 2
+    assert r.notes[0] == "1 number inside tuples (groups of numbers) not used"
+    assert r.notes[1] == "1 number not used: the context or the unit they point to is not in the report"
+}
+
+priv fn xbrl_test_links(arcs: str) -> str {
+    let head: str = "<linkbase xmlns=\"http://www.xbrl.org/2003/linkbase\" xmlns:l=\"http://www.w3.org/1999/xlink\"><calculationLink l:role=\"r/One\">"
+    let locs: str = "<loc l:label=\"t\" l:href=\"x.xsd#a_T\"/><loc l:label=\"p\" l:href=\"x.xsd#a_P\"/><loc l:label=\"q\" l:href=\"x.xsd#a_Q\"/>"
+    "$head$locs$arcs</calculationLink></linkbase>"
+}
+
+priv fn xbrl_test_arc(to: str, more: str) -> str {
+    "<calculationArc l:arcrole=\"http://www.xbrl.org/2003/arcrole/summation-item\" l:from=\"t\" l:to=\"$to\" $more/>"
+}
+
+priv fn xbrl_test_resolve(arcs: str) -> XbrlLinks fails { Trouble } {
+    let concepts: Map<Vec<u8>, u32> = Map.new()
+    xbrl_read_links(xbrl_test_links(arcs), mut concepts)?
+}
+
+test "prohibited arcs, priority and arcs that cannot be used" {
+    let p: str = xbrl_test_arc("p", "weight=\"1\"")
+    assert xbrl_test_resolve(p)?.sums[0].parts.len() == 1
+    // The same arc prohibited: with the same priority the prohibited one counts.
+    let gone: str = xbrl_test_arc("p", "weight=\"1.0\" use=\"prohibited\"")
+    assert xbrl_test_resolve("$p$gone")?.sums.len() == 0
+    let back: str = xbrl_test_arc("p", "weight=\"1\" priority=\"2\"")
+    assert xbrl_test_resolve("$p$gone$back")?.sums.len() == 1
+    // Another weight is another arc, and both count.
+    let both: XbrlLinks = xbrl_test_resolve("$p${xbrl_test_arc("p", "weight=\"-1\"")}")?
+    assert both.sums[0].parts.len() == 2 && both.notes[0].contains("listed again")
+    // A total as its own part, a label that does not exist, and the weight 0.
+    let bad: XbrlLinks = xbrl_test_resolve("${xbrl_test_arc("t", "weight=\"1\"")}${xbrl_test_arc("none", "weight=\"1\"")}${xbrl_test_arc("p", "weight=\"0\"")}")?
+    assert bad.sums.len() == 0 && bad.notes.len() == 3
+    // The order of the parts.
+    let ordered: XbrlLinks = xbrl_test_resolve("${xbrl_test_arc("p", "weight=\"1\" order=\"2\"")}${xbrl_test_arc("q", "weight=\"1\"")}")?
+    assert ordered.sums[0].parts[0].order.to_str() == "1"
+    assert ordered.roles[0] == "One"
+}
+
+test "what are not calculation links" {
+    assert xbrl_test_links_why("<a/>") == "these are not calculation links"
+    assert xbrl_test_links_why("<linkbase xmlns=\"http://www.xbrl.org/2003/linkbase\">").starts_with("the links are not well-formed")
+}
+
+priv fn xbrl_test_links_why(text: str) -> str {
+    let concepts: Map<Vec<u8>, u32> = Map.new()
+    match try xbrl_read_links(text, mut concepts) {
+        .Ok(_) => "read",
+        .Err(t) => t.words(),
+    }
+}

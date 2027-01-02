@@ -1,4 +1,76 @@
 namespace example
 
+/// A small report of an invented company, as an XBRL file.
+priv fn small_report() -> str {
+    r#"<?xml version="1.0" encoding="utf-8"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+      xmlns:tea="http://example.com/tea">
+  <context id="year">
+    <entity><identifier scheme="http://example.com">TEA</identifier></entity>
+    <period><startDate>2025-04-01</startDate><endDate>2026-03-31</endDate></period>
+  </context>
+  <context id="end">
+    <entity><identifier scheme="http://example.com">TEA</identifier></entity>
+    <period><instant>2026-03-31</instant></period>
+  </context>
+  <unit id="inr"><measure>iso4217:INR</measure></unit>
+
+  <tea:Cash contextRef="end" unitRef="inr" decimals="-3">4250000</tea:Cash>
+  <tea:Inventories contextRef="end" unitRef="inr" decimals="-3">1830000</tea:Inventories>
+  <tea:Equipment contextRef="end" unitRef="inr" decimals="-3">3920000</tea:Equipment>
+  <tea:Assets contextRef="end" unitRef="inr" decimals="-3">10000000</tea:Assets>
+
+  <tea:Payables contextRef="end" unitRef="inr" decimals="-3">1275000</tea:Payables>
+  <tea:Loans contextRef="end" unitRef="inr" decimals="-3">2750000</tea:Loans>
+  <tea:Liabilities contextRef="end" unitRef="inr" decimals="-3">4026000</tea:Liabilities>
+
+  <tea:Revenue contextRef="year" unitRef="inr" decimals="-3">9600000</tea:Revenue>
+  <tea:Expenses contextRef="year" unitRef="inr" decimals="-3">7480000</tea:Expenses>
+  <tea:Profit contextRef="year" unitRef="inr" decimals="-3">2210000</tea:Profit>
+</xbrl>"#
+}
+
+/// Its calculation links: which numbers make up which total.
+priv fn small_links() -> str {
+    r#"<?xml version="1.0" encoding="utf-8"?>
+<linkbase xmlns="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <calculationLink xlink:role="http://example.com/role/BalanceSheet">
+    <loc xlink:label="assets" xlink:href="tea.xsd#tea_Assets"/>
+    <loc xlink:label="cash" xlink:href="tea.xsd#tea_Cash"/>
+    <loc xlink:label="stock" xlink:href="tea.xsd#tea_Inventories"/>
+    <loc xlink:label="equipment" xlink:href="tea.xsd#tea_Equipment"/>
+    <loc xlink:label="liabilities" xlink:href="tea.xsd#tea_Liabilities"/>
+    <loc xlink:label="payables" xlink:href="tea.xsd#tea_Payables"/>
+    <loc xlink:label="loans" xlink:href="tea.xsd#tea_Loans"/>
+    <calculationArc xlink:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" xlink:from="assets" xlink:to="cash" weight="1" order="1"/>
+    <calculationArc xlink:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" xlink:from="assets" xlink:to="stock" weight="1" order="2"/>
+    <calculationArc xlink:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" xlink:from="assets" xlink:to="equipment" weight="1" order="3"/>
+    <calculationArc xlink:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" xlink:from="liabilities" xlink:to="payables" weight="1" order="1"/>
+    <calculationArc xlink:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" xlink:from="liabilities" xlink:to="loans" weight="1" order="2"/>
+  </calculationLink>
+  <calculationLink xlink:role="http://example.com/role/IncomeStatement">
+    <loc xlink:label="profit" xlink:href="tea.xsd#tea_Profit"/>
+    <loc xlink:label="revenue" xlink:href="tea.xsd#tea_Revenue"/>
+    <loc xlink:label="expenses" xlink:href="tea.xsd#tea_Expenses"/>
+    <calculationArc xlink:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" xlink:from="profit" xlink:to="revenue" weight="1" order="1"/>
+    <calculationArc xlink:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" xlink:from="profit" xlink:to="expenses" weight="-1" order="2"/>
+  </calculationLink>
+</linkbase>"#
+}
+
 priv fn report(mut out: str) fails { finance.Trouble } {
+    // 1. Every total of the report, checked against its links.
+    let r: finance.Report = finance.check_report(small_report(), small_links())?
+    out.push(r.text(.Indian))
+    out.push("\n")
+
+    // 2. The working of one sum that adds up, and of one that differs by rounding.
+    out.push(r.sum_text(1, .Indian)?)
+    out.push("\n")
+    out.push(r.sum_text(2, .Indian)?)
+    out.push("\n")
+
+    // 3. Sums that you write yourself, without links.
+    out.push(finance.check_report_own(small_report(), "Assets = Cash + Inventories + Equipment\nLiabilities = Payables + Loans")?.text(.Indian))
+    out.push("\n")
 }

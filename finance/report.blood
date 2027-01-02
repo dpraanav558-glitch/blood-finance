@@ -1,0 +1,642 @@
+/// Does a company report add up? A report names every number, and its calculation links say which numbers make up
+/// which total. This checks every such total, and says which ones do not add up.
+///
+/// A sum is judged as in `totals.blood`: a number that is rounded to thousands stands for everything within 500 of it,
+/// and a sum is fine as long as the ranges of the total and of the parts touch (XBRL Calculations 1.1, to the nearest).
+namespace finance
+
+/// One number of a sum.
+pub struct Reported {
+    /// The name in the list that the report uses, such as `us-gaap_Assets`.
+    pub concept: str
+    /// Words made from that name, such as `Assets`.
+    pub name: str
+    pub value: decimal.Decimal
+    /// What it is rounded to: 1000 for thousands, and 0 when it is exact.
+    pub unit: decimal.Decimal
+    /// What the part is multiplied with: 1, or -1 for a part that is taken away. The total has 1.
+    pub weight: decimal.Decimal
+}
+
+/// One total for one time and one part of the company, with its parts.
+pub struct ReportSum {
+    pub role: str
+    pub total: Reported
+    /// Only the parts that the report has for this time.
+    pub parts: Vec<Reported>
+    pub when: str
+    pub members: Vec<str>
+    pub currency: str
+    pub verdict: Verdict
+    /// The parts times their weights, added.
+    pub sum: decimal.Decimal
+    /// Total less sum.
+    pub difference: decimal.Decimal
+    /// How large a difference rounding alone could make.
+    pub allowance: decimal.Decimal
+    /// Parts that the links name and the report does not have for this time.
+    pub missing: Vec<str>
+    /// Ideas about what could explain a difference, at most 5. They are not findings.
+    pub causes: Vec<str>
+}
+
+/// A sum that could not be judged.
+pub struct Skipped {
+    pub role: str
+    pub total: str
+    pub when: str
+    pub why: str
+}
+
+/// What the check of a report found.
+pub struct Report {
+    pub sums: Vec<ReportSum>
+    /// Numbers read.
+    pub facts: u32
+    /// Contexts read: the times and parts of the company that numbers belong to. Equal ones count as one.
+    pub contexts: u32
+    /// Totals in the links, one for each role and total.
+    pub links: u32
+    pub skipped: Vec<Skipped>
+    pub notes: Vec<str>
+}
+
+/// More lookups than this, and the links are not those of a real report.
+priv const REPORT_MOST_LOOKUPS: u64 = 20_000_000
+priv const REPORT_MOST_IDEAS: u64 = 5
+priv const REPORT_MOST_SKIPPED: u64 = 20
+/// A longer list of parts is not written out in a formula.
+priv const REPORT_LONGEST_FORMULA: u64 = 12
+priv const REPORT_OWN_ROLE: str = "own sums"
+
+// What else can keep a sum from being judged. The other numbers are in `xbrl.blood`.
+priv const REPORT_TWICE: u8 = 6
+
+// Reading and judging -----------------------------------------------------------------------------------------------
+
+/// Checks a report against its calculation links. Both are the text of the XML file.
+pub fn check_report(report: str, links: str) -> Report fails { Trouble } {
+    let r: XbrlReport = xbrl_read_report(report)?
+    let l: XbrlLinks = xbrl_read_links(links, mut r.concepts)?
+    report_judge(r, l)?
+}
+
+/// Checks a report against sums that you write yourself, one a line: `Assets = Liabilities + StockholdersEquity - Other`.
+/// A part can have a factor: `2 x Fee`. Empty lines and lines that begin with `#` are left out.
+pub fn check_report_own(report: str, sums: str) -> Report fails { Trouble } {
+    let r: XbrlReport = xbrl_read_report(report)?
+    let l: XbrlLinks = report_own_sums(sums, mut r)?
+    report_judge(r, l)?
+}
+
+/// A number of the report for one context and unit, made from all places where it stands.
+priv struct ReportCell {
+    state: u8
+    places: i32
+    value: decimal.Decimal
+    low: decimal.Decimal
+    high: decimal.Decimal
+    /// Filled only when the number is there more than once.
+    seen: Vec<ReportSeen>
+}
+
+@derive(Copy)
+priv struct ReportSeen {
+    places: i32
+    value: decimal.Decimal
+}
+
+@derive(Copy)
+priv struct ReportPair {
+    context: u32
+    unit: u32
+}
+
+priv struct ReportCells {
+    /// The number of a context and unit.
+    pair_of: Map<u64, u32>
+    pairs: Vec<ReportPair>
+    /// Concept and pair to the place in `cells`.
+    at: Map<u64, u32>
+    cells: Vec<ReportCell>
+    /// The pairs for which each concept is there.
+    has: Vec<Vec<u32>>
+}
+
+priv fn report_key(concept: u32, pair: u32) -> u64 { (concept.to_u64() << 32) | pair.to_u64() }
+
+priv fn report_cell(f: XbrlFact) -> ReportCell {
+    let c: ReportCell = ReportCell { state: f.state, places: f.places, value: f.value, low: f.value, high: f.value, seen: [] }
+    if f.state != 0 { return c }
+    let half: decimal.Decimal = xbrl_half(f.places)
+    if exact_sum(f.value, half.neg()) is .Some(low) && exact_sum(f.value, half) is .Some(high) {
+        c.low = low
+        c.high = high
+    } else {
+        c.state = XBRL_TOO_LONG
+    }
+    c
+}
+
+/// The same number a second time. Both must fit together; then the range that they share counts.
+priv fn report_again(mut c: ReportCell, f: XbrlFact) {
+    if c.state != 0 {
+        // Two nil ones agree. A nil one and a number do not.
+        if c.state == XBRL_NIL && f.state != XBRL_NIL { c.state = if f.state == 0 { REPORT_TWICE } else { f.state } }
+        return
+    }
+    if f.state != 0 {
+        c.state = if f.state == XBRL_NIL { REPORT_TWICE } else { f.state }
+        return
+    }
+    if f.places == c.places && same(f.value, c.value) { return }
+    let next: ReportCell = report_cell(f)
+    if next.state != 0 { c.state = next.state; return }
+    if c.seen.len() == 0 { c.seen.push(ReportSeen { places: c.places, value: c.value }) }
+    let known: bool = false
+    for s in c.seen {
+        if s.places != f.places { continue }
+        if !same(s.value, f.value) { c.state = REPORT_TWICE; return }
+        known = true
+    }
+    if !known { c.seen.push(ReportSeen { places: f.places, value: f.value }) }
+    c.low = std.num.max(c.low, next.low)
+    c.high = std.num.min(c.high, next.high)
+    if c.low.gt(c.high) { c.state = REPORT_TWICE; return }
+    // The most precise value is shown.
+    if f.places > c.places {
+        c.places = f.places
+        c.value = f.value
+    }
+}
+
+priv fn report_cells(r: XbrlReport) -> ReportCells {
+    let c: ReportCells = ReportCells { pair_of: Map.new(), pairs: [], at: Map.new(), cells: [], has: [] }
+    for _ in 0..r.concepts.len() { c.has.push(Vec.new<u32>()) }
+    for f in r.facts {
+        let both: u64 = (f.context.to_u64() << 32) | f.unit.to_u64()
+        let pair: u32 = match c.pair_of.index_of_opt(both) {
+            .Some(i) => i.to_u32(),
+            .None => {
+                let next: u32 = c.pairs.len().to_u32()
+                c.pair_of.insert(both, next)
+                c.pairs.push(ReportPair { context: f.context, unit: f.unit })
+                next
+            }
+        }
+        let key: u64 = report_key(f.concept, pair)
+        match c.at.index_of_opt(key) {
+            .Some(i) => {
+                let at: u64 = c.at.values_view()[i].to_u64()
+                report_again(mut c.cells[at], f)
+            }
+            .None => {
+                c.at.insert(key, c.cells.len().to_u32())
+                c.cells.push(report_cell(f))
+                c.has[f.concept.to_u64()].push(pair)
+            }
+        }
+    }
+    c
+}
+
+priv fn ReportCells.find(c: ReportCells, concept: u32, pair: u32) -> Option<u64> {
+    if concept.to_u64() >= c.has.len() { return .None }
+    let .Some(i) = c.at.index_of_opt(report_key(concept, pair)) else { return .None }
+    .Some(c.at.values_view()[i].to_u64())
+}
+
+/// Why a number cannot be used.
+priv fn report_why(name: str, state: u8) -> str {
+    match state {
+        2 => "$name is not a number",
+        3 => "$name has more digits than its precision allows",
+        4 => "$name has a precision that cannot be used",
+        5 => "$name needs more than 28 digits",
+        _ => "$name is there twice with different values",
+    }
+}
+
+priv fn report_concept(r: XbrlReport, concept: u32) -> str {
+    std.text.from_utf8_lossy(r.concepts.keys_view()[concept.to_u64()].clone())
+}
+
+priv fn report_reported(concept: str, cell: ReportCell, weight: decimal.Decimal) -> Reported {
+    Reported { concept: concept.clone(), name: xbrl_concept_words(concept), value: cell.value, unit: xbrl_step(cell.places), weight }
+}
+
+/// The four numbers of a judged sum.
+@derive(Copy)
+priv struct ReportJudged {
+    sum: decimal.Decimal
+    difference: decimal.Decimal
+    allowance: decimal.Decimal
+    verdict: Verdict
+}
+
+/// Adds the parts, and their ranges too. A weight below 0 turns a range around. Nothing when 28 digits are not enough.
+priv fn report_add(total: ReportCell, parts: [u64], weights: [decimal.Decimal], cells: [ReportCell]) -> Option<ReportJudged> {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let low: decimal.Decimal = decimal.Decimal.ZERO
+    let high: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..parts.len() {
+        let w: decimal.Decimal = weights[i]
+        let at: u64 = parts[i]
+        let .Some(value) = exact_product(cells[at].value, w) else { return .None }
+        let .Some(one) = exact_product(cells[at].low, w) else { return .None }
+        let .Some(other) = exact_product(cells[at].high, w) else { return .None }
+        let .Some(s) = exact_sum(sum, value) else { return .None }
+        let .Some(l) = exact_sum(low, if w.is_negative() { other } else { one }) else { return .None }
+        let .Some(h) = exact_sum(high, if w.is_negative() { one } else { other }) else { return .None }
+        sum = s
+        low = l
+        high = h
+    }
+    let .Some(difference) = exact_sum(total.value, sum.neg()) else { return .None }
+    // How far the total can be above the sum, or below it, and the two still touch.
+    let above: bool = !difference.is_negative()
+    let .Some(own) = exact_sum(if above { total.value } else { total.high }, if above { total.low.neg() } else { total.value.neg() }) else { return .None }
+    let .Some(theirs) = exact_sum(if above { high } else { sum }, if above { sum.neg() } else { low.neg() }) else { return .None }
+    let .Some(allowance) = exact_sum(own, theirs) else { return .None }
+    let verdict: Verdict = if difference.is_zero() {
+        .AddsUp
+    } else if difference.abs().le(allowance) {
+        .OnlyRounding
+    } else {
+        .DoesNotAdd
+    }
+    .Some(ReportJudged { sum, difference, allowance, verdict })
+}
+
+priv fn report_judge(r: XbrlReport, l: XbrlLinks) -> Report fails { Trouble } {
+    let c: ReportCells = report_cells(r)
+    let out: Report = Report { sums: [], facts: r.numbers.to_u32(), contexts: r.contexts.len().to_u32(), links: l.sums.len().to_u32(), skipped: [], notes: [] }
+    for n in r.notes { out.notes.push(n.clone()) }
+    for n in l.notes { out.notes.push(n.clone()) }
+    let lookups: u64 = 0
+    for s in l.sums {
+        if s.total.to_u64() >= c.has.len() { continue }
+        lookups += c.has[s.total.to_u64()].len() * (s.parts.len() + 1)
+        if lookups > REPORT_MOST_LOOKUPS { fail Trouble.Input("the links ask for too many sums") }
+        // In the order in which the contexts stand in the report.
+        let pairs: Vec<u32> = c.has[s.total.to_u64()].clone()
+        pairs.sort_by { a, b =>
+            let x: ReportPair = c.pairs[a.to_u64()]
+            let y: ReportPair = c.pairs[b.to_u64()]
+            if x.context == y.context { x.unit.cmp(y.unit) } else { x.context.cmp(y.context) }
+        }
+        let total_concept: str = report_concept(r, s.total)
+        for pair in pairs {
+            report_one(mut out, r, c, l, s, total_concept, pair)
+        }
+    }
+    out
+}
+
+/// One total for one context and unit.
+priv fn report_one(mut out: Report, r: XbrlReport, c: ReportCells, l: XbrlLinks, s: XbrlSum, total_concept: str, pair: u32) {
+    let .Some(t) = c.find(s.total, pair) else { return }
+    if c.cells[t].state == XBRL_NIL { return }
+    let found: Vec<u64> = []
+    let weights: Vec<decimal.Decimal> = []
+    let concepts: Vec<u32> = []
+    let missing: Vec<u32> = []
+    let bad: Option<u32> = .None
+    let bad_state: u8 = 0
+    for p in s.parts {
+        match c.find(p.concept, pair) {
+            .Some(at) => {
+                let state: u8 = c.cells[at].state
+                if state == XBRL_NIL {
+                    missing.push(p.concept)
+                } else if state != 0 {
+                    if bad.is_none() { bad = .Some(p.concept); bad_state = state }
+                } else {
+                    found.push(at)
+                    weights.push(p.weight)
+                    concepts.push(p.concept)
+                }
+            }
+            .None => missing.push(p.concept),
+        }
+    }
+    if found.len() == 0 && bad.is_none() { return }
+    let p: ReportPair = c.pairs[pair.to_u64()]
+    let role: str = if s.role.to_u64() < l.roles.len() { l.roles[s.role.to_u64()].clone() } else { REPORT_OWN_ROLE.clone() }
+    let when: str = r.contexts[p.context.to_u64()].when.clone()
+    let total_name: str = xbrl_concept_words(total_concept)
+    if c.cells[t].state != 0 {
+        bad = .Some(s.total)
+        bad_state = c.cells[t].state
+    }
+    if bad is .Some(b) {
+        out.skipped.push(Skipped { role, total: total_name, when, why: report_why(xbrl_concept_words(report_concept(r, b)), bad_state) })
+        return
+    }
+    let .Some(j) = report_add(c.cells[t], found, weights, c.cells) else {
+        out.skipped.push(Skipped { role, total: total_name, when, why: "a number needs more than 28 digits" })
+        return
+    }
+    let parts: Vec<Reported> = []
+    for i in 0..found.len() { parts.push(report_reported(report_concept(r, concepts[i]), c.cells[found[i]], weights[i])) }
+    let names: Vec<str> = []
+    for m in missing { names.push(xbrl_concept_words(report_concept(r, m))) }
+    let sum: ReportSum = ReportSum {
+        role,
+        total: report_reported(total_concept, c.cells[t], decimal.Decimal.ONE),
+        parts,
+        when,
+        members: r.contexts[p.context.to_u64()].members.clone(),
+        currency: r.units[p.unit.to_u64()].clone(),
+        verdict: j.verdict,
+        sum: j.sum,
+        difference: j.difference,
+        allowance: j.allowance,
+        missing: names,
+        causes: [],
+    }
+    if sum.verdict is .DoesNotAdd {
+        for cause in report_causes(sum) { sum.causes.push(cause.words(.Plain)) }
+    }
+    out.sums.push(move sum)
+}
+
+/// The ideas of `totals.blood` about a sum that does not add up.
+priv fn report_causes(s: ReportSum) -> Vec<Cause> {
+    let parts: Vec<Part> = []
+    for p in s.parts { parts.push(Part { name: p.name.clone(), value: p.value.saturating_mul(p.weight), unit: p.unit }) }
+    let could_be: Vec<Cause> = []
+    find_causes(mut could_be, parts, Part { name: s.total.name.clone(), value: s.total.value, unit: s.total.unit }, s.difference)
+    could_be.truncate(REPORT_MOST_IDEAS)
+    could_be
+}
+
+// Own sums ----------------------------------------------------------------------------------------------------------
+
+/// The names of the report, to find a name that is written without its prefix.
+priv struct ReportNames {
+    /// Local name to the concept, for the numbers that the report has.
+    first: Map<str, u32>
+    /// Local names that stand under two prefixes.
+    twice: Map<str, u32>
+}
+
+priv fn report_local(concept: str) -> str {
+    let at: u64 = concept.find("_") catch { std.NotFound {} => return concept.clone() }
+    concept[at + 1..concept.len()].clone()
+}
+
+priv fn report_names(r: XbrlReport) -> ReportNames {
+    let n: ReportNames = ReportNames { first: Map.new(), twice: Map.new() }
+    for f in r.facts {
+        let local: str = report_local(report_concept(r, f.concept))
+        match n.first.index_of_str_opt(local) {
+            .Some(i) => if n.first.values_view()[i] != f.concept { n.twice.insert(move local, f.concept) },
+            .None => n.first.insert(move local, f.concept),
+        }
+    }
+    n
+}
+
+/// The concept that a name in an own sum stands for. A name that the report does not have gets a note.
+priv fn report_named(word: str, mut r: XbrlReport, names: ReportNames, mut unknown: Map<str, u32>, line: u64) -> u32 fails { Trouble } {
+    let full: str = word.replace(":", "_")
+    let key: [u8] = full
+    if r.concepts.index_of_slice_opt(key) is .Some(i) { return i.to_u32() }
+    // Only a name without a prefix can stand for any prefix.
+    if !word.contains(":") {
+        if names.twice.index_of_str_opt(word) is .Some(i) {
+            let one: str = report_concept(r, names.first.values_view()[names.first.index_of_str_opt(word) ?? 0])
+            let other: str = report_concept(r, names.twice.values_view()[i])
+            fail Trouble.Input("line $line: $word can be $one or $other, so write the whole name")
+        }
+        if names.first.index_of_str_opt(word) is .Some(i) { return names.first.values_view()[i] }
+    }
+    if !unknown.contains_str(word) { unknown.insert(word.clone(), 0) }
+    xbrl_concept(mut r.concepts, key)
+}
+
+priv fn report_own_sums(text: str, mut r: XbrlReport) -> XbrlLinks fails { Trouble } {
+    xbrl_check_size(text, "sums")?
+    let names: ReportNames = report_names(r)
+    let unknown: Map<str, u32> = Map.new()
+    let sums: Vec<XbrlSum> = []
+    let line: u64 = 0
+    for raw in text.lines() {
+        line += 1
+        let clean: str = raw.trim()
+        if clean.len() == 0 || clean.starts_with("#") { continue }
+        let words: Vec<str> = []
+        for word in clean.replace("\t", " ").replace("=", " = ").split(" ") {
+            if word.len() > 0 { words.push(word.clone()) }
+        }
+        let shape: str = "line $line is not a sum such as Total = A + B - C"
+        if words.len() < 3 || words[1] != "=" { fail Trouble.Input(shape) }
+        let total: u32 = report_named(words[0], mut r, names, mut unknown, line)?
+        let parts: Vec<XbrlPart> = []
+        let i: u64 = 2
+        while i < words.len() {
+            let sign: decimal.Decimal = decimal.Decimal.ONE
+            if words[i] == "+" || words[i] == "-" {
+                if words[i] == "-" { sign = sign.neg() }
+                i += 1
+            } else if parts.len() > 0 {
+                fail Trouble.Input(shape)
+            } else if words[i].len() > 1 && words[i].starts_with("-") {
+                sign = sign.neg()
+                words[i] = words[i][1..words[i].len()].clone()
+            }
+            if i + 2 < words.len() && words[i + 1] == "x" {
+                let (factor, wrong) = xbrl_decimal(words[i])
+                if wrong != 0 || !factor.is_positive() { fail Trouble.Input("line $line: ${words[i]} is not a factor above 0") }
+                sign = mul(sign, factor)?
+                i += 2
+            }
+            if i >= words.len() { fail Trouble.Input(shape) }
+            let word: str = words[i].clone()
+            if word == "+" || word == "-" || word == "=" || word == "x" || (xbrl_decimal(word)).1 == 0 { fail Trouble.Input(shape) }
+            let concept: u32 = report_named(word, mut r, names, mut unknown, line)?
+            if concept == total { fail Trouble.Input("line $line: a total cannot be its own part") }
+            parts.push(XbrlPart { concept, weight: sign, order: decimal.Decimal.ONE, at: parts.len() })
+            i += 1
+        }
+        sums.push(XbrlSum { role: 0, total, parts })
+    }
+    if sums.len() == 0 { fail Trouble.Input("there is no sum to check") }
+    let notes: Vec<str> = []
+    for name in unknown.keys_view() { notes.push("$name is not in the report") }
+    XbrlLinks { roles: [REPORT_OWN_ROLE.clone()], sums, notes }
+}
+
+// Printing ----------------------------------------------------------------------------------------------------------
+
+/// How many sums add up, differ by rounding only, and do not add up.
+priv fn Report.tally(r: Report) -> [u64; 3] {
+    let out: [u64; 3] = [0u64; 3]
+    for s in r.sums {
+        match s.verdict {
+            .AddsUp => out[0] += 1,
+            .OnlyRounding => out[1] += 1,
+            .DoesNotAdd => out[2] += 1,
+        }
+    }
+    out
+}
+
+/// The result in a sentence.
+pub fn Report.words(r: Report) -> str {
+    let t: [u64; 3] = r.tally()
+    let adds: str = if t[0] == 1 { "adds up" } else { "add up" }
+    let differ: str = if t[1] == 1 { "differs" } else { "differ" }
+    let does: str = if t[2] == 1 { "does" } else { "do" }
+    let out: str = "${count_of(r.sums.len(), "sum")} checked: ${t[0]} $adds, ${t[1]} $differ by rounding only, ${t[2]} $does not add up."
+    if r.skipped.len() > 0 { out.push(" ${r.skipped.len()} could not be judged.") }
+    out
+}
+
+/// Where a sum stands: the role, the total, the time, the parts of the company and the currency.
+priv fn report_heading(s: ReportSum) -> str {
+    let out: str = "${s.role}: ${s.total.name}, ${s.when}"
+    for m in s.members { out.push(", $m") }
+    out.push(", ${s.currency}")
+    out
+}
+
+/// The sum of the units, each times the size of its weight, and half of it: what rounding can make when every number
+/// is there once.
+priv fn report_rounding(s: ReportSum) -> str {
+    let half: decimal.Decimal = decimal.Decimal.ZERO
+    let shown: Vec<str> = []
+    for p in s.parts {
+        let size: decimal.Decimal = p.weight.abs()
+        half = half.saturating_add(p.unit.saturating_mul(size))
+        if !p.unit.is_zero() { shown.push(if same(size, decimal.Decimal.ONE) { plain(p.unit) } else { "${plain(p.unit)} x ${plain(size)}" }) }
+    }
+    half = half.saturating_add(s.total.unit)
+    if !s.total.unit.is_zero() { shown.push(plain(s.total.unit)) }
+    half = half.checked_div(decimal.Decimal.TWO) catch { std.Overflow {} => half, std.DivByZero {} => half }
+    if !same(half, s.allowance) { return "what the ranges of the numbers that are there more than once allow" }
+    if shown.len() == 0 { return "nothing, the numbers are exact" }
+    if shown.len() > REPORT_LONGEST_FORMULA { return "half of what each number is rounded to, with the total" }
+    "(${std.text.join(shown, " + ")}) / 2"
+}
+
+/// The working of a sum as a `Check`, so that it is printed like the other checks.
+priv fn report_check(s: ReportSum) -> Check {
+    let w: Worked = start("Sum")
+    let products: Vec<str> = []
+    for p in s.parts {
+        let value: decimal.Decimal = p.value.saturating_mul(p.weight).normalize()
+        put(mut w, p.name, "${plain(p.weight)} x ${in_brackets(plain(p.value))}", value, plain(value))
+        products.push(if products.len() == 0 { plain(value) } else { in_brackets(plain(value)) })
+    }
+    let added: str = if products.len() > REPORT_LONGEST_FORMULA { "the ${products.len()} numbers above" } else { std.text.join(products, " + ") }
+    put(mut w, "sum of the parts", added, s.sum, plain(s.sum))
+    put(mut w, NAMED, s.total.name, s.total.value, plain(s.total.value))
+    put(mut w, "difference", "${plain(s.total.value)} - ${in_brackets(plain(s.sum))}", s.difference, plain(s.difference))
+    put(mut w, "rounding can make", report_rounding(s), s.allowance, plain(s.allowance))
+    let could_be: Vec<Cause> = if s.verdict is .DoesNotAdd { report_causes(s) } else { [] }
+    Check { verdict: s.verdict, sum: s.sum, total: s.total.value, difference: s.difference, allowance: s.allowance, could_be, steps: w.steps.clone() }
+}
+
+priv fn report_block(number: u64, s: ReportSum, style: Style) -> str {
+    let out: str = "sum $number: ${report_heading(s)}\n"
+    out.push(report_check(s).text(style))
+    if s.missing.len() > 0 { out.push("\n  Not in the report for this time: ${std.text.join(s.missing, ", ")}\n") }
+    out
+}
+
+/// The working of one sum, whatever its verdict. Sums are numbered from 1, in the order of `sums`.
+pub fn Report.sum_text(r: Report, number: u32, style: Style) -> str fails { Trouble } {
+    let n: u64 = number.to_u64()
+    if n < 1 || n > r.sums.len() { fail Trouble.Input("there is no sum $number: the report has ${count_of(r.sums.len(), "sum")}") }
+    report_block(n, r.sums[n - 1], style)
+}
+
+/// The result, each sum that does not add up with its working, what could not be judged and why, and notes.
+pub fn Report.text(r: Report, style: Style) -> str {
+    let out: str = r.words()
+    out.push("\n")
+    for i in 0..r.sums.len() {
+        if !(r.sums[i].verdict is .DoesNotAdd) { continue }
+        out.push("\n")
+        out.push(report_block(i + 1, r.sums[i], style))
+    }
+    if r.skipped.len() > 0 {
+        out.push("\nCould not be judged:\n")
+        for i in 0..std.num.min(r.skipped.len(), REPORT_MOST_SKIPPED) {
+            out.push("  ${r.skipped[i].role}: ${r.skipped[i].total}, ${r.skipped[i].when}: ${r.skipped[i].why}\n")
+        }
+        if r.skipped.len() > REPORT_MOST_SKIPPED { out.push("  and ${r.skipped.len() - REPORT_MOST_SKIPPED} more\n") }
+    }
+    if r.notes.len() > 0 {
+        out.push("\nNotes:\n")
+        for note in r.notes { out.push("  - $note\n") }
+    }
+    out
+}
+
+priv fn report_field(mut out: std.bytes.Bytes, name: str, text: str) {
+    out.push_str(name)
+    quote(mut out, text)
+}
+
+priv fn report_list(mut out: std.bytes.Bytes, name: str, texts: [str]) {
+    out.push_str(name)
+    out.push_str("[")
+    for i in 0..texts.len() {
+        if i > 0 { out.push_str(",") }
+        quote(mut out, texts[i])
+    }
+    out.push_str("]")
+}
+
+priv fn report_number(mut out: std.bytes.Bytes, p: Reported, weight: bool) {
+    report_field(mut out, "{\"concept\":", p.concept)
+    report_field(mut out, ",\"name\":", p.name)
+    report_field(mut out, ",\"value\":", plain(p.value))
+    report_field(mut out, ",\"unit\":", plain(p.unit))
+    if weight { report_field(mut out, ",\"weight\":", plain(p.weight)) }
+    out.push_str("}")
+}
+
+/// Everything as JSON. Counts are numbers, and amounts are strings.
+pub fn Report.json(r: Report) -> str {
+    let t: [u64; 3] = r.tally()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"facts\":${r.facts},\"contexts\":${r.contexts},\"links\":${r.links},\"adds_up\":${t[0]},\"only_rounding\":${t[1]},\"does_not_add\":${t[2]},\"sums\":[")
+    for i in 0..r.sums.len() {
+        if i > 0 { out.push_str(",") }
+        report_field(mut out, "{\"role\":", r.sums[i].role)
+        report_field(mut out, ",\"when\":", r.sums[i].when)
+        report_list(mut out, ",\"members\":", r.sums[i].members)
+        report_field(mut out, ",\"currency\":", r.sums[i].currency)
+        out.push_str(",\"total\":")
+        report_number(mut out, r.sums[i].total, false)
+        out.push_str(",\"parts\":[")
+        for k in 0..r.sums[i].parts.len() {
+            if k > 0 { out.push_str(",") }
+            report_number(mut out, r.sums[i].parts[k], true)
+        }
+        let verdict: str = match r.sums[i].verdict { .AddsUp => "adds up", .OnlyRounding => "only rounding", .DoesNotAdd => "does not add up" }
+        report_field(mut out, "],\"verdict\":", verdict)
+        report_field(mut out, ",\"sum\":", plain(r.sums[i].sum))
+        report_field(mut out, ",\"difference\":", plain(r.sums[i].difference))
+        report_field(mut out, ",\"allowance\":", plain(r.sums[i].allowance))
+        report_list(mut out, ",\"missing\":", r.sums[i].missing)
+        report_list(mut out, ",\"causes\":", r.sums[i].causes)
+        out.push_str("}")
+    }
+    out.push_str("],\"skipped\":[")
+    for i in 0..r.skipped.len() {
+        if i > 0 { out.push_str(",") }
+        report_field(mut out, "{\"role\":", r.skipped[i].role)
+        report_field(mut out, ",\"total\":", r.skipped[i].total)
+        report_field(mut out, ",\"when\":", r.skipped[i].when)
+        report_field(mut out, ",\"why\":", r.skipped[i].why)
+        out.push_str("}")
+    }
+    report_list(mut out, "],\"notes\":", r.notes)
+    out.push_str("}")
+    finished(out)
+}

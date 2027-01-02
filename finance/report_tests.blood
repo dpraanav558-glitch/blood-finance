@@ -1,0 +1,142 @@
+/// Judging the sums of a report.
+namespace finance
+
+/// A report with one instant, and these numbers: name, value and decimals, with blanks between them.
+priv fn report_test_file(numbers: [str]) -> str {
+    let body: str = ""
+    for n in numbers {
+        let three: Vec<str> = n.split(" ")
+        if three[1] == "nil" {
+            body.push("<a:${three[0]} contextRef=\"c\" unitRef=\"u\" xsi:nil=\"true\"/>")
+        } else {
+            body.push(xbrl_test_number(three[0], three[1], three[2]))
+        }
+    }
+    xbrl_test_report(body)
+}
+
+priv fn report_test_own(numbers: [str], sum: str) -> Report fails { Trouble } {
+    check_report_own(report_test_file(numbers), sum)?
+}
+
+priv fn report_test_one(numbers: [str]) -> ReportSum fails { Trouble } {
+    let r: Report = report_test_own(numbers, "T = P + Q")?
+    assert r.sums.len() == 1
+    r.sums[0].clone()
+}
+
+priv fn report_test_why(numbers: [str]) -> str fails { Trouble } {
+    let r: Report = report_test_own(numbers, "T = P + Q")?
+    assert r.sums.len() == 0 && r.skipped.len() == 1
+    r.skipped[0].why.clone()
+}
+
+test "adds up, differs by rounding only, does not add up" {
+    assert report_test_one(["T 30 0", "P 10 0", "Q 20 0"])?.verdict is .AddsUp
+    // Each of the three stands for everything within 500, so 1500 is the most that rounding can make.
+    let near: ReportSum = report_test_one(["T 31000 -3", "P 10000 -3", "Q 20000 -3"])?
+    assert near.verdict is .OnlyRounding && near.allowance.normalize().to_str() == "1500"
+    // The total to hundreds: 50, and the parts 500 each.
+    assert report_test_one(["T 31000 -2", "P 10000 -3", "Q 20000 -3"])?.verdict is .OnlyRounding
+    let far: ReportSum = report_test_one(["T 31100 -2", "P 10000 -3", "Q 20000 -3"])?
+    assert far.verdict is .DoesNotAdd && far.difference.to_str() == "1100" && far.sum.to_str() == "30000"
+    // The ends of the two ranges touch, and one more is too much.
+    assert report_test_one(["T 31000 INF", "P 10000 -3", "Q 20000 -3"])?.verdict is .OnlyRounding
+    assert report_test_one(["T 31001 INF", "P 10000 -3", "Q 20000 -3"])?.verdict is .DoesNotAdd
+    // Exact numbers have no room at all.
+    assert report_test_one(["T 30.01 INF", "P 10 INF", "Q 20 INF"])?.verdict is .DoesNotAdd
+}
+
+test "a part that is missing or nil is no fault" {
+    let s: ReportSum = report_test_one(["T 30 0", "P 30 0"])?
+    assert s.verdict is .AddsUp && s.parts.len() == 1 && s.missing.len() == 1 && s.missing[0] == "Q"
+    let n: ReportSum = report_test_one(["T 30 0", "P 30 0", "Q nil 0"])?
+    assert n.missing[0] == "Q"
+    // Without the total, or without any part, there is no sum.
+    assert report_test_own(["P 30 0", "Q 1 0"], "T = P + Q")?.sums.len() == 0
+    assert report_test_own(["T 30 0"], "T = P + Q")?.sums.len() == 0
+    assert report_test_own(["T nil 0", "P 30 0"], "T = P + Q")?.sums.len() == 0
+}
+
+test "what cannot be judged, with its reason" {
+    assert report_test_why(["T 30 0", "P ten 0", "Q 20 0"])? == "P is not a number"
+    assert report_test_why(["T 30 0", "P 1234 -3", "Q 20 0"])? == "P has more digits than its precision allows"
+    assert report_test_why(["T 30 0", "P 10 0", "P 11 0"])? == "P is there twice with different values"
+    assert report_test_why(["T 30 0", "P 10 0", "P nil 0"])? == "P is there twice with different values"
+    assert report_test_why(["T 30 0", "T 40 0", "Q 20 0"])? == "T is there twice with different values"
+}
+
+test "the same number twice with different precision" {
+    // 12000 to thousands and 12345 exact agree. The exact one is shown.
+    let s: ReportSum = report_test_one(["T 12345 0", "P 12000 -3", "P 12345 0"])?
+    assert s.parts[0].value.to_str() == "12345" && s.parts[0].unit.to_str() == "1" && s.verdict is .AddsUp
+    // Two that are far apart do not.
+    assert report_test_why(["T 30 0", "P 12000 -3", "P 13000 0"])? == "P is there twice with different values"
+    // The range that the two share is from 12449.5 to 12449.5 and no wider than the exact one allows.
+    let t: ReportSum = report_test_one(["T 12450 0", "P 12000 -3", "P 12449 0"])?
+    assert t.verdict is .OnlyRounding && t.allowance.to_str() == "1.0"
+}
+
+test "weights and own sums" {
+    let numbers: Vec<str> = ["T 70 0", "P 100 0", "Q 15 0"]
+    let r: Report = report_test_own(numbers, "# a comment\n\nT=P - 2 x Q\n")?
+    assert r.links == 1 && r.sums[0].verdict is .AddsUp && r.sums[0].parts[1].weight.to_str() == "-2"
+    assert r.sums[0].role == "own sums" && r.sums[0].when == "on 2025-12-31" && r.sums[0].currency == "INR"
+    assert report_test_own(numbers, "a:T = a_P - 2 x a:Q")?.sums.len() == 1
+    let unknown: Report = report_test_own(numbers, "T = P + Nothing")?
+    assert unknown.sums[0].missing[0] == "Nothing" && unknown.notes[0] == "Nothing is not in the report"
+    for wrong in ["T", "T =", "T = P Q", "T = P +", "= P", "T = 2 x", "T = 0 x P", "T = T + P", "T = 5", ""] {
+        assert (try report_test_own(numbers, wrong)) is .Err(_)
+    }
+}
+
+test "a name under two prefixes needs its prefix" {
+    let numbers: str = "${xbrl_test_number("T", "1", "0")}<b:T xmlns:b=\"x\" contextRef=\"c\" unitRef=\"u\" decimals=\"0\">1</b:T>${xbrl_test_number("P", "1", "0")}"
+    let file: str = xbrl_test_report(numbers)
+    assert (try check_report_own(file, "T = P")) is .Err(_)
+    assert check_report_own(file, "a:T = P")?.sums.len() == 1
+}
+
+test "the sentence, the text and the JSON" {
+    let numbers: Vec<str> = ["T 31000 -3", "P 10000 -3", "Q 12000 -3", "R 5 0", "S 5 0"]
+    let r: Report = report_test_own(numbers, "T = P + Q\nR = S\nR = P")?
+    assert r.words() == "3 sums checked: 1 adds up, 0 differ by rounding only, 2 do not add up."
+    let text: str = r.text(.Western)
+    assert text.contains("sum 1: own sums: T, on 2025-12-31, INR\ndoes not add up: the difference is 9,000")
+    assert text.contains("31,000 - 22,000") && !text.contains("sum 2:")
+    assert r.sum_text(2, .Plain)?.contains("adds up")
+    assert (try r.sum_text(0, .Plain)) is .Err(_)
+    assert (try r.sum_text(4, .Plain)) is .Err(_)
+    assert r.json().starts_with("{\"facts\":5,\"contexts\":1,\"links\":3,\"adds_up\":1,\"only_rounding\":0,\"does_not_add\":2,")
+    let _ = std.json.format_pretty(r.json())?
+}
+
+test "a wrong sum gets ideas about the cause, and five at most" {
+    let s: ReportSum = report_test_one(["T 30 0", "P 10 0", "Q -20 0"])?
+    assert s.causes.len() == 1 && s.causes[0] == "Q (-20) could have the wrong sign"
+    let many: Vec<str> = ["T 60 0", "A 10 0", "B 10 0", "C 10 0", "D 10 0", "E 10 0", "F 10 0", "G 10 0"]
+    let r: Report = report_test_own(many, "T = A + B + C + D + E + F + G")?
+    assert r.sums[0].causes.len() == 5
+}
+
+/// What comes out of a file: the result, or the reason for none.
+priv fn report_test_answer(file: str) -> str {
+    match try check_report_own(file, "T = P + Q") {
+        .Ok(r) => r.words(),
+        .Err(t) => t.words(),
+    }
+}
+
+test "broken files give a reason and never a crash" (seed: u64) {
+    let whole: str = report_test_file(["T 31000 -3", "P 10000 -3", "Q 12000 -3"])
+    assert report_test_answer(whole).starts_with("1 sum checked")
+    // Cut at every seventh place, and with a sign put in there.
+    let i: u64 = seed % 7
+    while i < whole.len() {
+        assert report_test_answer(whole[0..i].clone()).len() > 0
+        for odd in ["<", ">", "&", "\"", "/", " "] {
+            assert report_test_answer("${whole[0..i]}$odd${whole[i..whole.len()]}").len() > 0
+        }
+        i += 7
+    }
+}
