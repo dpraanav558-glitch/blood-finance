@@ -16,8 +16,8 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Prices, yields and the risk of bonds and bills are right, and agree with published auctions | [`bonds.mjs`](bonds.mjs) discounts every payment on its own with 50 decimals | 13,133 cases, 32 of them published, 0 wrong |
 | Leases and their changes follow IFRS 16, and both tables end at 0 | [`leases.mjs`](leases.mjs) works with exact fractions, and starts with the examples of the standard | 4,431 cases, 0 wrong |
 | Late fees are right, and amounts have the decimals of their currency | [`late.mjs`](late.mjs) works with exact fractions and the list of ISO 4217 | 27,092 cases, 0 wrong |
-| The ratios, DuPont, shares in the middle of a year and the reading of a whole company are right | [`company.mjs`](company.mjs) works with exact fractions | 10,024 cases, 0 wrong; 4.8 million more with 482 other sets of random cases, 0 wrong |
-| Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 2.2 million more in the same way, 0 wrong |
+| The ratios, DuPont, shares in the middle of a year and the reading of a whole company are right | [`company.mjs`](company.mjs) works with exact fractions | 10,024 cases, 0 wrong; 1,012,424 more with 101 other sets of random cases, 0 wrong |
+| Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 464,802 more in the same way, 0 wrong |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
@@ -69,7 +69,7 @@ A number behind a command, such as `node proof/rates.mjs 7`, gives you other ran
 
 Both scripts also type every printed formula into [`calculator.mjs`](calculator.mjs). It must give the printed number within one unit of the last place. A line with more than six places is an input of a later line, and there 1 in 10^11 of the number is enough. Formulas in words are counted by name and listed.
 
-**What they found.** Both scripts were written from the specification alone, by somebody who had not seen the library. At the first run about 40 of 10,000 company cases and 65 of 4,600 cases about worth differed, all of them far outside of real life, such as a profit of 3 trillion on an equity of 0.84. Some lines had not enough digits to come out again, and a ratio of almost nothing was printed as 0. All of it is repaired.
+**What they found.** Both scripts were written from the specification alone, by somebody who had not seen the library. At first about 40 of 10,000 company cases and 65 of 4,600 cases about worth differed, all of them far outside of real life, such as a profit of 3 trillion on an equity of 0.84. Some lines had not enough digits to come out again, and a ratio of almost nothing was printed as 0. All of it is repaired.
 
 ## Why "exactly one rate" is a proof and not a guess
 
