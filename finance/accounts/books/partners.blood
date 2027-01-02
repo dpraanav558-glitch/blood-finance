@@ -1,0 +1,659 @@
+/// Partners of a firm: how they share the profit, what happens when one joins, leaves or dies, and how a firm is closed or
+/// turned into a company.
+namespace finance
+
+/// A partner. Shares are weights, as the 3 and the 2 in 3:2.
+pub struct Partner {
+    pub name: str
+    /// Below 0 when the partner owes the firm money.
+    pub capital: decimal.Decimal
+    pub share: decimal.Decimal
+    /// The weight in the new ratio. `.None`: the same as `share`.
+    pub new_share: Option<decimal.Decimal>
+    pub drawings: decimal.Decimal
+    pub salary: decimal.Decimal
+    /// Money that comes in from the partner.
+    pub brings: decimal.Decimal
+    /// What a partner who is insolvent can still pay in. `.None`: the partner can pay everything.
+    pub can_pay: Option<decimal.Decimal>
+}
+
+@derive(Copy)
+pub enum FirmEvent { Share, Join, Leave, Change, Close }
+
+/// Who bears what an insolvent partner can't pay.
+@derive(Copy)
+pub enum PartnerShortfall { Ratio, GarnerMurray }
+
+/// What a firm decides, or what it has when it is closed.
+pub struct FirmTerms {
+    pub profit: decimal.Decimal
+    pub capital_percent: decimal.Decimal
+    pub drawings_percent: decimal.Decimal
+    pub drawings_months: decimal.Decimal
+    /// Interest on capital and salaries are paid in full even when the profit is too small.
+    pub full_charge: bool
+    pub goodwill: decimal.Decimal
+    pub revaluation: decimal.Decimal
+    pub reserves: decimal.Decimal
+    pub cash: decimal.Decimal
+    pub assets: decimal.Decimal
+    pub realised: decimal.Decimal
+    pub liabilities: decimal.Decimal
+    pub expenses: decimal.Decimal
+    pub shortfall: PartnerShortfall
+}
+
+/// What is known on the day when a partner dies.
+pub struct DeathTerms {
+    pub who: str
+    pub months: decimal.Decimal
+    pub profit_year: decimal.Decimal
+    pub sales_year: Option<decimal.Decimal>
+    pub sales_until: Option<decimal.Decimal>
+    pub capital_percent: decimal.Decimal
+    pub goodwill: decimal.Decimal
+    pub revaluation: decimal.Decimal
+    pub reserves: decimal.Decimal
+    pub policy: decimal.Decimal
+    pub policy_in_books: decimal.Decimal
+}
+
+@derive(Copy)
+pub enum PiecemealBy { SurplusCapital, MaximumLoss }
+
+/// An asset or a liability that a company takes over.
+pub struct TakenOver {
+    pub name: str
+    pub asset: bool
+    pub book: decimal.Decimal
+    pub agreed: decimal.Decimal
+}
+
+pub struct TakeoverTerms {
+    /// The price that was agreed. `.None`: the net assets at the agreed values.
+    pub price: Option<decimal.Decimal>
+    /// The part of the price that is paid in shares. `.None`: all of it.
+    pub in_shares: Option<decimal.Decimal>
+    pub expenses: decimal.Decimal
+    /// The shares go to the partners by their capital at the end, and not by their profit shares.
+    pub by_capital: bool
+}
+
+/// A change of every capital account, such as a part of the profit.
+priv struct PartnerColumn {
+    name: str
+    amounts: Vec<decimal.Decimal>
+}
+
+/// The capitals after all changes, with their table. A change that is 0 for everybody is left out.
+priv fn partner_capitals(partners: [Partner], columns: [PartnerColumn], last: str) -> (Table, Vec<decimal.Decimal>) fails { Trouble } {
+    let heads: Vec<str> = ["partner", "capital before"]
+    let used: Vec<u64> = []
+    for c in 0..columns.len() {
+        let any: bool = false
+        for x in columns[c].amounts { if !x.is_zero() { any = true } }
+        if any {
+            used.push(c)
+            heads.push(columns[c].name.clone())
+        }
+    }
+    heads.push(last.clone())
+    let t: Table = new_table("capital accounts", heads)
+    let totals: Vec<decimal.Decimal> = Vec.filled(used.len() + 2, book_zero())
+    let out: Vec<decimal.Decimal> = []
+    for i in 0..partners.len() {
+        let row: Vec<Cell> = [words_cell(partners[i].name), book_cell(partners[i].capital)]
+        let now: decimal.Decimal = partners[i].capital
+        book_add(mut totals[0], now)?
+        for k in 0..used.len() {
+            let x: decimal.Decimal = columns[used[k]].amounts[i]
+            row.push(book_cell(x))
+            book_add(mut totals[k + 1], x)?
+            book_add(mut now, x)?
+        }
+        row.push(book_cell(now))
+        book_add(mut totals[used.len() + 1], now)?
+        t.rows.push(row)
+        out.push(now)
+    }
+    let end: Vec<Cell> = [words_cell("total")]
+    for x in totals { end.push(book_cell(x)) }
+    t.rows.push(end)
+    t.total = true
+    (t, out)
+}
+
+priv fn partner_shares(partners: [Partner]) -> Vec<decimal.Decimal> {
+    let out: Vec<decimal.Decimal> = []
+    for p in partners { out.push(p.share) }
+    out
+}
+
+priv fn partner_check(partners: [Partner]) fails { Trouble } {
+    book_count(partners.len(), 1, 50, "partners")?
+    let names: Vec<str> = []
+    for p in partners {
+        names.push(p.name.clone())
+        book_check(p.capital, "the capital of ${p.name}")?
+        book_not_negative(p.share, "the share of ${p.name}")?
+        if p.new_share is .Some(x) { book_not_negative(x, "the new share of ${p.name}")? }
+        book_not_negative(p.drawings, "the drawings of ${p.name}")?
+        book_not_negative(p.salary, "the salary of ${p.name}")?
+        book_not_negative(p.brings, "what ${p.name} brings")?
+        if p.can_pay is .Some(x) { book_not_negative(x, "what ${p.name} can pay")? }
+    }
+    book_names_once(names, "the partner")?
+}
+
+/// The parts of a sum by the shares, with a line for each partner.
+priv fn partner_split(mut w: Worked, partners: [Partner], name: str, amount: decimal.Decimal, weights: [decimal.Decimal], round: Rounded) -> Vec<decimal.Decimal> fails { Trouble } {
+    if amount.is_zero() { return Vec.filled(partners.len(), book_zero()) }
+    let parts: Vec<decimal.Decimal> = book_shares(amount, weights, round, name)?
+    if partners.len() <= 8 {
+        let all: decimal.Decimal = sum_of(weights)?
+        for i in 0..partners.len() {
+            if weights[i].is_zero() { continue }
+            let exact: decimal.Decimal = div(mul(amount, weights[i])?, all)?
+            put(mut w, "$name, ${partners[i].name}", "${typed(amount)} x ${plain(weights[i])} / ${plain(all)}", tidy(exact), carried(tidy(exact)))
+            if !same(tidy(exact), parts[i]) { remark(mut w, "booked: ${plain(parts[i])}") }
+        }
+    }
+    parts
+}
+
+/// What goes from the partners who gain to those who give up a part: goodwill x (old part - new part).
+priv fn partner_goodwill(mut w: Worked, partners: [Partner], goodwill: decimal.Decimal, old: [decimal.Decimal], new: [decimal.Decimal], round: Rounded) -> (Table, Vec<decimal.Decimal>) fails { Trouble } {
+    let all_old: decimal.Decimal = sum_of(old)?
+    let all_new: decimal.Decimal = sum_of(new)?
+    if all_old.is_zero() { fail Trouble.Input("at least one partner must have a share before") }
+    if all_new.is_zero() { fail Trouble.Input("at least one partner must have a share after it") }
+    let bottom: decimal.Decimal = mul(all_old, all_new)?
+    let t: Table = new_table("ratios", ["partner", "old part", "new part", "sacrifice", "as a fraction"])
+    let out: Vec<decimal.Decimal> = []
+    let sum: decimal.Decimal = book_zero()
+    let last: u64 = 0
+    for i in 0..partners.len() {
+        let top: decimal.Decimal = sub(mul(old[i], all_new)?, mul(new[i], all_old)?)?
+        t.rows.push([words_cell(partners[i].name), number_cell(kept(div(old[i], all_old)?)), number_cell(kept(div(new[i], all_new)?)), number_cell(kept(div(top, bottom)?)), words_cell(partner_fraction(top, bottom))])
+        let exact: decimal.Decimal = div(mul(goodwill, top)?, bottom)?
+        let x: decimal.Decimal = settle(exact, round)?
+        if !top.is_zero() { last = i }
+        if partners.len() <= 8 && !top.is_zero() && !goodwill.is_zero() {
+            put(mut w, "goodwill, ${partners[i].name}", "${plain(goodwill)} x (${plain(old[i])} / ${plain(all_old)} - ${plain(new[i])} / ${plain(all_new)})", tidy(exact), carried(tidy(exact)))
+            if !same(tidy(exact), x) { remark(mut w, "booked with a rounding") }
+        }
+        out.push(x)
+        book_add(mut sum, x)?
+    }
+    let rest: decimal.Decimal = whole_sum(out[last], sum.neg())?
+    out[last] = rest
+    (t, out)
+}
+
+/// A fraction such as -1/15, when both numbers are whole ones of a usual size.
+priv fn partner_fraction(top: decimal.Decimal, bottom: decimal.Decimal) -> str {
+    let most: decimal.Decimal = int(1_000_000_000_000)
+    if !top.is_integer() || !bottom.is_integer() || top.abs().gt(most) || bottom.gt(most) { return "" }
+    if top.is_zero() { return "0" }
+    let a: i64 = (top.abs().to_u64_trunc() catch { std.Overflow {} => 1 }).to_i64()
+    let b: i64 = (bottom.to_u64_trunc() catch { std.Overflow {} => 1 }).to_i64()
+    let shared: i64 = common(a, b)
+    "${if top.is_negative() { "-" } else { "" }}${a / shared}/${b / shared}"
+}
+
+/// What does each partner get when the profit is shared, when one joins or leaves, or when the firm is closed?
+pub fn partnership(event: FirmEvent, partners: [Partner], terms: FirmTerms, round: Rounded) -> Statement fails { Trouble } {
+    partner_check(partners)?
+    let now: u64 = match event { .Share => 0, .Close => 2, _ => 1 }
+    // What belongs to which event: 0 share, 1 join, leave and change, 2 close.
+    let given: [(decimal.Decimal, str, u64); 9] = [(terms.profit, "profit", 0), (terms.capital_percent, "capital_percent", 0), (terms.drawings_percent, "drawings_percent", 0), (terms.goodwill, "goodwill", 1), (terms.revaluation, "revaluation", 1), (terms.cash, "cash", 2), (terms.assets, "assets", 2), (terms.realised, "realised", 2), (terms.expenses, "expenses", 2)]
+    let uses: [str; 3] = ["share", "join, leave and change", "close"]
+    for g in given {
+        book_check(g.0, g.1)?
+        if g.2 != now && !g.0.is_zero() { fail Trouble.Input("${g.1} is only used with the event ${uses[g.2]}") }
+    }
+    if !terms.liabilities.is_zero() && now != 2 { fail Trouble.Input("liabilities are only used with the event close") }
+    if !terms.reserves.is_zero() && now == 0 { fail Trouble.Input("reserves are not used with the event share; add them to the profit when they are shared") }
+    for p in partners {
+        if now != 0 && !(p.drawings.is_zero() && p.salary.is_zero()) { fail Trouble.Input("the drawings and the salary of ${p.name} are only used with the event share") }
+        if now != 1 && (p.new_share is .Some(_) || !p.brings.is_zero()) { fail Trouble.Input("new_share and brings of ${p.name} are only used with the events join, leave and change") }
+        if now != 2 && p.can_pay is .Some(_) { fail Trouble.Input("can_pay of ${p.name} is only used with the event close") }
+    }
+    match event {
+        .Share => partner_year(partners, terms, round)?,
+        .Close => partner_close(partners, terms, round)?,
+        _ => partner_change(event, partners, terms, round)?,
+    }
+}
+
+/// The profit of a year: interest on capital and drawings, salaries, and the rest by the shares.
+priv fn partner_year(partners: [Partner], x: FirmTerms, round: Rounded) -> Statement fails { Trouble } {
+    book_percent(x.capital_percent, "the interest on capital", 1000)?
+    book_percent(x.drawings_percent, "the interest on drawings", 1000)?
+    if x.drawings_months.is_negative() || x.drawings_months.gt(int(12)) { fail Trouble.Input("drawings_months must be from 0 to 12") }
+    let n: u64 = partners.len()
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("Profit of ${plain(x.profit)} for ${count_of(n, "partner")}")
+    let on_drawings: Vec<decimal.Decimal> = []
+    let claims: Vec<decimal.Decimal> = []
+    let salaries: Vec<decimal.Decimal> = []
+    for p in partners {
+        let back: decimal.Decimal = book_zero()
+        if !p.drawings.is_zero() && !x.drawings_percent.is_zero() {
+            back = book_part(mut w, "interest on drawings, ${p.name}", "${plain(p.drawings)} x ${plain(x.drawings_percent)} / 100 x ${plain(x.drawings_months)} / 12", div(mul(mul(p.drawings, x.drawings_percent)?, x.drawings_months)?, int(1200))?, round)?
+        }
+        on_drawings.push(back)
+        let own: decimal.Decimal = book_zero()
+        if p.capital.is_positive() && !x.capital_percent.is_zero() { own = book_part(mut w, "interest on capital, ${p.name}", "${plain(p.capital)} x ${plain(x.capital_percent)} / 100", div(mul(p.capital, x.capital_percent)?, hundred)?, round)? }
+        claims.push(own)
+        salaries.push(p.salary)
+    }
+    for s in salaries { claims.push(s) }
+    let there: decimal.Decimal = whole_sum(x.profit, sum_of(on_drawings)?)?
+    book_put(mut w, "to be shared", "${plain(x.profit)} + ${plain(sum_of(on_drawings)?)}", there)
+    let need: decimal.Decimal = sum_of(claims)?
+    book_put(mut w, "interest on capital and salaries", if need.is_zero() { "none" } else { "all together" }, need)
+    if need.gt(there) {
+        if x.full_charge { remark(mut w, "more than there is; they are paid in full, and the partners share the loss") } else {
+            claims = if there.is_positive() { book_shares(there, claims, round, "interest and salaries")? } else { Vec.filled(2 * n, book_zero()) }
+            need = if there.is_positive() { there } else { book_zero() }
+            remark(mut w, if there.is_positive() { "more than there is, so each of them is cut in the same proportion, to ${plain(there)} in all" } else { "there is no profit, so there are none" })
+        }
+    }
+    let rest: decimal.Decimal = whole_sum(there, need.neg())?
+    let parts: Vec<decimal.Decimal> = partner_split(mut w, partners, "part of the profit", rest, partner_shares(partners), round)?
+    if rest.is_zero() { let _ = book_shares(rest, partner_shares(partners), round, "the profit")? }
+    let interest: Vec<decimal.Decimal> = []
+    let paid: Vec<decimal.Decimal> = []
+    let drawn: Vec<decimal.Decimal> = []
+    let back: Vec<decimal.Decimal> = []
+    let t: BookSheet = book_sheet("appropriation account", ["line"])
+    book_row(mut t, [if x.profit.is_negative() { "loss of the year" } else { "profit of the year" }], x.profit.neg())?
+    for i in 0..n {
+        interest.push(claims[i])
+        paid.push(claims[n + i])
+        drawn.push(minus(partners[i].drawings))
+        back.push(minus(on_drawings[i]))
+        book_row(mut t, ["interest on drawings, ${partners[i].name}"], minus(on_drawings[i]))?
+    }
+    for i in 0..n { book_row(mut t, ["interest on capital, ${partners[i].name}"], interest[i])? }
+    for i in 0..n { book_row(mut t, ["salary, ${partners[i].name}"], paid[i])? }
+    for i in 0..n { book_row(mut t, ["part of the profit, ${partners[i].name}"], parts[i])? }
+    let (capitals, after) = partner_capitals(partners, [PartnerColumn { name: "interest on capital", amounts: interest }, PartnerColumn { name: "salary", amounts: paid }, PartnerColumn { name: "part of the profit", amounts: parts }, PartnerColumn { name: "drawings", amounts: drawn }, PartnerColumn { name: "interest on drawings", amounts: back }], "capital after")?
+    book_put(mut w, "all capitals after", "the last column of the capital accounts", sum_of(after)?)
+    book_put_money(mut w, "shared by the ratio", "${plain(there)} - ${plain(need)}", rest, round)?
+    if rest.is_negative() { remark(mut w, "a loss") }
+    book_proof(mut w, t.debit, t.credit)?
+    Statement { title: "Profit of the partners", tables: [capitals, book_close(mut t)?], worked: w }
+}
+
+/// Somebody joins or leaves, or the ratio changes.
+///
+/// Goodwill that a firm made itself does not stay in its books (IAS 38). So those who gain a part pay those who give one up,
+/// by way of the capital accounts.
+priv fn partner_change(event: FirmEvent, partners: [Partner], x: FirmTerms, round: Rounded) -> Statement fails { Trouble } {
+    book_not_negative(x.goodwill, "the goodwill")?
+    let old: Vec<decimal.Decimal> = partner_shares(partners)
+    let new: Vec<decimal.Decimal> = []
+    let joins: Vec<str> = []
+    let leaves: Vec<u64> = []
+    for i in 0..partners.len() {
+        let p: view Partner = partners[i]
+        let after: decimal.Decimal = p.new_share ?? p.share
+        if p.share.is_zero() && after.is_zero() { fail Trouble.Input("${p.name} has no share before and none after") }
+        if p.share.is_zero() { joins.push(p.name.clone()) }
+        if after.is_zero() { leaves.push(i) }
+        new.push(after)
+    }
+    let word: str = match event { .Join => "join", .Leave => "leave", _ => "change" }
+    if event is .Join && joins.len() == 0 { fail Trouble.Input("nobody joins: somebody new has a share of 0 and a new_share above 0") }
+    if event is .Leave && leaves.len() == 0 { fail Trouble.Input("nobody leaves: somebody who leaves has a share above 0 and a new_share of 0") }
+    if !(event is .Join) && joins.len() > 0 { fail Trouble.Input("${joins[0]} has no share before; with somebody new the event is join, and not $word") }
+    if !(event is .Leave) && leaves.len() > 0 { fail Trouble.Input("${partners[leaves[0]].name} has no share after it; when somebody goes, the event is leave, and not $word") }
+    let w: Worked = start(match event { .Join => "${std.text.join(joins, ", ")} joins the firm", .Leave => "${partners[leaves[0]].name}${if leaves.len() > 1 { " and others" } else { "" }} leaves the firm", _ => "The partners change their ratio" })
+    let gains: Vec<decimal.Decimal> = partner_split(mut w, partners, "revaluation", x.revaluation, old, round)?
+    let saved: Vec<decimal.Decimal> = partner_split(mut w, partners, "reserves", x.reserves, old, round)?
+    let (ratios, moved) = partner_goodwill(mut w, partners, x.goodwill, old, new, round)?
+    let brings: Vec<decimal.Decimal> = []
+    for p in partners { brings.push(p.brings) }
+    let before: decimal.Decimal = book_zero()
+    for p in partners { book_add(mut before, p.capital)? }
+    let paid: decimal.Decimal = sum_of(brings)?
+    let ups: Vec<decimal.Decimal> = []
+    for g in moved { if g.is_positive() { ups.push(g) } }
+    let sum: decimal.Decimal = sum_of(ups)?
+    let moves: decimal.Decimal = sum_of(moved)?
+    let (t, after) = partner_capitals(partners, [PartnerColumn { name: "revaluation", amounts: gains }, PartnerColumn { name: "reserves", amounts: saved }, PartnerColumn { name: "goodwill", amounts: moved }, PartnerColumn { name: "brings", amounts: brings }], "capital after")?
+    let end: decimal.Decimal = sum_of(after)?
+    book_put(mut w, "all capitals after", "${typed(before)} + ${typed(x.revaluation)} + ${typed(x.reserves)} + ${plain(paid)}", end)
+    if event is .Leave {
+        let owed: Vec<decimal.Decimal> = []
+        for i in leaves { owed.push(after[i]) }
+        let due: decimal.Decimal = sum_of(owed)?
+        book_put_money(mut w, "owed to those who leave", book_sum_text(owed), due, round)?
+        remark(mut w, if due.is_negative() { "below 0: it is to be paid to the firm" } else { "until it is paid, it is a loan to the firm" })
+    } else {
+        book_put_money(mut w, "goodwill that moves", if ups.len() == 0 { "none" } else { book_sum_text(ups) }, sum, round)?
+        remark(mut w, "from the partners whose part grows to those whose part gets smaller")
+    }
+    book_beside(mut w, "check", "the goodwill of all partners together", moves)
+    Statement { title: w.title.clone(), tables: [ratios, t], worked: w }
+}
+
+/// The firm is closed: everything is sold, the liabilities are paid, and the partners get the rest.
+priv fn partner_close(partners: [Partner], x: FirmTerms, round: Rounded) -> Statement fails { Trouble } {
+    for g in [(x.assets, "assets"), (x.realised, "realised"), (x.liabilities, "liabilities"), (x.expenses, "expenses")] { book_not_negative(g.0, g.1)? }
+    let capitals: decimal.Decimal = book_zero()
+    for p in partners { book_add(mut capitals, p.capital)? }
+    let off: decimal.Decimal = whole_sum(whole_sum(x.cash, x.assets)?, whole_sum(whole_sum(x.liabilities, x.reserves)?, capitals)?.neg())?
+    if !off.is_zero() { fail Trouble.Input("the books do not balance: cash and assets are ${plain(off.abs())} ${if off.is_positive() { "more" } else { "less" }} than liabilities, reserves and capitals") }
+    let n: u64 = partners.len()
+    let shares: Vec<decimal.Decimal> = partner_shares(partners)
+    let w: Worked = start("The firm is closed")
+    let gain: decimal.Decimal = whole_sum(x.realised, whole_sum(x.assets, x.expenses)?.neg())?
+    let saved: Vec<decimal.Decimal> = partner_split(mut w, partners, "reserves", x.reserves, shares, round)?
+    let parts: Vec<decimal.Decimal> = partner_split(mut w, partners, if gain.is_negative() { "part of the loss" } else { "part of the gain" }, gain, shares, round)?
+    let missing: decimal.Decimal = book_zero()
+    let borne: Vec<decimal.Decimal> = []
+    let weights: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        let p: view Partner = partners[i]
+        let has: decimal.Decimal = whole_sum(p.capital, saved[i])?
+        let end: decimal.Decimal = whole_sum(has, parts[i])?
+        let weight: decimal.Decimal = match x.shortfall { .Ratio => p.share, .GarnerMurray => if has.is_negative() { book_zero() } else { has } }
+        let lack: decimal.Decimal = book_zero()
+        if p.can_pay is .Some(can) {
+            weight = book_zero()
+            if end.is_negative() && can.lt(end.neg()) { lack = whole_sum(end.neg(), can.neg())? }
+            if !lack.is_zero() { book_put(mut w, "${p.name} can't pay", "${plain(end.neg())} - ${plain(can)}", lack) }
+        }
+        book_add(mut missing, lack)?
+        borne.push(lack)
+        weights.push(weight)
+    }
+    if !missing.is_zero() {
+        if sum_of(weights)?.is_zero() { fail Trouble.Input("nobody is left who could bear the ${plain(missing)} that an insolvent partner can't pay") }
+        let split: Vec<decimal.Decimal> = partner_split(mut w, partners, "borne for others", missing, weights, round)?
+        for i in 0..n { if !split[i].is_zero() { borne[i] = split[i].neg() } }
+        remark(mut w, match x.shortfall { .Ratio => "by the shares of the profit", .GarnerMurray => "by the capitals before the closing (Garner v Murray)" })
+    }
+    let (t, gets) = partner_capitals(partners, [PartnerColumn { name: "reserves", amounts: saved }, PartnerColumn { name: if gain.is_negative() { "part of the loss" } else { "part of the gain" }, amounts: parts }, PartnerColumn { name: "what insolvent partners can't pay", amounts: borne }], "gets")?
+    let real: BookSheet = book_sheet("realisation account", ["line"])
+    book_row(mut real, ["assets in the books"], x.assets)?
+    book_row(mut real, ["costs of the closing"], x.expenses)?
+    book_row(mut real, ["assets sold for"], x.realised.neg())?
+    book_row(mut real, [if gain.is_negative() { "loss" } else { "gain" }], gain)?
+    let cash: BookSheet = book_sheet("cash account", ["line"])
+    for l in [("cash before", x.cash), ("assets sold for", x.realised), ("liabilities", x.liabilities.neg()), ("costs of the closing", x.expenses.neg())] { book_row(mut cash, [l.0.clone()], l.1)? }
+    for i in 0..n { book_row(mut cash, [partners[i].name.clone()], minus(gets[i]))? }
+    book_put(mut w, "cash for the partners", "${typed(x.cash)} + ${plain(x.realised)} - ${plain(x.liabilities)} - ${plain(x.expenses)}", sum_of(gets)?)
+    book_put_money(mut w, if gain.is_negative() { "loss" } else { "gain" }, "${plain(x.realised)} - ${plain(x.assets)} - ${plain(x.expenses)}", gain, round)?
+    book_proof(mut w, cash.debit, cash.credit)?
+    Statement { title: "The firm is closed", tables: [t, book_close(mut real)?, book_close(mut cash)?], worked: w }
+}
+
+/// What does a firm owe to the family of a partner who died?
+pub fn partner_death(partners: [Partner], terms: DeathTerms, round: Rounded) -> Statement fails { Trouble } {
+    partner_check(partners)?
+    let x: view DeathTerms = terms
+    let n: u64 = partners.len()
+    if x.months.is_negative() || x.months.gt(int(12)) { fail Trouble.Input("months must be from 0 to 12, the time since the last balance sheet") }
+    for g in [(x.profit_year, "profit_year"), (x.revaluation, "revaluation"), (x.reserves, "reserves")] { book_check(g.0, g.1)? }
+    for g in [(x.goodwill, "goodwill"), (x.policy, "policy"), (x.policy_in_books, "policy_in_books")] { book_not_negative(g.0, g.1)? }
+    book_percent(x.capital_percent, "the interest on the capital", 1000)?
+    let at: u64 = n
+    let new: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        let p: view Partner = partners[i]
+        if p.name == x.who {
+            at = i
+            if p.new_share is .Some(s) && !s.is_zero() { fail Trouble.Input("${p.name} died and has no new share") }
+            if p.share.is_zero() { fail Trouble.Input("${p.name} has no share of the profit") }
+            new.push(book_zero())
+            continue
+        }
+        if !p.drawings.is_zero() { fail Trouble.Input("only the drawings of ${x.who} count here, and not those of ${p.name}") }
+        new.push(p.new_share ?? p.share)
+    }
+    if at == n { fail Trouble.Input("${x.who} is not in the list of partners") }
+    if n == 1 { fail Trouble.Input("there must be a partner who is still there") }
+    let old: Vec<decimal.Decimal> = partner_shares(partners)
+    let all: decimal.Decimal = sum_of(old)?
+    let one: view Partner = partners[at]
+    let w: Worked = start("${x.who} died ${plain(x.months)} months after the last balance sheet")
+    let saved: Vec<decimal.Decimal> = partner_split(mut w, partners, "reserves", x.reserves, old, round)?
+    let gains: Vec<decimal.Decimal> = partner_split(mut w, partners, "revaluation", x.revaluation, old, round)?
+    let extra: decimal.Decimal = whole_sum(x.policy, x.policy_in_books.neg())?
+    if !x.policy.is_zero() || !x.policy_in_books.is_zero() { book_put(mut w, "the policy brings", "${plain(x.policy)} - ${plain(x.policy_in_books)}", extra) }
+    let policy: Vec<decimal.Decimal> = partner_split(mut w, partners, "policy", extra, old, round)?
+    let (ratios, moved) = partner_goodwill(mut w, partners, x.goodwill, old, new, round)?
+    let zeros: Vec<decimal.Decimal> = Vec.filled(n, book_zero())
+    let interest: Vec<decimal.Decimal> = zeros.clone()
+    let profit: Vec<decimal.Decimal> = zeros.clone()
+    let drawn: Vec<decimal.Decimal> = zeros.clone()
+    drawn[at] = minus(one.drawings)
+    if one.capital.is_positive() && !x.capital_percent.is_zero() {
+        interest[at] = book_part(mut w, "interest on the capital", "${plain(one.capital)} x ${plain(x.capital_percent)} / 100 x ${plain(x.months)} / 12", div(mul(mul(one.capital, x.capital_percent)?, x.months)?, int(1200))?, round)?
+    }
+    let part: str = "x ${plain(one.share)} / ${plain(all)}"
+    if x.sales_year is .Some(year) {
+        let .Some(until) = x.sales_until else { fail Trouble.Input("sales_year needs sales_until, the sales since the last balance sheet") }
+        book_above_0(year, "sales_year")?
+        book_not_negative(until, "sales_until")?
+        profit[at] = book_part(mut w, "profit until then", "${typed(x.profit_year)} x ${plain(until)} / ${plain(year)} $part", div(div(mul(mul(x.profit_year, until)?, one.share)?, year)?, all)?, round)?
+    } else {
+        if x.sales_until is .Some(_) { fail Trouble.Input("sales_until needs sales_year, the sales of the year with profit_year") }
+        if !x.profit_year.is_zero() { profit[at] = book_part(mut w, "profit until then", "${typed(x.profit_year)} x ${plain(x.months)} / 12 $part", div(mul(mul(x.profit_year, x.months)?, one.share)?, mul(all, int(12))?)?, round)? }
+    }
+    let suspense: decimal.Decimal = whole_sum(interest[at], profit[at])?
+    if !suspense.is_zero() { book_put(mut w, "profit and loss suspense", "${plain(interest[at])} + ${typed(profit[at])}", suspense); remark(mut w, "a debit until the profit of the year is known") }
+    let terms_of: Vec<decimal.Decimal> = [one.capital, drawn[at], saved[at], gains[at], policy[at], moved[at], interest[at], profit[at]]
+    let (t, after) = partner_capitals(partners, [PartnerColumn { name: "drawings", amounts: drawn }, PartnerColumn { name: "reserves", amounts: saved }, PartnerColumn { name: "revaluation", amounts: gains }, PartnerColumn { name: "policy", amounts: policy }, PartnerColumn { name: "goodwill", amounts: moved }, PartnerColumn { name: "interest on the capital", amounts: interest }, PartnerColumn { name: "profit until then", amounts: profit }], "capital after")?
+    let used: Vec<decimal.Decimal> = []
+    for v in terms_of { if !v.is_zero() { used.push(v) } }
+    book_put_money(mut w, "owed to the executors", if used.len() == 0 { "0" } else { book_sum_text(used) }, after[at], round)?
+    if after[at].is_negative() { remark(mut w, "below 0: the estate owes it to the firm") }
+    Statement { title: "What is owed to the executors of ${x.who}", tables: [ratios, t], worked: w }
+}
+
+/// Rounds payments that add up to `sum`. The last one that is not 0 takes the rest, and nobody gets more than is owed.
+priv fn partner_payments(exact: [decimal.Decimal], owed: [decimal.Decimal], sum: decimal.Decimal, round: Rounded) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    let rest: decimal.Decimal = sum
+    for i in 0..exact.len() {
+        let x: decimal.Decimal = if exact[i].is_positive() { settle(exact[i], round)? } else { book_zero() }
+        if x.gt(owed[i]) { x = owed[i] }
+        out.push(x)
+        rest = whole_sum(rest, x.neg())?
+    }
+    for some_paid in [true, false] {
+        for back in 0..out.len() {
+            let i: u64 = out.len() - 1 - back
+            if rest.is_zero() || (some_paid && out[i].is_zero()) { continue }
+            let x: decimal.Decimal = whole_sum(out[i], rest)?
+            if x.is_negative() { x = book_zero() }
+            if x.gt(owed[i]) { x = owed[i] }
+            rest = whole_sum(rest, whole_sum(out[i], x.neg())?)?
+            out[i] = x
+        }
+    }
+    out
+}
+
+/// What each partner gets by the surplus capital method: the capitals that are highest for their share come down first.
+priv fn partner_by_surplus(owed: [decimal.Decimal], shares: [decimal.Decimal], sum: decimal.Decimal) -> Vec<decimal.Decimal> fails { Trouble } {
+    let order: Vec<(decimal.Decimal, u64)> = []
+    for i in 0..owed.len() { order.push((div(owed[i], shares[i])?, i)) }
+    order.sort_by { a, b => if same(a.0, b.0) { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+    let out: Vec<decimal.Decimal> = Vec.filled(owed.len(), book_zero())
+    let capitals: decimal.Decimal = book_zero()
+    let weights: decimal.Decimal = book_zero()
+    for k in 0..order.len() {
+        book_add(mut capitals, owed[order[k].1])?
+        weights = add(weights, shares[order[k].1])?
+        // The height to which the first k + 1 come down with this sum.
+        let level: decimal.Decimal = div(whole_sum(capitals, sum.neg())?, weights)?
+        if k + 1 < order.len() && level.lt(order[k + 1].0) { continue }
+        for j in 0..=k {
+            let i: u64 = order[j].1
+            out[i] = sub(owed[i], mul(level, shares[i])?)?
+        }
+        break
+    }
+    out
+}
+
+/// What each partner gets by the maximum loss method: as if no more money came.
+priv fn partner_by_loss(owed: [decimal.Decimal], shares: [decimal.Decimal], first: [decimal.Decimal], sum: decimal.Decimal) -> Vec<decimal.Decimal> fails { Trouble } {
+    let n: u64 = owed.len()
+    let all: decimal.Decimal = sum_of(shares)?
+    let loss: decimal.Decimal = whole_sum(sum_of(owed)?, sum.neg())?
+    let out: Vec<decimal.Decimal> = []
+    for i in 0..n { out.push(sub(owed[i], div(mul(loss, shares[i])?, all)?)?) }
+    let done: Vec<bool> = Vec.filled(n, false)
+    for _ in 0..n {
+        let missing: decimal.Decimal = book_zero()
+        let weights: decimal.Decimal = book_zero()
+        for i in 0..n {
+            if out[i].is_negative() {
+                missing = add(missing, out[i].neg())?
+                out[i] = book_zero()
+                done[i] = true
+            }
+        }
+        if missing.is_zero() { break }
+        for i in 0..n { if !done[i] { weights = add(weights, first[i])? } }
+        if weights.is_zero() { break }
+        for i in 0..n { if !done[i] { out[i] = sub(out[i], div(mul(missing, first[i])?, weights)?)? } }
+    }
+    out
+}
+
+/// When a firm is closed bit by bit, who gets the money each time some comes in?
+pub fn piecemeal_payments(partners: [Partner], liabilities: decimal.Decimal, receipts: [decimal.Decimal], by: PiecemealBy, round: Rounded) -> Statement fails { Trouble } {
+    partner_check(partners)?
+    book_not_negative(liabilities, "the liabilities")?
+    book_count(receipts.len(), 1, 200, "receipts")?
+    let n: u64 = partners.len()
+    let owed: Vec<decimal.Decimal> = []
+    let shares: Vec<decimal.Decimal> = partner_shares(partners)
+    let heads: Vec<str> = ["receipt", "amount", "liabilities"]
+    for p in partners {
+        if p.capital.is_negative() { fail Trouble.Input("the capital of ${p.name} must not be below 0 here; what a partner owes is money that comes in") }
+        if !p.share.is_positive() { fail Trouble.Input("the share of ${p.name} must be above 0") }
+        owed.push(p.capital)
+        heads.push(p.name.clone())
+    }
+    let first: Vec<decimal.Decimal> = owed.clone()
+    let capitals: decimal.Decimal = sum_of(owed)?
+    let came: decimal.Decimal = book_zero()
+    for r in receipts {
+        book_not_negative(r, "a receipt")?
+        book_add(mut came, r)?
+    }
+    if came.gt(whole_sum(liabilities, capitals)?) { fail Trouble.Input("${plain(came)} comes in, more than the liabilities and the capitals of ${plain(whole_sum(liabilities, capitals)?)}; add the gain to the capitals by the shares") }
+    let t: Table = new_table("payments", heads)
+    let w: Worked = start(match by { .SurplusCapital => "Payments bit by bit, by surplus capital", .MaximumLoss => "Payments bit by bit, by maximum loss" })
+    let left: decimal.Decimal = liabilities
+    let got: Vec<decimal.Decimal> = Vec.filled(n, book_zero())
+    for k in 0..receipts.len() {
+        let others: decimal.Decimal = if receipts[k].lt(left) { receipts[k] } else { left }
+        left = whole_sum(left, others.neg())?
+        let sum: decimal.Decimal = whole_sum(receipts[k], others.neg())?
+        let pays: Vec<decimal.Decimal> = Vec.filled(n, book_zero())
+        if !sum.is_zero() {
+            let exact: Vec<decimal.Decimal> = match by { .SurplusCapital => partner_by_surplus(owed, shares, sum)?, .MaximumLoss => partner_by_loss(owed, shares, first, sum)? }
+            pays = partner_payments(exact, owed, sum, round)?
+        }
+        let row: Vec<Cell> = [words_cell("${k + 1}"), book_cell(receipts[k]), book_cell(others)]
+        for i in 0..n {
+            row.push(book_cell(pays[i]))
+            let now: decimal.Decimal = whole_sum(owed[i], pays[i].neg())?
+            owed[i] = now
+            book_add(mut got[i], pays[i])?
+        }
+        t.rows.push(row)
+        if receipts.len() <= 20 { book_put(mut w, "receipt ${k + 1}, for the partners", "${plain(receipts[k])} - ${plain(others)}", sum) }
+        if receipts.len() <= 20 && by is .MaximumLoss && !sum.is_zero() { remark(mut w, "as if the other ${plain(sum_of(owed)?)} were lost") }
+    }
+    let end: Vec<Cell> = [words_cell("total"), book_cell(came), book_cell(whole_sum(liabilities, left.neg())?)]
+    for g in got { end.push(book_cell(g)) }
+    t.rows.push(end)
+    t.total = true
+    let c: Table = new_table("partners", ["partner", "capital", "paid", "loss"])
+    for i in 0..n { c.rows.push([words_cell(partners[i].name), book_cell(first[i]), book_cell(got[i]), book_cell(owed[i])]) }
+    let paid: decimal.Decimal = sum_of(got)?
+    let loss: decimal.Decimal = whole_sum(capitals, paid.neg())?
+    c.rows.push([words_cell("total"), book_cell(capitals), book_cell(paid), book_cell(loss)])
+    c.total = true
+    if !left.is_zero() { book_put(mut w, "liabilities not paid", "${plain(liabilities)} - ${plain(came)}", left) }
+    book_put(mut w, "paid to the partners", "${plain(came)} - ${plain(whole_sum(liabilities, left.neg())?)}", paid)
+    book_put_money(mut w, "loss of the partners", "${plain(capitals)} - ${plain(paid)}", loss, round)?
+    Statement { title: "A firm closed bit by bit", tables: [t, c], worked: w }
+}
+
+/// What does a company pay for a firm, and what does each partner get?
+pub fn firm_to_company(items: [TakenOver], partners: [Partner], terms: TakeoverTerms, round: Rounded) -> Statement fails { Trouble } {
+    partner_check(partners)?
+    book_count(items.len(), 1, 200, "assets and liabilities")?
+    book_not_negative(terms.expenses, "the expenses")?
+    let real: BookSheet = book_sheet("realisation", ["line"])
+    let firm: BookSheet = book_sheet("books of the company", ["line", "kind"])
+    let book: decimal.Decimal = book_zero()
+    let agreed: decimal.Decimal = book_zero()
+    for i in items {
+        book_not_negative(i.book, "${i.name} in the books")?
+        book_not_negative(i.agreed, "the agreed value of ${i.name}")?
+        let sign: decimal.Decimal = if i.asset { int(1) } else { int(-1) }
+        book_add(mut book, mul(i.book, sign)?)?
+        book_add(mut agreed, mul(i.agreed, sign)?)?
+        book_row(mut real, [i.name.clone()], mul(i.book, sign)?)?
+        book_row(mut firm, [i.name.clone(), if i.asset { "asset" } else { "liability" }], mul(i.agreed, sign)?)?
+    }
+    let capitals: decimal.Decimal = book_zero()
+    for p in partners { book_add(mut capitals, p.capital)? }
+    if !same(capitals, book) { fail Trouble.Input("the capitals are ${plain(capitals)}, and the assets less the liabilities in the books are ${plain(book)}; both must be the same, with all reserves in the capitals") }
+    let w: Worked = start("A firm becomes a company")
+    book_put(mut w, "net assets in the books", "assets less liabilities", book)
+    book_put(mut w, "net assets at the agreed values", "assets less liabilities", agreed)
+    let price: decimal.Decimal = terms.price ?? agreed
+    book_not_negative(price, "the price")?
+    let in_shares: decimal.Decimal = terms.in_shares ?? price
+    book_not_negative(in_shares, "the part in shares")?
+    if in_shares.gt(price) { fail Trouble.Input("${plain(in_shares)} in shares is more than the price of ${plain(price)}") }
+    let over: decimal.Decimal = whole_sum(price, agreed.neg())?
+    book_put(mut w, if over.is_negative() { "capital reserve of the company" } else { "goodwill of the company" }, if over.is_negative() { "${plain(agreed)} - ${plain(price)}" } else { "${plain(price)} - ${typed(agreed)}" }, over.abs())
+    book_row(mut firm, [if over.is_negative() { "Capital reserve" } else { "Goodwill" }, if over.is_negative() { "equity" } else { "asset" }], over)?
+    book_row(mut firm, ["Shares for the partners", "equity"], minus(in_shares))?
+    let cash: decimal.Decimal = whole_sum(price, in_shares.neg())?
+    book_row(mut firm, ["Cash for the firm", "asset"], minus(cash))?
+    let gain: decimal.Decimal = whole_sum(whole_sum(price, book.neg())?, terms.expenses.neg())?
+    book_row(mut real, ["costs of the sale"], terms.expenses)?
+    book_row(mut real, ["price"], minus(price))?
+    book_row(mut real, [if gain.is_negative() { "loss" } else { "gain" }], gain)?
+    book_put(mut w, if gain.is_negative() { "loss of the firm" } else { "gain of the firm" }, "${plain(price)} - ${typed(book)} - ${plain(terms.expenses)}", gain)
+    let parts: Vec<decimal.Decimal> = partner_split(mut w, partners, if gain.is_negative() { "part of the loss" } else { "part of the gain" }, gain, partner_shares(partners), round)?
+    let after: Vec<decimal.Decimal> = []
+    let weights: Vec<decimal.Decimal> = []
+    for i in 0..partners.len() {
+        let end: decimal.Decimal = whole_sum(partners[i].capital, parts[i])?
+        after.push(end)
+        weights.push(if !terms.by_capital { partners[i].share } else if end.is_negative() { book_zero() } else { end })
+    }
+    let shares: Vec<decimal.Decimal> = partner_split(mut w, partners, "shares", in_shares, weights, round)?
+    let t: Table = new_table("partners", ["partner", "capital", "part of the gain", "capital at the end", "shares", "cash"])
+    let paid: decimal.Decimal = book_zero()
+    for i in 0..partners.len() {
+        let rest: decimal.Decimal = whole_sum(after[i], shares[i].neg())?
+        book_add(mut paid, rest)?
+        t.rows.push([words_cell(partners[i].name), book_cell(partners[i].capital), book_cell(parts[i]), book_cell(after[i]), book_cell(shares[i]), book_cell(rest)])
+    }
+    t.rows.push([words_cell("total"), book_cell(capitals), book_cell(gain), book_cell(whole_sum(capitals, gain)?), book_cell(in_shares), book_cell(paid)])
+    t.total = true
+    book_put(mut w, "cash for the partners", "${plain(price)} - ${plain(in_shares)} - ${plain(terms.expenses)}", paid)
+    if paid.is_negative() { remark(mut w, "below 0: the partners pay it in, for the costs of the sale") }
+    book_put(mut w, "price", if terms.price is .Some(_) { "as agreed" } else { "the net assets at the agreed values" }, price)
+    book_proof(mut w, real.debit, real.credit)?
+    Statement { title: "A firm becomes a company", tables: [book_close(mut real)?, t, book_close(mut firm)?], worked: w }
+}

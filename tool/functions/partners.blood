@@ -1,0 +1,170 @@
+/// Partners of a firm, branches and departments, and goods that are sold in special ways.
+namespace tool
+
+const SHARE_REST: str = "Each share is rounded, and the last one that is not 0 takes what is left"
+
+priv fn partner_in() -> Input { text_in("partner", "the name; each one once") }
+priv fn partner_capital_in() -> Input { num("capital", "the balance of the capital account before; below 0 when the partner owes the firm money").or("0") }
+priv fn partner_share_in() -> Input { num("share", "the share of the profit as a number of the ratio, such as 3 and 2 in 3:2; not below 0").or("0") }
+
+priv fn Args.partners(a: Args, name: str, columns: str) -> Vec<finance.Partner> fails { finance.Trouble } {
+    let out: Vec<finance.Partner> = []
+    for r in a.rows(name, columns)? {
+        out.push(finance.Partner { name: r.str_of("partner")?, capital: r.num_or_0("capital")?, share: r.num_or_0("share")?, new_share: r.maybe_num("new_share")?, drawings: r.num_or_0("drawings")?, salary: r.num_or_0("salary")?, brings: r.num_or_0("brings")?, can_pay: r.maybe_num("can_pay")? })
+    }
+    out
+}
+
+fn partner_funs() -> Vec<Fun> {
+    [
+        fun("partnership", "What does each partner get when the profit is shared, when one joins or leaves, or when the firm is closed?",
+            "depends on event. share: the profit that is left for the ratio after interest and salaries. join, change: the goodwill that moves between the partners. leave: what the firm owes to those who leave. close: the gain on the assets that are sold, realised - assets - expenses, below 0 for a loss. The table \"capital accounts\" has one row for each partner, with the capital before, each change, and the capital after, and a row total. Rules. share: interest on capital = capital x capital_percent / 100, and none on a capital below 0; interest on drawings = drawings x drawings_percent / 100 x drawings_months / 12, which the partner pays to the firm; the profit + interest on drawings - interest on capital - salaries is shared by share. When the profit does not reach for interest and salaries, the input short decides. join, leave, change: revaluation and reserves go to the old partners by share; goodwill x (old part - new part) goes to those whose part gets smaller, and is taken from those whose part grows; the old and the new parts are in the table \"ratios\", above 0 for a sacrifice and below 0 for a gain. brings is added to the capital. Goodwill itself does not stay in the books. close: the gain and the reserves are shared by share; a partner who is insolvent pays can_pay at most, and the others bear what is missing, by the input shortfall; the last column is the money that each one gets, or pays in when it is below 0, and all of it together is the cash that is left after the liabilities. $SHARE_REST",
+            [
+                pick("event", "what happens", "share: the profit of a year is shared|join: somebody new comes in|leave: somebody goes, with a new_share of 0|change: only the ratio changes|close: the firm is closed"),
+                rows_in("partners", "the partners; 50 at most", [
+                    partner_in(), partner_capital_in(), partner_share_in(),
+                    num("new_share", "the number in the new ratio; for join, leave and change. Left out, it is the same number as share; then those who stay keep their ratio among themselves. Somebody new has a share of 0 or none").opt(),
+                    num("drawings", "what was taken out in the year; for share").or("0"), num("salary", "the salary or commission that was agreed; for share").or("0"), num("brings", "the money that is paid in, for capital and for goodwill together; for join, leave and change").or("0"),
+                    num("can_pay", "only for close and for a partner who is insolvent: what can still be paid in, not below 0").opt(),
+                ]),
+                num("profit", "for share: the profit of the year before all this; below 0 for a loss").or("0"), pct("capital_percent", "for share: interest on capital, in percent a year").or("0"), pct("drawings_percent", "for share: interest on drawings, in percent a year").or("0"), num("drawings_months", "for share: how many months the drawings were out on average, from 0 to 12. With the same sum each month it is 6.5 at the start, 6 in the middle and 5.5 at the end of a month").or("6"),
+                pick("short", "for share: what happens when the profit does not reach for interest on capital and salaries", "reduce: each of them is cut in the same proportion, and with a loss there are none|full: they are paid in full, and the loss that comes out is shared").or("reduce"),
+                num("goodwill", "for join, leave and change: what the goodwill of the whole firm is worth").or("0"), num("revaluation", "for join, leave and change: the gain on assets and liabilities at their new values, below 0 for a loss").or("0"), num("reserves", "reserves and old profits that are shared now; below 0 for old losses").or("0"),
+                num("cash", "for close: the cash in the books").or("0"), num("assets", "for close: what all other assets are worth in the books").or("0"), num("realised", "for close: what they brought").or("0"), num("liabilities", "for close: what is owed to others than the partners").or("0"), num("expenses", "for close: what the closing cost").or("0"),
+                pick("shortfall", "for close: how the others bear what an insolvent partner can't pay", "ratio: by their shares of the profit|garner_murray: by their capitals before the closing, with the reserves (Garner v Murray); those with no capital bear nothing").or("ratio"), money_round(),
+            ],
+            "event=share|partners=Asha=100000=3==12000;Ravi=60000=2===24000|profit=100000|capital_percent=10|drawings_percent=12|drawings_months=6", "60720.00",
+            { a => try {
+                let event: finance.FirmEvent = match a.word("event", "share join leave change close")? { 0 => .Share, 1 => .Join, 2 => .Leave, 3 => .Change, _ => .Close }
+                let terms: finance.FirmTerms = finance.FirmTerms {
+                    profit: a.num("profit")?, capital_percent: a.pct("capital_percent")?, drawings_percent: a.pct("drawings_percent")?, drawings_months: a.num("drawings_months")?, full_charge: a.word("short", "reduce full")? == 1,
+                    goodwill: a.num("goodwill")?, revaluation: a.num("revaluation")?, reserves: a.num("reserves")?, cash: a.num("cash")?, assets: a.num("assets")?, realised: a.num("realised")?, liabilities: a.num("liabilities")?, expenses: a.num("expenses")?,
+                    shortfall: if a.word("shortfall", "ratio garner_murray")? == 0 { .Ratio } else { .GarnerMurray },
+                }
+                stated(finance.partnership(event, a.partners("partners", "partner capital share new_share drawings salary brings can_pay")?, terms, a.round("round")?)?, a)
+            } }),
+        fun("partner_death", "What does a firm owe to the family of a partner who died?",
+            "what the executors get: the capital - drawings + interest on the capital for the months + the part of reserves, revaluation and the insurance policy + the part of the goodwill + the part of the profit since the last balance sheet. Profit until then: profit_year x months / 12, or with sales_year and sales_until profit_year / sales_year x sales_until; only the part of it is rounded. The policy (joint life policy) brings policy - policy_in_books to all partners by share. The goodwill x share is taken from the others in the ratio in which they gain: new part less old part, where without new_share they keep their ratio. The table \"capital accounts\" has all partners: reserves, revaluation and the policy change all of them, goodwill too; the interest and the profit until the death are only those of the partner who died, and are booked against \"Profit and loss suspense\". $SHARE_REST",
+            [rows_in("partners", "all partners, with the one who died; 50 at most", [partner_in(), partner_capital_in(), partner_share_in(), num("new_share", "the number in the ratio after the death; left out, it is the same as share").opt(), num("drawings", "what the partner who died took out since the last balance sheet").or("0")]),
+                text_in("who", "the partner who died, written as in the list"), num("months", "the months since the last balance sheet, from 0 to 12, such as 3 or 2.5"), num("profit_year", "the profit of a whole year on which the estimate stands: that of the last year, or an average; below 0 for a loss").or("0"),
+                num("sales_year", "the sales of that year, to estimate by sales and not by time").opt(), num("sales_until", "the sales from the last balance sheet to the death; with sales_year").opt(), pct("capital_percent", "interest on the capital in percent a year").or("0"),
+                num("goodwill", "what the goodwill of the whole firm is worth, not below 0").or("0"), num("revaluation", "the gain on assets at their new values, below 0 for a loss").or("0"), num("reserves", "reserves and old profits").or("0"), num("policy", "what the insurance pays on the joint life policy, not below 0").or("0"), num("policy_in_books", "what the policy is worth in the books, not below 0").or("0"), money_round()],
+            "partners=Asha=100000=3;Ravi=80000=2;Meera=60000=1|who=Ravi|months=3|profit_year=120000|goodwill=90000|reserves=30000|policy=60000", "150000.00",
+            { a => try {
+                let terms: finance.DeathTerms = finance.DeathTerms { who: a.str_of("who")?, months: a.num("months")?, profit_year: a.num("profit_year")?, sales_year: a.maybe_num("sales_year")?, sales_until: a.maybe_num("sales_until")?, capital_percent: a.pct("capital_percent")?, goodwill: a.num("goodwill")?, revaluation: a.num("revaluation")?, reserves: a.num("reserves")?, policy: a.num("policy")?, policy_in_books: a.num("policy_in_books")? }
+                stated(finance.partner_death(a.partners("partners", "partner capital share new_share drawings")?, terms, a.round("round")?)?, a)
+            } }),
+        fun("piecemeal_payments", "When a firm is closed bit by bit, who gets the money each time some comes in?",
+            "what the partners lose in the end: all capitals less all that they got. Each time the liabilities are paid first, and the rest goes to the partners. surplus: those whose capital is highest for their share are paid first, until all capitals stand in the ratio of the shares (surplus capital method, also called highest relative capital). maximum_loss: each time it is assumed that no more money comes: the whole loss is shared by share, a partner whose capital would fall below 0 gets nothing, and the others bear this by their capitals at the start, as in Garner v Murray; the rest of each capital is paid out. The table \"payments\" has for each receipt the amount, what the liabilities get, and what each partner gets, and a row total. The table \"partners\" has the capital, what was paid, and the loss. $SHARE_REST",
+            [rows_in("partners", "the partners; 50 at most", [partner_in(), num("capital", "the capital with its part of all reserves, not below 0"), num("share", "the share of the profit as a number of the ratio, above 0")]), num("liabilities", "what is owed to others, with the costs of the closing; not below 0"), list_in("receipts", "the money that comes in, in order, with the cash at the start as the first one; none below 0; 200 at most. All together must not be more than the liabilities and the capitals"), pick("by", "how the partners are paid", "surplus: the highest capital for its share first|maximum_loss: as if each payment were the last one").or("surplus"), money_round()],
+            "partners=Asha=50000=2;Ravi=30000=2;Meera=10000=1|liabilities=20000|receipts=30000 25000 20000", "35000.00",
+            { a => try { stated(finance.piecemeal_payments(a.partners("partners", "partner capital share")?, a.num("liabilities")?, a.numbers("receipts")?, if a.word("by", "surplus maximum_loss")? == 0 { .SurplusCapital } else { .MaximumLoss }, a.round("round")?)?, a) } }),
+        fun("firm_to_company", "What does a company pay for a firm, and what does each partner get?",
+            "the price (purchase consideration): price when it is given, and else the assets at their agreed values less the liabilities at theirs. The table \"realisation\" closes the books of the firm: the assets against the liabilities and the price, and the gain or the loss with the expenses. The table \"partners\" has each capital, its part of the gain by share, its shares in the company, and the cash; below 0 a partner pays in. The table \"books of the company\" has what the company takes over, with goodwill when the price is above the net assets, or a capital reserve when it is below. The shares go to the partners by share, or by their capital after the gain. $SHARE_REST",
+            [rows_in("items", "all assets and liabilities in the books of the firm; 200 at most. Everything goes to the company, cash too when it is in the list", [text_in("name", "what it is"), pick("kind", "what it is", "asset: what the firm has|liability: what it owes to others"), num("book", "its value in the books, not below 0"), num("agreed", "its value that was agreed; left out, it is the value in the books").opt()]),
+                rows_in("partners", "the partners; their capitals together must be the assets less the liabilities in the books; 50 at most", [partner_in(), num("capital", "the capital with its part of all reserves"), num("share", "the share of the profit as a number of the ratio, not below 0")]),
+                num("price", "the price, when it was agreed as one sum").opt(), num("in_shares", "how much of the price is paid in shares of the company, from 0 to the price; the rest is cash. Left out, all of it").opt(), num("expenses", "what the firm paid for the sale, out of the cash from the company or of the partners; not below 0").or("0"), pick("shares_by", "how the shares go to the partners", "ratio: by their shares of the profit|capital: by their capitals after the gain").or("ratio"), money_round()],
+            "items=Machine=asset=60000=70000;Stock=asset=30000=28000;Suppliers=liability=20000|partners=Asha=40000=3;Ravi=30000=2|price=90000|in_shares=60000", "90000",
+            { a => try {
+                let items: Vec<finance.TakenOver> = []
+                for r in a.rows("items", "name kind book agreed")? {
+                    let book: decimal.Decimal = r.num("book")?
+                    items.push(finance.TakenOver { name: r.str_of("name")?, asset: r.word("kind", "asset liability")? == 0, book, agreed: r.maybe_num("agreed")? ?? book })
+                }
+                stated(finance.firm_to_company(items, a.partners("partners", "partner capital share")?, finance.TakeoverTerms { price: a.maybe_num("price")?, in_shares: a.maybe_num("in_shares")?, expenses: a.num("expenses")?, by_capital: a.word("shares_by", "ratio capital")? == 1 }, a.round("round")?)?, a)
+            } }),
+        fun("branch_accounts", "What did a branch earn when the head office keeps its books?",
+            "the profit of the branch, below 0 for a loss, by one branch account in the books of the head office (debtors system): goods_back + received + what the branch has at the end - what it had at the start - goods_sent - money_sent; liabilities count the other way round. When goods are sent at a price above cost, markup_percent takes the loading out of the two stocks, the goods sent and the goods back: amount x markup_percent / (100 + markup_percent), each rounded. The table \"branch account\" has every line with its debit or credit, the loadings, the profit, and a row total",
+            [rows_in("items", "the lines of the branch; 500 at most", [text_in("name", "what it is"), pick("kind", "what it is", "stock_start: goods at the branch at the start|asset_start: other assets there at the start, such as debtors and cash|liability_start: what the branch owed at the start|goods_sent: goods from the head office|money_sent: money from the head office for costs, such as rent and salaries|goods_back: goods sent back to the head office|received: money from the branch or from its customers|stock_end: goods at the end|asset_end: other assets at the end|liability_end: what it owes at the end"), num("amount", "the amount, not below 0; goods and stocks at the price at which they are sent to the branch")]), pct("markup_percent", "how much the price for the branch is above cost, in percent of cost; 0 for goods at cost. A third of cost is 33.3333333333").or("0"), money_round()],
+            "items=Stock=stock_start=12000;Debtors=asset_start=6000;Goods=goods_sent=60000;Rent=money_sent=4000;Cash=received=75000;Stock=stock_end=18000;Debtors=asset_end=8000|markup_percent=20", "28000.00",
+            { a => try {
+                let items: Vec<finance.BranchItem> = []
+                for r in a.rows("items", "name kind amount")? {
+                    let kind: finance.BranchKind = match r.word("kind", "stock_start asset_start liability_start goods_sent money_sent goods_back received stock_end asset_end liability_end")? { 0 => .StockStart, 1 => .AssetStart, 2 => .LiabilityStart, 3 => .GoodsSent, 4 => .MoneySent, 5 => .GoodsBack, 6 => .Received, 7 => .StockEnd, 8 => .AssetEnd, _ => .LiabilityEnd }
+                    items.push(finance.BranchItem { name: r.str_of("name")?, kind, amount: r.num("amount")? })
+                }
+                stated(finance.branch_accounts(items, a.pct("markup_percent")?, a.round("round")?)?, a)
+            } }),
+        fun("department_accounts", "What does each department of a shop earn?",
+            "the profit of all departments together. For each one: sales + stock_end - stock_start - purchases = gross profit, less its own expenses and its parts of the shared costs = profit. The table \"departments\" has one column for each number, a row for each department, and a row total. Goods that one department gives to another one at a price above cost are not looked at. $SHARE_REST",
+            [rows_in("departments", "the departments; 50 at most", [text_in("department", "its name; each one once"), num("sales", "what it sold").or("0"), num("stock_start", "its goods at the start").or("0"), num("purchases", "what it bought").or("0"), num("stock_end", "its goods at the end").or("0"), num("expenses", "costs that are only its own").or("0")]),
+                rows_in("shared", "costs that the departments share; 100 at most", [text_in("cost", "what it is"), num("amount", "the amount, not below 0"), pick("by", "how it is split", "sales: by the sales, as for advertising|purchases: by the purchases, as for freight on them|equal: the same for each one|ratio: by the numbers in the next column, such as the floor space for rent"), text_in("ratio", "only with by=ratio: one number for each department in their order, with : between them, such as 3:2:1").opt()]).opt(), money_round()],
+            "departments=Shoes=60000=8000=35000=6000=5000;Bags=40000=4000=22000=5000=3000|shared=Rent=6000=ratio=2:1;Advertising=5000=sales", "23000.00",
+            { a => try {
+                let departments: Vec<finance.Department> = []
+                for r in a.rows("departments", "department sales stock_start purchases stock_end expenses")? {
+                    departments.push(finance.Department { name: r.str_of("department")?, sales: r.num_or_0("sales")?, stock_start: r.num_or_0("stock_start")?, purchases: r.num_or_0("purchases")?, stock_end: r.num_or_0("stock_end")?, expenses: r.num_or_0("expenses")? })
+                }
+                let shared: Vec<finance.SharedCost> = []
+                if a.has("shared") {
+                    for r in a.rows("shared", "cost amount by ratio")? {
+                        let by: finance.SharedBy = match r.word("by", "sales purchases equal ratio")? {
+                            0 => .Sales, 1 => .Purchases, 2 => .Equal,
+                            _ => {
+                                let weights: Vec<decimal.Decimal> = []
+                                for one in r.str_of("ratio")?.split(":") { weights.push(finance.number(one.trim())?) }
+                                .Ratio(weights)
+                            }
+                        }
+                        shared.push(finance.SharedCost { name: r.str_of("cost")?, amount: r.num("amount")?, by })
+                    }
+                }
+                stated(finance.department_accounts(departments, shared, a.round("round")?)?, a)
+            } }),
+        fun("foreign_branch", "How do the books of a branch in another currency look in the currency of the head office?",
+            "the exchange difference that makes the trial balance agree in the own currency: debits less credits, above 0 for a gain, which is a credit. Assets and liabilities are turned at closing_rate, income and expenses at average_rate, each account rounded. An account with its own rate uses that one, such as a machine at the rate of the day on which it was bought. An account of the kind equity, such as the account of the head office, needs its own rate, or in home the amount that stands in the books of the head office. The table \"trial balance\" has each account with its rate, its debit and its credit, the exchange difference, and a row total. The working also has the profit of the branch before this difference",
+            [rows_in("accounts", "the trial balance of the branch in its own currency; it must balance; 500 accounts at most", [
+                    text_in("account", "the name of the account; each name once"), pick("kind", "what the account is", BOOK_KINDS), num("debit", "its balance when it is a debit, not below 0").or("0"), num("credit", "its balance when it is a credit, not below 0").or("0"),
+                    num("rate", "its own rate, when it is not the usual one; above 0").opt(), num("home", "its amount in the own currency, not below 0, when it is known; it stays on the same side").opt()]),
+                num("closing_rate", "what one unit of the branch's currency costs in the own currency on the last day, above 0"), num("average_rate", "the same as an average of the year, above 0"), money_round()],
+            "accounts=Bank=asset=5000;Machine=asset=10000==80;Head office=equity==12000==975000;Sales=income==9000;Salaries=expense=6000|closing_rate=85|average_rate=83", "1000.00",
+            { a => try {
+                let accounts: Vec<finance.ForeignAccount> = []
+                for r in a.rows("accounts", "account kind debit credit rate home")? {
+                    accounts.push(finance.ForeignAccount { name: r.str_of("account")?, kind: r.book_kind("kind")?, debit: r.num_or_0("debit")?, credit: r.num_or_0("credit")?, rate: r.maybe_num("rate")?, home: r.maybe_num("home")? })
+                }
+                stated(finance.foreign_branch(accounts, a.num("closing_rate")?, a.num("average_rate")?, a.round("round")?)?, a)
+            } }),
+        fun("consignment", "What do I earn on goods that an agent sells for me, and what does the agent owe me?",
+            "the profit on the consignment, below 0 for a loss: sales + goods left + goods lost - cost of the goods - sent_costs - agent_costs - selling_costs - commission - bad debts. Goods lost by accident: lost x (quantity x cost + sent_costs) / quantity; this happens on the way, before agent_costs, and what the insurance does not pay is a loss of its own and not of the consignment. Goods left: (quantity x cost + sent_costs - goods lost + agent_costs) x left / (quantity - lost - normal_loss), where left = quantity - lost - normal_loss - sold; so the goods that are good bear the normal loss. Commission: sales x (commission_percent + del_credere_percent) / 100, each rounded. Bad debts are mine when del_credere_percent is 0, and the agent's otherwise. The table \"consignment account\" has all lines and a row total. The table \"agent's account\" has what the agent owes: sales - agent_costs - selling_costs - commission - bad debts that are mine - advance",
+            [num("quantity", "how many pieces were sent, above 0"), num("cost", "what one piece cost me, not below 0"), num("sold", "how many pieces were sold, not below 0"), num("sales", "what they were sold for, all together"), num("sent_costs", "my costs of sending them, such as freight").or("0"), num("agent_costs", "costs of the agent until the goods are in the store, such as duty and carriage; they are a part of the cost of the goods").or("0"), num("selling_costs", "costs of the agent after that, such as storage and advertising").or("0"), pct("commission_percent", "the commission of the agent, in percent of the sales").or("0"), pct("del_credere_percent", "the extra commission for which the agent bears bad debts").or("0"),
+                num("lost", "pieces that were lost by accident on the way").or("0"), num("normal_loss", "pieces that are always lost, such as by drying").or("0"), num("insurance", "what the insurance pays for the lost pieces").or("0"), num("bad_debts", "what customers of the agent did not pay").or("0"), num("advance", "what the agent has paid already").or("0"), money_round()],
+            "quantity=100|cost=500|sold=80|sales=52000|sent_costs=2000|agent_costs=1000|selling_costs=800|commission_percent=5", "6200.00",
+            { a => try {
+                let x: finance.ConsignmentDeal = finance.ConsignmentDeal { quantity: a.num("quantity")?, cost: a.num("cost")?, sent_costs: a.num("sent_costs")?, sold: a.num("sold")?, sales: a.num("sales")?, commission_percent: a.pct("commission_percent")?, del_credere_percent: a.pct("del_credere_percent")?, agent_costs: a.num("agent_costs")?, selling_costs: a.num("selling_costs")?, lost: a.num("lost")?, normal_loss: a.num("normal_loss")?, insurance: a.num("insurance")?, bad_debts: a.num("bad_debts")?, advance: a.num("advance")? }
+                stated(finance.consignment(x, a.round("round")?)?, a)
+            } }),
+        fun("venture_account", "What did a deal that we did together bring, and who pays whom?",
+            "the profit of the deal, below 0 for a loss: all that was received + the goods that somebody kept - all that was paid - the commissions. The table \"settlement\" has for each one: paid + earned + the part of the profit - received - taken. Above 0 the others owe this, below 0 it is to be paid, and all of it together is 0. $SHARE_REST",
+            [rows_in("people", "those who do the deal together; 50 at most", [text_in("name", "the name; each one once"), num("share", "the share of the profit as a number of the ratio, not below 0"), num("paid", "what this one paid for goods and costs").or("0"), num("received", "what this one got from sales").or("0"), num("taken", "goods that this one kept, at the value that was agreed").or("0"), num("earned", "a commission or a salary that was agreed for this one").or("0")]), money_round()],
+            "people=Asha=3=50000=20000;Ravi=2=10000=65000=5000", "30000",
+            { a => try {
+                let people: Vec<finance.Venturer> = []
+                for r in a.rows("people", "name share paid received taken earned")? { people.push(finance.Venturer { name: r.str_of("name")?, share: r.num("share")?, paid: r.num_or_0("paid")?, received: r.num_or_0("received")?, taken: r.num_or_0("taken")?, earned: r.num_or_0("earned")? }) }
+                stated(finance.venture_account(people, a.round("round")?)?, a)
+            } }).known_as("joint_venture"),
+        fun("goods_on_approval", "Goods are with customers who may still give them back: what is sold, and what is my stock?",
+            "the sales that count: the prices of the goods that customers kept. Goods that are still open were booked as sales when they were sent; the table \"entries\" takes them back: debit Sales, credit Customers at their price; and debit Stock with customers, credit Profit and loss (trading account) at their cost. Goods that came back: debit Sales, credit Customers. Cost of an item: price x 100 / (100 + markup_percent), rounded. The table \"goods\" has each item with its price, its state, and its cost when it is still open",
+            [rows_in("items", "the goods that were sent; 1000 at most", [text_in("customer", "who has them"), num("price", "the price for the customer, above 0"), pick("state", "what the customer said", "kept: the customer bought them, or the time to give them back is over|returned: they came back|open: the customer can still decide")]), pct("markup_percent", "the profit in percent of the cost that is in the prices, not below 0"), money_round()],
+            "items=Asha=12000=kept;Ravi=6000=open;Meera=2400=returned|markup_percent=20", "12000",
+            { a => try {
+                let items: Vec<finance.ApprovalItem> = []
+                for r in a.rows("items", "customer price state")? { items.push(finance.ApprovalItem { customer: r.str_of("customer")?, price: r.num("price")?, state: match r.word("state", "kept returned open")? { 0 => .Kept, 1 => .Returned, _ => .Open } }) }
+                stated(finance.goods_on_approval(items, a.pct("markup_percent")?, a.round("round")?)?, a)
+            } }),
+        fun("hire_purchase", "How much interest is in each instalment when I buy something on hire purchase?",
+            "all interest together: down + all instalments - cash price. With a rate, the interest of each period is what is still owed x percent / 100 / the periods in a year, rounded, and the last instalment takes what is left. Without a rate, the interest is shared by what is still to be paid in instalments before each one, as textbooks do it (equal instalments: the sum of the digits), and the last one takes the rest. Without a cash price, it is worked out from the rate: down + each instalment / (1 + rate of a period)^number, rounded. The table \"instalments\" has for each one what was owed, the interest, what it pays back, and what is left, and a row total",
+            [num("down", "what is paid on the first day, not below 0"), list_in("instalments", "the instalments in order, the first one after one period; each one above 0; 600 at most"), num("cash_price", "the price for somebody who pays at once; this or percent, or both").opt(), pct("percent", "the interest rate in percent a year, not below 0; this or cash_price, or both").opt(), every_in(), money_round()],
+            "down=20000|instalments=22000 22000 22000|cash_price=74000|every=year", "12000.00",
+            { a => try { stated(finance.hire_purchase(a.num("down")?, a.numbers("instalments")?, a.maybe_num("cash_price")?, if a.has("percent") { .Some(a.pct("percent")?) } else { .None }, a.every("every")?, a.round("round")?)?, a) } }),
+        fun("split_cost_centres", "How do I split a cost over cost centres, when some pay a fixed amount and the rest is shared?",
+            "the amount that is shared by the shares: amount less all fixed amounts. Each centre gets its fixed amount and its part of the rest. The parts are cut off to their places, and the smallest units that are left go to the parts that lost most by the cut, as in split_rounded. The table \"cost centres\" has the fixed amount, the shared one and the sum for each centre, and the row total is the amount exactly",
+            [num("amount", "the cost, not below 0, with no more decimals than places"), rows_in("centres", "the cost centres; 1000 at most", [text_in("centre", "its name; each one once"), num("share", "what its part of the rest is counted by: percents, square metres, or people; not below 0").or("0"), num("fixed", "what it pays in any case, not below 0").or("0")]), count_in("places", "how many decimals a part has, 10 at most").or("2")],
+            "amount=10000|centres=Shop=50;Office=30;Store=20=1000", "9000",
+            { a => try {
+                let centres: Vec<finance.CostCentre> = []
+                for r in a.rows("centres", "centre share fixed")? { centres.push(finance.CostCentre { name: r.str_of("centre")?, share: r.num_or_0("share")?, fixed: r.num_or_0("fixed")? }) }
+                stated(finance.split_cost_centres(a.num("amount")?, centres, a.few("places")?)?, a)
+            } }),
+    ]
+}

@@ -1,0 +1,701 @@
+/// The end of a year: adjusting and closing entries, errors, the bank, accounts from records that are not complete, and
+/// amounts that belong to other months.
+namespace finance
+
+/// What an adjustment does.
+@derive(Copy)
+pub enum AdjustKind { AccruedExpense, PrepaidExpense, AccruedIncome, IncomeInAdvance, Depreciation, BadDebt, StockLeft, GoodsTaken }
+
+pub struct Adjustment {
+    pub kind: AdjustKind
+    pub account: str
+    pub amount: decimal.Decimal
+}
+
+/// A row of an entry with an error: as it was booked, or as it is right.
+pub struct ErrorRow {
+    pub name: str
+    pub right: bool
+    pub account: str
+    pub debit: decimal.Decimal
+    pub credit: decimal.Decimal
+    pub kind: Option<BookKind>
+}
+
+/// Why the cash book and the bank do not show the same.
+@derive(Copy)
+pub enum BankKind { ChequeNotPaid, DepositNotSeen, BankAdded, BankTook, BookError, BankError }
+
+pub struct BankItem {
+    pub name: str
+    pub kind: BankKind
+    pub amount: decimal.Decimal
+}
+
+/// An asset or a liability at the start and at the end.
+pub struct TwoDays {
+    pub name: str
+    pub asset: bool
+    pub before: decimal.Decimal
+    pub after: decimal.Decimal
+}
+
+@derive(Copy)
+pub enum NonProfitKind { Income, Expense, Asset, Liability, GeneralFund, ToGeneralFund, Fund, FundIncome, FundExpense }
+
+pub struct NonProfitItem {
+    pub name: str
+    pub kind: NonProfitKind
+    pub amount: decimal.Decimal
+}
+
+/// Money received or paid under one head, and what was still open.
+pub struct ReceiptHead {
+    pub name: str
+    pub income: bool
+    pub cash: decimal.Decimal
+    pub due_start: decimal.Decimal
+    pub due_end: decimal.Decimal
+    pub advance_start: decimal.Decimal
+    pub advance_end: decimal.Decimal
+}
+
+/// A change of a balance. Its amount can be the one number that is not known.
+pub struct Movement {
+    pub name: str
+    pub amount: Option<decimal.Decimal>
+}
+
+pub struct Debts {
+    pub debtors: decimal.Decimal
+    pub write_off: decimal.Decimal
+    pub doubtful_percent: decimal.Decimal
+    pub discount_percent: decimal.Decimal
+    pub written_off: decimal.Decimal
+    pub old_doubtful: decimal.Decimal
+    pub old_discount: decimal.Decimal
+    pub recovered: decimal.Decimal
+}
+
+/// What happens with a period that is not whole.
+@derive(Copy)
+pub enum BillPart { Days, Full, Free }
+
+/// A bill in another currency.
+pub struct CurrencyBill {
+    pub name: str
+    pub receivable: bool
+    pub amount: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub settled: decimal.Decimal
+    pub settled_rate: Option<decimal.Decimal>
+}
+
+/// The place of an account that an entry needs. It is made when it is not there yet.
+priv fn closing_account(mut s: BookSet, name: str, kind: BookKind) -> u64 fails { Trouble } {
+    if book_find(s, name) is .Some(i) {
+        if book_kind_words(s.kinds[i]) != book_kind_words(kind) { fail Trouble.Input("the account $name must be of the kind ${book_kind_words(kind)} here, and not ${book_kind_words(s.kinds[i])}") }
+        return i
+    }
+    book_new(mut s, name, kind, book_zero())
+    s.names.len() - 1
+}
+
+/// Books an amount from one account to another one: a debit for the first, a credit for the second.
+priv fn closing_post(mut s: BookSet, mut t: BookSheet, entry: str, debit: u64, credit: u64, x: decimal.Decimal) fails { Trouble } {
+    let a: decimal.Decimal = whole_sum(s.nets[debit], x)?
+    s.nets[debit] = a
+    let b: decimal.Decimal = whole_sum(s.nets[credit], x.neg())?
+    s.nets[credit] = b
+    book_row(mut t, [entry.clone(), s.names[debit].clone()], x)?
+    book_row(mut t, [entry.clone(), s.names[credit].clone()], x.neg())?
+}
+
+/// Which entries bring my accounts up to date at the end of the year, and what is the profit then?
+pub fn adjusting_entries(accounts: [BookAccount], adjustments: [Adjustment]) -> Statement fails { Trouble } {
+    let set: BookSet = book_set(accounts)?
+    book_must_agree(set, "the accounts before the adjustments")?
+    book_count(adjustments.len(), 0, 200, "adjustments")?
+    let w: Worked = start("${count_of(adjustments.len(), "adjustment")} at the end of the year")
+    let (income, expense) = book_profit(set)?
+    let before: decimal.Decimal = whole_sum(income, expense.neg())?
+    book_put(mut w, "profit before", "${typed(income)} - ${typed(expense)}", before)
+    let t: BookSheet = book_sheet("adjusting entries", ["entry", "account"])
+    for k in 0..adjustments.len() {
+        let x: view Adjustment = adjustments[k]
+        book_above_0(x.amount, "the adjustment of ${x.account}")?
+        let own: u64 = book_at(set, x.account)?
+        // The kind that the account must have, the other account with its kind, and whether the own one is debited.
+        let (needs, other, other_kind, own_debit) = match x.kind {
+            .AccruedExpense => (BookKind.Expense, "Accrued expenses", BookKind.Liability, true),
+            .PrepaidExpense => (BookKind.Expense, "Prepaid expenses", BookKind.Asset, false),
+            .AccruedIncome => (BookKind.Income, "Accrued income", BookKind.Asset, false),
+            .IncomeInAdvance => (BookKind.Income, "Income in advance", BookKind.Liability, true),
+            .Depreciation => (BookKind.Asset, "Depreciation", BookKind.Expense, false),
+            .BadDebt => (BookKind.Asset, "Bad debts", BookKind.Expense, false),
+            .StockLeft => (BookKind.Expense, "Stock at the end", BookKind.Asset, false),
+            .GoodsTaken => (BookKind.Expense, "Drawings", BookKind.Equity, false),
+        }
+        if book_kind_words(set.kinds[own]) != book_kind_words(needs) { fail Trouble.Input("adjustment ${k + 1}: ${x.account} is ${book_kind_words(set.kinds[own])}, and this kind of adjustment needs an account of the kind ${book_kind_words(needs)}") }
+        let there: u64 = closing_account(mut set, other, other_kind)?
+        if there == own { fail Trouble.Input("adjustment ${k + 1}: give the account that it is about, and not ${x.account} itself") }
+        if own_debit { closing_post(mut set, mut t, "${k + 1}", own, there, x.amount)? } else { closing_post(mut set, mut t, "${k + 1}", there, own, x.amount)? }
+    }
+    let (more, costs) = book_profit(set)?
+    let profit: decimal.Decimal = whole_sum(more, costs.neg())?
+    book_put(mut w, "income", "after the adjustments", more)
+    book_put(mut w, "expenses", "after the adjustments", costs)
+    book_put(mut w, "profit", "${typed(more)} - ${typed(costs)}", profit)
+    let trial: BookSheet = book_trial(set, "adjusted trial balance", true)?
+    book_proof(mut w, trial.debit, trial.credit)?
+    Statement { title: "Adjusting entries", tables: [book_close(mut t)?, book_close(mut trial)?], worked: w }
+}
+
+/// Which entries close the income and the expenses at the end of the year?
+pub fn closing_entries(accounts: [BookAccount], capital: str, drawings: Option<str>) -> Statement fails { Trouble } {
+    let set: BookSet = book_set(accounts)?
+    book_must_agree(set, "the accounts")?
+    let to: u64 = book_at(set, capital)?
+    if !(set.kinds[to] is .Equity) { fail Trouble.Input("$capital must be an account of the kind equity") }
+    if book_find(set, "Profit and loss") is .Some(_) { fail Trouble.Input("the name Profit and loss is used for the closing; give that account another name") }
+    let (income, expense) = book_profit(set)?
+    let w: Worked = start("Closing of the year")
+    book_put(mut w, "income", "all accounts of income", income)
+    book_put(mut w, "expenses", "all accounts of expenses", expense)
+    let profit: decimal.Decimal = whole_sum(income, expense.neg())?
+    let t: BookSheet = book_sheet("closing entries", ["entry", "account"])
+    let many: u64 = set.names.len()
+    let result: u64 = closing_account(mut set, "Profit and loss", .Equity)?
+    for income_first in [true, false] {
+        let sum: decimal.Decimal = book_zero()
+        for i in 0..many {
+            if set.nets[i].is_zero() || !(set.kinds[i] is .Income | .Expense) || (set.kinds[i] is .Income) != income_first { continue }
+            let x: decimal.Decimal = set.nets[i]
+            book_row(mut t, [if income_first { "1" } else { "2" }, set.names[i].clone()], minus(x))?
+            book_add(mut sum, x)?
+            set.nets[i] = book_zero()
+        }
+        book_row(mut t, [if income_first { "1" } else { "2" }, "Profit and loss"], sum)?
+        let now: decimal.Decimal = whole_sum(set.nets[result], sum)?
+        set.nets[result] = now
+    }
+    if profit.is_negative() { closing_post(mut set, mut t, "3", to, result, profit.neg())? } else { closing_post(mut set, mut t, "3", result, to, profit)? }
+    if drawings is .Some(name) {
+        let from: u64 = book_at(set, name)?
+        if !(set.kinds[from] is .Equity) { fail Trouble.Input("$name must be an account of the kind equity") }
+        if from == to { fail Trouble.Input("the drawings need an account of their own, and not $name") }
+        let x: decimal.Decimal = set.nets[from]
+        if x.is_negative() { closing_post(mut set, mut t, "4", from, to, x.neg())? } else { closing_post(mut set, mut t, "4", to, from, x)? }
+        book_put(mut w, "drawings", "the balance of $name", x)
+    }
+    book_put(mut w, "capital after the closing", "the balance of $capital", minus(set.nets[to]))
+    book_put(mut w, "profit", "${typed(income)} - ${typed(expense)}", profit)
+    if profit.is_negative() { remark(mut w, "a loss") }
+    let after: BookSheet = book_sheet("trial balance after closing", ["account", "kind"])
+    for i in 0..many { book_row(mut after, [set.names[i].clone(), book_kind_words(set.kinds[i])], set.nets[i])? }
+    book_proof(mut w, after.debit, after.credit)?
+    Statement { title: "Closing entries", tables: [book_close(mut t)?, book_close(mut after)?], worked: w }
+}
+
+/// Which entries correct errors in the books, and what was on the suspense account?
+///
+/// A correction is what is right less what was booked, account by account. What does not balance in the books went to the
+/// suspense account, so the corrections take it from there.
+pub fn correct_errors(rows: [ErrorRow]) -> Statement fails { Trouble } {
+    book_count(rows.len(), 1, 1000, "rows")?
+    let names: Vec<str> = []
+    for r in rows {
+        if r.name == "" || r.account == "" { fail Trouble.Input("each row needs the name of its error and an account") }
+        if r.account == "Suspense" { fail Trouble.Input("the account Suspense comes out; give only the other accounts") }
+        if r.debit.is_zero() && r.credit.is_zero() { fail Trouble.Input("the row ${r.account} of error ${r.name} has neither a debit nor a credit") }
+        if !names.contains(r.name) { names.push(r.name.clone()) }
+    }
+    let t: BookSheet = book_sheet("correcting entries", ["error", "account"])
+    let suspense: BookSheet = book_sheet("suspense account", ["text"])
+    let w: Worked = start("Correction of ${count_of(names.len(), "error")}")
+    let offs: Vec<decimal.Decimal> = []
+    let profit: decimal.Decimal = book_zero()
+    let with_kind: bool = false
+    let without_kind: bool = false
+    for name in names {
+        let set: BookSet = BookSet { names: [], kinds: [], nets: [], at: Map.new() }
+        let booked: decimal.Decimal = book_zero()
+        let right: decimal.Decimal = book_zero()
+        for r in rows {
+            if r.name != name { continue }
+            let net: decimal.Decimal = book_net(r.debit, r.credit, r.account)?
+            if r.right { book_add(mut right, net)? } else {
+                book_add(mut booked, net)?
+                net = net.neg()
+            }
+            let counts: bool = false
+            match r.kind {
+                .Some(k) => { with_kind = true; counts = k is .Income | .Expense }
+                .None => { without_kind = true }
+            }
+            if counts { profit = whole_sum(profit, net.neg())? }
+            if book_find(set, r.account) is .Some(i) {
+                let sum: decimal.Decimal = whole_sum(set.nets[i], net)?
+                set.nets[i] = sum
+            } else { book_new(mut set, r.account, .Asset, net) }
+        }
+        if !right.is_zero() { fail Trouble.Input("the right entry of error $name does not balance: its debits are ${if right.is_positive() { "higher" } else { "lower" }} by ${plain(right.abs())}") }
+        for i in 0..set.names.len() { book_row(mut t, [name.clone(), set.names[i].clone()], set.nets[i])? }
+        book_row(mut t, [name.clone(), "Suspense"], booked)?
+        offs.push(minus(booked))
+        book_put(mut w, "error $name", "credits less debits of what was booked", minus(booked))
+        if booked.is_zero() { remark(mut w, "the trial balance did not show it") }
+    }
+    let all: decimal.Decimal = sum_of(offs)?
+    book_row(mut suspense, ["difference in the trial balance"], all)?
+    for i in 0..names.len() { book_row(mut suspense, ["error ${names[i]}"], minus(offs[i]))? }
+    if with_kind {
+        book_put(mut w, "change of the profit", "the corrections of income and expenses", profit)
+        if without_kind { remark(mut w, "some accounts have no kind, and they are not counted here") }
+    }
+    book_put(mut w, "suspense account", book_sum_text(offs), all)
+    remark(mut w, if all.is_zero() { "nothing was on it" } else if all.is_positive() { "a debit balance before the corrections" } else { "a credit balance before the corrections" })
+    book_proof(mut w, t.debit, t.credit)?
+    Statement { title: "Correction of errors", tables: [book_close(mut t)?, book_close(mut suspense)?], worked: w }
+}
+
+/// Why does my bank show another balance than my cash book, and is everything explained?
+pub fn bank_reconciliation(book_balance: decimal.Decimal, bank_balance: decimal.Decimal, items: [BankItem]) -> Statement fails { Trouble } {
+    book_check(book_balance, "the balance of the cash book")?
+    book_check(bank_balance, "the balance of the bank")?
+    book_count(items.len(), 0, 1000, "items")?
+    let way: Table = new_table("from the cash book to the bank", ["line", "amount", "balance"])
+    way.rows.push([words_cell("balance of the cash book"), .Empty, book_cell(book_balance)])
+    let right: Table = new_table("right balance", ["line", "cash book", "bank"])
+    right.rows.push([words_cell("balance"), book_cell(book_balance), book_cell(bank_balance)])
+    let now: decimal.Decimal = book_balance
+    let book: decimal.Decimal = book_balance
+    let bank: decimal.Decimal = bank_balance
+    let steps: Vec<decimal.Decimal> = [book_balance]
+    for i in items {
+        if i.kind is .BookError | .BankError { book_check(i.amount, "the amount of ${i.name}")? } else { book_above_0(i.amount, "the amount of ${i.name}")? }
+        // What it does on the way to the bank, and whether it corrects the cash book.
+        let (x, in_book) = match i.kind {
+            .ChequeNotPaid => (i.amount, false),
+            .DepositNotSeen => (i.amount.neg(), false),
+            .BankAdded => (i.amount, true),
+            .BankTook => (i.amount.neg(), true),
+            .BookError => (i.amount, true),
+            .BankError => (i.amount.neg(), false),
+        }
+        book_add(mut now, x)?
+        steps.push(x)
+        way.rows.push([words_cell(i.name), book_cell(x), book_cell(now)])
+        if in_book {
+            book_add(mut book, x)?
+            right.rows.push([words_cell(i.name), book_cell(x), .Empty])
+        } else {
+            book_add(mut bank, x.neg())?
+            right.rows.push([words_cell(i.name), .Empty, book_cell(minus(x))])
+        }
+    }
+    right.rows.push([words_cell("right balance"), book_cell(book), book_cell(bank)])
+    right.total = true
+    let w: Worked = start("Bank reconciliation with ${count_of(items.len(), "item")}")
+    book_put(mut w, "the bank should show", book_sum_text(steps), now)
+    book_put(mut w, "right balance of the cash book", "with what only the bank had booked, and its own errors", book)
+    book_put(mut w, "right balance of the bank", "with what it has not seen yet, and its own errors", bank)
+    let off: decimal.Decimal = whole_sum(bank_balance, now.neg())?
+    book_put(mut w, "not explained", "${plain(bank_balance)} - ${typed(now)}", off)
+    if off.is_zero() { remark(mut w, "everything fits") } else {
+        remark(mut w, "look for an item of ${plain(off.abs())}, or for one of ${plain(div(off.abs(), decimal.Decimal.TWO)?)} that was counted the wrong way")
+        if book_by_nine(off.abs())? { remark(mut w, "it can be divided by 9, so two digits could have changed places") }
+    }
+    Statement { title: if off.is_zero() { "Bank reconciliation: everything is explained" } else { "Bank reconciliation: something is not explained" }, tables: [way, right], worked: w }
+}
+
+/// Assets less liabilities on both days. The rows go into the table.
+priv fn closing_capital(items: [TwoDays], mut t: Table) -> (decimal.Decimal, decimal.Decimal) fails { Trouble } {
+    let before: decimal.Decimal = book_zero()
+    let after: decimal.Decimal = book_zero()
+    for i in items {
+        book_not_negative(i.before, "${i.name} at the start")?
+        book_not_negative(i.after, "${i.name} at the end")?
+        book_add(mut before, if i.asset { i.before } else { i.before.neg() })?
+        book_add(mut after, if i.asset { i.after } else { i.after.neg() })?
+        t.rows.push([words_cell(i.name), words_cell(if i.asset { "asset" } else { "liability" }), book_cell(i.before), book_cell(i.after)])
+    }
+    (before, after)
+}
+
+/// What was the profit when there are no full books?
+pub fn incomplete_records(items: [TwoDays], drawings: decimal.Decimal, added: decimal.Decimal) -> Statement fails { Trouble } {
+    book_count(items.len(), 1, 500, "rows")?
+    book_not_negative(drawings, "the drawings")?
+    book_not_negative(added, "the new capital")?
+    let t: Table = new_table("statement of affairs", ["name", "kind", "start", "end"])
+    let (before, after) = closing_capital(items, mut t)?
+    t.rows.push([words_cell("capital"), .Empty, book_cell(before), book_cell(after)])
+    t.total = true
+    let w: Worked = start("Profit from two statements of affairs")
+    book_put(mut w, "capital at the start", "assets less liabilities", before)
+    book_put(mut w, "capital at the end", "assets less liabilities", after)
+    let profit: decimal.Decimal = whole_sum(whole_sum(after, drawings)?, whole_sum(added, before)?.neg())?
+    book_put(mut w, "profit", "${plain(after)} + ${plain(drawings)} - ${plain(added)} - ${typed(before)}", profit)
+    remark(mut w, if profit.is_negative() { "a loss" } else { "drawings had been earned before they were taken out, and new capital was not earned" })
+    Statement { title: "Profit from incomplete records", tables: [t], worked: w }
+}
+
+/// What a fund for a purpose has.
+priv struct ClosingFund {
+    name: str
+    before: decimal.Decimal
+    income: decimal.Decimal
+    expense: decimal.Decimal
+}
+
+/// What is the surplus of a club, a trust or a society, and how does its balance sheet look?
+pub fn non_profit_accounts(items: [NonProfitItem]) -> Statement fails { Trouble } {
+    book_count(items.len(), 1, 1000, "rows")?
+    let account: BookSheet = book_sheet("income and expenditure", ["name"])
+    let sheet: BookSheet = book_sheet("balance sheet", ["name", "kind"])
+    let funds: Vec<ClosingFund> = []
+    let opening: Option<decimal.Decimal> = .None
+    let added: decimal.Decimal = book_zero()
+    for i in items {
+        if i.name == "" { fail Trouble.Input("a row has no name") }
+        book_not_negative(i.amount, "the amount of ${i.name}")?
+        match i.kind {
+            .Income => { book_row(mut account, [i.name.clone()], i.amount.neg())? }
+            .Expense => { book_row(mut account, [i.name.clone()], i.amount)? }
+            .Asset => { book_row(mut sheet, [i.name.clone(), "asset"], i.amount)? }
+            .Liability => { book_row(mut sheet, [i.name.clone(), "liability"], i.amount.neg())? }
+            .GeneralFund => { opening = .Some(whole_sum(opening ?? book_zero(), i.amount)?) }
+            .ToGeneralFund => { book_add(mut added, i.amount)? }
+            _ => {
+                let at: u64 = funds.len()
+                for k in 0..funds.len() { if funds[k].name == i.name { at = k } }
+                if at == funds.len() { funds.push(ClosingFund { name: i.name.clone(), before: book_zero(), income: book_zero(), expense: book_zero() }) }
+                match i.kind {
+                    .Fund => { book_add(mut funds[at].before, i.amount)? }
+                    .FundIncome => { book_add(mut funds[at].income, i.amount)? }
+                    _ => { book_add(mut funds[at].expense, i.amount)? }
+                }
+            }
+        }
+    }
+    let w: Worked = start("Accounts of a non-profit")
+    book_put(mut w, "income", "all income of the year", account.credit)
+    book_put(mut w, "expenses", "all expenses of the year", account.debit)
+    let income: decimal.Decimal = account.credit
+    let expense: decimal.Decimal = account.debit
+    let charged: decimal.Decimal = book_zero()
+    let t: Table = new_table("funds", ["fund", "before", "income", "expenses", "charged to the surplus", "after"])
+    for f in funds {
+        let after: decimal.Decimal = whole_sum(whole_sum(f.before, f.income)?, f.expense.neg())?
+        let missing: decimal.Decimal = if after.is_negative() { after.neg() } else { book_zero() }
+        if after.is_negative() { after = book_zero() }
+        book_add(mut charged, missing)?
+        book_row(mut account, ["missing in ${f.name}"], missing)?
+        book_row(mut sheet, [f.name.clone(), "fund"], after.neg())?
+        t.rows.push([words_cell(f.name), book_cell(f.before), book_cell(f.income), book_cell(f.expense), book_cell(missing), book_cell(after)])
+    }
+    let surplus: decimal.Decimal = whole_sum(income, whole_sum(expense, charged)?.neg())?
+    if !charged.is_zero() { book_put(mut w, "missing in funds", "what funds have spent more than they had", charged) }
+    book_row(mut account, [if surplus.is_negative() { "deficit" } else { "surplus" }], surplus)?
+    let needed: decimal.Decimal = book_open(sheet)?
+    let first: decimal.Decimal = opening ?? whole_sum(needed, whole_sum(added, surplus)?.neg())?
+    book_put(mut w, "general fund at the start", if opening is .Some(_) { "as given" } else { "${plain(needed)} - ${plain(added)} - ${typed(surplus)}" }, first)
+    if opening is .None { remark(mut w, "assets less liabilities, funds, new capital and surplus") }
+    let end: decimal.Decimal = whole_sum(whole_sum(first, added)?, surplus)?
+    book_put(mut w, "general fund at the end", "${plain(first)} + ${plain(added)} + ${typed(surplus)}", end)
+    book_row(mut sheet, ["General fund", "general fund"], minus(end))?
+    let off: decimal.Decimal = book_open(sheet)?
+    if !off.is_zero() {
+        book_row(mut sheet, ["does not balance", ""], minus(off))?
+        book_put(mut w, "does not balance", "assets - liabilities, funds and general fund", off)
+    }
+    book_put(mut w, if surplus.is_negative() { "deficit" } else { "surplus" }, if charged.is_zero() { "${plain(income)} - ${plain(expense)}" } else { "${plain(income)} - ${plain(expense)} - ${plain(charged)}" }, surplus)
+    let tables: Vec<Table> = [book_close(mut account)?]
+    if funds.len() > 0 { tables.push(t) }
+    tables.push(book_close(mut sheet)?)
+    Statement { title: "Accounts of a non-profit", tables, worked: w }
+}
+
+/// How do money received and paid become the income and the expenses of the year?
+pub fn income_from_receipts(heads: [ReceiptHead]) -> Statement fails { Trouble } {
+    book_count(heads.len(), 1, 500, "heads")?
+    let t: Table = new_table("income and expenditure", ["name", "kind", "cash", "due at the start", "due at the end", "advance at the start", "advance at the end", "of the year"])
+    let w: Worked = start("Income and expenditure from receipts and payments")
+    let sums: [decimal.Decimal; 2] = [book_zero(), book_zero()]
+    let assets: decimal.Decimal = book_zero()
+    let owed: decimal.Decimal = book_zero()
+    for h in heads {
+        for x in [h.cash, h.due_start, h.due_end, h.advance_start, h.advance_end] { book_not_negative(x, "a number of ${h.name}")? }
+        let year: decimal.Decimal = whole_sum(whole_sum(h.cash, h.due_start.neg())?, whole_sum(whole_sum(h.due_end, h.advance_start)?, h.advance_end.neg())?)?
+        let kind: str = if h.income { "income" } else { "expense" }
+        if heads.len() <= 20 { book_put(mut w, h.name, "${plain(h.cash)} - ${plain(h.due_start)} + ${plain(h.due_end)} + ${plain(h.advance_start)} - ${plain(h.advance_end)}", year) }
+        if year.is_negative() && heads.len() <= 20 { remark(mut w, "strange: below 0") }
+        t.rows.push([words_cell(h.name), words_cell(kind), book_cell(h.cash), book_cell(h.due_start), book_cell(h.due_end), book_cell(h.advance_start), book_cell(h.advance_end), book_cell(year)])
+        if h.income { book_add(mut sums[0], year)? } else { book_add(mut sums[1], year)? }
+        book_add(mut assets, if h.income { h.due_end } else { h.advance_end })?
+        book_add(mut owed, if h.income { h.advance_end } else { h.due_end })?
+    }
+    book_put(mut w, "income", "all income of the year", sums[0])
+    book_put(mut w, "expenses", "all expenses of the year", sums[1])
+    book_put(mut w, "assets for the balance sheet", "income due and expenses in advance, at the end", assets)
+    book_put(mut w, "liabilities for the balance sheet", "expenses due and income in advance, at the end", owed)
+    let surplus: decimal.Decimal = whole_sum(sums[0], sums[1].neg())?
+    book_put(mut w, if surplus.is_negative() { "deficit" } else { "surplus" }, "${typed(sums[0])} - ${typed(sums[1])}", surplus)
+    Statement { title: "Income and expenditure", tables: [t], worked: w }
+}
+
+/// What is my profit when it is counted by what was earned, and not by when money moved?
+pub fn accrual_from_cash(received: decimal.Decimal, paid: decimal.Decimal, balances: [TwoDays], depreciation: decimal.Decimal) -> Statement fails { Trouble } {
+    book_not_negative(received, "the money received")?
+    book_not_negative(paid, "the money paid")?
+    book_not_negative(depreciation, "the depreciation")?
+    book_count(balances.len(), 0, 500, "balances")?
+    let t: Table = new_table("from cash to accrual", ["name", "kind", "start", "end", "change", "effect on the profit"])
+    let parts: Vec<decimal.Decimal> = []
+    for b in balances {
+        book_not_negative(b.before, "${b.name} at the start")?
+        book_not_negative(b.after, "${b.name} at the end")?
+        let change: decimal.Decimal = whole_sum(b.after, b.before.neg())?
+        let effect: decimal.Decimal = if b.asset { change } else { minus(change) }
+        parts.push(effect)
+        t.rows.push([words_cell(b.name), words_cell(if b.asset { "asset" } else { "liability" }), book_cell(b.before), book_cell(b.after), book_cell(change), book_cell(effect)])
+    }
+    let w: Worked = start("Profit on the accrual basis")
+    let cash: decimal.Decimal = whole_sum(received, paid.neg())?
+    book_put(mut w, "profit on the cash basis", "${plain(received)} - ${plain(paid)}", cash)
+    let changes: decimal.Decimal = sum_of(parts)?
+    book_put(mut w, "changes", book_sum_text(parts), changes)
+    remark(mut w, "an asset that grew was earned and not received yet; a liability that grew is a cost that was not paid yet")
+    let profit: decimal.Decimal = whole_sum(whole_sum(cash, changes)?, depreciation.neg())?
+    book_put(mut w, "profit on the accrual basis", "${plain(cash)} + ${typed(changes)} - ${plain(depreciation)}", profit)
+    Statement { title: "From cash to accrual", tables: [t], worked: w }
+}
+
+/// How does an opening balance become the closing balance, and which number is missing?
+pub fn roll_forward(opening: Option<decimal.Decimal>, movements: [Movement], closing: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    book_count(movements.len(), 0, 1000, "movements")?
+    let missing: u64 = 0
+    let hole: str = ""
+    let known: Vec<decimal.Decimal> = []
+    for m in movements {
+        match m.amount {
+            .Some(x) => { book_check(x, "the amount of ${m.name}")?; known.push(x) }
+            .None => { missing += 1; hole = m.name.clone() }
+        }
+    }
+    if opening is .Some(x) { book_check(x, "the opening balance")? } else { missing += 1; hole = "opening balance" }
+    if closing is .Some(x) { book_check(x, "the closing balance")? } else { missing += 1; hole = "closing balance" }
+    if missing > 1 { fail Trouble.Input("$missing numbers are missing; only one of them can be found") }
+    let sum: decimal.Decimal = sum_of(known)?
+    let w: Worked = start("Roll forward")
+    book_put(mut w, "movements", if known.len() == 0 { "none" } else { book_sum_text(known) }, sum)
+    let first: decimal.Decimal = opening ?? whole_sum(closing ?? book_zero(), sum.neg())?
+    let found: decimal.Decimal = book_zero()
+    if opening is .None { found = first } else if closing is .None { found = whole_sum(first, sum)? } else { found = whole_sum(closing ?? book_zero(), whole_sum(first, sum)?.neg())? }
+    let end: decimal.Decimal = closing ?? found
+    if missing == 0 {
+        book_put(mut w, "difference", "${plain(end)} - ${typed(first)} - ${typed(sum)}", found)
+        remark(mut w, if found.is_zero() { "the closing balance fits" } else { "the closing balance does not fit" })
+    } else if opening is .None {
+        book_put(mut w, "opening balance", "${plain(end)} - ${typed(sum)}", found)
+    } else if closing is .None {
+        book_put(mut w, "closing balance", "${plain(first)} + ${typed(sum)}", found)
+    } else {
+        book_put(mut w, hole, "${plain(end)} - ${typed(first)} - ${typed(sum)}", found)
+        remark(mut w, "the amount that was missing")
+    }
+    let t: Table = new_table("roll forward", ["line", "amount", "balance"])
+    let now: decimal.Decimal = first
+    t.rows.push([words_cell("opening balance"), .Empty, book_cell(now)])
+    for m in movements {
+        let x: decimal.Decimal = m.amount ?? found
+        book_add(mut now, x)?
+        t.rows.push([words_cell(m.name), book_cell(x), book_cell(now)])
+    }
+    if missing == 0 && !found.is_zero() { t.rows.push([words_cell("does not fit"), book_cell(found), book_cell(end)]) }
+    t.rows.push([words_cell("closing balance"), .Empty, book_cell(end)])
+    t.total = true
+    Statement { title: "Roll forward", tables: [t], worked: w }
+}
+
+/// What do bad and doubtful customers cost this year, and what goes into the balance sheet?
+pub fn doubtful_debts(x: Debts, round: Rounded) -> Statement fails { Trouble } {
+    let given: [(decimal.Decimal, str); 6] = [(x.debtors, "debtors"), (x.write_off, "write_off"), (x.written_off, "written_off"), (x.old_doubtful, "old_doubtful"), (x.old_discount, "old_discount"), (x.recovered, "recovered")]
+    for g in given { book_not_negative(g.0, g.1)? }
+    book_percent(x.doubtful_percent, "the part that will not be paid", 100)?
+    book_percent(x.discount_percent, "the discount", 100)?
+    if x.write_off.gt(x.debtors) { fail Trouble.Input("${plain(x.write_off)} cannot be written off when customers owe ${plain(x.debtors)}") }
+    let w: Worked = start("Bad and doubtful debts")
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let good: decimal.Decimal = whole_sum(x.debtors, x.write_off.neg())?
+    book_put(mut w, "debts after the writing off", "${plain(x.debtors)} - ${plain(x.write_off)}", good)
+    let doubtful: decimal.Decimal = book_part(mut w, "provision for doubtful debts", "${plain(good)} x ${plain(x.doubtful_percent)} / 100", div(mul(good, x.doubtful_percent)?, hundred)?, round)?
+    let sure: decimal.Decimal = whole_sum(good, doubtful.neg())?
+    let discount: decimal.Decimal = book_zero()
+    if !x.discount_percent.is_zero() { discount = book_part(mut w, "provision for discounts", "(${plain(good)} - ${plain(doubtful)}) x ${plain(x.discount_percent)} / 100", div(mul(sure, x.discount_percent)?, hundred)?, round)? }
+    let t: Table = new_table("charge", ["line", "amount"])
+    let parts: Vec<(str, decimal.Decimal)> = [("written off in the year already", x.written_off), ("written off now", x.write_off), ("new provision for doubtful debts", doubtful), ("old provision for doubtful debts", x.old_doubtful.neg()), ("new provision for discounts", discount), ("old provision for discounts", x.old_discount.neg()), ("recovered", x.recovered.neg())]
+    let all: Vec<decimal.Decimal> = []
+    for p in parts {
+        all.push(p.1)
+        if !p.1.is_zero() { t.rows.push([words_cell(p.0), book_cell(p.1)]) }
+    }
+    let charge: decimal.Decimal = sum_of(all)?
+    t.rows.push([words_cell("total"), book_cell(charge)])
+    t.total = true
+    let b: Table = new_table("balance sheet", ["line", "amount"])
+    b.rows.push([words_cell("debtors"), book_cell(x.debtors)])
+    b.rows.push([words_cell("written off now"), book_cell(x.write_off.neg())])
+    b.rows.push([words_cell("provision for doubtful debts"), book_cell(doubtful.neg())])
+    b.rows.push([words_cell("provision for discounts"), book_cell(discount.neg())])
+    let net: decimal.Decimal = whole_sum(sure, discount.neg())?
+    b.rows.push([words_cell("total"), book_cell(net)])
+    b.total = true
+    book_put(mut w, "debtors in the balance sheet", "${plain(good)} - ${plain(doubtful)} - ${plain(discount)}", net)
+    book_put_money(mut w, "charge to the profit", "${plain(x.written_off)} + ${plain(x.write_off)} + ${plain(doubtful)} - ${plain(x.old_doubtful)} + ${plain(discount)} - ${plain(x.old_discount)} - ${plain(x.recovered)}", charge, round)?
+    if charge.is_negative() { remark(mut w, "below 0: a gain, because less is doubtful than before") }
+    Statement { title: "Bad and doubtful debts", tables: [t, b], worked: w }
+}
+
+/// How much of a payment for a longer time belongs to each month, and how much until today?
+pub fn spread_over_months(amount: decimal.Decimal, from: std.time.Date, to: std.time.Date, on: std.time.Date, by_days: bool, round: Rounded) -> Statement fails { Trouble } {
+    book_check(amount, "the amount")?
+    let first: i64 = std.time.days_from_civil(from)
+    let last: i64 = std.time.days_from_civil(to)
+    let asked: i64 = std.time.days_from_civil(on)
+    if last < first { fail Trouble.Input("the last day ${date_text(to)} lies before the first day ${date_text(from)}") }
+    if (to.year.to_i64() - from.year.to_i64()) * 12 + to.month.to_i64() - from.month.to_i64() >= 1200 { fail Trouble.Input("1200 months are the longest time here") }
+    // Each month with its first day and its days here, and what counts until its end.
+    let begins: Vec<i64> = []
+    let many: Vec<i64> = []
+    let counts: Vec<decimal.Decimal> = []
+    let sum: decimal.Decimal = book_zero()
+    let until: decimal.Decimal = book_zero()
+    let at: i64 = first
+    while at <= last {
+        let d: std.time.Date = workday_date(at)?
+        let whole: i64 = std.time.days_in_month(d.year, d.month).to_i64()
+        let past: i64 = std.num.min(last + 1, at - d.day.to_i64() + 1 + whole)
+        if asked >= at && asked < past { until = add(sum, spread_count(asked + 1 - at, whole, by_days)?)? }
+        begins.push(at)
+        many.push(past - at)
+        sum = add(sum, spread_count(past - at, whole, by_days)?)?
+        counts.push(sum)
+        at = past
+    }
+    let t: Table = new_table("months", ["from", "to", "days", "amount", "left"])
+    let done: decimal.Decimal = book_zero()
+    for i in 0..begins.len() {
+        let now: decimal.Decimal = if i + 1 == begins.len() { amount } else { settle(div(mul(amount, counts[i])?, sum)?, round)? }
+        t.rows.push([words_cell(date_text(workday_date(begins[i])?)), words_cell(date_text(workday_date(begins[i] + many[i] - 1)?)), number_cell(int(many[i])), book_cell(whole_sum(now, done.neg())?), book_cell(whole_sum(amount, now.neg())?)])
+        done = now
+    }
+    t.rows.push([words_cell("total"), .Empty, number_cell(int(last - first + 1)), book_cell(amount), .Empty])
+    t.total = true
+    let w: Worked = start("${plain(amount)} spread from ${date_text(from)} to ${date_text(to)}")
+    let unit: str = if by_days { "days" } else { "months" }
+    book_beside(mut w, "$unit in all", if by_days { "${date_text(from)} to ${date_text(to)}" } else { "whole months, and the parts of months" }, tidy(sum))
+    let part: decimal.Decimal = book_zero()
+    if asked < first {
+        book_put(mut w, "until ${date_text(on)}", "before the first day", part)
+    } else if asked >= last {
+        part = amount
+        book_put(mut w, "until ${date_text(on)}", "the whole time is over", part)
+    } else {
+        book_beside(mut w, "$unit until then", "${date_text(from)} to ${date_text(on)}", kept(until))
+        part = put_money(mut w, "until ${date_text(on)}", "${typed(amount)} x ${carried(until)} / ${carried(sum)}", div(mul(amount, until)?, sum)?, round)?
+    }
+    let value: decimal.Decimal = w.value
+    book_put(mut w, "left for later", "${plain(amount)} - ${typed(part)}", whole_sum(amount, part.neg())?)
+    w.value = value
+    Statement { title: "Amount spread over months", tables: [t], worked: w }
+}
+
+/// What so many days of a month count: each day 1, or the month 1.
+priv fn spread_count(days: i64, whole: i64, by_days: bool) -> decimal.Decimal fails { Trouble } {
+    if by_days { int(days) } else if days == whole { decimal.Decimal.ONE } else { div(int(days), int(whole))? }
+}
+
+/// What does a bill that comes every month or quarter add up to, with a first and a last part?
+pub fn recurring_bill(amount: decimal.Decimal, from: std.time.Date, to: std.time.Date, every: Every, calendar: bool, part: BillPart, round: Rounded) -> Statement fails { Trouble } {
+    book_not_negative(amount, "the amount")?
+    if every is .Week | .Fortnight { fail Trouble.Input("a period is a month, a quarter, a half-year or a year here") }
+    let first: i64 = std.time.days_from_civil(from)
+    let last: i64 = std.time.days_from_civil(to)
+    if last < first { fail Trouble.Input("the last day ${date_text(to)} lies before the first day ${date_text(from)}") }
+    let months: i64 = 12 / every.a_year().to_i64()
+    let begin: std.time.Date = from
+    if calendar { begin = shifted(workday_date(first - from.day.to_i64() + 1)?, .Month, -((from.month.to_i64() - 1) % months), .SameDay)? }
+    let t: Table = new_table("bills", ["from", "to", "days", "amount"])
+    let w: Worked = start("Bills of ${plain(amount)}, ${every.words()}, from ${date_text(from)} to ${date_text(to)}")
+    let amounts: Vec<decimal.Decimal> = []
+    let full: i64 = 0
+    let k: i64 = 0
+    loop {
+        let starts: i64 = std.time.days_from_civil(shifted(begin, every, k, .SameDay)?)
+        if starts > last { break }
+        if k >= 1200 { fail Trouble.Input("there can be 1200 bills at most") }
+        let past: i64 = std.time.days_from_civil(shifted(begin, every, k + 1, .SameDay)?)
+        let low: i64 = std.num.max(starts, first)
+        let high: i64 = std.num.min(past - 1, last)
+        let used: i64 = high - low + 1
+        let pays: decimal.Decimal = settle(amount, round)?
+        if used == past - starts { full += 1 } else {
+            let words: str = "${date_text(workday_date(low)?)} to ${date_text(workday_date(high)?)}"
+            match part {
+                .Days => { pays = book_part(mut w, words, "${plain(amount)} x $used / ${past - starts}", div(mul(amount, int(used))?, int(past - starts))?, round)? }
+                .Full => { book_put(mut w, words, "a part, billed in full", pays) }
+                .Free => { pays = book_zero(); book_put(mut w, words, "a part, which is free", pays) }
+            }
+        }
+        amounts.push(pays)
+        t.rows.push([words_cell(date_text(workday_date(low)?)), words_cell(date_text(workday_date(high)?)), number_cell(int(used)), book_cell(pays)])
+        k += 1
+    }
+    let total: decimal.Decimal = sum_of(amounts)?
+    t.rows.push([words_cell("total"), .Empty, number_cell(int(last - first + 1)), book_cell(total)])
+    t.total = true
+    book_beside(mut w, "whole periods", "bills for a whole period", int(full))
+    book_put_money(mut w, "total", book_sum_text(amounts), total, round)?
+    Statement { title: "Repeating bill", tables: [t], worked: w }
+}
+
+/// What did I gain or lose because the rate of another currency changed, on bills that are paid and on open ones?
+pub fn currency_gain(bills: [CurrencyBill], closing_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    book_count(bills.len(), 1, 1000, "bills")?
+    book_above_0(closing_rate, "the closing rate")?
+    let t: Table = new_table("currency gains", ["name", "kind", "settled", "not settled", "total"])
+    let w: Worked = start("Currency gains on ${count_of(bills.len(), "bill")}")
+    let sums: [decimal.Decimal; 2] = [book_zero(), book_zero()]
+    for b in bills {
+        book_above_0(b.amount, "the amount of ${b.name}")?
+        book_above_0(b.rate, "the rate of ${b.name}")?
+        book_not_negative(b.settled, "what is settled of ${b.name}")?
+        if b.settled.gt(b.amount) { fail Trouble.Input("${b.name}: ${plain(b.settled)} cannot be settled of ${plain(b.amount)}") }
+        let paid: decimal.Decimal = book_zero()
+        if !b.settled.is_zero() {
+            let .Some(r) = b.settled_rate else { fail Trouble.Input("${b.name} needs the rate on the day of its payment") }
+            book_above_0(r, "the rate of the payment of ${b.name}")?
+            let (low, high) = if b.receivable { (b.rate, r) } else { (r, b.rate) }
+            paid = book_part(mut w, "${b.name}, settled", "${plain(b.settled)} x (${plain(high)} - ${plain(low)})", mul(b.settled, sub(high, low)?)?, round)?
+        }
+        let left: decimal.Decimal = whole_sum(b.amount, b.settled.neg())?
+        let open: decimal.Decimal = book_zero()
+        if !left.is_zero() {
+            let (low, high) = if b.receivable { (b.rate, closing_rate) } else { (closing_rate, b.rate) }
+            open = book_part(mut w, "${b.name}, not settled", "${plain(left)} x (${plain(high)} - ${plain(low)})", mul(left, sub(high, low)?)?, round)?
+        }
+        book_add(mut sums[0], paid)?
+        book_add(mut sums[1], open)?
+        t.rows.push([words_cell(b.name), words_cell(if b.receivable { "receivable" } else { "payable" }), book_cell(paid), book_cell(open), book_cell(whole_sum(paid, open)?)])
+    }
+    let total: decimal.Decimal = whole_sum(sums[0], sums[1])?
+    t.rows.push([words_cell("total"), .Empty, book_cell(sums[0]), book_cell(sums[1]), book_cell(total)])
+    t.total = true
+    book_put(mut w, "settled", "all bills together", sums[0])
+    book_put(mut w, "not settled", "all bills together", sums[1])
+    book_put_money(mut w, "gain", "${plain(sums[0])} + ${typed(sums[1])}", total, round)?
+    if total.is_negative() { remark(mut w, "a loss") }
+    Statement { title: "Gains on another currency", tables: [t], worked: w }
+}

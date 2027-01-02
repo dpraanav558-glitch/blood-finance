@@ -1,0 +1,267 @@
+/// Double-entry books, the end of a year, and amounts that belong to other months.
+namespace tool
+
+const BOOK_KINDS: str = "asset: what the business has|liability: what it owes|equity: what belongs to the owner|income: what it earned|expense: what it cost"
+
+/// The one way in which accounts are given, everywhere.
+fn book_accounts_in(name: str, about: str) -> Input {
+    rows_in(name, about, [
+        text_in("account", "the name of the account; each name once"), pick("kind", "what the account is", BOOK_KINDS),
+        num("debit", "its balance when it is a debit, not below 0").or("0"), num("credit", "its balance when it is a credit, not below 0").or("0"),
+    ])
+}
+
+/// The one way in which entries are given, everywhere.
+fn book_entries_in(name: str, about: str) -> Input {
+    rows_in(name, about, [
+        date_in("date", "the day of the entry"), text_in("account", "the name of the account"),
+        num("debit", "the amount, when it is a debit; not below 0").or("0"), num("credit", "the amount, when it is a credit; not below 0").or("0"),
+        text_in("text", "what it was for").opt(), text_in("entry", "the number of the entry. Rows with the same number belong together; rows without a number belong together when they have the same date").opt(),
+    ])
+}
+
+fn Args.num_or_0(a: Args, name: str) -> decimal.Decimal fails { finance.Trouble } { a.maybe_num(name)? ?? finance.int(0) }
+
+fn Args.text_or(a: Args, name: str, other: str) -> str fails { finance.Trouble } { if a.has(name) { a.str_of(name)? } else { other.clone() } }
+
+fn Args.maybe_date(a: Args, name: str) -> Option<std.time.Date> fails { finance.Trouble } {
+    if !a.has(name) { return .None }
+    .Some(a.date(name)?)
+}
+
+fn Args.book_kind(a: Args, name: str) -> finance.BookKind fails { finance.Trouble } {
+    match a.word(name, "asset liability equity income expense")? { 0 => .Asset, 1 => .Liability, 2 => .Equity, 3 => .Income, _ => .Expense }
+}
+
+fn Args.book_accounts(a: Args, name: str) -> Vec<finance.BookAccount> fails { finance.Trouble } {
+    let out: Vec<finance.BookAccount> = []
+    for r in a.rows(name, "account kind debit credit")? {
+        out.push(finance.BookAccount { name: r.str_of("account")?, kind: r.book_kind("kind")?, debit: r.num_or_0("debit")?, credit: r.num_or_0("credit")? })
+    }
+    out
+}
+
+fn Args.book_entries(a: Args, name: str) -> Vec<finance.BookEntry> fails { finance.Trouble } {
+    let out: Vec<finance.BookEntry> = []
+    for r in a.rows(name, "date account debit credit text entry")? {
+        out.push(finance.BookEntry { on: r.date("date")?, account: r.str_of("account")?, debit: r.num_or_0("debit")?, credit: r.num_or_0("credit")?, text: r.text_or("text", "")?, entry: r.text_or("entry", "")? })
+    }
+    out
+}
+
+priv fn Args.two_days(a: Args, name: str) -> Vec<finance.TwoDays> fails { finance.Trouble } {
+    let out: Vec<finance.TwoDays> = []
+    for r in a.rows(name, "name kind start end")? {
+        out.push(finance.TwoDays { name: r.str_of("name")?, asset: r.word("kind", "asset liability")? == 0, before: r.num_or_0("start")?, after: r.num_or_0("end")? })
+    }
+    out
+}
+
+priv fn two_days_in(name: str, about: str) -> Input {
+    rows_in(name, about, [text_in("name", "what it is"), pick("kind", "what it is", "asset: what the business has|liability: what it owes to others"), num("start", "the amount at the start, not below 0").or("0"), num("end", "the amount at the end, not below 0").or("0")])
+}
+
+fn book_funs() -> Vec<Fun> {
+    [
+        fun("account_list", "Which accounts do I have, and on which side does each of them grow?",
+            "the number of accounts. The table \"chart of accounts\" has them in the order assets, liabilities, equity, income, expenses, and inside a kind as they were given. Each one has a number (assets from 1001, liabilities from 2001, equity from 3001, income from 4001, expenses from 5001), its kind, the side on which it grows (debit for assets and expenses, credit for the others), and the statement in which it ends (balance sheet, or profit and loss)",
+            [rows_in("accounts", "the accounts, 900 of a kind at most", [text_in("account", "the name of the account; each name once"), pick("kind", "what the account is", BOOK_KINDS)])],
+            "accounts=Cash=asset;Sales=income;Capital=equity;Rent=expense", "4",
+            { a => try {
+                let accounts: Vec<finance.BookAccount> = []
+                for r in a.rows("accounts", "account kind")? { accounts.push(finance.BookAccount { name: r.str_of("account")?, kind: r.book_kind("kind")?, debit: finance.int(0), credit: finance.int(0) }) }
+                stated(finance.account_list(accounts)?, a)
+            } }),
+        fun("journal_entry", "Does my journal entry balance, and if not, by how much?",
+            "how far the entries are from balancing: for each entry the debits less the credits, without its sign, and all of these together. It is 0 when every entry balances. The table \"entries\" has one row for each entry with the columns entry, debit, credit and difference, which is debit less credit. For an entry that does not balance the working says what could be the reason: a row that is missing, a row on the wrong side (the difference is twice its amount), or two digits that changed places (the difference can be divided by 9)",
+            [book_entries_in("entries", "the rows of one entry or of several ones; 5000 at most")],
+            "entries=2026-04-01=Cash=50000==Capital paid in;2026-04-01=Capital==50000", "0",
+            { a => try { stated(finance.journal_entry(a.book_entries("entries")?)?, a) } }).known_as("journal"),
+        fun("ledger", "What is on each account after all entries, and do the books balance?",
+            "the total of the debits in the trial balance at the end, which is the same as the total of its credits. There is one table for each account, called \"account NAME\", with its opening balance, its entries in the order of their dates, and the running balance; the balance is counted on the side on which the account grows, so a balance below 0 stands on the unusual side. The table \"trial balance\" has all accounts in the order in which they were given, each with its balance in the column debit or credit, and a row total. The working has the profit so far (income less expenses), and checks that assets = liabilities + equity + profit. An entry that does not balance is refused, and so are opening balances that do not",
+            [book_accounts_in("accounts", "the accounts with their opening balances; 500 at most"), book_entries_in("entries", "the entries, in any order; 5000 rows at most. Each account must be in the list of accounts")],
+            "accounts=Cash=asset=20000;Capital=equity==20000;Sales=income;Rent=expense|entries=2026-04-02=Cash=9000==Sold goods;2026-04-02=Sales==9000;2026-04-05=Rent=4000;2026-04-05=Cash==4000", "29000",
+            { a => try { stated(finance.ledger(a.book_accounts("accounts")?, a.book_entries("entries")?)?, a) } }),
+        fun("trial_balance", "Do the balances of all my accounts agree?",
+            "the total of the debits less the total of the credits. 0 means that they agree. An account with both a debit and a credit is netted first, so totals can be given as well as balances. The table \"trial balance\" has each account with its balance in the column debit or credit, and a row total. When they do not agree, the working has the numbers to look for: the difference itself (an amount booked on one side only), half of it (an amount booked on the wrong side), and whether it can be divided by 9 (two digits that changed places)",
+            [book_accounts_in("accounts", "the accounts with their balances; 500 at most")],
+            "accounts=Cash=asset=25000;Capital=equity==20000;Sales=income==9000;Rent=expense=4000", "0",
+            { a => try { stated(finance.trial_balance(a.book_accounts("accounts")?)?, a) } }),
+        fun("day_book", "What goes into the sales book, the purchase book and the other registers, and what is posted from them?",
+            "all money that is posted, which is the total of the debits and the same as the total of the credits. There is a table for each register that has rows: \"sales\", \"purchases\", \"sales returns\", \"purchase returns\", \"receipts\" and \"payments\", with the columns date, party, amount, tax and total, in the order of the dates, and a row total. The table \"posting\" has the totals with the accounts they go to: sales: debit Customers, credit Sales and Tax on sales. Purchases: debit Purchases and Tax on purchases, credit Suppliers. Returns are the other way round, on Sales returns and Purchase returns, with their tax. Receipts: debit Bank, credit Customers. Payments: debit Suppliers, credit Bank",
+            [rows_in("documents", "the documents, in any order; 5000 at most", [date_in("date", "its day"), pick("kind", "what it is", "sale: a bill to a customer|purchase: a bill from a supplier|sale_return: goods that a customer gave back|purchase_return: goods that went back to a supplier|receipt: money from a customer|payment: money to a supplier"), text_in("party", "the customer or the supplier"), num("amount", "the amount without tax, above 0"), num("tax", "the tax on top of it, not below 0; only for bills and returns").or("0")])],
+            "documents=2026-04-02=sale=Asha=10000=1800;2026-04-03=purchase=Ravi=6000=1080;2026-04-09=receipt=Asha=5000", "23880",
+            { a => try {
+                let rows: Vec<finance.DayBookRow> = []
+                for r in a.rows("documents", "date kind party amount tax")? {
+                    let kind: finance.DayBookKind = match r.word("kind", "sale purchase sale_return purchase_return receipt payment")? { 0 => .Sale, 1 => .Purchase, 2 => .SaleReturn, 3 => .PurchaseReturn, 4 => .Receipt, _ => .Payment }
+                    rows.push(finance.DayBookRow { on: r.date("date")?, kind, party: r.str_of("party")?, amount: r.num("amount")?, tax: r.num_or_0("tax")? })
+                }
+                stated(finance.day_book(rows)?, a)
+            } }),
+        fun("running_balance", "What was the balance of an account after each entry?",
+            "the balance at the end. The table \"balance\" has each row in the order of the dates (rows of one date stay in the order in which they were given) with the balance after it. The working also has the highest and the lowest balance, with the opening one among them",
+            [num("opening", "the balance at the start; below 0 when it is on the other side"), book_running_in("lines", "the entries of this account, in any order; 5000 at most"), pick("side", "what makes the balance larger", "debit: debits add and credits take away, as on an account of an asset, such as the own cash book|credit: credits add and debits take away, as on the statement that a bank sends").or("debit")],
+            "opening=1000|lines=2026-04-02=500==Sale;2026-04-05==700=Rent", "800",
+            { a => try { stated(finance.running_balance(a.num("opening")?, a.book_running("lines")?, a.word("side", "debit credit")? == 0)?, a) } }),
+        fun("average_balance", "What was the average balance of an account?",
+            "the average balance, rounded. days: the balance at the end of each day from the first to the last day, both counted, added up and divided by the number of days. month_ends: the average of the balances at the end of each month of the calendar that ends in this time, and of the last day when no month ends on it. ends: (the balance before the first day + the balance at the end of the last day) / 2. A change counts from the end of its own day on. The table \"balances\" has each balance with the days that it lasted",
+            [num("opening", "the balance before the first day"), dated_in("changes", "what came in, and what went out with a minus, with the date; in any order, each date from the first to the last day; 5000 at most"), date_in("from", "the first day"), date_in("to", "the last day; it counts"), pick("by", "which balances are averaged", "days: those of every day, as banks do it|month_ends: those at the end of each month|ends: those at the start and at the end").or("days"), money_round()],
+            "opening=10000|changes=2026-04-11=5000 2026-04-21=-3000|from=2026-04-01|to=2026-04-30", "12333.33",
+            { a => try { stated(finance.average_balance(a.num("opening")?, a.dated("changes")?, a.date("from")?, a.date("to")?, match a.word("by", "days month_ends ends")? { 0 => .Days, 1 => .MonthEnds, _ => .Ends }, a.round("round")?)?, a) } }),
+        fun("opening_balance", "Which opening balances do I book, and which amount makes them balance?",
+            "what the account into gets so that debits and credits agree: debits less credits of everything else. Above 0 it is a credit, such as the owner's capital; below 0 it is a debit. Rows with the same account are parts of one balance and are added up, such as the open bills of one customer. The table \"opening entry\" has each account with its balance on one side, then the account into, and a row total",
+            [book_parts_in("accounts", "the assets, liabilities and equity on the first day, in one or more parts; 5000 rows at most. Income and expenses start at 0 and are refused"), text_in("into", "the account that takes the difference").or("Capital")],
+            "accounts=Cash=asset=5000;Customers=asset=3000;Customers=asset=4500;Suppliers=liability==2500", "10000",
+            { a => try { stated(finance.opening_balance(a.book_accounts("accounts")?, a.str_of("into")?)?, a) } }),
+        fun("petty_cash", "How much does the petty cash need to be full again, and what was it spent on?",
+            "the money that fills it up to its fixed amount (imprest): float less what is in the box. What is in the box is counted, or without counted it is float less all payments. The table \"petty cash book\" has each payment in the order of the dates. The table \"entry\" has the debit for each kind of cost and the credit of the petty cash; when the count shows less or more than there should be, the difference goes to \"Cash short or over\"",
+            [num("float", "the fixed amount with which the petty cash starts, above 0"), rows_in("payments", "what was paid out of it; 2000 at most", [date_in("date", "the day"), text_in("head", "the kind of cost, such as Tea or Post"), num("amount", "the amount, above 0"), text_in("text", "what it was for").opt()]), num("counted", "the money that was counted in the box, not below 0").opt()],
+            "float=5000|payments=2026-04-02=Tea=400;2026-04-03=Post=250;2026-04-09=Tea=350|counted=3980", "1020",
+            { a => try {
+                let rows: Vec<finance.PettyPayment> = []
+                for r in a.rows("payments", "date head amount text")? { rows.push(finance.PettyPayment { on: r.date("date")?, head: r.str_of("head")?, amount: r.num("amount")?, text: r.text_or("text", "")? }) }
+                stated(finance.petty_cash(a.num("float")?, rows, a.maybe_num("counted")?)?, a)
+            } }).known_as("imprest"),
+    ]
+}
+
+/// The entries of one account: no account and no number is needed.
+fn book_running_in(name: str, about: str) -> Input {
+    rows_in(name, about, [date_in("date", "the day"), num("debit", "the amount, when it is a debit; not below 0").or("0"), num("credit", "the amount, when it is a credit; not below 0").or("0"), text_in("text", "what it was for").opt()])
+}
+
+fn Args.book_running(a: Args, name: str) -> Vec<finance.BookEntry> fails { finance.Trouble } {
+    let out: Vec<finance.BookEntry> = []
+    for r in a.rows(name, "date debit credit text")? {
+        out.push(finance.BookEntry { on: r.date("date")?, account: "", debit: r.num_or_0("debit")?, credit: r.num_or_0("credit")?, text: r.text_or("text", "")?, entry: "" })
+    }
+    out
+}
+
+priv fn book_parts_in(name: str, about: str) -> Input {
+    rows_in(name, about, [
+        text_in("account", "the name of the account; it can be there several times"), pick("kind", "what the account is", "asset: what the business has|liability: what it owes|equity: what belongs to the owner|income: refused here|expense: refused here"),
+        num("debit", "the amount when it is a debit, not below 0").or("0"), num("credit", "the amount when it is a credit, not below 0").or("0"),
+    ])
+}
+
+fn closing_funs() -> Vec<Fun> {
+    [
+        fun("adjusting_entries", "Which entries bring my accounts up to date at the end of the year, and what is the profit then?",
+            "the profit after the adjustments: all income less all expenses. The table \"adjusting entries\" has two rows for each adjustment, the debit and the credit. The table \"adjusted trial balance\" has all accounts after them, the new ones at the end, and a row total. accrued_expense: debit the account, credit Accrued expenses. prepaid_expense: debit Prepaid expenses, credit the account. accrued_income: debit Accrued income, credit the account. income_in_advance: debit the account, credit Income in advance. depreciation: debit Depreciation, credit the account. bad_debt: debit Bad debts, credit the account. stock_left: debit Stock at the end, credit the account. goods_taken: debit Drawings, credit the account. An account with such a name that is in the list already is used. The accounts must balance before, and then they balance after",
+            [book_accounts_in("accounts", "the trial balance before the adjustments; 500 accounts at most"), rows_in("adjustments", "what is still missing; 200 at most", [pick("kind", "what it is", "accrued_expense: a cost of this year that is not paid and not booked yet|prepaid_expense: a part of a booked cost that belongs to the next year|accrued_income: income of this year that has not come in and is not booked yet|income_in_advance: a part of booked income that belongs to the next year|depreciation: the wear of an asset|bad_debt: a customer who will not pay|stock_left: goods that were bought and are still there|goods_taken: goods that the owner took home"), text_in("account", "the account in the list that it is about: the expense, the income, the asset, the customers, or for the two kinds of goods the purchases"), num("amount", "the amount, above 0")])],
+            "accounts=Cash=asset=15000;Machine=asset=20000;Capital=equity==25000;Sales=income==22000;Rent=expense=12000|adjustments=accrued_expense=Rent=1000;depreciation=Machine=2000", "7000",
+            { a => try {
+                let adjustments: Vec<finance.Adjustment> = []
+                for r in a.rows("adjustments", "kind account amount")? {
+                    let kind: finance.AdjustKind = match r.word("kind", "accrued_expense prepaid_expense accrued_income income_in_advance depreciation bad_debt stock_left goods_taken")? { 0 => .AccruedExpense, 1 => .PrepaidExpense, 2 => .AccruedIncome, 3 => .IncomeInAdvance, 4 => .Depreciation, 5 => .BadDebt, 6 => .StockLeft, _ => .GoodsTaken }
+                    adjustments.push(finance.Adjustment { kind, account: r.str_of("account")?, amount: r.num("amount")? })
+                }
+                stated(finance.adjusting_entries(a.book_accounts("accounts")?, adjustments)?, a)
+            } }),
+        fun("closing_entries", "Which entries close the income and the expenses at the end of the year?",
+            "the profit of the year, below 0 for a loss. The table \"closing entries\" has the rows that take every income and expense to 0 against \"Profit and loss\", then the profit from there to the account capital, and then the drawings to it. The table \"trial balance after closing\" has the accounts that are left: assets, liabilities and equity, and a row total",
+            [book_accounts_in("accounts", "the trial balance at the end of the year; it must balance; 500 accounts at most"), text_in("capital", "the equity account that gets the profit"), text_in("drawings", "the equity account with what the owner took out, when there is one; it is closed too").opt()],
+            "accounts=Cash=asset=23000;Capital=equity==20000;Drawings=equity=2000;Sales=income==9000;Rent=expense=4000|capital=Capital|drawings=Drawings", "5000",
+            { a => try { stated(finance.closing_entries(a.book_accounts("accounts")?, a.str_of("capital")?, if a.has("drawings") { .Some(a.str_of("drawings")?) } else { .None })?, a) } }),
+        fun("correct_errors", "Which entries correct errors in the books, and what was on the suspense account?",
+            "the balance of the suspense account before the corrections: the credits less the debits of all that was booked wrongly, above 0 for a debit balance. It is 0 when each wrong entry balanced in itself. The table \"correcting entries\" has for each error and account what is right less what was booked, on the side where it is missing; what does not balance then goes to Suspense. The table \"suspense account\" shows that the corrections close it. When the accounts have a kind, the working says by how much the profit changes",
+            [rows_in("rows", "for each error the rows as they were booked and the rows as they are right; 1000 at most. Rows that are missing in the books have only the word right", [
+                text_in("error", "a name or a number; rows with the same one belong to one error"), pick("which", "which entry the row belongs to", "booked: what stands in the books|right: what should stand there"), text_in("account", "the name of the account"),
+                num("debit", "the amount, when it is a debit; not below 0").or("0"), num("credit", "the amount, when it is a credit; not below 0").or("0"), pick("kind", "what the account is, for the effect on the profit", BOOK_KINDS).opt(),
+            ])],
+            "rows=1=booked=Rent=540==expense;1=booked=Cash==450=asset;1=right=Rent=450==expense;1=right=Cash==450=asset", "-90",
+            { a => try {
+                let rows: Vec<finance.ErrorRow> = []
+                for r in a.rows("rows", "error which account debit credit kind")? {
+                    rows.push(finance.ErrorRow { name: r.str_of("error")?, right: r.word("which", "booked right")? == 1, account: r.str_of("account")?, debit: r.num_or_0("debit")?, credit: r.num_or_0("credit")?, kind: if r.has("kind") { .Some(r.book_kind("kind")?) } else { .None } })
+                }
+                stated(finance.correct_errors(rows)?, a)
+            } }),
+        fun("bank_reconciliation", "Why does my bank show another balance than my cash book, and is everything explained?",
+            "what is not explained: the bank's balance less the balance that it should show. 0 means that everything fits. It should show book_balance + cheques not paid yet - deposits not seen yet + what the bank added - what the bank took + errors in the cash book - errors of the bank. The table \"from the cash book to the bank\" goes this way line by line. The table \"right balance\" has both balances after their own corrections: the cash book with what the bank added and took and with its errors, and the bank with the cheques, the deposits and its errors",
+            [num("book_balance", "the balance of the bank account in the own books; below 0 for an overdraft"), num("bank_balance", "the balance on the bank's statement; below 0 for an overdraft"),
+                rows_in("items", "what is in one of the two and not in the other; 1000 at most", [text_in("text", "what it is"), pick("kind", "why it is a difference", "cheque_not_paid: a cheque that was given to somebody and that the bank has not paid yet|deposit_not_seen: money that was paid in and that the bank does not show yet|bank_added: what only the bank has booked so far and what raises the balance, such as interest or money from a customer|bank_took: what only the bank has booked so far and what lowers the balance, such as charges or a cheque that bounced|book_error: an error in the cash book; the amount by which it is too low, below 0 when it is too high|bank_error: an error of the bank; the amount by which its balance is too low, below 0 when it is too high"), num("amount", "the amount; above 0, but for the two kinds of errors")])],
+            "book_balance=50000|bank_balance=54600|items=Cheque 101=cheque_not_paid=8000;Deposit of 31 March=deposit_not_seen=3000;Charges=bank_took=400", "0",
+            { a => try {
+                let items: Vec<finance.BankItem> = []
+                for r in a.rows("items", "text kind amount")? {
+                    let kind: finance.BankKind = match r.word("kind", "cheque_not_paid deposit_not_seen bank_added bank_took book_error bank_error")? { 0 => .ChequeNotPaid, 1 => .DepositNotSeen, 2 => .BankAdded, 3 => .BankTook, 4 => .BookError, _ => .BankError }
+                    items.push(finance.BankItem { name: r.str_of("text")?, kind, amount: r.num("amount")? })
+                }
+                stated(finance.bank_reconciliation(a.num("book_balance")?, a.num("bank_balance")?, items)?, a)
+            } }).known_as("brs"),
+        fun("incomplete_records", "What was the profit when there are no full books?",
+            "the profit, below 0 for a loss: capital at the end + drawings - new capital - capital at the start, where capital is assets less liabilities. This is the way by two statements of affairs. A single amount that is missing, such as the sales on credit, comes from roll_forward. The table \"statement of affairs\" has everything at the start and at the end",
+            [two_days_in("items", "what the business had and owed on both days; 500 at most"), num("drawings", "what the owner took out in between, in money and in goods, not below 0").or("0"), num("added", "new capital that the owner paid in, not below 0").or("0")],
+            "items=Cash=asset=5000=9000;Stock=asset=20000=26000;Suppliers=liability=8000=7000|drawings=12000|added=3000", "20000",
+            { a => try { stated(finance.incomplete_records(a.two_days("items")?, a.num("drawings")?, a.num("added")?)?, a) } }),
+        fun("non_profit_accounts", "What is the surplus of a club, a trust or a society, and how does its balance sheet look?",
+            "the surplus: income less expenses, below 0 when there is a deficit. The table \"income and expenditure\" has them. The table \"funds\" has each fund for a purpose: what was there + its own income - its own expenses; these do not touch the surplus, but where a fund falls below 0, what is missing is charged to the surplus. The table \"balance sheet\" has assets, liabilities, the funds, and the general fund: at the start + to_general_fund + surplus. Without a row general_fund, the one at the start is the amount that makes the balance sheet balance. With one, the working says by how much it does not balance",
+            [rows_in("items", "everything for the year, already without what belongs to other years (see income_from_receipts); 1000 at most", [text_in("name", "what it is; for the three kinds of a fund, the name of the fund"), pick("kind", "what it is", "income: such as subscriptions of the year and small gifts|expense: a cost of the year|asset: what is there at the end|liability: what is owed at the end, such as subscriptions for the next year|general_fund: the general fund at the start|to_general_fund: money that is kept as capital, such as a legacy or fees for life|fund: a fund for a purpose at the start, or a new gift to it|fund_income: what the fund itself earned|fund_expense: what was spent for its purpose"), num("amount", "the amount, not below 0")])],
+            "items=Subscriptions=income=50000;Salaries=expense=32000;Prizes=fund=10000;Prizes=fund_income=800;Prizes=fund_expense=900;Bank=asset=80000;Advance subscriptions=liability=2000", "18000",
+            { a => try {
+                let items: Vec<finance.NonProfitItem> = []
+                for r in a.rows("items", "name kind amount")? {
+                    let kind: finance.NonProfitKind = match r.word("kind", "income expense asset liability general_fund to_general_fund fund fund_income fund_expense")? { 0 => .Income, 1 => .Expense, 2 => .Asset, 3 => .Liability, 4 => .GeneralFund, 5 => .ToGeneralFund, 6 => .Fund, 7 => .FundIncome, _ => .FundExpense }
+                    items.push(finance.NonProfitItem { name: r.str_of("name")?, kind, amount: r.num("amount")? })
+                }
+                stated(finance.non_profit_accounts(items)?, a)
+            } }),
+        fun("income_from_receipts", "How do money received and paid become the income and the expenses of the year?",
+            "the surplus: all income less all expenses of the year, below 0 for a deficit. For each head: the money of the year - what was due at the start + what is due at the end + what was paid in advance at the start - what is paid in advance at the end. The same rule holds for income and for expenses. The table \"income and expenditure\" has each head with these numbers and the result. The working also has what goes into the balance sheet at the end: assets (income due, expenses in advance) and liabilities (expenses due, income in advance). Receipts that are capital, and the buying of assets, do not belong here",
+            [rows_in("heads", "each kind of income and of cost; 500 at most", [text_in("name", "what it is, such as Subscriptions"), pick("kind", "what it is", "income: money that came in|expense: money that went out"), num("cash", "the money received or paid in the year, for whatever year, not below 0"), num("due_start", "of this, or still, due at the start: income not yet received, or a cost not yet paid").or("0"), num("due_end", "the same at the end").or("0"), num("advance_start", "received or paid before the start for this year").or("0"), num("advance_end", "received or paid by the end for the next year").or("0")])],
+            "heads=Subscriptions=income=52000=3000=4000=1000=2000;Rent=expense=12000==1000", "39000",
+            { a => try {
+                let heads: Vec<finance.ReceiptHead> = []
+                for r in a.rows("heads", "name kind cash due_start due_end advance_start advance_end")? {
+                    heads.push(finance.ReceiptHead { name: r.str_of("name")?, income: r.word("kind", "income expense")? == 0, cash: r.num("cash")?, due_start: r.num_or_0("due_start")?, due_end: r.num_or_0("due_end")?, advance_start: r.num_or_0("advance_start")?, advance_end: r.num_or_0("advance_end")? })
+                }
+                stated(finance.income_from_receipts(heads)?, a)
+            } }),
+        fun("accrual_from_cash", "What is my profit when it is counted by what was earned, and not by when money moved?",
+            "the profit on the accrual basis: money received - money paid + the growth of each asset - the growth of each liability - depreciation. Assets here are open bills of customers, stock and costs paid in advance; liabilities are open bills of suppliers, costs not paid yet and income received in advance. The table \"from cash to accrual\" has each of them with its change and its effect on the profit",
+            [num("received", "money from customers and other income, not below 0"), num("paid", "money paid for goods and costs, not below 0; without loans, drawings and the buying of machines"), two_days_in("balances", "what was open at the start and at the end; 500 at most"), num("depreciation", "the wear of the machines and other assets in this time, not below 0").or("0")],
+            "received=500000|paid=380000|balances=Customers=asset=40000=55000;Stock=asset=30000=26000;Suppliers=liability=25000=31000|depreciation=10000", "115000",
+            { a => try { stated(finance.accrual_from_cash(a.num("received")?, a.num("paid")?, a.two_days("balances")?, a.num("depreciation")?)?, a) } }),
+        fun("roll_forward", "How does an opening balance become the closing balance, and which number is missing?",
+            "the one number that was left out: the opening balance, the closing balance, or the amount of one movement. opening + all movements = closing. When nothing is left out, it is what does not fit: closing less (opening + all movements), and 0 when all is well. So the sales on credit come out as the missing movement on the account of the customers. The table \"roll forward\" has every line with the balance after it",
+            [rows_in("movements", "what changed the balance, in order; 1000 at most", [text_in("text", "what it is"), num("amount", "the amount, with a minus when it lowers the balance; leave it out for the one that is not known").opt()]), num("opening", "the balance at the start").opt(), num("closing", "the balance at the end").opt()],
+            "movements=Sales on credit;Money received=-90000;Returns=-2000|opening=25000|closing=31000", "98000",
+            { a => try {
+                let movements: Vec<finance.Movement> = []
+                for r in a.rows("movements", "text amount")? { movements.push(finance.Movement { name: r.str_of("text")?, amount: r.maybe_num("amount")? }) }
+                stated(finance.roll_forward(a.maybe_num("opening")?, movements, a.maybe_num("closing")?)?, a)
+            } }),
+        fun("doubtful_debts", "What do bad and doubtful customers cost this year, and what goes into the balance sheet?",
+            "the charge to the profit: written_off + write_off + the new provision for doubtful debts - the old one + the new provision for discounts - the old one - recovered. Below 0 it is a gain. New provision for doubtful debts: (debtors - write_off) x doubtful_percent / 100. New provision for discounts: (debtors - write_off - that provision) x discount_percent / 100. Both are rounded. The table \"charge\" has each part, and the table \"balance sheet\" has the debtors less the three",
+            [num("debtors", "what customers owe according to the books, before write_off; not below 0"), pct("doubtful_percent", "the part of the good debts that will probably not be paid, from 0 to 100"), num("write_off", "debts that are written off now and are still in debtors").or("0"), pct("discount_percent", "the discount that customers will take, from 0 to 100").or("0"), num("written_off", "bad debts that were written off in the year already and are no more in debtors").or("0"), num("old_doubtful", "the provision for doubtful debts from last year").or("0"), num("old_discount", "the provision for discounts from last year").or("0"), num("recovered", "money that came in for debts written off in earlier years").or("0"), money_round()],
+            "debtors=102000|doubtful_percent=5|write_off=2000|discount_percent=2|written_off=1500|old_doubtful=4000", "6400.00",
+            { a => try { stated(finance.doubtful_debts(finance.Debts { debtors: a.num("debtors")?, write_off: a.num("write_off")?, doubtful_percent: a.pct("doubtful_percent")?, discount_percent: a.pct("discount_percent")?, written_off: a.num("written_off")?, old_doubtful: a.num("old_doubtful")?, old_discount: a.num("old_discount")?, recovered: a.num("recovered")? }, a.round("round")?)?, a) } }),
+        fun("spread_over_months", "How much of a payment for a longer time belongs to each month, and how much until today?",
+            "the part that belongs to the time until the end of the day on. The rest is paid or received in advance. The table \"months\" has each month of the calendar with its days, its part, and what is left after it; the row total is the amount. Each part is the rounded sum until then less the rounded sum before, so the parts add up exactly",
+            [num("amount", "the amount for the whole time; below 0 is allowed"), date_in("from", "the first day for which it is paid"), date_in("to", "the last day for which it is paid; it counts; 1200 months at most"), date_in("on", "the day until whose end is asked, such as the last day of the year. Before the first day nothing belongs to it, and after the last day all does"), pick("by", "what each month counts", "days: every day the same, so a longer month gets more|months: every whole month the same, and a part of a month its days / the days of that month").or("days"), money_round()],
+            "amount=12000|from=2026-01-16|to=2027-01-15|on=2026-03-31|by=months", "2516.13",
+            { a => try { stated(finance.spread_over_months(a.num("amount")?, a.date("from")?, a.date("to")?, a.date("on")?, a.word("by", "days months")? == 0, a.round("round")?)?, a) } }),
+        fun("recurring_bill", "What does a bill that comes every month or quarter add up to, with a first and a last part?",
+            "the total of all bills. The table \"bills\" has each one with its first day, its last day, its days, and its amount. A period that is not whole costs, by the input part, amount x its days / the days of the whole period, or the full amount, or nothing. Each bill is rounded for itself",
+            [num("amount", "the amount for one whole period, not below 0"), date_in("from", "the first day; it counts"), date_in("to", "the last day; it counts"), pick("every", "how long a period is", "month: a month|quarter: 3 months|half-year: 6 months|year: 12 months").or("month"), pick("periods", "where the periods begin", "calendar: with the calendar, on the 1st of a month; quarters in January, April, July and October, half-years in January and July, years in January|first_day: on the day of the month of the first day, or the last day of a month that is too short").or("calendar"), pick("part", "what a period costs that is not whole", "days: its days / the days of the whole period|full: the full amount|free: nothing").or("days"), money_round()],
+            "amount=3000|from=2026-01-15|to=2026-04-10", "8645.16",
+            { a => try {
+                if a.word("every", "week fortnight month quarter half-year year")? < 2 { fail a.fault("every", "every must be month, quarter, half-year or year") }
+                stated(finance.recurring_bill(a.num("amount")?, a.date("from")?, a.date("to")?, a.every("every")?, a.word("periods", "calendar first_day")? == 0, match a.word("part", "days full free")? { 0 => .Days, 1 => .Full, _ => .Free }, a.round("round")?)?, a)
+            } }),
+        fun("currency_gain", "What did I gain or lose because the rate of another currency changed, on bills that are paid and on open ones?",
+            "the gain of all bills together, below 0 for a loss, in the own currency. Settled: the part that was paid x (settled_rate - rate). Not settled: the open part x (closing_rate - rate). For a payable the signs are turned round, because a higher rate costs more. Each of the two is rounded for each bill. The table \"currency gains\" has both for each bill, and a row total",
+            [rows_in("bills", "the bills in the other currency; 1000 at most", [text_in("name", "the bill or the party"), pick("kind", "who pays", "receivable: a customer pays me|payable: I pay a supplier"), num("amount", "the amount in the other currency, above 0"), num("rate", "the rate on the day of the bill: how much of the own currency one unit costs, above 0"), num("settled", "how much of the amount is paid already, from 0 to the amount").or("0"), num("settled_rate", "the rate on the day of the payment; needed when something is settled").opt()]), num("closing_rate", "the rate on the closing day, above 0"), money_round()],
+            "bills=Bill 1=receivable=1000=83=400=84.5;Bill 2=payable=500=82.5|closing_rate=85", "550.00",
+            { a => try {
+                let bills: Vec<finance.CurrencyBill> = []
+                for r in a.rows("bills", "name kind amount rate settled settled_rate")? {
+                    bills.push(finance.CurrencyBill { name: r.str_of("name")?, receivable: r.word("kind", "receivable payable")? == 0, amount: r.num("amount")?, rate: r.num("rate")?, settled: r.num_or_0("settled")?, settled_rate: r.maybe_num("settled_rate")? })
+                }
+                stated(finance.currency_gain(bills, a.num("closing_rate")?, a.round("round")?)?, a)
+            } }),
+    ]
+}

@@ -1,0 +1,237 @@
+/// Customers and suppliers: who owes what, which payment belongs to which bill, and how long it takes.
+namespace finance
+
+/// A bill that somebody has to pay.
+pub struct OpenBill {
+    pub name: str
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+}
+
+/// A payment. `bill` is empty when nobody said what it is for.
+pub struct BillPayment {
+    pub name: str
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+    pub bill: str
+}
+
+/// A bill with the day on which it was paid.
+pub struct PaidBill {
+    pub name: str
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+    pub paid: Option<std.time.Date>
+    pub due: Option<std.time.Date>
+}
+
+/// How much does each customer owe me, and how much do I owe each supplier?
+pub fn party_balances(entries: [BookEntry]) -> Statement fails { Trouble } {
+    book_count(entries.len(), 1, BOOK_MOST_ROWS, "entries")?
+    let names: Vec<str> = []
+    let debits: Vec<decimal.Decimal> = []
+    let credits: Vec<decimal.Decimal> = []
+    let at: Map<str, u64> = Map.new()
+    for e in entries {
+        if e.account == "" { fail Trouble.Input("an entry names no party") }
+        let _ = book_net(e.debit, e.credit, e.account)?
+        let k: u64 = names.len()
+        if at.get_view(e.account) is .Some(there) { k = there } else {
+            at.insert(e.account.clone(), k)
+            names.push(e.account.clone())
+            debits.push(book_zero())
+            credits.push(book_zero())
+        }
+        book_add(mut debits[k], e.debit)?
+        book_add(mut credits[k], e.credit)?
+    }
+    let t: Table = new_table("parties", ["party", "debits", "credits", "owes_me", "i_owe"])
+    let owes_me: decimal.Decimal = book_zero()
+    let i_owe: decimal.Decimal = book_zero()
+    for k in 0..names.len() {
+        let net: decimal.Decimal = whole_sum(debits[k], credits[k].neg())?
+        if net.is_negative() { book_add(mut i_owe, net.neg())? } else { book_add(mut owes_me, net)? }
+        t.rows.push([words_cell(names[k]), book_cell(debits[k]), book_cell(credits[k]), if net.is_positive() { book_cell(net) } else { .Empty }, if net.is_negative() { book_cell(net.neg()) } else { .Empty }])
+    }
+    let all: decimal.Decimal = sum_of(debits)?
+    let less: decimal.Decimal = sum_of(credits)?
+    t.rows.push([words_cell("total"), book_cell(all), book_cell(less), book_cell(owes_me), book_cell(i_owe)])
+    t.total = true
+    let w: Worked = start("Balances of ${names.len()} ${if names.len() == 1 { "party" } else { "parties" }}")
+    book_put(mut w, "owed to me", "all debit balances together", owes_me)
+    book_put(mut w, "owed by me", "all credit balances together", i_owe)
+    book_put(mut w, "difference", "${plain(owes_me)} - ${plain(i_owe)}", whole_sum(owes_me, i_owe.neg())?)
+    book_beside(mut w, "check", "${plain(all)} - ${plain(less)}", whole_sum(all, less.neg())?)
+    Statement { title: "Balances of customers and suppliers", tables: [t], worked: w }
+}
+
+/// Takes as much of a payment for a bill as both allow.
+priv fn party_match(mut t: Table, payment: BillPayment, mut left: decimal.Decimal, bill: OpenBill, mut open: decimal.Decimal) fails { Trouble } {
+    let x: decimal.Decimal = if left.lt(open) { left } else { open }
+    if x.is_zero() { return }
+    left = whole_sum(left, x.neg())?
+    open = whole_sum(open, x.neg())?
+    t.rows.push([words_cell(payment.name), words_cell(bill.name), book_cell(x), words_cell(if payment.bill == bill.name { "chosen" } else { "oldest" })])
+}
+
+/// Which bills does a payment pay, and what is still open?
+///
+/// The choice of the one who pays comes first, and then the oldest bill. Many laws have this order.
+pub fn match_payments(bills: [OpenBill], payments: [BillPayment], rest_goes_on: bool) -> Statement fails { Trouble } {
+    book_count(bills.len(), 1, 1000, "bills")?
+    book_count(payments.len(), 0, 1000, "payments")?
+    let names: Vec<str> = []
+    let open: Vec<decimal.Decimal> = []
+    let order: Vec<(i64, u64)> = []
+    for i in 0..bills.len() {
+        names.push(bills[i].name.clone())
+        book_above_0(bills[i].amount, "the amount of ${bills[i].name}")?
+        open.push(bills[i].amount)
+        order.push((std.time.days_from_civil(bills[i].on), i))
+    }
+    book_names_once(names, "the bill")?
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let paid: Vec<str> = []
+    let left: Vec<decimal.Decimal> = []
+    let turn: Vec<(i64, u64)> = []
+    for i in 0..payments.len() {
+        paid.push(payments[i].name.clone())
+        book_above_0(payments[i].amount, "the amount of ${payments[i].name}")?
+        left.push(payments[i].amount)
+        turn.push((std.time.days_from_civil(payments[i].on), i))
+    }
+    book_names_once(paid, "the payment")?
+    turn.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let t: Table = new_table("matches", ["payment", "bill", "amount", "how"])
+    for p in turn {
+        let one: view BillPayment = payments[p.1]
+        if one.bill == "" { continue }
+        let found: bool = false
+        for i in 0..bills.len() {
+            if bills[i].name != one.bill { continue }
+            found = true
+            party_match(mut t, one, mut left[p.1], bills[i], mut open[i])?
+        }
+        if !found { fail Trouble.Input("${one.name} is for the bill ${one.bill}, which is not in the list") }
+    }
+    for p in turn {
+        let one: view BillPayment = payments[p.1]
+        if one.bill != "" && !rest_goes_on { continue }
+        for o in order {
+            if left[p.1].is_zero() { break }
+            party_match(mut t, one, mut left[p.1], bills[o.1], mut open[o.1])?
+        }
+    }
+    let all: decimal.Decimal = book_zero()
+    let still: decimal.Decimal = sum_of(open)?
+    let b: Table = new_table("bills", ["bill", "date", "amount", "paid", "open"])
+    for i in 0..bills.len() {
+        book_add(mut all, bills[i].amount)?
+        b.rows.push([words_cell(bills[i].name), words_cell(date_text(bills[i].on)), book_cell(bills[i].amount), book_cell(whole_sum(bills[i].amount, open[i].neg())?), book_cell(open[i])])
+    }
+    b.rows.push([words_cell("total"), .Empty, book_cell(all), book_cell(whole_sum(all, still.neg())?), book_cell(still)])
+    b.total = true
+    let came: decimal.Decimal = book_zero()
+    let advance: decimal.Decimal = sum_of(left)?
+    let m: Table = new_table("payments", ["payment", "date", "amount", "used", "left"])
+    for i in 0..payments.len() {
+        book_add(mut came, payments[i].amount)?
+        m.rows.push([words_cell(payments[i].name), words_cell(date_text(payments[i].on)), book_cell(payments[i].amount), book_cell(whole_sum(payments[i].amount, left[i].neg())?), book_cell(left[i])])
+    }
+    m.rows.push([words_cell("total"), .Empty, book_cell(came), book_cell(whole_sum(came, advance.neg())?), book_cell(advance)])
+    m.total = true
+    let w: Worked = start("${count_of(payments.len(), "payment")} for ${count_of(bills.len(), "bill")}")
+    book_put(mut w, "payments", "all together", came)
+    book_put(mut w, "not used", "what is left of the payments, an advance", advance)
+    book_put(mut w, "still open", "${plain(all)} - (${plain(came)} - ${plain(advance)})", still)
+    Statement { title: "Payments and their bills", tables: [t, b, m], worked: w }
+}
+
+/// How many days does a customer take to pay, bill by bill?
+pub fn days_to_pay(bills: [PaidBill], on: Option<std.time.Date>) -> Statement fails { Trouble } {
+    book_count(bills.len(), 1, BOOK_MOST_ROWS, "bills")?
+    let t: Table = new_table("bills", ["bill", "date", "amount", "paid", "days", "days late"])
+    let amounts: decimal.Decimal = book_zero()
+    let products: decimal.Decimal = book_zero()
+    let due_amounts: decimal.Decimal = book_zero()
+    let late_products: decimal.Decimal = book_zero()
+    let many: i64 = 0
+    let plain_days: i64 = 0
+    let open: decimal.Decimal = book_zero()
+    for b in bills {
+        book_above_0(b.amount, "the amount of ${b.name}")?
+        let first: i64 = std.time.days_from_civil(b.on)
+        if b.due is .Some(d) && is_before(d, b.on) { fail Trouble.Input("${b.name} is due on ${date_text(d)}, before its own date") }
+        let end: Option<std.time.Date> = b.paid
+        if b.paid is .None {
+            book_add(mut open, b.amount)?
+            end = on
+        }
+        let took: Cell = .Empty
+        let late: Cell = .Empty
+        if end is .Some(last) {
+            let d: i64 = std.time.days_from_civil(last) - first
+            if d < 0 { fail Trouble.Input(if b.paid is .None { "${b.name} is of ${date_text(b.on)}, after the day on which its age is asked" } else { "${b.name} was paid on ${date_text(last)}, before its own date; an advance is not a payment of a bill" }) }
+            took = number_cell(int(d))
+            let over: i64 = 0
+            if b.due is .Some(due) {
+                over = std.num.max(0i64, std.time.days_from_civil(last) - std.time.days_from_civil(due))
+                late = number_cell(int(over))
+            }
+            if b.paid is .Some(_) {
+                many += 1
+                plain_days += d
+                book_add(mut amounts, b.amount)?
+                book_add(mut products, split_product(b.amount, int(d))?)?
+                if b.due is .Some(_) {
+                    book_add(mut due_amounts, b.amount)?
+                    book_add(mut late_products, split_product(b.amount, int(over))?)?
+                }
+            }
+        }
+        t.rows.push([words_cell(b.name), words_cell(date_text(b.on)), book_cell(b.amount), words_cell(if b.paid is .Some(p) { date_text(p) } else { "open" }), took, late])
+    }
+    if many == 0 { fail Trouble.Input("none of the bills is paid, so nobody can say how long it takes") }
+    let w: Worked = start("Days to pay, for ${count_of(many.to_u64(), "paid bill")}")
+    if !open.is_zero() { book_put(mut w, "still open", "bills without a payment; they do not count below", open) }
+    put_ratio(mut w, "plain average", "$plain_days / $many", div(int(plain_days), int(many))?)
+    if !due_amounts.is_zero() { put_ratio(mut w, "days late", "${plain(late_products)} / ${plain(due_amounts)}", div(late_products, due_amounts)?) }
+    book_put(mut w, "amounts", "all paid bills together", amounts)
+    book_put(mut w, "amounts x days", "all paid bills together", products)
+    put_ratio(mut w, "average days", "${plain(products)} / ${plain(amounts)}", div(products, amounts)?)
+    remark(mut w, "each bill is weighted by its amount")
+    Statement { title: "Days to pay", tables: [t], worked: w }
+}
+
+/// How much of an advance is used for each bill, and what is left of it?
+pub fn apply_advance(advance: decimal.Decimal, bills: [(str, decimal.Decimal)], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    book_above_0(advance, "the advance")?
+    book_count(bills.len(), 1, 1000, "bills")?
+    book_percent(percent, "the part of each bill", 100)?
+    if percent.is_zero() { fail Trouble.Input("the part of each bill must be above 0; 100 takes the whole bill") }
+    let whole: bool = same(percent, decimal.Decimal.ONE_HUNDRED)
+    let t: Table = new_table("bills", ["bill", "amount", "from the advance", "to pay", "advance left"])
+    let left: decimal.Decimal = advance
+    let all: decimal.Decimal = book_zero()
+    let used: Vec<decimal.Decimal> = []
+    let w: Worked = start("Advance of ${plain(advance)} for ${count_of(bills.len(), "bill")}")
+    for b in bills {
+        book_above_0(b.1, "the amount of ${b.0}")?
+        let x: decimal.Decimal = if whole { b.1 } else { settle(div(mul(b.1, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)? }
+        // Rounding up must not take more than the bill.
+        if x.gt(b.1) { x = b.1 }
+        if x.gt(left) { x = left }
+        left = whole_sum(left, x.neg())?
+        book_add(mut all, b.1)?
+        used.push(x)
+        t.rows.push([words_cell(b.0), book_cell(b.1), book_cell(x), book_cell(whole_sum(b.1, x.neg())?), book_cell(left)])
+    }
+    let sum: decimal.Decimal = sum_of(used)?
+    t.rows.push([words_cell("total"), book_cell(all), book_cell(sum), book_cell(whole_sum(all, sum.neg())?), book_cell(left)])
+    t.total = true
+    book_put(mut w, "used", book_sum_text(used), sum)
+    if !whole { remark(mut w, "${plain(percent)}% of each bill, and never more than what is left") }
+    book_put(mut w, "still to pay", "${plain(all)} - ${plain(sum)}", whole_sum(all, sum.neg())?)
+    book_put_money(mut w, "advance left", "${plain(advance)} - ${plain(sum)}", left, round)?
+    Statement { title: "Advance and bills", tables: [t], worked: w }
+}
