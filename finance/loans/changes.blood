@@ -53,8 +53,209 @@ pub struct UnpaidInterest {
     pub count: Option<u32>
 }
 
-pub fn payment_holiday(x: EvenLoan, h: Holiday, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn waive_interest(x: EvenLoan, p: InterestPause, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn move_payment(x: EvenLoan, number: u32, missed: u32, to: MovedTo, fee: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn restructure_loan(x: EvenLoan, shape: NewShape, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn capitalise_interest(loan: decimal.Decimal, percent: decimal.Decimal, u: UnpaidInterest, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What does a payment holiday cost me?
+pub fn payment_holiday(x: EvenLoan, h: Holiday, round: Rounded) -> Statement fails { Trouble } {
+    let l: EvenLoan = shape_loan(x, round)?
+    if h.made >= l.count { fail Trouble.Input("the holiday must come before the last payment, so there can be 0 to ${l.count - 1} payments before it, and not ${h.made}") }
+    if h.periods == 0 || h.periods > 1200 { fail Trouble.Input("a holiday must have from 1 to 1200 periods, and not ${h.periods}") }
+    let left: u32 = l.count - h.made
+    if h.after == AfterHoliday.SameEnd {
+        if h.periods >= left { fail Trouble.Input("to end at the same time, at least one payment must be left after the holiday; there are only ${count_of(left.to_u64(), "period")} after payment ${h.made}") }
+        left -= h.periods
+    }
+    let title: str = shape_title("Loan with a holiday of ${count_of(h.periods.to_u64(), "period")} after ${count_of(h.made.to_u64(), "payment")}", l)
+    let w: Worked = start(title)
+    let p: ShapePlan = shape_plan(l.loan, l.percent, l.every, round)
+    let pays: decimal.Decimal = shape_put_even(mut w, "payment before", l.loan, l.percent, l.every, l.count, round)?
+    shape_pays_some(mut p, pays, h.made)?
+    if !p.owed.is_positive() { fail Trouble.Input("with this rounding the loan is paid before the holiday; round to more decimals") }
+    shape_put(mut w, "owed at its start", if h.made == 0 { "the loan" } else { "the plan after ${count_of(h.made.to_u64(), "payment")}" }, p.owed, round)
+    for _ in 0..h.periods {
+        let interest: decimal.Decimal = shape_next(p)?
+        shape_row(mut p, interest, if h.added { decimal.Decimal.ZERO } else { interest })?
+    }
+    shape_put(mut w, "owed at its end", if h.added { "with the interest of ${count_of(h.periods.to_u64(), "period")}, added in every period" } else { "the same, because the interest is paid" }, p.owed, round)
+    if h.after == AfterHoliday.SamePayment {
+        shape_put(mut w, "payment after", "the old payment", pays, round)
+        shape_pays_on(mut p, pays)?
+    } else {
+        let later: decimal.Decimal = shape_put_even(mut w, "payment after", p.owed, l.percent, l.every, left, round)?
+        shape_pays(mut p, later, left)?
+    }
+    shape_put_count(mut w, "periods in all", "with those of the holiday", p.rows.len())
+    change_against(mut w, p, shape_normal(l, pays, round)?, "extra interest", round)?
+    shape_done(title, p, w)?
+}
+
+/// Adds the lines that compare the interest with that of the normal plan.
+priv fn change_against(mut w: Worked, p: ShapePlan, normal: ShapePlan, name: str, round: Rounded) fails { Trouble } {
+    let all: decimal.Decimal = shape_sum(p, 0)?
+    let before: decimal.Decimal = shape_sum(normal, 0)?
+    shape_put(mut w, "interest", SHAPE_ADDED, all, round)
+    shape_put(mut w, "interest without it", "the normal plan of ${count_of(normal.rows.len(), "payment")}", before, round)
+    let _ = if name == "saved" { shape_put_less(mut w, name, before, all, round)? } else { shape_put_less(mut w, name, all, before, round)? }
+}
+
+/// What do I save when the interest of some months is waived or paused?
+pub fn waive_interest(x: EvenLoan, p: InterestPause, round: Rounded) -> Statement fails { Trouble } {
+    let l: EvenLoan = shape_loan(x, round)?
+    if p.first == 0 || p.periods == 0 || p.first > l.count || p.periods > l.count - p.first + 1 { fail Trouble.Input("the periods without interest must lie from 1 to ${l.count}; they begin with ${p.first}, and there are ${p.periods}") }
+    let end: u32 = p.first + p.periods - 1
+    let title: str = shape_title("Loan whose interest is ${if p.waived { "waived" } else { "paused" }} in the periods ${p.first} to $end", l)
+    let w: Worked = start(title)
+    let plan: ShapePlan = shape_plan(l.loan, l.percent, l.every, round)
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let pays: decimal.Decimal = shape_put_even(mut w, "payment", l.loan, l.percent, l.every, l.count, round)?
+    let held: decimal.Decimal = zero
+    while plan.owed.is_positive() {
+        let number: u32 = plan.at + 1
+        shape_long(number, l.every)?
+        if number < p.first || number > end {
+            shape_pay_on(mut plan, pays)?
+            continue
+        }
+        held = add(held, shape_next(plan)?)?
+        let left: decimal.Decimal = sub(plan.owed, pays)?
+        shape_row(mut plan, zero, if !p.goes_on { zero } else if mul(left, int(100))?.lt(pays) { plan.owed } else { pays })?
+    }
+    shape_put(mut w, "interest of these periods", if p.waived { "it is never paid" } else { "it is set apart, and paid at the end" }, held, round)
+    let many: u64 = 0
+    for r in plan.rows { if r.payment.is_positive() { many += 1 } }
+    shape_put_count(mut w, "payments in all", "until nothing is owed", many)
+    if !p.waived && held.is_positive() { shape_named(mut plan, "set apart", held, held)? }
+    change_against(mut w, plan, shape_normal(l, pays, round)?, "saved", round)?
+    shape_done(title, plan, w)?
+}
+
+/// What does it cost when I miss a payment and pay it later?
+pub fn move_payment(x: EvenLoan, number: u32, missed: u32, to: MovedTo, fee: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let l: EvenLoan = shape_loan(x, round)?
+    shape_amount(fee, "the fee")?
+    let most: u32 = if to == MovedTo.End { l.count } else { l.count - 1 }
+    if number == 0 || missed == 0 || number > most || missed > most - number + 1 { fail Trouble.Input(if most == 0 { "there is only one payment, so it can only be moved to the end" } else { "the missed payments must lie from 1 to $most here; they begin with $number, and there are $missed" }) }
+    let title: str = shape_title("Loan with ${count_of(missed.to_u64(), "missed payment")} from number $number on", l)
+    let w: Worked = start(title)
+    let p: ShapePlan = shape_plan(l.loan, l.percent, l.every, round)
+    let pays: decimal.Decimal = shape_put_even(mut w, "payment", l.loan, l.percent, l.every, l.count, round)?
+    let normal: ShapePlan = shape_normal(l, pays, round)?
+    shape_pays_some(mut p, pays, number - 1)?
+    if !p.owed.is_positive() { fail Trouble.Input("with this rounding the loan is paid before payment $number; round to more decimals") }
+    for _ in 0..missed {
+        let interest: decimal.Decimal = shape_next(p)?
+        shape_row(mut p, interest, decimal.Decimal.ZERO)?
+    }
+    shape_put(mut w, "owed after what was missed", "with the interest of ${count_of(missed.to_u64(), "period")}, added in every period", p.owed, round)
+    if to == MovedTo.Next {
+        let at: u64 = (number + missed).to_u64()
+        let wanted: decimal.Decimal = if at > normal.rows.len() { decimal.Decimal.ZERO } else { normal.rows[at - 1].balance }
+        let interest: decimal.Decimal = shape_next(p)?
+        let large: decimal.Decimal = sub(add(p.owed, interest)?, wanted)?
+        shape_put(mut w, "next payment", "${plain(p.owed)} + ${plain(interest)} - ${plain(wanted)}", large, round)
+        remark(mut w, "after it as much is owed as in the normal plan")
+        shape_row(mut p, interest, large)?
+        shape_pays(mut p, pays, l.count - number - missed)?
+    } else if to == MovedTo.End {
+        shape_pays(mut p, pays, l.count - number + 1)?
+        shape_put(mut w, "last payment", "payment ${p.rows.len()}, everything that is still owed", shape_last(p), round)
+    } else {
+        let left: u32 = l.count - number - missed + 1
+        let later: decimal.Decimal = shape_put_even(mut w, "new payment", p.owed, l.percent, l.every, left, round)?
+        shape_pays(mut p, later, left)?
+    }
+    change_against(mut w, p, normal, "extra interest", round)?
+    let more: decimal.Decimal = w.value
+    let charge: decimal.Decimal = stock_round(fee, round)?
+    shape_put(mut w, "cost", "${typed(more)} + ${plain(charge)}", add(more, charge)?, round)
+    shape_done(title, p, w)?
+}
+
+/// What all payments of a plan are worth today at a yearly rate.
+priv fn change_worth(p: ShapePlan, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let back: decimal.Decimal = shape_back(percent, p.every)?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let n: u64 = p.rows.len()
+    for k in 0..n { sum = mul(add(sum, p.rows[n - 1 - k].payment)?, back)? }
+    sum
+}
+
+/// What is my new payment when the loan is made longer or smaller after trouble, and what does the bank lose?
+///
+/// The loss is measured as banks do it: the new payments are worth less at the old rate than what was owed (IFRS 9, 5.4.3, takes
+/// the original effective rate too).
+pub fn restructure_loan(x: EvenLoan, shape: NewShape, round: Rounded) -> Statement fails { Trouble } {
+    let l: EvenLoan = shape_loan(x, round)?
+    let percent: decimal.Decimal = shape.percent ?? l.percent
+    shape_rate_check(percent)?
+    check_count(shape.count, l.every)?
+    shape_amount(shape.overdue, "what is overdue")?
+    shape_amount(shape.write_off, "what is written off")?
+    let overdue: decimal.Decimal = stock_round(shape.overdue, round)?
+    let off: decimal.Decimal = stock_round(shape.write_off, round)?
+    let before: decimal.Decimal = add(l.loan, overdue)?
+    let owed: decimal.Decimal = sub(before, off)?
+    if !owed.is_positive() { fail Trouble.Input("${plain(off)} is written off, and only ${plain(before)} is owed, so there is no new loan") }
+    let title: str = "New shape of a loan of ${plain(l.loan)}: ${count_of(shape.count.to_u64(), "payment")} at ${plain(percent)}% a year, one every ${l.every.words()}"
+    let w: Worked = start(title)
+    let old_pays: decimal.Decimal = shape_put_even(mut w, "payment before", l.loan, l.percent, l.every, l.count, round)?
+    shape_put(mut w, "owed in the new loan", "${plain(l.loan)} + ${plain(overdue)} - ${plain(off)}", owed, round)
+    let new: EvenLoan = EvenLoan { loan: owed, percent, count: shape.count, every: l.every }
+    let pays: decimal.Decimal = stock_round(shape_even(owed, percent, l.every, shape.count)?, round)?
+    let p: ShapePlan = shape_normal(new, pays, round)?
+    shape_put(mut w, "interest before", "the old plan from now on", shape_sum(shape_normal(l, old_pays, round)?, 0)?, round)
+    shape_put(mut w, "interest of the new loan", SHAPE_ADDED, shape_sum(p, 0)?, round)
+    let _ = shape_put_less(mut w, "change of the payment", pays, old_pays, round)?
+    let worth: decimal.Decimal = change_worth(p, l.percent)?
+    let _ = stock_put(mut w, "lost for the bank in today's money", "${plain(before)} - ${plain(tidy(worth))}", sub(before, worth)?, round)?
+    remark(mut w, "what was owed, less what the new payments are worth at the old rate of ${plain(l.percent)}%")
+    let _ = shape_put_even(mut w, "new payment", owed, percent, l.every, shape.count, round)?
+    shape_done(title, p, w)?
+}
+
+/// What do I owe when interest is not paid and is added to the loan?
+pub fn capitalise_interest(loan: decimal.Decimal, percent: decimal.Decimal, u: UnpaidInterest, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    shape_rate_check(percent)?
+    let first: decimal.Decimal = shape_typed(loan, "the loan", round)?
+    if u.periods == 0 || u.periods > 1200 { fail Trouble.Input("there must be from 1 to 1200 periods without full interest, and not ${u.periods}") }
+    if u.count is .Some(n) { check_count(n, every)? }
+    let pays: decimal.Decimal = shape_paid(u.pays, round)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let title: str = "Unpaid interest added to a loan of ${plain(first)} at ${plain(percent)}% a year, for ${count_of(u.periods.to_u64(), every.words())}"
+    let w: Worked = start(title)
+    let t: Table = new_table("Unpaid", ["number", "owed before", "interest", "payment", "unpaid", "added", "owed after"])
+    let owed: decimal.Decimal = first
+    let open: decimal.Decimal = zero
+    let interests: decimal.Decimal = zero
+    let paid: decimal.Decimal = zero
+    for k in 1..=u.periods {
+        let interest: decimal.Decimal = shape_interest(owed, percent, every, round)?
+        if pays.gt(interest) { fail Trouble.Input("${plain(pays)} is paid in period $k, and the interest is only ${plain(interest)}; then nothing is left to be added") }
+        let unpaid: decimal.Decimal = sub(interest, pays)?
+        open = add(open, unpaid)?
+        interests = add(interests, interest)?
+        paid = add(paid, pays)?
+        let added: decimal.Decimal = if u.each { unpaid } else if k == u.periods { open } else { zero }
+        let after: decimal.Decimal = add(owed, added)?
+        let line: Vec<Cell> = [number_cell(int(k.to_i64()))]
+        for x in [owed, interest, pays, unpaid, added, after] { line.push(stock_cell(x, round)) }
+        t.rows.push(move line)
+        owed = after
+    }
+    let line: Vec<Cell> = [words_cell("total"), .Empty]
+    for x in [interests, paid, open, open] { line.push(stock_cell(x, round)) }
+    line.push(.Empty)
+    t.rows.push(move line)
+    t.total = true
+    shape_put(mut w, "interest added", if u.each { "the unpaid interest, added in every period" } else { "the unpaid interest, added once at the end" }, open, round)
+    let tables: Vec<Table> = [move t]
+    if u.count is .Some(n) {
+        let later: decimal.Decimal = shape_put_even(mut w, "payment after that", owed, percent, every, n, round)?
+        let alone: decimal.Decimal = shape_put_even(mut w, "payment if nothing were added", first, percent, every, n, round)?
+        let _ = shape_put_less(mut w, "more each time", later, alone, round)?
+        let p: ShapePlan = shape_plan(owed, percent, every, round)
+        p.at = u.periods
+        shape_pays(mut p, later, n)?
+        tables.push(shape_table(p, false, false)?)
+    }
+    shape_put(mut w, "owed", "${plain(first)} + ${plain(open)}", owed, round)
+    Statement { title, tables, worked: w }
+}
