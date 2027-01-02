@@ -32,6 +32,23 @@ priv struct PartLoan {
 /// Is it the rounding `none`? Then nothing is rounded on the way.
 priv fn part_exact(round: Rounded) -> bool { round.places == 15 && round.how is .HalfEven }
 
+/// An amount that is not rounded on the way: 15 decimals. What only the last digits of divisions make is 0, and never below.
+priv fn part_clean(x: decimal.Decimal) -> decimal.Decimal {
+    let short: decimal.Decimal = cut(x, 15).normalize()
+    if short.is_positive() { short } else { decimal.Decimal.ZERO }
+}
+
+priv fn part_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal) { put(mut w, name, formula, part_clean(x), plain(part_clean(x))) }
+
+/// The payment. A tiny one keeps more digits, because many periods are worked out from it.
+priv fn part_pays(x: decimal.Decimal) -> decimal.Decimal { if x.lt(one_at(2)) { costing_kept(x) } else { part_clean(x) } }
+
+/// The difference of two printed amounts, or words when so little is left that their 15 decimals cannot give it again.
+priv fn part_less(a: decimal.Decimal, b: decimal.Decimal, x: decimal.Decimal) -> str {
+    let few: bool = part_clean(x).is_positive() && x.lt(one_at(3))
+    if few { "what is left of them, worked out with all digits" } else { "${plain(a)} - ${plain(b)}" }
+}
+
 /// What is owed right after payment `k`. Payments and the last sum that are still to come are taken back to that day.
 priv fn part_owed(x: EvenLoan, pays: decimal.Decimal, back: decimal.Decimal, last: decimal.Decimal, when: When, k: u32) -> decimal.Decimal fails { Trouble } {
     if k == 0 { return x.loan }
@@ -90,7 +107,7 @@ priv fn part_loan(mut w: Worked, given: EvenLoan, first: u32, until: u32, when: 
         let pays: decimal.Decimal = stock_put(mut w, "payment", formula, exact, round)?
         return part_rounded(x, pays, first, until, last, when, back, i, round)?
     }
-    costing_all(mut w, "payment", formula, exact)
+    put(mut w, "payment", formula, part_pays(exact), plain(part_pays(exact)))
     let before: decimal.Decimal = part_owed(x, exact, back, last, when, first - 1)?
     let after: decimal.Decimal = if until == x.count && when is .End { last } else { part_owed(x, exact, back, last, when, until)? }
     let many: decimal.Decimal = mul(exact, int((until - first + 1).to_i64()))?
@@ -105,10 +122,10 @@ priv fn part_put_owed(mut w: Worked, name: str, p: PartLoan, x: EvenLoan, k: u32
     if part_exact(round) && k > 0 && k < x.count && !p.i.is_zero() {
         let rate: str = shape_rate_text(x.percent, x.every)?
         let left: u32 = x.count - k
-        formula = "${plain(costing_kept(p.pays))} x (1 - 1 / (1 + $rate)^$left) / ${shape_under(rate)}"
+        formula = "${plain(part_pays(p.pays))} x (1 - 1 / (1 + $rate)^$left) / ${shape_under(rate)}"
         if !last.is_zero() { formula.push(" + ${plain(last)} / (1 + $rate)^${if when is .End { left } else { left + 1 }}") }
     }
-    if part_exact(round) { costing_all(mut w, name, formula, owed) } else { shape_put(mut w, name, formula, owed, round) }
+    if part_exact(round) { part_put(mut w, name, formula, owed) } else { shape_put(mut w, name, formula, owed, round) }
 }
 
 /// Adds the lines of one payment: what is owed before it, its interest and, when it is asked for, its principal.
@@ -120,17 +137,17 @@ priv fn part_one(x: EvenLoan, number: u32, when: When, last: decimal.Decimal, pr
     if number == 1 && when is .Beginning {
         shape_put(mut w, "interest", "the first payment is made on the first day", decimal.Decimal.ZERO, round)
     } else {
-        let owed: decimal.Decimal = if all { costing_kept(p.before) } else { p.before }
+        let owed: decimal.Decimal = if all { part_clean(p.before) } else { p.before }
         let formula: str = "${plain(owed)} x ${plain(x.percent)} / ${shape_by(x.every)}"
-        if all { costing_all(mut w, "interest", formula, p.interest) } else { let _ = stock_put(mut w, "interest", formula, mul(p.before, p.i)?, round)? }
+        if all { part_put(mut w, "interest", formula, p.interest) } else { let _ = stock_put(mut w, "interest", formula, mul(p.before, p.i)?, round)? }
     }
     if !principal { return w }
     if all {
         let principal_now: decimal.Decimal = sub(p.before, p.after)?
-        let pays: str = plain(costing_kept(p.pays))
+        let pays: str = plain(part_pays(p.pays))
         // At a high rate the principal is a tiny rest of two long numbers, and another way keeps its digits.
-        let tiny: bool = last.is_zero() && !p.i.is_zero() && number > 1 && mul(principal_now, int(1000))?.lt(p.pays)
-        costing_all(mut w, "principal", if tiny { "$pays / (1 + ${shape_rate_text(x.percent, x.every)?})^${x.count - number + 1}" } else { "$pays - ${plain(costing_kept(p.interest))}" }, if tiny { mul(p.pays, raised(p.back, x.count - number + 1)?)? } else { principal_now })
+        let tiny: bool = last.is_zero() && !p.i.is_zero() && number > 1 && (mul(principal_now, int(1000))?.lt(p.pays) || principal_now.lt(one_at(3)))
+        if tiny { part_put(mut w, "principal", "$pays / (1 + ${shape_rate_text(x.percent, x.every)?})^${x.count - number + 1}", mul(p.pays, raised(p.back, x.count - number + 1)?)?) } else { part_put(mut w, "principal", part_less(part_pays(p.pays), part_clean(p.interest), principal_now), principal_now) }
         return w
     }
     if !same(p.paid, p.pays) {
@@ -156,10 +173,10 @@ priv fn part_between(x: EvenLoan, first: u32, until: u32, when: When, last: deci
     let back: decimal.Decimal = sub(p.before, p.after)?
     let many: u32 = until - first + 1
     if all {
-        costing_all(mut w, "principal", "${plain(costing_kept(p.before))} - ${plain(costing_kept(p.after))}", back)
+        part_put(mut w, "principal", part_less(part_clean(p.before), part_clean(p.after), back), back)
         if principal { return w }
-        costing_all(mut w, "paid", "${plain(costing_kept(p.pays))} x $many", p.paid)
-        costing_all(mut w, "interest", "${plain(costing_kept(p.paid))} - ${plain(costing_kept(back))}", p.interest)
+        part_put(mut w, "paid", "${plain(part_pays(p.pays))} x $many", p.paid)
+        part_put(mut w, "interest", part_less(part_clean(p.paid), part_clean(back), p.interest), p.interest)
         return w
     }
     shape_put(mut w, "principal", "${plain(p.before)} - ${plain(p.after)}", back, round)
@@ -198,7 +215,9 @@ priv fn part_rate(loan: decimal.Decimal, pays: decimal.Decimal, count: u32) -> d
 /// An early end goes by the rule of 78: the interest is spread over the payments like the numbers count, ..., 2, 1. Some
 /// countries do not allow it for consumers.
 pub fn flat_rate(x: EvenLoan, given: RateGiven, after: Option<u32>, round: Rounded) -> Worked fails { Trouble } {
-    shape_check(x.loan, x.percent)?
+    shape_above_0(x.loan, "the loan")?
+    // The rate that comes out has 15 decimals, and it must be possible to put it in again.
+    shape_rate_places(x.percent, 15)?
     check_count(x.count, x.every)?
     if after is .Some(a) && a > x.count { fail Trouble.Input("the loan has only ${count_of(x.count.to_u64(), "payment")}, so it cannot end after $a") }
     let n: i64 = x.every.a_year().to_i64()

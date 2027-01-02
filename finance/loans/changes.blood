@@ -236,12 +236,12 @@ pub fn capitalise_interest(loan: decimal.Decimal, percent: decimal.Decimal, u: U
         let added: decimal.Decimal = if u.each { unpaid } else if k == u.periods { open } else { zero }
         let after: decimal.Decimal = add(owed, added)?
         let line: Vec<Cell> = [number_cell(int(k.to_i64()))]
-        for x in [owed, interest, pays, unpaid, added, after] { line.push(stock_cell(x, round)) }
+        for x in [owed, interest, pays, unpaid, added, after] { line.push(shape_in_table(x, round)) }
         t.rows.push(move line)
         owed = after
     }
     let line: Vec<Cell> = [words_cell("total"), .Empty]
-    for x in [interests, paid, open, open] { line.push(stock_cell(x, round)) }
+    for x in [interests, paid, open, open] { line.push(shape_in_table(x, round)) }
     line.push(.Empty)
     t.rows.push(move line)
     t.total = true

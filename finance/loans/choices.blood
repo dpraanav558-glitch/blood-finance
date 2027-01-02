@@ -163,7 +163,7 @@ pub fn switch_loan(x: EvenLoan, payment: Option<decimal.Decimal>, to: OtherBank,
     Statement { title, tables: [t, shape_table(plan, false, false)?], worked: w }
 }
 
-priv fn choice_line(name: str, now: decimal.Decimal, new: decimal.Decimal, round: Rounded) -> Vec<Cell> fails { Trouble } { [words_cell(name), stock_cell(now, round), stock_cell(new, round), stock_cell(sub(now, new)?, round)] }
+priv fn choice_line(name: str, now: decimal.Decimal, new: decimal.Decimal, round: Rounded) -> Vec<Cell> fails { Trouble } { [words_cell(name), shape_in_table(now, round), shape_in_table(new, round), shape_in_table(sub(now, new)?, round)] }
 
 /// What do I pay when I borrow more on top of my loan?
 pub fn top_up_loan(x: EvenLoan, t: TopUp, round: Rounded) -> Statement fails { Trouble } {
@@ -216,14 +216,14 @@ pub fn merge_loans(loans: [OldLoan], to: OneLoan, round: Rounded) -> Statement f
         let each: decimal.Decimal = choice_pays(l, o.payment, o.name, round)?
         let plan: ShapePlan = shape_normal(l, each, round)?
         let its: decimal.Decimal = shape_sum(plan, 0)?
-        t.rows.push([words_cell(o.name), stock_cell(l.loan, round), number_cell(l.percent.normalize()), stock_cell(each, round), number_cell(int(plan.rows.len().to_i64())), stock_cell(its, round)])
+        t.rows.push([words_cell(o.name), shape_in_table(l.loan, round), number_cell(l.percent.normalize()), shape_in_table(each, round), number_cell(int(plan.rows.len().to_i64())), shape_in_table(its, round)])
         owed = add(owed, l.loan)?
         weighted = add(weighted, mul(l.loan, l.percent)?)?
         pays = add(pays, each)?
         interest = add(interest, its)?
     }
     accounts_once(names, "loan")?
-    t.rows.push([words_cell("total"), stock_cell(owed, round), .Empty, stock_cell(pays, round), .Empty, stock_cell(interest, round)])
+    t.rows.push([words_cell("total"), shape_in_table(owed, round), .Empty, shape_in_table(pays, round), .Empty, shape_in_table(interest, round)])
     t.total = true
     let title: str = "One loan at ${plain(to.percent)}% a year with ${count_of(to.count.to_u64(), "payment")} for ${count_of(loans.len(), "old loan")}, one payment every ${to.every.words()}"
     let w: Worked = start(title)
@@ -290,13 +290,13 @@ pub fn compare_loans(loan: decimal.Decimal, offers: [LoanOffer], yearly: bool, e
         if yearly { costing_all(mut w, "yearly cost of ${o.name}", "the rate at which all payments are worth ${plain(sub(owed, fees)?)} on the first day, for a year", rate) } else { shape_put(mut w, "cost of ${o.name}", "${plain(interest)} + ${plain(fees)}", cost, round) }
         if looked.len() > 0 && what.lt(looked[best]) { best = looked.len() }
         looked.push(what)
-        lines.push([words_cell(o.name), stock_cell(pays, round), number_cell(int(plan.rows.len().to_i64())), stock_cell(interest, round), stock_cell(fees, round), stock_cell(cost, round), number_cell(costing_kept(rate))])
+        lines.push([words_cell(o.name), shape_in_table(pays, round), number_cell(int(plan.rows.len().to_i64())), shape_in_table(interest, round), shape_in_table(fees, round), shape_in_table(cost, round), number_cell(costing_kept(rate))])
     }
     let t: Table = new_table("Offers", ["name", "payment", "payments", "interest", "fees", "cost", "yearly cost in percent", "more than the best"])
     let at: u64 = 0
     for line in move lines {
         let more: decimal.Decimal = sub(looked[at], looked[best])?
-        line.push(if yearly { number_cell(more.normalize()) } else { stock_cell(more, round) })
+        line.push(if yearly { number_cell(more.normalize()) } else { shape_in_table(more, round) })
         t.rows.push(move line)
         at += 1
     }
@@ -400,7 +400,7 @@ pub fn secured_loan(x: SecuredTerms, percent: decimal.Decimal, count: u32, every
             high_at = k + 1
         }
         if x.call_percent is .Some(call) && called is .None && tidy(part).gt(call) { called = .Some(k + 1) }
-        t.rows[k].push(stock_cell(stock_round(worth, round)?, round))
+        t.rows[k].push(shape_in_table(stock_round(worth, round)?, round))
         t.rows[k].push(number_cell(costing_kept(part)))
     }
     t.rows[n].push(.Empty)
@@ -446,12 +446,12 @@ pub fn security_shortfall(loan: decimal.Decimal, securities: [SecuredBy], round:
     let t: Table = new_table("Securities", ["name", "worth", "percent", "counts", "more of it", "sell of it"])
     for i in 0..securities.len() {
         let percent: decimal.Decimal = securities[i].percent
-        let more: Cell = if percent.is_zero() { .Empty } else { stock_cell(stock_round(div(mul(gap, hundred)?, percent)?, up)?, round) }
+        let more: Cell = if percent.is_zero() { .Empty } else { shape_in_table(stock_round(div(mul(gap, hundred)?, percent)?, up)?, round) }
         let sell: Option<decimal.Decimal> = if gap.is_zero() { .Some(gap) } else if percent.lt(hundred) { .Some(stock_round(div(mul(gap, hundred)?, sub(hundred, percent)?)?, up)?) } else { .None }
-        let sold: Cell = match sell { .Some(s) => if s.gt(worths[i]) { .Empty } else { stock_cell(s, round) }, .None => .Empty }
-        t.rows.push([words_cell(securities[i].name), stock_cell(worths[i], round), number_cell(percent.normalize()), stock_cell(counts[i], round), more, sold])
+        let sold: Cell = match sell { .Some(s) => if s.gt(worths[i]) { .Empty } else { shape_in_table(s, round) }, .None => .Empty }
+        t.rows.push([words_cell(securities[i].name), shape_in_table(worths[i], round), number_cell(percent.normalize()), shape_in_table(counts[i], round), more, sold])
     }
-    t.rows.push([words_cell("total"), stock_cell(all, round), .Empty, stock_cell(counted, round), .Empty, .Empty])
+    t.rows.push([words_cell("total"), shape_in_table(all, round), .Empty, shape_in_table(counted, round), .Empty, .Empty])
     t.total = true
     let title: str = "Security for a loan of ${plain(owed)}"
     let w: Worked = start(title)

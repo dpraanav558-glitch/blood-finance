@@ -62,3 +62,16 @@ test "a flat rate and back" {
     assert flat_rate(EvenLoan { count: 1, ..x }, .Flat, .None, paise())?.value.to_str() == "10"
     assert (try flat_rate(x, .Flat, .Some(25), paise())) is .Err(_)
 }
+
+test "the noise of divisions is 0, and what is there has 15 decimals" {
+    // The whole loan is left for the end, so nothing of it is paid back before.
+    let all: EvenLoan = part_even("31539526", "19.55", 2, .Month)?
+    assert principal_part(all, 2, .End, all.loan, unrounded())?.value.to_str() == "0"
+    let some: EvenLoan = part_even("2007.522", "16.53", 26, .Month)?
+    assert principal_of_payments(some, 20, 26, .End, some.loan, unrounded())?.value.to_str() == "0"
+    let w: Worked = interest_of_payments(part_even("1", "0.0000000001", 360, .Month)?, 265, 336, .End, int(0), unrounded())?
+    assert w.value.scale() <= 15 && w.value.is_positive()
+    // A rate has 10 decimals at most; only flat_rate takes the 15 that it gives.
+    assert (try interest_part(EvenLoan { percent: d("12.00000000001")?, ..some }, 1, .End, int(0), paise())) is .Err(t) && t.words().contains("10 decimals")
+    assert (try flat_rate(EvenLoan { percent: d("12.0000000000000001")?, ..some }, .Flat, .None, paise())) is .Err(_)
+}
