@@ -1,0 +1,231 @@
+namespace finance
+
+priv fn saving_of(start_amount: str, payment: str, percent: str, count: u32, when: When, split: RateSplit) -> Savings fails { Trouble } {
+    savings_plan(d(start_amount)?, d(payment)?, d(percent)?, .Month, count, when, split, paise())?
+}
+
+/// Payments of 100 once a year at 10%: sums that can be done in the head.
+priv fn saving_yearly(start_amount: i64, when: When) -> Savings fails { Trouble } {
+    savings_plan(int(start_amount), int(100), int(10), .Year, 3, when, .Divided, paise())?
+}
+
+priv fn saving_left(amount: i64, takes: i64, percent: i64, when: When) -> Lasts fails { Trouble } {
+    how_long(int(amount), int(takes), int(percent), .Year, when, .Divided, paise())?
+}
+
+/// `2 176.00` for two full withdrawals and 176 after them, or `forever`.
+priv fn saving_answer(x: Lasts) -> str {
+    match x.answer { .Forever => "forever", .Times { full, last } => "$full ${last.to_str()}" }
+}
+
+priv fn saving_why(r: Result<Worked, Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}
+
+test "regular payments, by hand and from public SIP calculators" {
+    // 110% twice: 121 + 110 + 100 = 331. At the beginning each one earns a year more: 364.10. And 1000 becomes 1331.
+    assert saving_yearly(0, .End)?.value.to_str() == "331.00"
+    assert saving_yearly(0, .Beginning)?.value.to_str() == "364.10"
+    let x: Savings = saving_yearly(1000, .End)?
+    assert x.value.to_str() == "1662.00" && same(x.paid, int(1300)) && same(x.gain, int(362))
+    assert x.worked.value.to_str() == "1662.00" && x.worked.find("from the start") is .Some(_)
+    // 5,000 a month at 12% for 10 years: 11,61,695 on the usual calculators, which pay at the beginning.
+    let sip: Savings = saving_of("0", "5000", "12", 120, .Beginning, .Divided)?
+    assert sip.value.to_str() == "1161695.38" && saving_of("0", "5000", "12", 120, .End, .Divided)?.value.to_str() == "1150193.45"
+    assert sip.worked.find("from the start") is .None && sip.worked.find("value") is .None
+    let text: str = sip.text(.Plain)
+    assert text.contains("12 / 1200") && text.contains("5000 x (") && text.contains(" - 1) / 0.01 x (1 + 0.01)")
+    let _ = std.json.format_pretty(sip.json())?
+    // With the root a month earns less than 1%, so it grows to less.
+    let rooted: Savings = saving_of("0", "5000", "12", 120, .Beginning, .Root)?
+    assert is_about(rooted.value, "1120179.5")? && rooted.text(.Plain).contains("1.12^(1/12) - 1")
+}
+
+test "no rate, a loss, and a rate that is almost nothing" {
+    let none: Savings = saving_of("50", "100", "0", 12, .Beginning, .Divided)?
+    assert none.value.to_str() == "1250.00" && none.gain.is_zero() && none.text(.Plain).contains("100 x 12")
+    assert saving_of("50", "100", "0", 12, .End, .Root)?.value.to_str() == "1250.00"
+    // 100 x 0.9 + 100 = 190 of 200.
+    let lost: Savings = savings_plan(int(0), int(100), int(-10), .Year, 2, .End, .Root, paise())?
+    assert lost.value.to_str() == "190.00" && same(lost.gain, int(-10)) && lost.text(.Plain).contains("this is a loss")
+    // A rate of 10^-20% has no digit in the growth that is printed, so the power stands in the formula.
+    let tiny: Savings = saving_of("0", "1000000", "0.00000000000000000001", 5200, .End, .Divided)?
+    assert tiny.value.to_str() == "5200000000.00" && tiny.text(.Plain).contains("^5200 - 1)")
+    assert saving_of("0", "1000000000000", "0.01", 5200, .End, .Divided)?.value.is_positive()
+}
+
+test "payments that rise once a year" {
+    // 100, then 100 x 1.1 + 110 = 220, then 242 + 121 = 363. Paid: 331.
+    let x: RisingSavings = rising_savings(int(0), int(100), int(10), int(10), .Year, 3, .End, .Divided, paise())?
+    assert x.value.to_str() == "363.00" && same(x.paid, int(331)) && same(x.gain, int(32))
+    assert x.rows.len() == 3 && x.rows[1].payment.to_str() == "110.00" && x.rows[1].value.to_str() == "220.00"
+    assert x.worked.value.to_str() == "363.00" && x.worked.find("year 2") is .Some(_)
+    assert x.text(.Plain, 2).contains("paid in the year") && x.text(.Plain, 0).contains("total")
+    assert x.steps_text(.Plain).contains("220 x 1.1 + 121.00 x (1.1 - 1) / 0.1")
+    let _ = std.json.format_pretty(x.json())?
+    // Without a rise it is the plain plan, with both ways to split a rate.
+    for split in [RateSplit.Divided, RateSplit.Root] {
+        let level: RisingSavings = rising_savings(int(700), int(5000), int(0), int(12), .Month, 10, .Beginning, split, paise())?
+        assert same(level.value, saving_of("700", "5000", "12", 120, .Beginning, split)?.value)
+    }
+    let long: RisingSavings = rising_savings(int(0), int(100), int(-5), int(0), .Week, 100, .End, .Divided, whole())?
+    assert long.gain.is_zero() && long.steps_text(.Plain).contains("all 100 years together")
+}
+
+test "the payment that reaches a goal, and back again" {
+    let w: Worked = savings_needed(int(331), int(0), int(10), .Year, 3, .End, .Divided, paise())?
+    assert w.value.to_str() == "100.00" && w.find("check") is .Some(_) && w.find("from the start") is .None
+    // 1000 grows to 1331 by itself, so 331 are still needed.
+    assert savings_needed(int(1662), int(1000), int(10), .Year, 3, .End, .Divided, paise())?.value.to_str() == "100.00"
+    assert savings_needed(int(1200), int(0), int(0), .Month, 12, .Beginning, .Root, paise())?.value.to_str() == "100.00"
+    let up: Rounded = Rounded { places: 2, how: .AwayFromZero }
+    for split in [RateSplit.Divided, RateSplit.Root] {
+        for when in [When.End, When.Beginning] {
+            let pays: Worked = savings_needed(int(10_000_000), int(50_000), d("-2.5")?, .Month, 240, when, split, up)?
+            let there: Savings = savings_plan(int(50_000), pays.value, d("-2.5")?, .Month, 240, when, split, paise())?
+            assert !there.value.lt(int(10_000_000)) && there.value.lt(int(10_000_010))
+            let _ = std.json.format_pretty(pays.json())?
+        }
+    }
+}
+
+test "how many payments a goal takes" {
+    let w: Worked = payments_to_goal(int(331), int(0), int(100), int(10), .Year, .End, .Divided)?
+    assert same(w.value, int(3)) && w.find("value one payment before") is .Some(_) && w.text(.Plain).contains("= 210")
+    // At the beginning the first 100 are 110 when the period ends.
+    let one: Worked = payments_to_goal(int(110), int(0), int(100), int(10), .Year, .Beginning, .Divided)?
+    assert same(one.value, int(1)) && one.find("value one payment before") is .None
+    assert same(payments_to_goal(int(200), int(0), int(100), int(0), .Month, .End, .Root)?.value, int(2))
+    assert same(payments_to_goal(int(1_150_193), int(0), int(5000), int(12), .Month, .End, .Divided)?.value, int(120))
+    // With a loss of 10% a year the value never passes 1000.
+    assert same(payments_to_goal(int(150), int(0), int(100), int(-10), .Year, .End, .Root)?.value, int(2))
+    assert saving_why(try payments_to_goal(int(2000), int(0), int(100), int(-10), .Year, .End, .Divided)).contains("not reached within 5200")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "what inflation does" {
+    // 1.12 / 1.06 = 1.0566037...
+    let real: Worked = real_return(int(12), int(6))?
+    assert is_about(real.value, "5.660377358491")? && real.text(.Plain).contains("would give 6%")
+    assert real_return(int(10), int(10))?.value.is_zero() && is_about(real_return(int(-1), int(-10))?.value, "10")?
+    assert future_cost(int(100), int(10), 2, paise())?.value.to_str() == "121.00"
+    assert todays_money(int(121), int(10), 2, paise())?.value.to_str() == "100.00"
+    // 1.06^20 = 3.20713547..., so 1 crore buys what 31,18,047 buy today.
+    let crore: Worked = todays_money(int(10_000_000), int(6), 20, paise())?
+    assert crore.value.to_str() == "3118047.27" && crore.text(.Plain).contains("(1 + 6 / 100)^20")
+    assert todays_money(int(81), int(-10), 2, paise())?.value.to_str() == "100.00"
+    assert future_cost(int(100), int(-10), 2, paise())?.value.to_str() == "81.00"
+    assert future_cost(int(100), int(6), 0, paise())?.value.to_str() == "100.00"
+    let _ = std.json.format_pretty(real.json())?
+    let _ = std.json.format_pretty(crore.json())?
+    let _ = std.json.format_pretty(future_cost(int(100), int(10), 2, paise())?.json())?
+}
+
+test "taking money out" {
+    // 1000 x 0.1 / (1 - 1 / 1.331) = 402.11, and at the beginning that / 1.1 = 365.56.
+    assert withdrawal(int(1000), int(10), .Year, 3, .End, .Divided, int(0), paise())?.value.to_str() == "402.11"
+    assert withdrawal(int(1000), int(10), .Year, 3, .Beginning, .Root, int(0), paise())?.value.to_str() == "365.56"
+    // 1331 at the end are 1000 today, so only the other 1000 are taken out.
+    let kept_some: Worked = withdrawal(int(2000), int(10), .Year, 3, .End, .Divided, int(1331), paise())?
+    assert kept_some.value.to_str() == "402.11" && kept_some.find("kept for the end") is .Some(_)
+    assert withdrawal(int(1300), int(0), .Month, 12, .End, .Divided, int(100), paise())?.value.to_str() == "100.00"
+    // With a loss of 50% a year: 100 / (2 + 4) = 16.67.
+    let lost: Worked = withdrawal(int(100), int(-50), .Year, 2, .End, .Divided, int(0), paise())?
+    assert lost.value.to_str() == "16.67" && lost.text(.Plain).contains("(-0.5)")
+    let _ = std.json.format_pretty(lost.json())?
+}
+
+test "how long money lasts" {
+    // 1100 - 500 = 600, 660 - 500 = 160, and 176 are left for the last one.
+    let x: Lasts = saving_left(1000, 500, 10, .End)?
+    assert saving_answer(x) == "2 176.00" && same(x.worked.value, int(2))
+    // At the beginning: (1000 - 500) x 1.1 = 550, then 55.
+    assert saving_answer(saving_left(1000, 500, 10, .Beginning)?) == "2 55.00"
+    assert saving_answer(saving_left(1000, 500, 0, .End)?) == "2 0.00"
+    assert saving_answer(saving_left(100, 500, 10, .Beginning)?) == "0 100.00"
+    // The interest of 100 pays for 100 for ever, and for 90 at the beginning, but not for 91.
+    let ever: Lasts = saving_left(1000, 100, 10, .End)?
+    assert saving_answer(ever) == "forever" && ever.worked.value.is_zero() && ever.text(.Plain).contains("never runs out")
+    assert saving_answer(saving_left(1000, 90, 10, .Beginning)?) == "forever"
+    assert saving_answer(saving_left(1000, 91, 10, .Beginning)?) != "forever"
+    // What `withdrawal` gives can be taken out exactly so often.
+    for split in [RateSplit.Divided, RateSplit.Root] {
+        for when in [When.End, When.Beginning] {
+            let up: Rounded = Rounded { places: 2, how: .Ceiling }
+            let takes: decimal.Decimal = withdrawal(int(1_000_000), int(8), .Month, 180, when, split, int(0), up)?.value
+            let back: Lasts = how_long(int(1_000_000), takes, int(8), .Month, when, split, paise())?
+            assert back.answer is .Times { full, last } && full == 179 && last.lt(takes) && last.gt(takes.saturating_sub(int(10)))
+        }
+    }
+    assert (try how_long(int(1_000_000), int(1), int(0), .Week, .End, .Divided, paise())) is .Err(t) && t.words().contains("more than 5200")
+    let _ = std.json.format_pretty(x.json())?
+}
+
+test "what saving refuses" {
+    let z: decimal.Decimal = int(0)
+    let one: decimal.Decimal = int(1)
+    let minus: decimal.Decimal = int(-1)
+    let m: Every = .Month
+    assert (try savings_plan(minus, one, one, m, 1, .End, .Divided, paise())) is .Err(a) && a.words().contains("start")
+    assert (try savings_plan(one, minus, one, m, 1, .End, .Divided, paise())) is .Err(b) && b.words().contains("payment")
+    assert (try savings_plan(z, z, one, m, 1, .End, .Divided, paise())) is .Err(c) && c.words().contains("nothing to save")
+    assert (try savings_plan(z, one, one, m, 0, .End, .Divided, paise())) is .Err(e) && e.words().contains("at least one")
+    assert (try savings_plan(z, one, one, m, 5201, .End, .Divided, paise())) is .Err(f) && f.words().contains("5200")
+    assert (try savings_plan(z, one, int(-100), m, 1, .End, .Root, paise())) is .Err(g) && g.words().contains("-100%")
+    assert (try savings_plan(z, one, int(-1200), m, 1, .End, .Divided, paise())) is .Err(h) && h.words().contains("-100%")
+    assert (try savings_plan(z, int(1_000_000_000_000_000), int(100), .Year, 40, .End, .Divided, paise())) is .Err(i) && i.words().contains("28 digits")
+    assert (try rising_savings(minus, one, z, one, m, 1, .End, .Divided, paise())) is .Err(j) && j.words().contains("start")
+    assert (try rising_savings(z, z, z, one, m, 1, .End, .Divided, paise())) is .Err(k) && k.words().contains("above 0")
+    assert (try rising_savings(z, one, int(-100), one, m, 1, .End, .Divided, paise())) is .Err(l) && l.words().contains("rise")
+    assert (try rising_savings(z, one, z, one, m, 101, .End, .Divided, paise())) is .Err(n) && n.words().contains("100 years")
+    assert saving_why(try savings_needed(z, z, one, m, 1, .End, .Divided, paise())).contains("goal")
+    assert saving_why(try savings_needed(one, minus, one, m, 1, .End, .Divided, paise())).contains("start")
+    assert saving_why(try savings_needed(int(100), int(100), one, m, 1, .End, .Divided, paise())).contains("start alone")
+    assert saving_why(try payments_to_goal(one, one, one, one, m, .End, .Divided)).contains("above the start")
+    assert saving_why(try payments_to_goal(one, z, z, one, m, .End, .Divided)).contains("payment")
+    assert saving_why(try payments_to_goal(one, minus, one, one, m, .End, .Divided)).contains("start")
+    assert saving_why(try real_return(int(-100), z)).contains("-100%")
+    assert saving_why(try real_return(z, int(-100))).contains("-100%")
+    assert saving_why(try future_cost(z, one, 1, paise())).contains("amount")
+    assert saving_why(try future_cost(one, int(-100), 1, paise())).contains("inflation")
+    assert saving_why(try todays_money(one, one, 201, paise())).contains("200 years")
+    assert saving_why(try todays_money(one, int(-99), 200, paise())).contains("too small")
+    assert saving_why(try withdrawal(z, one, m, 1, .End, .Divided, z, paise())).contains("amount")
+    assert saving_why(try withdrawal(one, one, m, 1, .End, .Divided, minus, paise())).contains("below 0")
+    assert saving_why(try withdrawal(one, one, m, 0, .End, .Divided, z, paise())).contains("withdrawal")
+    assert saving_why(try withdrawal(one, z, m, 1, .End, .Divided, one, paise())).contains("nothing to take out")
+    assert (try how_long(z, one, one, m, .End, .Divided, paise())) is .Err(o) && o.words().contains("amount")
+    assert (try how_long(one, z, one, m, .End, .Divided, paise())) is .Err(p) && p.words().contains("withdrawal")
+}
+
+test "odd input to saving gives a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = odd_numbers()?
+    let kinds: Vec<Every> = [.Week, .Fortnight, .Month, .Quarter, .HalfYear, .Year]
+    let rounds: Vec<Rounded> = [paise(), whole(), unrounded(), Rounded { places: 28, how: .HalfEven }, Rounded { places: 200, how: .Floor }]
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..60 {
+        let n: u64 = (seed * 60 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 11]
+        let b: decimal.Decimal = odd[n / 11 % 11]
+        let c: decimal.Decimal = odd[n / 121 % 11]
+        let every: Every = kinds[n / 5 % 6]
+        let round: Rounded = rounds[n % 5]
+        let count: u32 = ([0u32, 1, 2, 100, 5200, std.u32.MAX])[n / 7 % 6]
+        let when: When = if n % 2 == 0 { .End } else { .Beginning }
+        let split: RateSplit = if n % 3 == 0 { .Root } else { .Divided }
+        let answers: Vec<bool> = [
+            (try savings_plan(a, b, c, every, count, when, split, round)) is .Ok(_),
+            (try rising_savings(a, b, c, a, every, count, when, split, round)) is .Ok(_),
+            (try savings_needed(a, b, c, every, count, when, split, round)) is .Ok(_),
+            (try payments_to_goal(a, b, c, b, every, when, split)) is .Ok(_),
+            (try real_return(a, b)) is .Ok(_),
+            (try future_cost(a, b, count, round)) is .Ok(_),
+            (try todays_money(a, b, count, round)) is .Ok(_),
+            (try withdrawal(a, b, every, count, when, split, c, round)) is .Ok(_),
+            (try how_long(a, b, c, every, when, split, round)) is .Ok(_),
+        ]
+        for fine in answers { if fine { results += 1 } else { reasons += 1 } }
+    }
+    assert results > 0 && reasons > 0
+}
