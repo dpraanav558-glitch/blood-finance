@@ -1,0 +1,55 @@
+namespace finance
+
+test "odd input to books gives a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = odd_numbers()?
+    let rounds: Vec<Rounded> = [paise(), whole_up(), unrounded(), Rounded { places: 28, how: .HalfEven }, Rounded { places: 200, how: .Floor }]
+    let dates: Vec<std.time.Date> = [day("0001-01-01")?, day("2024-02-29")?, day("2026-01-31")?, day("9999-12-31")?]
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..40 {
+        let n: u64 = (seed * 40 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 11]
+        let b: decimal.Decimal = odd[n / 11 % 11]
+        let c: decimal.Decimal = if k % 2 == 0 { int(5) } else { odd[n / 121 % 11] }
+        let round: Rounded = rounds[n % 5]
+        let from: std.time.Date = dates[n / 3 % 4]
+        let to: std.time.Date = dates[n / 7 % 4]
+        let count: u32 = ([0u32, 1, 12, 1200, std.u32.MAX])[n / 7 % 5]
+        let zero: decimal.Decimal = int(0)
+        let entries: Vec<BookEntry> = [BookEntry { on: from, account: "A", debit: a, credit: zero, text: "", entry: "" }, BookEntry { on: to, account: "B", debit: zero, credit: b, text: "", entry: "1" }]
+        let accounts: Vec<BookAccount> = [BookAccount { name: "A", kind: .Asset, debit: a, credit: b }, BookAccount { name: "B", kind: .Equity, debit: b, credit: a }]
+        let two: Vec<Partner> = [Partner { name: "A", capital: a, share: c, new_share: .None, drawings: zero, salary: zero, brings: zero, can_pay: .None }, Partner { name: "B", capital: b, share: int(1), new_share: .None, drawings: zero, salary: zero, brings: zero, can_pay: .None }]
+        let bill: ExchangeBill = ExchangeBill { amount: a, drawn: from, count, in_months: n % 2 == 0, grace: 3, discount_percent: .Some(b), discount_on: .None, dishonoured: n % 3 == 0, noting: zero }
+        let deal: ConsignmentDeal = ConsignmentDeal { quantity: a, cost: b, sent_costs: c, sold: c, sales: b, commission_percent: int(5), del_credere_percent: zero, agent_costs: zero, selling_costs: zero, lost: int(1), normal_loss: zero, insurance: zero, bad_debts: zero, advance: a }
+        let change: Partner = Partner { name: "C", new_share: .Some(b), share: zero, ..two[1].clone() }
+        let answers: Vec<bool> = [
+            (try journal_entry(entries)) is .Ok(_), (try ledger(accounts, entries)) is .Ok(_), (try trial_balance(accounts)) is .Ok(_), (try closing_entries(accounts, "B", .None)) is .Ok(_),
+            (try running_balance(a, entries, true)) is .Ok(_), (try average_balance(a, [Dated { on: from, amount: b }], from, to, if n % 2 == 0 { .Days } else { .MonthEnds }, round)) is .Ok(_),
+            (try average_due_date([Dated { on: from, amount: a }, Dated { on: to, amount: b }], .None)) is .Ok(_), (try account_current(entries, to, c, .ActualActual, round)) is .Ok(_),
+            (try bill_of_exchange(bill, .Actual365, round)) is .Ok(_), (try spread_over_months(a, from, to, to, n % 2 == 0, round)) is .Ok(_), (try recurring_bill(a, from, to, .Month, n % 2 == 0, .Days, round)) is .Ok(_),
+            (try consignment(deal, round)) is .Ok(_), (try hire_purchase(a, [b, c], .None, .Some(c), .Month, round)) is .Ok(_), (try hire_purchase(a, [b, c], .Some(b), .None, .Month, round)) is .Ok(_),
+            (try currency_gain([CurrencyBill { name: "x", receivable: true, amount: a, rate: b, settled: zero, settled_rate: .None }], c, round)) is .Ok(_), (try apply_advance(a, [("x", b)], c, round)) is .Ok(_),
+            (try partnership(.Share, two, FirmTerms { profit: c, capital_percent: b, ..no_terms() }, round)) is .Ok(_), (try partnership(.Join, [two[0].clone(), change], FirmTerms { goodwill: c, ..no_terms() }, round)) is .Ok(_),
+            (try piecemeal_payments(two, zero, [c, a], .SurplusCapital, round)) is .Ok(_), (try piecemeal_payments(two, zero, [c, b], .MaximumLoss, round)) is .Ok(_),
+        ]
+        for ok in answers { if ok { results += 1 } else { reasons += 1 } }
+    }
+    assert results > 0 && reasons > 0
+}
+
+/// Who gets the money does not depend on the pieces in which it comes, by the method of surplus capital.
+test "surplus capital pays the same in one piece and in many" (seed: u64) {
+    for k in 0u64..20 {
+        let n: u64 = seed % 1000 * 20 + k
+        let three: Vec<Partner> = firm("A ${n * 37 % 500 + 1} ${n % 5 + 1}; B ${n * 91 % 700 + 1} ${n % 3 + 1}; C ${n * 53 % 900 + 1} 2")?
+        let all: i64 = (n * 37 % 500 + n * 91 % 700 + n * 53 % 900 + 3).to_i64()
+        let sum: i64 = all * (k.to_i64() + 1) / 20
+        let once: Statement = piecemeal_payments(three, int(0), [int(sum)], .SurplusCapital, unrounded())?
+        let often: Statement = piecemeal_payments(three, int(0), [int(sum / 3), int(sum / 2), int(sum - sum / 3 - sum / 2)], .SurplusCapital, unrounded())?
+        for name in ["A", "B", "C"] {
+            let .Some(x) = once.number("partners", name, "paid") else { assert false; continue }
+            let .Some(y) = often.number("partners", name, "paid") else { assert false; continue }
+            assert same(cut(x, 10), cut(y, 10)) && !x.is_negative()
+        }
+    }
+}
