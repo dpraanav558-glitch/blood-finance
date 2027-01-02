@@ -2,7 +2,6 @@
 namespace finance
 
 /// A project that is the same every year: units are sold at a price, and the investment is written off in equal parts.
-@derive(Copy)
 pub struct EvenProject {
     pub investment: decimal.Decimal
     pub units: decimal.Decimal
@@ -28,11 +27,251 @@ pub struct ProjectScenario {
     pub end_value: Option<decimal.Decimal>
 }
 
+/// What a project like that brings. Nothing is rounded.
+@derive(Copy)
+priv struct EvenWorth {
+    cash: decimal.Decimal
+    worth: decimal.Decimal
+    annuity: decimal.Decimal
+    /// 1 at the end of the last year, in money of today.
+    later: decimal.Decimal
+}
+
+priv fn even_check(p: EvenProject) fails { Trouble } {
+    project_above_0(p.investment, "the investment")?
+    for x in [(p.units, "the units"), (p.price, "the price"), (p.variable, "the variable costs of one"), (p.fixed, "the fixed costs"), (p.end_value, "the value at the end"), (p.working, "the working capital")] { accounts_not_below_0(x.0, x.1)? }
+    if p.years == 0 || p.years > 100 { fail Trouble.Input("there must be from 1 to 100 years") }
+    costing_percent(p.percent, 1000, "the interest")?
+    costing_percent(p.tax_percent, 100, "the tax")?
+}
+
+priv fn even_worth(p: EvenProject) -> EvenWorth fails { Trouble } {
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let v: decimal.Decimal = div(hundred, add(hundred, p.percent)?)?
+    let left: decimal.Decimal = sub(hundred, p.tax_percent)?
+    let earned: decimal.Decimal = sub(mul(p.units, sub(p.price, p.variable)?)?, p.fixed)?
+    let cash: decimal.Decimal = add(costing_hundred(earned, left)?, div(mul(p.investment, p.tax_percent)?, int(100 * p.years.to_i64()))?)?
+    let annuity: decimal.Decimal = project_annuity(v, p.years.to_u64())?
+    let later: decimal.Decimal = raised(v, p.years)?
+    let end: decimal.Decimal = add(costing_hundred(p.end_value, left)?, p.working)?
+    let worth: decimal.Decimal = sub(sub(add(mul(cash, annuity)?, mul(end, later)?)?, p.investment)?, p.working)?
+    EvenWorth { cash: tidy(cash), worth: tidy(worth), annuity, later }
+}
+
+/// The formula of the net present value.
+priv fn even_text(p: EvenProject, x: EvenWorth) -> str fails { Trouble } {
+    let out: str = "-${plain(p.investment)}"
+    if !p.working.is_zero() { out.push(" - ${plain(p.working)}") }
+    out.push(" + ${project_typed(x.cash)} x ${project_factor(x.annuity, mul(x.cash, x.annuity)?)}")
+    if p.end_value.is_zero() && p.working.is_zero() { return out }
+    let end: str = ""
+    if !p.end_value.is_zero() { end = if p.tax_percent.is_zero() { plain(p.end_value) } else { "${plain(p.end_value)} x (1 - ${plain(p.tax_percent)} / 100)" } }
+    if !p.working.is_zero() { end.push("${if end.len() > 0 { " + " } else { "" }}${plain(p.working)}") }
+    out.push(" + ($end)")
+    if !p.percent.is_zero() { out.push(" / ${project_power(plain(as_growth(p.percent)?), p.years.to_u64())}") }
+    out
+}
+
+/// The lines that come before the net present value of the project as it is given.
+priv fn even_put(mut w: Worked, p: EvenProject, x: EvenWorth, round: Rounded) fails { Trouble } {
+    put(mut w, "annuity factor", project_annuity_text(p.percent, p.years.to_u64())?, costing_kept(x.annuity), project_factor(x.annuity, int(1)))
+    let tax: str = plain(p.tax_percent)
+    let formula: str = "(${plain(p.units)} x (${plain(p.price)} - ${plain(p.variable)}) - ${plain(p.fixed)})"
+    if !p.tax_percent.is_zero() { formula.push(" x (1 - $tax / 100) + ${plain(p.investment)} / ${p.years} x $tax / 100") }
+    let _ = costing_put(mut w, "cash a year", formula, x.cash)
+    let _ = stock_put(mut w, "as given", even_text(p, x)?, x.worth, round)?
+}
+
 /// What is the project worth when things go badly, as planned, or well?
-pub fn project_scenarios(p: EvenProject, cases: [ProjectScenario], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn project_scenarios(p: EvenProject, cases: [ProjectScenario], round: Rounded) -> Statement fails { Trouble } {
+    even_check(p)?
+    accounts_count(cases.len(), 100, "scenarios")?
+    let names: Vec<str> = ["as given"]
+    let with_chance: u64 = 0
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for c in cases {
+        names.push(c.name.clone())
+        if c.chance is .Some(x) {
+            costing_percent(x, 100, "the chance of ${c.name}")?
+            sum = add(sum, x)?
+            with_chance += 1
+        }
+    }
+    accounts_once(names, "scenario")?
+    if with_chance > 0 && with_chance < cases.len() { fail Trouble.Input("$with_chance of ${cases.len()} scenarios have a chance; give one to all of them, or to none") }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    if with_chance > 0 && !same(sum, hundred) { fail not_100("the chances", sum) }
+    let w: Worked = start("A project in ${count_of(cases.len(), "scenario")}")
+    let base: EvenWorth = even_worth(p)?
+    even_put(mut w, p, base, round)?
+    let t: Table = new_table("Scenarios", ["scenario", "chance", "cash a year", "net present value"])
+    t.rows.push([words_cell(names[0]), .Empty, project_cell(base.cash, round)?, project_cell(base.worth, round)?])
+    let all: Vec<decimal.Decimal> = [base.worth]
+    for c in cases {
+        let q: EvenProject = EvenProject { units: c.units ?? p.units, price: c.price ?? p.price, variable: c.variable ?? p.variable, fixed: c.fixed ?? p.fixed, investment: c.investment ?? p.investment, end_value: c.end_value ?? p.end_value, ..p.clone() }
+        try { even_check(q)? } catch { Trouble.Input(why) => fail Trouble.Input("${c.name}: $why"), _ => ? }
+        let x: EvenWorth = even_worth(q)?
+        all.push(x.worth)
+        let _ = stock_put(mut w, c.name, even_text(q, x)?, x.worth, round)?
+        t.rows.push([words_cell(c.name), if c.chance is .Some(chance) { number_cell(chance.normalize()) } else { .Empty }, project_cell(x.cash, round)?, project_cell(x.worth, round)?])
+    }
+    if with_chance == 0 {
+        let order: Vec<u64> = project_order(all, false)
+        let last: u64 = order[order.len() - 1]
+        let _ = stock_put(mut w, "highest", "the highest of all ${all.len()}: ${project_typed(all[last])}", all[last], round)?
+        let _ = stock_put(mut w, "lowest", "the lowest of all ${all.len()}: ${project_typed(all[order[0]])}", all[order[0]], round)?
+        remark(mut w, "this is ${names[order[0]]}")
+        return Statement { title: w.title.clone(), tables: [t], worked: w }
+    }
+    let chances: Vec<decimal.Decimal> = []
+    for c in cases { chances.push(c.chance ?? decimal.Decimal.ZERO) }
+    let mean: decimal.Decimal = decimal.Decimal.ZERO
+    let below: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..chances.len() {
+        mean = add(mean, mul(all[i + 1], chances[i])?)?
+        if all[i + 1].is_negative() { below = add(below, chances[i])? }
+    }
+    mean = tidy(div(mean, hundred)?)
+    let values: [decimal.Decimal] = all[1..all.len()]
+    let spread: decimal.Decimal = project_spread_of(values, chances, mean)?
+    let m: str = project_typed(mean)
+    let _ = stock_put(mut w, "standard deviation", "(${sum_text(chances.len(), { i => "${plain(chances[i])} / 100 x (${carried(values[i])} - $m)^2" }, "each chance / 100 x (net present value - $m)^2, added")})^(1/2)", spread, round)?
+    put_percent(mut w, "chance below 0", "the chances of all scenarios with a net present value below 0", below)
+    let _ = stock_put(mut w, "expected net present value", sum_text(chances.len(), { i => "${plain(chances[i])} / 100 x ${project_typed(values[i])}" }, "each chance / 100 x its net present value, added"), mean, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The standard deviation of values with chances in percent. The distances are divided by a power of ten before they are
+/// squared, so that large amounts fit too.
+priv fn project_spread_of(values: [decimal.Decimal], chances: [decimal.Decimal], mean: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let off: Vec<decimal.Decimal> = []
+    for x in values { off.push(tidy(sub(x, mean)?)) }
+    div(project_length(off, chances)?, decimal.Decimal.TEN)?
+}
+
+/// The root of all weight x distance^2, added.
+priv fn project_length(off: [decimal.Decimal], weights: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let widest: decimal.Decimal = decimal.Decimal.ZERO
+    for x in off { widest = widest.max(x.abs()) }
+    if widest.is_zero() { return widest }
+    let unit: decimal.Decimal = decimal.Decimal.ONE
+    while unit.lt(widest) { unit = mul(unit, decimal.Decimal.TEN)? }
+    while mul(unit, one_at(1))?.gt(widest) { unit = mul(unit, one_at(1))? }
+    let squares: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..off.len() {
+        let x: decimal.Decimal = div(off[i], unit)?
+        squares = add(squares, mul(mul(x, x)?, weights[i])?)?
+    }
+    tidy(mul(root(squares, 2)?, unit)?)
+}
 
 /// Which number moves the result of a project most?
-pub fn project_sensitivity(p: EvenProject, change_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// One number is changed at a time, and all others stay. In the world several of them move together, so this finds what
+/// one should look at more closely, and not what will happen.
+pub fn project_sensitivity(p: EvenProject, change_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    even_check(p)?
+    costing_percent(change_percent, 100, "the change")?
+    if change_percent.is_zero() { fail Trouble.Input("the change must be above 0 percent") }
+    let base: EvenWorth = even_worth(p)?
+    let w: Worked = start("What moves a project most, ${plain(change_percent)}% up and down")
+    even_put(mut w, p, base, round)?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let names: Vec<str> = []
+    let now: Vec<decimal.Decimal> = []
+    let lows: Vec<decimal.Decimal> = []
+    let highs: Vec<decimal.Decimal> = []
+    let ranges: Vec<decimal.Decimal> = []
+    let evens: Vec<Option<decimal.Decimal>> = []
+    for name in ["units", "price", "variable", "fixed", "investment", "end_value", "working", "percent"] {
+        let x: decimal.Decimal = even_get(p, name)
+        if x.is_zero() { continue }
+        let low: decimal.Decimal = even_worth(even_with(p, name, div(mul(x, sub(hundred, change_percent)?)?, hundred)?))?.worth
+        let high: decimal.Decimal = even_worth(even_with(p, name, div(mul(x, add(hundred, change_percent)?)?, hundred)?))?.worth
+        names.push(name.clone())
+        now.push(x)
+        lows.push(low)
+        highs.push(high)
+        ranges.push(tidy(sub(high, low)?.abs()))
+        evens.push(if name == "percent" { even_rate(p, base)? } else { even_zero(p, name, x, base.worth)? })
+    }
+    let order: Vec<u64> = project_order(ranges, true)
+    let t: Table = new_table("Inputs", ["input", "now", "lower", "higher", "range", "break-even", "away in percent"])
+    for i in order {
+        let row: Vec<Cell> = [words_cell(names[i]), number_cell(now[i].normalize()), project_cell(lows[i], round)?, project_cell(highs[i], round)?, project_cell(ranges[i], round)?]
+        if evens[i] is .Some(even) {
+            row.push(project_number(even))
+            row.push(project_number(tidy(div(mul(sub(even, now[i])?, hundred)?, now[i])?)))
+        } else {
+            row.push(.Empty)
+            row.push(.Empty)
+        }
+        t.rows.push(move row)
+    }
+    let first: u64 = order[0]
+    let a: decimal.Decimal = highs[first].max(lows[first])
+    let b: decimal.Decimal = highs[first].min(lows[first])
+    let _ = stock_put(mut w, "${names[first]} moves it by", "${project_typed(a)} - ${project_typed(b)}", ranges[first], round)?
+    remark(mut w, "the net present value with a number ${plain(change_percent)}% ${if highs[first].lt(lows[first]) { "lower, less that with one higher" } else { "higher, less that with one lower" }}")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+priv fn even_get(p: EvenProject, name: str) -> decimal.Decimal {
+    if name == "units" { p.units } else if name == "price" { p.price } else if name == "variable" { p.variable } else if name == "fixed" { p.fixed } else if name == "investment" { p.investment } else if name == "end_value" { p.end_value } else if name == "working" { p.working } else { p.percent }
+}
+
+priv fn even_with(p: EvenProject, name: str, x: decimal.Decimal) -> EvenProject {
+    let q: EvenProject = p.clone()
+    if name == "units" { q.units = x } else if name == "price" { q.price = x } else if name == "variable" { q.variable = x } else if name == "fixed" { q.fixed = x } else if name == "investment" { q.investment = x } else if name == "end_value" { q.end_value = x } else if name == "working" { q.working = x } else { q.percent = x }
+    q
+}
+
+/// The number at which the net present value is 0. The value moves in a straight line with every number but the rate, so
+/// two points are enough: 0 and now.
+priv fn even_zero(p: EvenProject, name: str, now: decimal.Decimal, worth: decimal.Decimal) -> Option<decimal.Decimal> fails { Trouble } {
+    let without: decimal.Decimal = even_worth(even_with(p, name, decimal.Decimal.ZERO))?.worth
+    let moved: decimal.Decimal = sub(worth, without)?
+    // What is smaller than this is only the noise of the last digits.
+    if !moved.abs().gt(mul(worth.abs().max(without.abs()), one_at(18))?) { return .None }
+    let even: decimal.Decimal = tidy(div(mul(now, without.neg())?, moved)?)
+    if even.is_negative() { .None } else { .Some(even) }
+}
+
+/// The rate of return, when there is exactly one and it is not below 0.
+priv fn even_rate(p: EvenProject, x: EvenWorth) -> Option<decimal.Decimal> fails { Trouble } {
+    let n: u64 = p.years.to_u64()
+    let flows: Vec<decimal.Decimal> = Vec.filled(n + 1, x.cash)
+    flows[0] = minus(add(p.investment, p.working)?)
+    flows[n] = add(flows[n], add(costing_hundred(p.end_value, sub(decimal.Decimal.ONE_HUNDRED, p.tax_percent)?)?, p.working)?)?
+    match irr(flows)?.answer {
+        .One(percent) => if percent.is_negative() { .None } else { .Some(percent) },
+        _ => .None,
+    }
+}
 
 /// What can a project bring when several of its numbers are uncertain?
-pub fn project_simulation(p: EvenProject, unknown: [Unknown], runs: u32, seed: u64, limit: decimal.Decimal, groups: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The net present value is a formula of the uncertain numbers, and `simulate` works it out again and again.
+pub fn project_simulation(p: EvenProject, unknown: [Unknown], runs: u32, seed: u64, limit: decimal.Decimal, groups: u32) -> Statement fails { Trouble } {
+    even_check(p)?
+    if unknown.len() == 0 { fail Trouble.Input("at least one number must be uncertain") }
+    let x: EvenWorth = even_worth(p)?
+    let part: decimal.Decimal = option_part(p.tax_percent)?
+    let left: decimal.Decimal = sub(decimal.Decimal.ONE, part)?
+    let inputs: Vec<Unknown> = []
+    for u in unknown { inputs.push(u.clone()) }
+    for name in ["units", "price", "variable", "fixed", "investment", "end_value", "working"] {
+        if model_place(unknown, name) is .None { inputs.push(Unknown { name: name.clone(), drawn: .Fixed(even_get(p, name)) }) }
+    }
+    inputs.push(Unknown { name: "yearly", drawn: .Fixed(mul(x.annuity, left)?) })
+    inputs.push(Unknown { name: "written", drawn: .Fixed(div(mul(x.annuity, part)?, int(p.years.to_i64()))?) })
+    inputs.push(Unknown { name: "sold", drawn: .Fixed(mul(x.later, left)?) })
+    inputs.push(Unknown { name: "back", drawn: .Fixed(x.later) })
+    let s: Statement = simulate("(units x (price - variable) - fixed) x yearly + investment x written - investment + end_value x sold + working x back - working", inputs, runs, seed, limit, groups)?
+    let given: Table = new_table("As given", ["measure", "value"])
+    given.rows.push([words_cell("net present value"), line_cell(x.worth)])
+    s.tables.push(given)
+    s.title = "$runs runs of a project over ${count_of(p.years.to_u64(), "year")}, at ${plain(p.percent)}% a year"
+    s.worked.title = "${s.title}, from seed $seed"
+    s
+}

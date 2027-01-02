@@ -5,7 +5,6 @@
 namespace finance
 
 /// A right that belongs to a project.
-@derive(Copy)
 pub struct ProjectRight {
     /// What the later amounts are worth today.
     pub worth: decimal.Decimal
@@ -17,11 +16,65 @@ pub struct ProjectRight {
     pub steps: Option<u32>
 }
 
+/// The price of the right, and the working behind it with names that fit a project.
+priv fn right_priced(r: ProjectRight, kind: OptionKind, title: str, name: str) -> (Worked, decimal.Decimal, str) fails { Trouble } {
+    project_above_0(r.worth, "the worth of the project")?
+    project_above_0(r.cost, if kind is .Call { "the cost" } else { "the price of a sale" })?
+    let c: Contract = Contract { kind, spot: r.worth, strike: r.cost, years: r.years }
+    let priced: Worked = match r.steps {
+        .None => option_price(c, r.market, unrounded())?,
+        .Some(count) => option_tree(c, r.market, true, count, unrounded())?,
+    }
+    let w: Worked = start(title)
+    let price: decimal.Decimal = decimal.Decimal.ZERO
+    let shown: str = ""
+    for s in priced.steps {
+        if s.name == "rounded" { continue }
+        let line: Step = s.clone()
+        line.note = s.note.replace("the holder of an option gets no dividends", "what is lost while one waits is not in it").replace("the share", "the project")
+        if s.name == "price" {
+            line.name = name.clone()
+            line.value = s.value.normalize()
+            price = line.value
+            shown = s.shown.clone()
+        }
+        w.steps.push(line)
+    }
+    (w, price, shown)
+}
+
+priv fn right_words(r: ProjectRight) -> str {
+    "${option_years_words(r.years)}, ${plain(r.market.volatility)}% volatility, ${if r.steps is .Some(n) { "in ${count_of(n.to_u64(), "step")}" } else { "only on the last day" }}"
+}
+
 /// What is it worth that I can begin a project later?
-pub fn option_to_wait(r: ProjectRight, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// Who begins today gives up the right to wait. McDonald and Siegel (1986) showed how much that can be.
+pub fn option_to_wait(r: ProjectRight, round: Rounded) -> Worked fails { Trouble } {
+    let (w, price, shown) = right_priced(r, .Call, "The worth of waiting with a project: ${right_words(r)}", "with the right to wait")?
+    let today: decimal.Decimal = sub(r.worth, r.cost)?
+    let _ = accounts_put(mut w, "beginning today", [r.worth, minus(r.cost)])?
+    if today.is_negative() { remark(mut w, "below 0, so nobody would begin today, and it counts as 0") }
+    let value: decimal.Decimal = stock_put(mut w, "worth of waiting", "$shown - ${plain(today.max(decimal.Decimal.ZERO))}", tidy(sub(price, today.max(decimal.Decimal.ZERO))?), round)?
+    remark(mut w, if value.is_positive() { "it is better to wait than to begin today" } else if value.is_zero() { "waiting adds nothing" } else { "below 0: more is lost by waiting than gained" })
+    w
+}
 
 /// What is it worth that a project opens the way to a second one?
-pub fn option_to_grow(r: ProjectRight, npv: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn option_to_grow(r: ProjectRight, npv: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    right_beside(r, .Call, npv, "The worth of a second project that can follow: ${right_words(r)}", "both together", "worth of growing", round)?
+}
 
 /// What is it worth that I can stop a project and sell what is left?
-pub fn option_to_stop(r: ProjectRight, npv: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn option_to_stop(r: ProjectRight, npv: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    right_beside(r, .Put, npv, "The worth of being able to stop a project: ${right_words(r)}", "project with this right", "worth of stopping", round)?
+}
+
+/// A right that stands beside a project with its own net present value.
+priv fn right_beside(r: ProjectRight, kind: OptionKind, npv: decimal.Decimal, title: str, both: str, name: str, round: Rounded) -> Worked fails { Trouble } {
+    accounts_check(npv, "the net present value")?
+    let (w, price, shown) = right_priced(r, kind, title, "worth of the right")?
+    let _ = stock_put(mut w, both, "${plain(npv)} + $shown", tidy(add(npv, price)?), round)?
+    let _ = stock_put(mut w, name, shown, price, round)?
+    w
+}

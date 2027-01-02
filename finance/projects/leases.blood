@@ -20,15 +20,6 @@ pub struct LeaseAsset {
     pub tax_when: TaxWhen
 }
 
-/// Is it better to lease a thing or to buy it?
-pub fn lease_or_buy(x: LeaseAsset, payments: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-
-/// At what yearly rent are leasing and buying equally good?
-pub fn lease_break_even(x: LeaseAsset, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-
-/// Which rate of interest is hidden in a lease?
-pub fn lease_rate(price: decimal.Decimal, payments: [decimal.Decimal], count: u32, end_value: decimal.Decimal, costs: decimal.Decimal, every: Every, when: When, split: RateSplit) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
-
 /// What one unit of foreign money costs in own money, now and later.
 pub struct Exchange {
     pub now: decimal.Decimal
@@ -42,5 +33,239 @@ pub enum ExchangeBy {
     Parity { home: decimal.Decimal, foreign: decimal.Decimal }
 }
 
+/// What owning costs in each year after tax, from today to the last year in which tax is saved.
+priv struct OwnerCost {
+    /// The growth of money in a year at the rate after tax, in percent.
+    rate: decimal.Decimal
+    cost: Vec<decimal.Decimal>
+    worth: decimal.Decimal
+    table: Table
+}
+
+/// The rate of a loan after tax, in percent.
+priv fn owner_rate(percent: decimal.Decimal, tax_percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    costing_percent(percent, 1000, "the interest")?
+    costing_percent(tax_percent, 100, "the tax")?
+    costing_hundred(percent, sub(decimal.Decimal.ONE_HUNDRED, tax_percent)?)?.normalize()
+}
+
+priv fn owner_put_rate(mut w: Worked, percent: decimal.Decimal, tax_percent: decimal.Decimal, rate: decimal.Decimal) {
+    put_percent(mut w, "rate after tax", "${plain(percent)} x (1 - ${plain(tax_percent)} / 100)", rate)
+    remark(mut w, "what a loan costs when its interest lowers the tax")
+}
+
+/// 1 a year later, at a rate that was worked out and can have many decimals.
+priv fn owner_back(rate: decimal.Decimal) -> decimal.Decimal fails { Trouble } { div(decimal.Decimal.ONE, as_growth(rate)?)? }
+
+/// How many years the tables have after today.
+priv fn owner_years(years: u32, tax_when: TaxWhen) -> u64 fails { Trouble } {
+    if years == 0 || years > 100 { fail Trouble.Input("there must be from 1 to 100 years") }
+    years.to_u64() + if tax_when == TaxWhen.YearLater { 1 } else { 0 }
+}
+
+/// Where the rent of year `t` is paid, and where its tax is saved.
+priv fn rent_places(t: u64, when: When, tax_when: TaxWhen) -> (u64, u64) {
+    let paid: u64 = if when is .Beginning { t - 1 } else { t }
+    (paid, match tax_when { .Payment => paid, .YearEnd => t, .YearLater => t + 1 })
+}
+
+priv fn owner_cost(x: LeaseAsset, round: Rounded) -> OwnerCost fails { Trouble } {
+    let end: u64 = owner_years(x.years, x.tax_when)?
+    let n: u64 = x.years.to_u64()
+    let rate: decimal.Decimal = owner_rate(x.percent, x.tax_percent)?
+    project_above_0(x.price, "the price")?
+    accounts_not_below_0(x.end_value, "the value at the end")?
+    let upkeep: Vec<decimal.Decimal> = project_spread(x.upkeep, n, "the upkeep")?
+    let off: Vec<decimal.Decimal> = write_off_years(x.price, x.write_off, n)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let paid: Vec<decimal.Decimal> = Vec.filled(end + 1, zero)
+    let saved: Vec<decimal.Decimal> = Vec.filled(end + 1, zero)
+    paid[0] = x.price
+    let later: u64 = end - n
+    for t in 1..n + 1 {
+        paid[t] = upkeep[t - 1]
+        saved[t + later] = add(saved[t + later], costing_hundred(add(upkeep[t - 1], off[t - 1])?, x.tax_percent)?)?
+    }
+    let gain: decimal.Decimal = tidy(sub(x.end_value, sub(x.price, sum_of(off)?)?)?)
+    saved[end] = sub(saved[end], costing_hundred(gain, x.tax_percent)?)?
+    let cost: Vec<decimal.Decimal> = []
+    let t: Table = new_table("Buying", ["year", "price and upkeep", "written off", "tax saved", "end value", "cost"])
+    for y in 0..end + 1 {
+        let back: decimal.Decimal = if y == n { x.end_value } else { zero }
+        cost.push(tidy(sub(sub(paid[y], saved[y])?, back)?))
+        t.rows.push([number_cell(int(y.to_i64())), project_cell(paid[y], round)?, project_cell(if y > 0 && y <= n { off[y - 1] } else { zero }, round)?, project_cell(saved[y], round)?, project_cell(back, round)?, project_cell(cost[y], round)?])
+    }
+    let worth: decimal.Decimal = project_worth(cost, owner_back(rate)?)?
+    OwnerCost { rate, cost, worth, table: t }
+}
+
+/// Is it better to lease a thing or to buy it?
+///
+/// Both are paid with borrowed money in the end, so both are discounted at what a loan costs after tax. That is the usual
+/// way of textbooks since Myers, Dill and Bautista (1976).
+pub fn lease_or_buy(x: LeaseAsset, payments: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } {
+    let own: OwnerCost = owner_cost(x, round)?
+    let n: u64 = x.years.to_u64()
+    let rents: Vec<decimal.Decimal> = project_spread(payments, n, "the rent")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let paid: Vec<decimal.Decimal> = Vec.filled(own.cost.len(), zero)
+    let saved: Vec<decimal.Decimal> = Vec.filled(own.cost.len(), zero)
+    for t in 1..n + 1 {
+        let (at, tax_at) = rent_places(t, x.when, x.tax_when)
+        paid[at] = rents[t - 1]
+        saved[tax_at] = costing_hundred(rents[t - 1], x.tax_percent)?
+    }
+    let v: decimal.Decimal = owner_back(own.rate)?
+    let costs: Vec<decimal.Decimal> = []
+    let leasing: Table = new_table("Leasing", ["year", "rent", "tax saved", "cost"])
+    let both: Table = new_table("Compared", ["year", "buying", "leasing", "leasing saves", "factor", "today"])
+    for y in 0..own.cost.len() {
+        let year: Cell = number_cell(int(y.to_i64()))
+        costs.push(tidy(sub(paid[y], saved[y])?))
+        leasing.rows.push([number_cell(int(y.to_i64())), project_cell(paid[y], round)?, project_cell(saved[y], round)?, project_cell(costs[y], round)?])
+        let factor: decimal.Decimal = raised(v, y.to_u32())?
+        let less: decimal.Decimal = sub(own.cost[y], costs[y])?
+        both.rows.push([year, project_cell(own.cost[y], round)?, project_cell(costs[y], round)?, project_cell(less, round)?, project_number(factor), project_cell(mul(less, factor)?, round)?])
+    }
+    let worth: decimal.Decimal = project_worth(costs, v)?
+    let w: Worked = start("Lease or buy, over ${count_of(n, "year")}")
+    owner_put_rate(mut w, x.percent, x.tax_percent, own.rate)
+    let _ = stock_put(mut w, "cost of buying", project_text(own.cost, own.rate)?, own.worth, round)?
+    let _ = stock_put(mut w, "cost of leasing", project_text(costs, own.rate)?, worth, round)?
+    let value: decimal.Decimal = stock_put(mut w, "leasing saves", "${project_typed(own.worth)} - ${project_typed(worth)}", tidy(sub(own.worth, worth)?), round)?
+    remark(mut w, if value.is_negative() { "below 0: buying is better" } else if value.is_zero() { "both are equally good" } else { "leasing is better" })
+    both.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, stock_cell(value, round)])
+    both.total = true
+    Statement { title: w.title.clone(), tables: [own.table.clone(), leasing, both], worked: w }
+}
+
+/// At what yearly rent are leasing and buying equally good?
+pub fn lease_break_even(x: LeaseAsset, round: Rounded) -> Statement fails { Trouble } {
+    let own: OwnerCost = owner_cost(x, round)?
+    if same(x.tax_percent, decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("at a tax of 100 percent the rent comes back in full, so no rent makes both equal") }
+    let ones: Vec<decimal.Decimal> = Vec.filled(own.cost.len(), decimal.Decimal.ZERO)
+    let part: decimal.Decimal = option_part(x.tax_percent)?
+    for t in 1..x.years.to_u64() + 1 {
+        let (at, tax_at) = rent_places(t, x.when, x.tax_when)
+        ones[at] = add(ones[at], decimal.Decimal.ONE)?
+        ones[tax_at] = sub(ones[tax_at], part)?
+    }
+    let each: decimal.Decimal = project_worth(ones, owner_back(own.rate)?)?
+    if !each.is_positive() { fail Trouble.TooLarge }
+    let rent: decimal.Decimal = tidy(div(own.worth, each)?)
+    let w: Worked = start("The rent at which leasing and buying are equal, over ${count_of(x.years.to_u64(), "year")}")
+    owner_put_rate(mut w, x.percent, x.tax_percent, own.rate)
+    let _ = stock_put(mut w, "cost of buying", project_text(own.cost, own.rate)?, own.worth, round)?
+    let text: str = project_factor(each, rent)
+    put(mut w, "worth of a rent of 1", project_text(ones, own.rate)?, costing_kept(each), text)
+    remark(mut w, "1 in every year, less the tax that it saves")
+    let value: decimal.Decimal = stock_put(mut w, "break-even rent", "${project_typed(own.worth)} / $text", rent, round)?
+    remark(mut w, if value.is_negative() { "below 0: owning costs nothing in the end, so any rent is too much" } else { "a lower rent is better for the one who leases, a higher one for the owner" })
+    Statement { title: w.title.clone(), tables: [own.table.clone()], worked: w }
+}
+
+/// Which rate of interest is hidden in a lease?
+///
+/// The rate implicit in the lease of IFRS 16: the rents and the value at the end are worth the price and the first costs of
+/// the owner.
+pub fn lease_rate(price: decimal.Decimal, payments: [decimal.Decimal], count: u32, end_value: decimal.Decimal, costs: decimal.Decimal, every: Every, when: When, split: RateSplit) -> Worked fails { Trouble } {
+    project_above_0(price, "the price")?
+    if count == 0 || count > 600 { fail Trouble.Input("there must be from 1 to 600 rents") }
+    let n: u64 = count.to_u64()
+    if payments.len() != 1 && payments.len() != n { fail Trouble.Input("there are ${payments.len()} rents and count is $n; give one number for all, or one for each period") }
+    accounts_not_below_0(end_value, "the value at the end")?
+    accounts_not_below_0(costs, "the costs at the start")?
+    let flows: Vec<decimal.Decimal> = Vec.filled(n + 1, decimal.Decimal.ZERO)
+    flows[0] = minus(add(price, costs)?)
+    for t in 1..n + 1 {
+        let rent: decimal.Decimal = if payments.len() == 1 { payments[0] } else { payments[t - 1] }
+        accounts_not_below_0(rent, "rent $t")?
+        let at: u64 = if when is .Beginning { t - 1 } else { t }
+        flows[at] = add(flows[at], rent)?
+    }
+    flows[n] = add(flows[n], end_value)?
+    if !flows[0].is_negative() { fail Trouble.Input("the first rent at the start is not below the price with its costs, so no money is lent") }
+    let back: bool = for x in flows[1..n + 1] { if x.is_positive() { break true } } else { false }
+    if !back { fail Trouble.Input("nothing is paid after the start, so there is no rate") }
+    let r: Rates = irr(flows)?
+    let rate: decimal.Decimal = r.only()?
+    let w: Worked = start("Rate in a lease of ${count_of(n, every.words())}, paid at the ${when_word(when)} of each ${every.words()}")
+    for s in r.steps { w.steps.push(s.clone()) }
+    let times: u32 = every.a_year()
+    let p: str = project_factor(rate, int(1_000_000))
+    let yearly: decimal.Decimal = if times == 1 || split is .Divided { mul(rate, int(times.to_i64()))? } else { as_percent(raised(as_growth(rate)?, times)?)? }
+    put_percent(mut w, "rate of a year", if times == 1 { p } else if split is .Divided { "${in_brackets(p)} x $times" } else { "((1 + ${in_brackets(p)} / 100)^$times - 1) x 100" }, yearly)
+    remark(mut w, if rate.is_negative() { "below 0: less comes back than was paid" } else { "before tax" })
+    w
+}
+
+/// The rates of year 0 to `years`.
+priv fn exchange_rates(x: Exchange, years: u64) -> Vec<decimal.Decimal> fails { Trouble } {
+    costing_above_0(x.now, "the rate of today")?
+    let out: Vec<decimal.Decimal> = [x.now]
+    match x.later {
+        .Given(rates) => {
+            if rates.len() != years { fail Trouble.Input("there are ${count_of(rates.len(), "rate")} and ${count_of(years, "year")} after today; give one for the end of each year") }
+            for t in 0..years {
+                costing_above_0(rates[t], "the rate of year ${t + 1}")?
+                out.push(rates[t])
+            }
+        },
+        .Parity { home, foreign } => {
+            let step: decimal.Decimal = div(project_rise(home, "home_percent")?, project_rise(foreign, "foreign_percent")?)?
+            for t in 1..years + 1 { out.push(mul(x.now, raised(step, t.to_u32())?)?) }
+        },
+    }
+    out
+}
+
 /// What does a lease in foreign money cost me?
-pub fn foreign_lease(payments: [decimal.Decimal], years: u32, exchange: Exchange, percent: decimal.Decimal, tax_percent: decimal.Decimal, withheld_percent: decimal.Decimal, when: When, tax_when: TaxWhen, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn foreign_lease(payments: [decimal.Decimal], years: u32, exchange: Exchange, percent: decimal.Decimal, tax_percent: decimal.Decimal, withheld_percent: decimal.Decimal, when: When, tax_when: TaxWhen, round: Rounded) -> Statement fails { Trouble } {
+    let end: u64 = owner_years(years, tax_when)?
+    let n: u64 = years.to_u64()
+    let rents: Vec<decimal.Decimal> = project_spread(payments, n, "the rent")?
+    let rates: Vec<decimal.Decimal> = exchange_rates(exchange, n)?
+    let rate: decimal.Decimal = owner_rate(percent, tax_percent)?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    costing_percent(withheld_percent, 100, "the tax abroad")?
+    if same(withheld_percent, hundred) { fail Trouble.Input("the tax abroad must be below 100 percent, because the owner could never get the rent") }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let paid: Vec<decimal.Decimal> = Vec.filled(end + 1, zero)
+    let saved: Vec<decimal.Decimal> = Vec.filled(end + 1, zero)
+    let rent_at: Vec<Option<decimal.Decimal>> = Vec.filled(end + 1, Option.None)
+    for t in 1..n + 1 {
+        let (at, tax_at) = rent_places(t, when, tax_when)
+        rent_at[at] = .Some(rents[t - 1])
+        paid[at] = mul(div(mul(rents[t - 1], hundred)?, sub(hundred, withheld_percent)?)?, rates[at])?
+        saved[tax_at] = costing_hundred(paid[at], tax_percent)?
+    }
+    let v: decimal.Decimal = owner_back(rate)?
+    let t: Table = new_table("Years", ["year", "rent", "tax abroad", "rate", "own money", "tax saved", "cost", "factor", "today"])
+    for y in 0..end + 1 {
+        let factor: decimal.Decimal = raised(v, y.to_u32())?
+        let cost: decimal.Decimal = sub(paid[y], saved[y])?
+        let row: Vec<Cell> = [number_cell(int(y.to_i64()))]
+        if rent_at[y] is .Some(rent) {
+            row.push(project_cell(rent, round)?)
+            row.push(project_cell(div(mul(rent, withheld_percent)?, sub(hundred, withheld_percent)?)?, round)?)
+            row.push(project_number(rates[y]))
+        } else {
+            for _ in 0..3 { row.push(.Empty) }
+        }
+        for x in [paid[y], saved[y], cost] { row.push(project_cell(x, round)?) }
+        row.push(project_number(factor))
+        row.push(project_cell(mul(cost, factor)?, round)?)
+        t.rows.push(move row)
+    }
+    let all: decimal.Decimal = project_worth(paid, v)?
+    let less: decimal.Decimal = project_worth(saved, v)?
+    let w: Worked = start("A lease in foreign money, over ${count_of(n, "year")}")
+    owner_put_rate(mut w, percent, tax_percent, rate)
+    let _ = stock_put(mut w, "rents today", project_text(paid, rate)?, all, round)?
+    remark(mut w, if withheld_percent.is_zero() { "in own money" } else { "in own money, with the tax abroad on top" })
+    let _ = stock_put(mut w, "tax saved today", project_text(saved, rate)?, less, round)?
+    let value: decimal.Decimal = stock_put(mut w, "cost today", "${carried(all)} - ${carried(less)}", tidy(sub(all, less)?), round)?
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, .Empty, .Empty, .Empty, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
