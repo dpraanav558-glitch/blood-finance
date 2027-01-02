@@ -69,13 +69,13 @@ pub struct ProfitPart {
 
 /// How costs that belong to all parts are shared out.
 @derive(Copy, std.Eq)
-pub enum SharedBy { Sales, Key, Equal }
+pub enum SplitBy { Sales, Key, Equal }
 
 /// What does each branch, project, customer or product earn?
 ///
 /// The column before shared costs says what would be missing without the part. The profit after them depends on how they are
 /// shared out, which is a choice and no fact.
-pub fn profit_by_part(parts: [ProfitPart], shared: decimal.Decimal, by: SharedBy, places: u8) -> Statement fails { Trouble } {
+pub fn profit_by_part(parts: [ProfitPart], shared: decimal.Decimal, by: SplitBy, places: u8) -> Statement fails { Trouble } {
     accounts_count(parts.len(), ACCOUNTS_MOST, "parts")?
     accounts_not_below_0(shared, "the shared costs")?
     if places > 10 { fail Trouble.Input("a share can have 10 decimals at most") }
@@ -96,7 +96,7 @@ pub fn profit_by_part(parts: [ProfitPart], shared: decimal.Decimal, by: SharedBy
     }
     let shares: Vec<decimal.Decimal> = Vec.filled(parts.len(), decimal.Decimal.ZERO)
     if !shared.is_zero() {
-        for i in 0..parts.len() { if weights[i].is_negative() { fail Trouble.Input("the ${if by == SharedBy.Sales { "sales" } else { "key" }} of ${parts[i].name} must not be below 0, because the shared costs go by it") } }
+        for i in 0..parts.len() { if weights[i].is_negative() { fail Trouble.Input("the ${if by == SplitBy.Sales { "sales" } else { "key" }} of ${parts[i].name} must not be below 0, because the shared costs go by it") } }
         shares = accounts_shares(shared, weights, places)?
     }
     let t: Table = new_table("Profit by part", ["part", "sales", "own costs", "before shared costs", "shared costs", "profit", "profit in percent"])
