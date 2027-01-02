@@ -1,0 +1,21 @@
+/// Deals and balances in other currencies in the own books (IAS 21).
+namespace finance
+
+/// How a balance in another currency is treated at the end of a year.
+@derive(Copy)
+pub enum BalanceTreated { Money, Cost, Fair }
+
+/// A balance in another currency. Debts are below 0.
+pub struct ForeignBalance {
+    pub name: str
+    pub kind: BalanceTreated
+    pub amount: decimal.Decimal
+    pub book: decimal.Decimal
+    pub rate: Option<decimal.Decimal>
+}
+
+/// Not built yet.
+pub fn foreign_deal(amount: decimal.Decimal, rates: [decimal.Decimal], owed: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn restate_balances(items: [ForeignBalance], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

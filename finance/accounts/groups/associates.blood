@@ -1,0 +1,119 @@
+/// Shares in companies that are not controlled: associates, joint ventures and joint operations (IAS 28, IFRS 11).
+namespace finance
+
+/// A year of an associate. All amounts are those of the whole company, but the impairment is that of the owner.
+pub struct AssociateYear {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub other_income: decimal.Decimal
+    pub dividends: decimal.Decimal
+    pub impairment: decimal.Decimal
+}
+
+/// A line of the own books with the amount that the joint operation has in it.
+pub struct JointLine {
+    pub name: str
+    pub kind: BookKind
+    pub own: decimal.Decimal
+    pub joint: decimal.Decimal
+    pub percent: Option<decimal.Decimal>
+}
+
+/// What does a share in an associate stand for, year by year? IAS 28, paragraphs 10, 32, 38 and 39.
+pub fn equity_method(cost: decimal.Decimal, percent: decimal.Decimal, net_assets: decimal.Decimal, years: [AssociateYear], round: Rounded) -> Statement fails { Trouble } {
+    rules_not_below_0(cost, "the cost")?
+    merge_owned(percent, "the share")?
+    posted_count(years.len(), 100, "years")?
+    let w: Worked = start("${plain(percent)}% of an associate, bought for ${plain(cost)}")
+    let share: decimal.Decimal = merge_part(mut w, "share of the net assets", net_assets, percent, round)?
+    if percent.gt(int(50)) { remark(mut w, "strange: more than half of a company is most of the time control, and then group_accounts is right") }
+    let value: decimal.Decimal = cost
+    if share.gt(cost) {
+        let _ = merge_sum(mut w, "gain of the first year", [share, minus(cost)])?
+        remark(mut w, "the shares were cheap, so they start at the share of the net assets")
+        value = share
+    } else {
+        let _ = merge_sum(mut w, "goodwill inside the cost", [cost, minus(share)])?
+        remark(mut w, "it stays in the value and is not written off by itself")
+    }
+    let t: Table = new_table("Years", ["year", "at the start", "profit", "other income", "not counted", "dividends", "dividends as income", "impairment", "at the end", "losses noted"])
+    let noted: decimal.Decimal = decimal.Decimal.ZERO
+    for y in years {
+        rules_not_below_0(y.dividends, "the dividends of ${y.name}")?
+        rules_not_below_0(y.impairment, "the impairment of ${y.name}")?
+        let profit: decimal.Decimal = associate_part(y.profit, percent, round)?
+        let other: decimal.Decimal = associate_part(y.other_income, percent, round)?
+        let paid: decimal.Decimal = associate_part(y.dividends, percent, round)?
+        let full: decimal.Decimal = sub(add(value, add(profit, other)?)?, noted)?
+        let counted: decimal.Decimal = full.max(decimal.Decimal.ZERO)
+        let now_noted: decimal.Decimal = minus(full.min(decimal.Decimal.ZERO))
+        // What is noted more this year makes the value fall by less, and what is made up makes it rise by less.
+        let skipped: decimal.Decimal = sub(now_noted, noted)?
+        let income: decimal.Decimal = sub(paid, counted)?.max(decimal.Decimal.ZERO)
+        let before: decimal.Decimal = add(sub(counted, paid)?, income)?
+        if y.impairment.gt(before) { fail Trouble.Input("the impairment of ${y.name} is ${plain(y.impairment)}, more than the value of ${plain(before)}") }
+        let end: decimal.Decimal = merge_sum(mut w, y.name, [value, profit, other, skipped, minus(paid), income, minus(y.impairment)])?
+        if !now_noted.is_zero() { remark(mut w, "losses of ${plain(now_noted)} are only noted, because the value cannot fall below 0") } else if !noted.is_zero() { remark(mut w, "the gain first made up for losses of ${plain(noted)} that were noted") }
+        if !income.is_zero() { remark(mut w, "dividends of ${plain(income)} are income, because nothing is left to take them from") }
+        t.rows.push([words_cell(y.name), money_cell(value, round), money_cell(profit, round), money_cell(other, round), money_cell(skipped, round), money_cell(paid, round), money_cell(income, round), money_cell(y.impairment, round), money_cell(end, round), money_cell(now_noted, round)])
+        value = end
+        noted = now_noted
+    }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// A part of an amount, rounded, without a line.
+priv fn associate_part(x: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } { settle(div(mul(x, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)? }
+
+/// What does a share in a joint venture stand for after its first year, when an asset was brought in? IFRS 11, paragraph 24, and
+/// IAS 28, paragraphs 28 to 30: nobody gains from selling to himself.
+pub fn joint_venture(percent: decimal.Decimal, cash: decimal.Decimal, profit: decimal.Decimal, dividends: decimal.Decimal, asset_book: decimal.Decimal, asset_fair: decimal.Decimal, life: u32, round: Rounded) -> Worked fails { Trouble } {
+    if !percent.is_positive() || !percent.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the share in a joint venture must be above 0% and below 100%") }
+    for x in [(cash, "the cash"), (dividends, "the dividends"), (asset_book, "the book value of the asset"), (asset_fair, "the fair value of the asset")] { rules_not_below_0(x.0, x.1)? }
+    if life > 200 { fail Trouble.Input("the life must be 200 years at most") }
+    let w: Worked = start("${plain(percent)}% of a joint venture")
+    let gain: decimal.Decimal = merge_sum(mut w, "gain on the asset", [asset_fair, minus(asset_book)])?
+    let own: decimal.Decimal = decimal.Decimal.ZERO
+    let back: decimal.Decimal = decimal.Decimal.ZERO
+    if gain.is_positive() {
+        own = merge_part(mut w, "own part of the gain", gain, percent, round)?
+        remark(mut w, "not earned yet, because the asset is still partly your own")
+        let _ = merge_sum(mut w, "gain that counts on the first day", [gain, minus(own)])?
+        if life > 0 { back = posted(mut w, "own part that counts this year", "${plain(own)} / $life", div(own, int(life.to_i64()))?, round)? }
+    } else if gain.is_negative() { remark(mut w, "a loss counts at once and in full") }
+    let first: decimal.Decimal = merge_sum(mut w, "on the first day", [cash, asset_fair, minus(own)])?
+    let share: decimal.Decimal = merge_part(mut w, "share of the profit", profit, percent, round)?
+    let paid: decimal.Decimal = merge_part(mut w, "share of the dividends", dividends, percent, round)?
+    let end: decimal.Decimal = merge_sum(mut w, "at the end of the year", [first, share, back, minus(paid)])?
+    if end.is_negative() {
+        posted_sum(mut w, "at the end of the year", "0", decimal.Decimal.ZERO)
+        remark(mut w, "the value cannot fall below 0; ${plain(end.neg())} is left out")
+    }
+    w
+}
+
+/// How do the lines of a joint operation join the own ones? IFRS 11, paragraphs 20 to 22.
+pub fn joint_operation(percent: decimal.Decimal, lines: [JointLine], round: Rounded) -> Statement fails { Trouble } {
+    rules_percent(percent, "the share")?
+    posted_count(lines.len(), 500, "lines")?
+    let t: Table = new_table("Lines", ["line", "kind", "own", "joint operation", "share in percent", "part", "together"])
+    let w: Worked = start("Own books with ${plain(percent)}% of a joint operation")
+    let names: Vec<str> = []
+    let sums: Vec<Vec<decimal.Decimal>> = [[], [], [], [], []]
+    for l in lines {
+        names.push(l.name.clone())
+        let share: decimal.Decimal = l.percent ?? percent
+        rules_percent(share, "the share in ${l.name}")?
+        let part: decimal.Decimal = associate_part(l.joint, share, round)?
+        let all: decimal.Decimal = add(l.own, part)?
+        if lines.len() <= 50 { put(mut w, l.name, "${plain(l.own)} + ${typed(l.joint)} x ${plain(share)} / 100", all, plain(all)) }
+        sums[match l.kind { .Asset => 0u64, .Liability => 1, .Equity => 2, .Income => 3, .Expense => 4 }].push(all)
+        t.rows.push([words_cell(l.name), words_cell(book_kind_words(l.kind)), number_cell(l.own), number_cell(l.joint), number_cell(share), money_cell(part, round), money_cell(all, round)])
+    }
+    accounts_once(names, "line")?
+    let words: [str; 5] = ["assets", "liabilities", "equity", "income", "expenses"]
+    let found: Vec<decimal.Decimal> = []
+    for k in 0..5 { found.push(merge_sum(mut w, words[k], sums[k])?) }
+    let _ = merge_sum(mut w, "profit", [found[3], minus(found[4])])?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

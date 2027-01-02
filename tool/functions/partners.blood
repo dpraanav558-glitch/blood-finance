@@ -142,7 +142,7 @@ fn partner_funs() -> Vec<Fun> {
                 let people: Vec<finance.Venturer> = []
                 for r in a.rows("people", "name share paid received taken earned")? { people.push(finance.Venturer { name: r.str_of("name")?, share: r.num("share")?, paid: r.num_or_0("paid")?, received: r.num_or_0("received")?, taken: r.num_or_0("taken")?, earned: r.num_or_0("earned")? }) }
                 stated(finance.venture_account(people, a.round("round")?)?, a)
-            } }).known_as("joint_venture"),
+            } }),
         fun("goods_on_approval", "Goods are with customers who may still give them back: what is sold, and what is my stock?",
             "the sales that count: the prices of the goods that customers kept. Goods that are still open were booked as sales when they were sent; the table \"entries\" takes them back: debit Sales, credit Customers at their price; and debit Stock with customers, credit Profit and loss (trading account) at their cost. Goods that came back: debit Sales, credit Customers. Cost of an item: price x 100 / (100 + markup_percent), rounded. The table \"goods\" has each item with its price, its state, and its cost when it is still open",
             [rows_in("items", "the goods that were sent; 1000 at most", [text_in("customer", "who has them"), num("price", "the price for the customer, above 0"), pick("state", "what the customer said", "kept: the customer bought them, or the time to give them back is over|returned: they came back|open: the customer can still decide")]), pct("markup_percent", "the profit in percent of the cost that is in the prices, not below 0"), money_round()],
