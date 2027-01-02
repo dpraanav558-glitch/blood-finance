@@ -1,0 +1,91 @@
+namespace finance
+
+test "calls: every ending has its own yield and price" {
+    let b: Bond = half_yearly("2036-01-01", "8", .BondBasis30, .Compound)?
+    let at: std.time.Date = day("2026-01-01")?
+    let calls: Vec<BondCall> = [BondCall { on: day("2031-01-01")?, price: int(103) }, BondCall { on: day("2029-01-01")?, price: int(104) }, BondCall { on: day("2033-01-01")?, price: int(101) }]
+    assert is_about(yield_to_call(b, at, int(105), day("2031-01-01")?, int(103))?.value, "7.296537237851")?
+    let worst: Statement = yield_to_worst(b, at, int(105), calls)?
+    assert is_about(worst.worked.value, "7.190829080273")? && worst.number("Yields", "2036-01-01", "yield") is .Some(x) && is_about(x, "7.287215367258")?
+    // A call at the maturity at 100 is the yield of the bond.
+    assert same(yield_to_call(b, at, int(105), day("2036-01-01")?, int(100))?.value, bond_yield(b, at, int(105))?.percent)
+    let price: Statement = callable_price(b, at, int(7), calls, paise())?
+    assert price.worked.value.to_str() == "105.92" && price.number("Prices", "2031-01-01", "price") is .Some(x) && x.to_str() == "106.29"
+    // In the middle of a period, at the lowest price, the lowest yield is the one that was wanted.
+    let later: std.time.Date = day("2026-03-17")?
+    let exact: decimal.Decimal = callable_price(b, later, int(7), calls, unrounded())?.worked.value
+    assert is_about(yield_to_worst(b, later, exact, calls)?.worked.value, "7.0000000000")?
+    assert why_not(try yield_to_call(b, at, int(105), day("2031-02-01")?, int(103))).contains("is no coupon day")
+    assert why_not(try yield_to_worst(b, at, int(105), [BondCall { on: day("2036-01-01")?, price: int(100) }])).contains("before the maturity")
+}
+
+test "an old bond called back" {
+    let r: Refunding = Refunding { amount: int(60_000_000), old_percent: int(15), new_percent: int(12), years: 20, premium_percent: int(10), new_costs: int(2_650_000), old_costs: int(2_400_000), tax_percent: int(40), overlap_months: int(1) }
+    let w: Worked = refunding(r, whole())?
+    assert w.value.to_str() == "5577974" && w.find("paid now") is .Some(x) && same(x.value, int(5_740_000)) && w.find("saved each year") is .Some(x) && same(x.value, int(1_085_000))
+    assert refunding(Refunding { new_percent: int(15), ..r }, whole())?.value.is_negative()
+}
+
+test "other kinds of bonds" {
+    // 100,000 / 1.035^20
+    assert zero_coupon(int(100_000), int(7), int(10), .Times(2), paise())?.value.to_str() == "50256.59"
+    let quarter: decimal.Decimal = int(25_000)
+    let a: Statement = amortising_bond([quarter, quarter, quarter, quarter], int(8), int(7), .Year, paise())?
+    assert a.worked.value.to_str() == "102188.53" && a.worked.find("average life") is .Some(x) && same(x.value, d("2.5")?)
+    assert floating_note(int(5), d("0.5")?, d("0.75")?, 20, .Quarter, .None, unrounded())?.value.lt(int(99)) && is_about(floating_note(int(5), d("0.5")?, d("0.75")?, 20, .Quarter, .Some(int(6)), unrounded())?.value, "99.0435482820")?
+    assert is_about(floating_note(int(5), int(1), int(1), 20, .Quarter, .None, unrounded())?.value, "100.0000000000")?
+    assert perpetual_bond(int(1000), int(8), d("9.5")?, paise())?.value.to_str() == "842.11"
+    assert preference_share(int(100), int(9), int(10), .Some(5), .Some(int(105)), paise())?.value.to_str() == "99.31" && same(preference_share(int(100), int(9), int(10), .None, .None, paise())?.value, int(90))
+    let c: Worked = convertible_bond(int(1000), int(5), int(8), 20, int(25), int(36), int(1050), .Some(d("0.8")?), .HalfYear, paise())?
+    assert c.value.to_str() == "900.00" && c.find("bond value") is .Some(x) && x.value.to_str() == "796.15" && c.find("years to earn the premium back") is .Some(x) && same(x.value, int(5))
+    let b: Bond = half_yearly("2036-01-15", "2", .ActualPeriod, .Compound)?
+    let linked: Worked = inflation_bond(b, day("2026-01-15")?, int(2), int(300), int(330), unrounded(), paise())?
+    assert linked.value.to_str() == "110.00" && linked.find("next coupon now") is .Some(x) && same(x.value, d("1.1")?)
+    assert why_not(try preference_share(int(100), int(9), int(10), .None, .Some(int(100)), paise())).contains("needs years")
+    assert why_not(try amortising_bond([int(1), int(0)], int(5), int(5), .Year, paise())).contains("last part")
+}
+
+test "a bond over time" {
+    let s: Statement = bond_book_value(int(1_000_000), int(8), int(9), 10, 4, .Effective, .HalfYear, paise())?
+    assert s.worked.value.to_str() == "974210.64" && s.number("Book value", "1", "before") is .Some(x) && x.to_str() == "960436.41" && s.number("Book value", "10", "after") is .Some(x) && same(x, int(1_000_000))
+    let straight: Statement = bond_book_value(int(1_000_000), int(8), int(9), 3, 0, .Straight, .HalfYear, whole())?
+    assert same(straight.worked.value, int(986_255)) && straight.number("Book value", "3", "change") is .Some(x) && same(x, int(4581))
+    let r: Statement = bond_return_sources(int(95), int(8), int(6), int(100), 10, .HalfYear, paise())?
+    assert r.worked.value.to_str() == "50.86" && r.number("Sources", "interest on coupons", "money") is .Some(x) && x.to_str() == "5.86"
+    assert is_about(bond_total_return(int(95), int(8), int(6), int(100), 10, .HalfYear)?.value, "8.7612657145")?
+    // With the coupons put away at the yield, the return is the yield, whatever the time.
+    assert is_about(bond_total_return(int(100), int(8), int(8), int(100), 7, .Quarter)?.value, "8.0000000000")?
+    let b: Bond = half_yearly("2036-01-01", "8", .BondBasis30, .Compound)?
+    let held: Worked = bond_holding_return(b, day("2026-01-01")?, int(100), day("2026-10-01")?, int(101))?
+    // 101, one coupon of 4 and 2 of accrued interest.
+    assert same(held.value, int(7)) && same(bond_holding_return(b, day("2035-01-01")?, int(100), day("2036-01-01")?, int(100))?.value, int(8))
+}
+
+test "how prices move" {
+    assert same(bond_price_change(d("6.68")?, int(55), int(1), int(100))?.value, d("-6.405")?)
+    // Hull, Options, Futures, and Other Derivatives: a three-year bond with 10%, at 12% continuous, is worth 94.213 and has a
+    // duration of 2.653 years.
+    let hull: Statement = duration_of_flows(timed_of("0.5=5;1=5;1.5=5;2=5;2.5=5;3=105")?, int(12), .Continuous)?
+    assert fixed(hull.worked.value, 3) == "2.653" && hull.worked.find("worth today") is .Some(x) && fixed(x.value, 3) == "94.213"
+    // The Reserve Bank's example for duration, which bond_risk gives too.
+    let two: Statement = duration_of_flows(timed_of("0.5=5;1=5;1.5=5;2=105")?, int(9), .Times(2))?
+    assert is_about(two.worked.value, "1.8629933272")? && two.worked.find("convexity") is .Some(x) && is_about(x.value, "4.1619640342")?
+    assert same(basis_point_value(int(10_000_000), d("6.68")?, d("0.01")?, paise())?.value, int(6680))
+    let p: Statement = portfolio_duration([BondHeld { name: "Short", amount: int(400), duration: d("1.9")?, convexity: .Some(int(5)) }, BondHeld { name: "Long", amount: int(600), duration: d("7.2")?, convexity: .Some(int(60)) }])?
+    assert same(p.worked.value, d("5.08")?) && p.worked.find("convexity") is .Some(x) && same(x.value, int(38))
+    assert is_about(effective_duration(d("101.5")?, d("103.2")?, d("99.1")?, d("0.5")?)?.value, "4.03940886")?
+    // All points moved one by one do the same as the whole curve, and a payment at a point feels that point only.
+    let c: RateCurve = curve_of("1=5;2=5;5=5", .Continuous, .Rates)?
+    let k: Statement = key_rate_duration(timed_of("2=100;5=100")?, c, d("0.01")?)?
+    let all: Statement = duration_of_flows(timed_of("2=100;5=100")?, int(5), .Continuous)?
+    assert is_about(k.worked.value, show(all.worked.value, 5))? && k.number("Key rates", "1", "duration") is .Some(x) && x.is_zero()
+}
+
+test "odd input to bonds and rates gives a reason" {
+    assert why_not(try zero_coupon(int(0), int(7), int(10), .Times(2), paise())).contains("above 0")
+    assert why_not(try perpetual_bond(int(100), int(7), int(0), paise())).contains("above 0%")
+    assert why_not(try bond_book_value(int(100), int(7), int(7), 5, 6, .Effective, .Year, paise())).contains("from 0 to 5")
+    assert why_not(try bond_total_return(int(95), int(8), int(6), int(0), 0, .Year)).contains("from 1 to")
+    assert why_not(try duration_of_flows(timed_of("1=-5")?, int(5), .Times(1))).contains("more than 0")
+    assert why_not(try effective_duration(int(100), int(101), int(99), int(0))).contains("above 0")
+}
