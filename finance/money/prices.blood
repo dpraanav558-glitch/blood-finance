@@ -28,7 +28,8 @@ priv fn prices_index(title: str, what: str, numbers: [Named], base: str, base_va
     let last: decimal.Decimal = decimal.Decimal.ZERO
     for i in 0..n {
         let exact: decimal.Decimal = div(mul(numbers[i].amount, base_value)?, below)?
-        last = settle(exact, round)?
+        // Many places are as good as no rounding. An index is a ratio then, and it has room for larger numbers.
+        last = if round.places > 13 { kept(exact) } else { settle(exact, round)? }
         if round.places > 4 { last = last.normalize() }
         let change: Cell = .Empty
         if i > 0 { change = .Number { value: kept(div(mul(sub(numbers[i].amount, numbers[i - 1].amount)?, decimal.Decimal.ONE_HUNDRED)?, numbers[i - 1].amount)?), places: .Some(4) } }

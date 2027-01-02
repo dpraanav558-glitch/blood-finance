@@ -37,7 +37,7 @@ test "Dietz, both ways" {
 
 test "after fees and after tax" {
     assert same(return_after_fees(int(10), int(10), 5, int(0), int(0))?.value, int(-1))
-    // 1.21 x 0.9 x 0.9 / ... over 2 years: 1.1 x 0.9 = 0.99 a year.
+    // 1.21 x 0.9 x 0.9 over 2 years is 0.99 x 0.99, so 0.99 a year.
     assert same(return_after_fees(int(10), int(0), 2, int(10), int(10))?.value, int(-1))
     assert why_not(try return_after_fees(int(10), int(100), 2, int(0), int(0))).contains("below 100%") && why_not(try return_after_fees(int(10), int(1), 0, int(0), int(0))).contains("years")
     assert same(return_after_tax(int(10), int(20), 7, .Yearly)?.value, int(8)) && same(return_after_tax(int(10), int(20), 1, .AtTheEnd)?.value, int(8))
