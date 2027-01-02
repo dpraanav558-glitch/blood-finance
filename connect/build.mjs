@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bind } from "./npm/core.js";
-import { openapi, PUBLIC } from "./web/openapi.js";
+import { openapi, PUBLIC } from "./web/openapi.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const at = (...parts) => join(root, ...parts);

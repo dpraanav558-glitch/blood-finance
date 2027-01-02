@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -373,6 +373,22 @@ await check("every example of the guide", async () => {
     }
   }
   assert(count >= 4, `only ${count} examples`);
+});
+
+await check("the Worker example of the package's guide, in wrangler", async () => {
+  const code = blocks(join(root, "connect", "npm", "README.md")).find((b) => b.text.includes("export default")).text;
+  const folder = temporary("worker");
+  const home = join(folder, "node_modules", "blood-finance");
+  cpSync(join(root, "connect", "npm"), home, { recursive: true });
+  writeFileSync(join(folder, "worker.js"), code);
+  writeFileSync(join(folder, "wrangler.jsonc"), '{"name":"example","main":"worker.js","compatibility_date":"2026-12-01"}');
+  const worker = await serve(join(folder, "wrangler.jsonc"));
+  try {
+    assert.equal(await (await fetch(worker.url)).text(), "87451.48");
+  } finally {
+    worker.stop();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 server.stop();
