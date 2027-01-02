@@ -353,6 +353,9 @@ priv fn work_out(all: [str]) -> str fails { finance.Trouble } {
     // Companies, and what they are worth.
     if company_request(kind, a, style)? is .Some(text) { return text }
     if worth_request(kind, a, style)? is .Some(text) { return text }
+    // Investing.
+    if saving_request(kind, a, style)? is .Some(text) { return text }
+    if risk_request(kind, a, style)? is .Some(text) { return text }
     fail finance.Trouble.Input("this kind of request does not exist")
 }
 
