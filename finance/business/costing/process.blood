@@ -1,0 +1,404 @@
+/// Processes: goods that go from one process to the next, half-finished units, and several products from one process.
+namespace finance
+
+/// One process of a chain.
+pub struct ProcessStep {
+    pub name: str
+    /// Units put in from outside.
+    pub units: decimal.Decimal
+    pub material: decimal.Decimal
+    pub conversion: decimal.Decimal
+    pub loss_percent: decimal.Decimal
+    pub scrap: decimal.Decimal
+    /// Good units that were finished.
+    pub done: decimal.Decimal
+}
+
+/// Half-finished units at the start, with their cost.
+pub struct ProcessStart {
+    pub process: str
+    pub units: decimal.Decimal
+    pub before: decimal.Decimal
+    pub material: decimal.Decimal
+    pub conversion: decimal.Decimal
+    pub material_done: decimal.Decimal
+    pub conversion_done: decimal.Decimal
+}
+
+/// Half-finished units at the end.
+pub struct ProcessEnd {
+    pub process: str
+    pub units: decimal.Decimal
+    pub material_done: decimal.Decimal
+    pub conversion_done: decimal.Decimal
+}
+
+/// Is the work of the last period mixed with the work of this one?
+@derive(Copy, std.Eq)
+pub enum ProcessBy { Average, Fifo }
+
+/// What the percentage of normal loss is counted on.
+@derive(Copy, std.Eq)
+pub enum LossOf { Input, Throughput }
+
+/// Half-finished units of one period, for one kind of cost.
+@derive(Copy)
+pub struct HalfDone {
+    pub finished: decimal.Decimal
+    pub closing: decimal.Decimal
+    pub closing_done: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub opening_done: decimal.Decimal
+    pub lost: decimal.Decimal
+}
+
+/// One of several products of a process.
+pub struct JointProduct {
+    pub name: str
+    pub quantity: decimal.Decimal
+    /// What one brings when it is sold right after the common process.
+    pub split_price: Option<decimal.Decimal>
+    /// What one brings after its further costs.
+    pub price: Option<decimal.Decimal>
+    /// The further costs of all of it.
+    pub further: decimal.Decimal
+}
+
+/// How a common cost is shared out over joint products.
+@derive(Copy, std.Eq)
+pub enum JointBy { Units, Sales, Net, Margin }
+
+priv const PROCESS_KINDS: [str; 3] = ["from before", "material", "conversion"]
+
+/// What one process hands on.
+@derive(Copy)
+priv struct ProcessOut { units: decimal.Decimal, cost: decimal.Decimal }
+
+/// A row of a cost table. A row without units and amount is left out.
+priv fn process_row(mut t: Table, name: str, units: Option<decimal.Decimal>, amount: decimal.Decimal, places: u8) {
+    if units.unwrap_or(decimal.Decimal.ZERO).is_zero() && amount.is_zero() { return }
+    t.rows.push([words_cell(name), match units { .Some(x) => number_cell(x.normalize()), .None => .Empty }, accounts_cell(amount, places)])
+}
+
+/// A row of the table of equivalent units. In the first process nothing comes from before.
+priv fn process_units(mut t: Table, name: str, xs: [decimal.Decimal], first: bool, places: Option<u8>) {
+    let row: Vec<Cell> = [words_cell(name)]
+    for k in 0..3 { row.push(if first && k == 0 { .Empty } else { .Number { value: kept(xs[k]), places } }) }
+    t.rows.push(row)
+}
+
+priv fn process_done_check(x: decimal.Decimal, what: str) fails { Trouble } { if x.is_negative() || x.gt(int(100)) || x.normalize().scale() > 10 { fail Trouble.Input("$what must be done from 0 to 100 percent, with 10 decimals at most") } }
+
+/// One process: its tables, its steps, and what goes on.
+priv fn process_one(mut w: Worked, mut tables: Vec<Table>, s: ProcessStep, o: ProcessStart, c: ProcessEnd, from: ProcessOut, by: ProcessBy, loss_of: LossOf, places: u8) -> ProcessOut fails { Trouble } {
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let round: Rounded = Rounded { places, how: .HalfAwayFromZero }
+    let first: bool = !from.units.is_positive()
+    let came: decimal.Decimal = add(from.units, s.units)?
+    let all: decimal.Decimal = add(o.units, came)?
+    if add(s.done, c.units)?.gt(all) { fail Trouble.Input("from ${s.name} more units come out than went in: ${plain(add(s.done, c.units)?)} of ${plain(all)}") }
+    let normal_loss: decimal.Decimal = costing_hundred(if loss_of == LossOf.Input { came } else { sub(all, c.units)? }, s.loss_percent)?
+    let more: decimal.Decimal = sub(sub(sub(all, s.done)?, c.units)?, normal_loss)?
+    if by == ProcessBy.Fifo && o.units.gt(s.done) { fail Trouble.Input("in ${s.name} fewer units were finished than were half-finished at the start; with fifo those are finished first, so use average") }
+    let scrap: decimal.Decimal = settle(mul(normal_loss, s.scrap)?, round)?
+    let costs: Vec<decimal.Decimal> = [from.cost, s.material, s.conversion]
+    let bears: u64 = if first { 1 } else { 0 }
+    let spent: decimal.Decimal = sum_of(costs)?
+    costs[bears] = sub(costs[bears], scrap)?
+    if costs[bears].is_negative() { fail Trouble.Input("in ${s.name} the scrap of the normal loss brings in ${plain(scrap)}, which is more than the units cost") }
+    let before: Vec<decimal.Decimal> = [o.before, o.material, o.conversion]
+    let opening: decimal.Decimal = sum_of(before)?
+    let at_start: Vec<decimal.Decimal> = [decimal.Decimal.ONE_HUNDRED, o.material_done, o.conversion_done]
+    let at_end: Vec<decimal.Decimal> = [decimal.Decimal.ONE_HUNDRED, c.material_done, c.conversion_done]
+    let less: Vec<decimal.Decimal> = []
+    let open: Vec<decimal.Decimal> = []
+    let units: Vec<decimal.Decimal> = []
+    let rates: Vec<decimal.Decimal> = []
+    let left: decimal.Decimal = zero
+    let lost: decimal.Decimal = zero
+    let left_terms: Vec<str> = []
+    for k in 0..3 {
+        if by == ProcessBy.Average { costs[k] = add(costs[k], before[k])? }
+        less.push(if by == ProcessBy.Fifo { minus(costing_hundred(o.units, at_start[k])?) } else { zero })
+        open.push(costing_hundred(c.units, at_end[k])?)
+        units.push(sum_of([s.done, more, open[k], less[k]])?)
+        if costs[k].is_zero() { rates.push(zero); continue }
+        if !units[k].is_positive() { fail Trouble.Input("in ${s.name} there is a cost for ${PROCESS_KINDS[k]}, and no work that could bear it") }
+        rates.push(div(costs[k], units[k])?)
+        let _ = costing_put(mut w, "${s.name}: ${PROCESS_KINDS[k]} for one", "${plain(costs[k])} / ${plain(units[k])}", rates[k])
+        if k == bears && !scrap.is_zero() { remark(mut w, "after ${plain(scrap)} for the scrap of the normal loss") }
+        left = add(left, div(mul(open[k], costs[k])?, units[k])?)?
+        lost = add(lost, div(mul(more, costs[k])?, units[k])?)?
+        if !open[k].is_zero() { left_terms.push("${plain(open[k])} x ${carried(rates[k])}") }
+    }
+    let each: decimal.Decimal = sum_of(rates)?
+    if !c.units.is_zero() { left = stock_put(mut w, "${s.name}: closing units", if left_terms.len() == 0 { "0" } else { std.text.join(left_terms, " + ") }, left, round)? }
+    if !more.is_zero() {
+        lost = settle(lost, round)?
+        let back: decimal.Decimal = settle(mul(more, s.scrap)?, round)?
+        let into: decimal.Decimal = sub(back, lost)?
+        put(mut w, "${s.name}: abnormal ${if more.is_negative() { "gain" } else { "loss" }}", "${typed(more)} x ${plain(s.scrap)} - ${typed(more)} x ${carried(each)}", into, money(into, round))
+        remark(mut w, if more.is_negative() { "fewer units were lost than usual: this goes into the profit, and the good units do not get it" } else { "this goes into the profit, and the good units do not bear it" })
+        remark(mut w, "both products are rounded first")
+    } else { lost = zero }
+    let to_account: decimal.Decimal = add(opening, spent)?
+    let good: decimal.Decimal = sub(sub(sub(to_account, scrap)?, lost)?, left)?
+    let _ = accounts_put(mut w, "${s.name}: good units", [to_account, minus(scrap), minus(lost), minus(left)])?
+    remark(mut w, "all costs less scrap, abnormal loss and closing units")
+    let _ = costing_put(mut w, "${s.name}: cost of one good unit", "${plain(good)} / ${plain(s.done)}", div(good, s.done)?)
+    let t: Table = new_table("Cost of ${s.name}", ["line", "units", "amount"])
+    let gain: bool = more.is_negative()
+    process_row(mut t, "opening units", .Some(o.units), opening, places)
+    process_row(mut t, "from before", .Some(from.units), from.cost, places)
+    process_row(mut t, "units put in", .Some(s.units), s.material, places)
+    process_row(mut t, "conversion", .None, s.conversion, places)
+    if gain { process_row(mut t, "abnormal gain", .Some(minus(more)), minus(lost), places) }
+    process_row(mut t, "to account for", .Some(if gain { sub(all, more)? } else { all }), if gain { sub(to_account, lost)? } else { to_account }, places)
+    process_row(mut t, "normal loss", .Some(normal_loss), scrap, places)
+    if !gain { process_row(mut t, "abnormal loss", .Some(more), lost, places) }
+    process_row(mut t, "good units", .Some(s.done), good, places)
+    process_row(mut t, "closing units", .Some(c.units), left, places)
+    process_row(mut t, "accounted for", .Some(if gain { sub(all, more)? } else { all }), if gain { sub(to_account, lost)? } else { to_account }, places)
+    tables.push(t)
+    let u: Table = new_table("Units of ${s.name}", ["what", "from before", "material", "conversion"])
+    process_units(mut u, "good units", [s.done, s.done, s.done], first, .None)
+    process_units(mut u, "abnormal loss", [more, more, more], first, .None)
+    process_units(mut u, "closing units", open, first, .None)
+    if by == ProcessBy.Fifo { process_units(mut u, "less opening units", less, first, .None) }
+    process_units(mut u, "equivalent units", units, first, .None)
+    process_units(mut u, "cost", costs, first, .Some(places))
+    process_units(mut u, "cost of one", rates, first, .Some(4))
+    tables.push(u)
+    ProcessOut { units: s.done, cost: good }
+}
+
+/// What do goods cost that go through several processes, with losses and half-finished units?
+///
+/// Process costing as in textbooks of cost accounting. A loss that always happens bears no cost of its own. An abnormal
+/// loss is seen at the end of the process, so it bears the full cost of a unit.
+pub fn process_cost(steps: [ProcessStep], opening: [ProcessStart], closing: [ProcessEnd], by: ProcessBy, loss_of: LossOf, places: u8) -> Statement fails { Trouble } {
+    accounts_count(steps.len(), 20, "processes")?
+    if places > 10 { fail Trouble.Input("money can have 10 decimals at most") }
+    let names: Vec<str> = []
+    for s in steps {
+        names.push(s.name.clone())
+        costing_above_0(s.done, "the number of good units of ${s.name}")?
+        stock_check(s.units, "the number of units put into ${s.name}")?
+        stock_check(s.scrap, "the price of scrap of ${s.name}")?
+        cost_money(s.material, "the material of ${s.name}", places)?
+        cost_money(s.conversion, "the conversion cost of ${s.name}", places)?
+        costing_percent(s.loss_percent, 100, "the normal loss of ${s.name}")?
+        if !s.loss_percent.lt(int(100)) { fail Trouble.Input("the normal loss of ${s.name} must be below 100 percent") }
+    }
+    accounts_once(names, "process")?
+    let starts: Vec<ProcessStart> = []
+    let ends: Vec<ProcessEnd> = []
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    for n in names {
+        starts.push(ProcessStart { process: n.clone(), units: zero, before: zero, material: zero, conversion: zero, material_done: zero, conversion_done: zero })
+        ends.push(ProcessEnd { process: n.clone(), units: zero, material_done: zero, conversion_done: zero })
+    }
+    for o in opening {
+        let .Some(at) = accounts_place(names, o.process) else { fail Trouble.Input("opening has units in ${o.process}, and there is no process with this name") }
+        if !starts[at].units.is_zero() { fail Trouble.Input("the process ${o.process} is in opening twice") }
+        costing_above_0(o.units, "the number of opening units of ${o.process}")?
+        for x in [(o.before, "the cost from before"), (o.material, "the material"), (o.conversion, "the conversion cost")] { cost_money(x.0, "${x.1} in the opening units of ${o.process}", places)? }
+        process_done_check(o.material_done, "the material of the opening units")?
+        process_done_check(o.conversion_done, "the conversion of the opening units")?
+        if at == 0 && !o.before.is_zero() { fail Trouble.Input("${o.process} is the first process, so its opening units have no cost from before; put it into material") }
+        starts[at] = o.clone()
+    }
+    for c in closing {
+        let .Some(at) = accounts_place(names, c.process) else { fail Trouble.Input("closing has units in ${c.process}, and there is no process with this name") }
+        if !ends[at].units.is_zero() { fail Trouble.Input("the process ${c.process} is in closing twice") }
+        costing_above_0(c.units, "the number of closing units of ${c.process}")?
+        process_done_check(c.material_done, "the material of the closing units")?
+        process_done_check(c.conversion_done, "the conversion of the closing units")?
+        ends[at] = c.clone()
+    }
+    let w: Worked = start("${count_of(steps.len(), "process").replace("processs", "processes")}, ${if by == ProcessBy.Average { "weighted average" } else { "first in, first out" }}")
+    let tables: Vec<Table> = []
+    let out: ProcessOut = ProcessOut { units: zero, cost: zero }
+    for i in 0..steps.len() { out = process_one(mut w, mut tables, steps[i], starts[i], ends[i], out, by, loss_of, places)? }
+    w.value = round_to(out.cost, Rounded { places, how: .HalfAwayFromZero })?
+    Statement { title: w.title.clone(), tables, worked: w }
+}
+
+/// How many whole units are half-finished units worth?
+///
+/// Ten units that are done by half are as much work as five whole ones.
+pub fn equivalent_units(h: HalfDone, by: ProcessBy, cost: Option<decimal.Decimal>, opening_cost: decimal.Decimal) -> Worked fails { Trouble } {
+    for x in [(h.finished, "finished units"), (h.closing, "units at the end"), (h.opening, "units at the start"), (h.lost, "lost units")] { stock_check(x.0, "the number of ${x.1}")? }
+    process_done_check(h.closing_done, "the units at the end")?
+    process_done_check(h.opening_done, "the units at the start")?
+    let fifo: bool = by == ProcessBy.Fifo
+    let started: decimal.Decimal = sub(sum_of([h.finished, h.lost, h.closing])?, h.opening)?
+    if started.is_negative() { fail Trouble.Input("there were more units at the start than came out and are left; the missing ones belong to lost") }
+    if fifo && h.opening.gt(h.finished) { fail Trouble.Input("fewer units were finished than there were at the start; with fifo those are finished first, so use average") }
+    let w: Worked = start("Equivalent units, ${if fifo { "first in, first out" } else { "weighted average" }}")
+    put(mut w, "units started", accounts_terms([h.finished, h.lost, h.closing, minus(h.opening)]), started.normalize(), plain(started))
+    let terms: Vec<decimal.Decimal> = [h.finished]
+    if !h.lost.is_zero() { terms.push(h.lost) }
+    if !h.closing.is_zero() {
+        let x: decimal.Decimal = costing_hundred(h.closing, h.closing_done)?
+        put(mut w, "work in the units at the end", "${plain(h.closing)} x ${plain(h.closing_done)} / 100", x.normalize(), plain(x))
+        terms.push(x)
+    }
+    if fifo && !h.opening.is_zero() {
+        let x: decimal.Decimal = costing_hundred(h.opening, h.opening_done)?
+        put(mut w, "work done before this period", "${plain(h.opening)} x ${plain(h.opening_done)} / 100", x.normalize(), plain(x))
+        terms.push(minus(x))
+    }
+    let units: decimal.Decimal = accounts_put(mut w, "equivalent units", terms)?
+    accounts_not_below_0(opening_cost, "the cost at the start")?
+    if cost is .Some(c) {
+        accounts_not_below_0(c, "the cost of the period")?
+        if !units.is_positive() { fail Trouble.Input("no work was done, so there is no cost of one") }
+        let top: decimal.Decimal = if fifo { c } else { add(c, opening_cost)? }
+        let _ = costing_put(mut w, "cost of one", if fifo || opening_cost.is_zero() { "${plain(c)} / ${plain(units)}" } else { "(${plain(opening_cost)} + ${plain(c)}) / ${plain(units)}" }, div(top, units)?)
+        if fifo && !opening_cost.is_zero() { remark(mut w, "the cost at the start is not in it; it belongs to the units that were begun before") }
+        w.value = units
+    }
+    w
+}
+
+/// How is one cost shared out over several products of the same process?
+///
+/// Every way is a choice: nobody can say what one joint product really costs. IAS 2, paragraph 14, names the sales value
+/// at the end of the common process or after completion as a basis. For a decision the shares mean nothing.
+pub fn joint_products(cost: decimal.Decimal, products: [JointProduct], by: JointBy, places: u8) -> Statement fails { Trouble } {
+    accounts_count(products.len(), 50, "products")?
+    if places > 10 { fail Trouble.Input("money can have 10 decimals at most") }
+    cost_money(cost, "the common cost", places)?
+    let round: Rounded = Rounded { places, how: .HalfAwayFromZero }
+    let names: Vec<str> = []
+    let weights: Vec<decimal.Decimal> = []
+    let sales: Vec<Option<decimal.Decimal>> = []
+    let further: Vec<decimal.Decimal> = []
+    let w: Worked = start("A common cost of ${plain(cost)} for ${count_of(products.len(), "product")}")
+    for x in products {
+        names.push(x.name.clone())
+        costing_above_0(x.quantity, "the quantity of ${x.name}")?
+        cost_money(x.further, "the further cost of ${x.name}", places)?
+        further.push(x.further)
+        if x.split_price is .Some(p) { stock_check(p, "the price of ${x.name} after the common process")? }
+        if x.price is .Some(p) { stock_check(p, "the price of ${x.name}")? }
+        let brings: Option<decimal.Decimal> = match (x.price, x.split_price) { (.Some(p), _) => .Some(mul(x.quantity, p)?), (.None, .Some(p)) => .Some(mul(x.quantity, p)?), _ => .None }
+        sales.push(brings)
+        let weight: decimal.Decimal = x.quantity
+        let formula: str = plain(x.quantity)
+        if by == JointBy.Sales {
+            let .Some(p) = x.split_price else { fail Trouble.Input("${x.name} needs its split_price, because the cost goes by what the products bring in right after the common process") }
+            weight = mul(x.quantity, p)?
+            formula = "${plain(x.quantity)} x ${plain(p)}"
+        }
+        if by == JointBy.Net || by == JointBy.Margin {
+            let .Some(p) = x.price else { fail Trouble.Input("${x.name} needs its price after all further costs") }
+            weight = mul(x.quantity, p)?
+            formula = "${plain(x.quantity)} x ${plain(p)}"
+            if by == JointBy.Net {
+                weight = sub(weight, x.further)?
+                formula = "$formula - ${plain(x.further)}"
+                if weight.is_negative() { fail Trouble.Input("${x.name} brings in less than its further costs, so it cannot bear a part of the common cost; leave it out, or sell it without the further work") }
+            }
+        }
+        weights.push(weight)
+        put(mut w, "weight of ${x.name}", formula, weight.normalize(), plain(weight))
+    }
+    accounts_once(names, "product")?
+    let all_weights: decimal.Decimal = sum_of(weights)?
+    if all_weights.is_zero() { fail Trouble.Input("the products bring in nothing, so the cost cannot be shared out this way; use units") }
+    let all_further: decimal.Decimal = sum_of(further)?
+    let shares: Vec<decimal.Decimal> = []
+    if by == JointBy.Margin {
+        let costs: decimal.Decimal = add(cost, all_further)?
+        put_percent(mut w, "margin of all", "(${plain(all_weights)} - ${plain(all_further)} - ${plain(cost)}) / ${plain(all_weights)} x 100", div(mul(sub(all_weights, costs)?, decimal.Decimal.ONE_HUNDRED)?, all_weights)?)
+        let left: decimal.Decimal = cost
+        for i in 0..products.len() {
+            let exact: decimal.Decimal = sub(div(mul(weights[i], costs)?, all_weights)?, further[i])?
+            let share: decimal.Decimal = if i + 1 == products.len() { left } else { settle(exact, round)? }
+            left = sub(left, share)?
+            shares.push(share)
+            put(mut w, "share of ${names[i]}", if i + 1 == products.len() { "what is left of ${plain(cost)}" } else { "${plain(weights[i])} x ${plain(costs)} / ${plain(all_weights)} - ${plain(further[i])}" }, share.normalize(), plain(share))
+            if share.is_negative() { remark(mut w, "below 0: its further costs are so high that the other products must bear a part of them") }
+        }
+    } else {
+        shares = accounts_shares(cost, weights, places)?
+        for i in 0..products.len() {
+            put(mut w, "share of ${names[i]}", "${plain(cost)} x ${plain(weights[i])} / ${plain(all_weights)}", shares[i].normalize(), plain(shares[i]))
+            remark(mut w, "rounded so that all shares add up")
+        }
+    }
+    let t: Table = new_table("Products", ["product", "quantity", "share of the common cost", "further costs", "cost", "for one", "sales", "profit", "margin in percent"])
+    let whole_sales: Option<decimal.Decimal> = .Some(decimal.Decimal.ZERO)
+    for i in 0..products.len() {
+        let all: decimal.Decimal = add(shares[i], further[i])?
+        let row: Vec<Cell> = [words_cell(names[i]), number_cell(products[i].quantity.normalize()), accounts_cell(shares[i], places), accounts_cell(further[i], places), accounts_cell(all, places), costing_one(div(all, products[i].quantity)?)]
+        joint_end(mut row, sales[i], all, places)?
+        whole_sales = match (whole_sales, sales[i]) { (.Some(a), .Some(b)) => .Some(add(a, b)?), _ => .None }
+        t.rows.push(row)
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "cost of all products", [cost, all_further])?
+    let last: Vec<Cell> = [words_cell("total"), .Empty, accounts_cell(cost, places), accounts_cell(all_further, places), accounts_cell(all, places), .Empty]
+    joint_end(mut last, whole_sales, all, places)?
+    t.rows.push(last)
+    t.total = true
+    w.value = round_to(all, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The cells for sales, profit and margin, empty when there is no price.
+priv fn joint_end(mut row: Vec<Cell>, sales: Option<decimal.Decimal>, cost: decimal.Decimal, places: u8) fails { Trouble } {
+    let .Some(x) = sales else {
+        for _ in 0..3 { row.push(.Empty) }
+        return
+    }
+    let profit: decimal.Decimal = sub(x, cost)?
+    row.push(accounts_cell(x, places))
+    row.push(accounts_cell(profit, places))
+    row.push(accounts_percent(profit, x)?)
+}
+
+/// What does my main product cost when a side product brings in some money?
+///
+/// IAS 2, paragraph 14: when a side product is of little value, its net realisable value is taken off the cost of the main
+/// product.
+pub fn by_product(cost: decimal.Decimal, quantity: decimal.Decimal, by_quantity: decimal.Decimal, by_price: decimal.Decimal, by_costs: decimal.Decimal, as_income: bool, sold: Option<decimal.Decimal>, price: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(cost, "the cost of the process")?
+    costing_above_0(quantity, "the quantity of the main product")?
+    stock_check(by_quantity, "the quantity of the side product")?
+    stock_check(by_price, "the price of the side product")?
+    accounts_not_below_0(by_costs, "the costs of the side product")?
+    let w: Worked = start("A main product and a side product")
+    let t: Table = new_table("Main product", ["line", "amount"])
+    let value: decimal.Decimal = stock_put(mut w, "value of the side product", "${plain(by_quantity)} x ${plain(by_price)}${if by_costs.is_zero() { "" } else { " - ${plain(by_costs)}" }}", sub(mul(by_quantity, by_price)?, by_costs)?, round)?
+    if value.is_negative() { remark(mut w, "below 0: it costs more than it brings in") }
+    t.rows.push([words_cell("value of the side product"), stock_cell(value, round)])
+    let main: decimal.Decimal = stock_put(mut w, "cost of the main product", if as_income { plain(cost) } else { "${plain(cost)} - ${typed(value)}" }, if as_income { cost } else { sub(cost, value)? }, round)?
+    if main.is_negative() { remark(mut w, "below 0: the side product brings in more than everything costs, so it is no side product; see joint_products") }
+    t.rows.push([words_cell("cost of the main product"), stock_cell(main, round)])
+    let _ = costing_put(mut w, "cost of one", "${typed(main)} / ${plain(quantity)}", div(main, quantity)?)
+    match (sold, price) {
+        (.Some(n), .Some(p)) => {
+            stock_check(n, "the quantity that was sold")?
+            stock_check(p, "the price of the main product")?
+            if n.gt(quantity) { fail Trouble.Input("no more can be sold than came out of the process") }
+            let sales: decimal.Decimal = stock_put(mut w, "sales", "${plain(n)} x ${plain(p)}", mul(n, p)?, round)?
+            let gone: decimal.Decimal = stock_put(mut w, "cost of what was sold", "${typed(main)} x ${plain(n)} / ${plain(quantity)}", div(mul(main, n)?, quantity)?, round)?
+            t.rows.push([words_cell("sales"), stock_cell(sales, round)])
+            t.rows.push([words_cell("cost of what was sold"), stock_cell(gone, round)])
+            let terms: Vec<decimal.Decimal> = [sales, minus(gone)]
+            if as_income {
+                put(mut w, "other income", "the value of the side product", value, money(value, round))
+                t.rows.push([words_cell("other income"), stock_cell(value, round)])
+                terms.push(value)
+            }
+            let profit: decimal.Decimal = accounts_put(mut w, "profit", terms)?
+            t.rows.push([words_cell("profit"), stock_cell(profit, round)])
+        }
+        (.None, .None) => {}
+        _ => fail Trouble.Input("the profit needs both: how much was sold, and its price"),
+    }
+    w.value = main
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

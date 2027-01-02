@@ -1,0 +1,55 @@
+/// How the profit follows from costs: contribution, leverage, several products, and fixed costs in stock or not.
+namespace finance
+
+/// A product in a mix.
+pub struct MixProduct {
+    pub name: str
+    pub price: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub share: decimal.Decimal
+}
+
+/// What was made and sold in a period, with its costs.
+@derive(Copy)
+pub struct MadeAndSold {
+    pub opening: decimal.Decimal
+    pub made: decimal.Decimal
+    pub sold: decimal.Decimal
+    pub price: decimal.Decimal
+    /// The moving costs of making one.
+    pub variable: decimal.Decimal
+    /// The fixed costs of making, for the period.
+    pub fixed: decimal.Decimal
+    /// The units over which the fixed costs are spread.
+    pub normal: decimal.Decimal
+    /// The moving costs of selling one.
+    pub selling: decimal.Decimal
+    pub other_fixed: decimal.Decimal
+    /// The fixed costs in one unit of the opening stock.
+    pub opening_fixed: Option<decimal.Decimal>
+}
+
+/// A product in a calculation with several levels.
+pub struct LevelProduct {
+    pub name: str
+    pub group: str
+    pub sales: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub fixed: decimal.Decimal
+}
+
+pub fn break_even_mix(fixed: decimal.Decimal, products: [MixProduct], profit: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn financial_leverage(ebit: decimal.Decimal, interest: decimal.Decimal, preferred: decimal.Decimal, percent: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn total_leverage(contribution: decimal.Decimal, fixed: decimal.Decimal, interest: decimal.Decimal, preferred: decimal.Decimal, percent: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn contribution(price: decimal.Decimal, variable: decimal.Decimal, units: decimal.Decimal, fixed: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn target_profit(fixed: decimal.Decimal, price: decimal.Decimal, variable: decimal.Decimal, profit: Option<decimal.Decimal>, margin: Option<decimal.Decimal>, percent: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn absorption_profit(m: MadeAndSold, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn marginal_profit(m: MadeAndSold, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn margin_levels(products: [LevelProduct], groups: [NamedAmount], company: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
