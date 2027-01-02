@@ -20,6 +20,9 @@ Everything in detail. For a first look, start with the [README](../README.md).
 | **Returns** | `npv`, `npv_excel`, `irr`, `xnpv`, `xirr`, `cagr`, `cagr_dates`, `payback`, `payback_discounted` |
 | **Depreciation** | `straight_line`, `written_down`, `rate_from_life` |
 | **Totals** | `adds_up`, `adds_up_named` |
+| **Companies** | `read_company` and single ratios, see [reading a company](companies.md) |
+| **Worth** | `cost_of_capital`, `dcf`, `sensitivity`, `peers`, `break_even` and more, see [what is it worth](worth.md) |
+| **Loans with dates, bonds, leases** | see [loans and bonds](loans-and-bonds.md) |
 | **Numbers** | `number` reads `10,00,000` and `1,000,000`; `grouped` writes them; `power`, `root` |
 
 - **Text:** `.text(.Indian)`, `.text(.Western)` or `.text(.Plain)`. Tables also need the number of decimals: `plan.text(.Indian, 2, 0)` and `schedule.text(.Indian, 2)`. `schedule.steps_text(.Indian)` shows how a schedule was worked out.
