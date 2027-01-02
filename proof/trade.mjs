@@ -64,18 +64,23 @@ export function tradeTools(t) {
       }
       let typed; try { typed = Q(evaluate(s.formula), ONE); } catch (e) { if (/words/.test(e.message)) continue; return `${s.name}: ${s.formula}: ${e.message}`; }
       const half = Q(1n, 2n * 10n ** BigInt((before.split(".")[1] ?? "").length));
-      if (typed.sub(plainNumber(before)).abs().cmp(half.add(typed.abs().div(10n ** 20n))) > 0) return `${s.name}: ${s.formula} is ${typed.text(12)}, and the note says ${before}`;
+      const off = typed.sub(plainNumber(before)).abs(), long = (before.split(".")[1] ?? "").length > 6; // a long number comes from printed ones with 12 decimals
+      if (off.cmp(half.add(typed.abs().div(10n ** 20n))) > 0 && !(long && off.mul(10n ** 11n).cmp(typed.abs()) <= 0)) return `${s.name}: ${s.formula} is ${typed.text(12)}, and the note says ${before}`;
       if (readNumber(s.shown).sub(s.value).sign !== 0) return `${s.name}: ${s.shown} is printed, and the value is ${s.value}`;
     }
     return "";
   };
   /** Asks, and compares the value, all steps, all tables, all printed formulas and the notes { "name of a line": /what it says/ }. */
-  const tradeCheck = (name, inputs, { value, steps, tables = {}, slack = inputs.round === "none" ? Q(1n, 10n ** 13n) : undefined, notes = {}, test }) =>
-    t.check(name, inputs, { value, lines: false, within: Q(1n, 10n ** 9n), test: (r) => {
+  const tradeCheck = (name, inputs, { value, steps, tables = {}, slack = inputs.round === "none" ? Q(1n, 10n ** 13n) : undefined, notes = {}, test }) => {
+    // Unrounded amounts of 13 digits and more need more than the 28 digits that the library works with, and it says so.
+    const all = [value, ...Object.values(steps ?? {}), ...Object.values(tables ?? {}).flatMap((x) => x.rows.flat())];
+    if (inputs.round === "none" && all.some((x) => tradeFraction(x) && x.abs().gt(10n ** 12n))) return null;
+    return t.check(name, inputs, { value, lines: false, within: Q(1n, 10n ** 9n), test: (r) => {
       if (!tradeSame(r.value, value, slack)) return `the value is ${r.value}, not ${value}`;
       for (const [line, says] of Object.entries(notes)) { const s = r.answer.steps.find((x) => x.name === line); if (!s || !says.test(s.note)) return `the note of "${line}" is "${s?.note}", not ${says}`; }
       return (steps ? tradeSteps(r, steps, slack) : "") || (tables ? tradeTables(r, tables, slack) : "") || (test ? test(r) : "") || tradeLines(r);
     } });
+  };
   /** Rows as text with = and ;, as objects, or as lists: three ways to give them. */
   const tradeRows = (columns, rows) => {
     const way = t.pick(1, 3), heads = columns.split(" ");

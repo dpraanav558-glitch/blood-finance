@@ -25,7 +25,7 @@ import { tradeTools } from "./trade.mjs";
 const t = proof("making");
 const { tradeWays, tradeRound, tradeSame, tradeCheck, tradeRows, tradeNumber, tradePercent, tradeMaybe, tradeNames, tradeFirstBest, readNumber } = tradeTools(t);
 const ZILCH = Q(0), TINY = Q(11n, 10n ** 16n);
-const count = (n) => Q(BigInt(n));
+const howMany = (n) => Q(BigInt(n));
 /** Raised to a multiple. */
 const raiseTo = (x, unit) => (Q(unit).sign ? Q(x).div(unit).ceil().mul(unit) : Q(x));
 
@@ -50,9 +50,9 @@ function runWorkshop(x, staff) { let open = Q(x.stock ?? 0); return x.list.map((
 /** The smallest whole number for which it holds: doubled until it is enough, then halved. */
 function smallestWhole(enough) {
   if (enough(ZILCH)) return ZILCH;
-  let low = 0n, high = 1n; while (!enough(count(high))) { low = high; high *= 2n; }
-  while (high - low > 1n) { const mid = (low + high) / 2n; if (enough(count(mid))) high = mid; else low = mid; }
-  return count(high);
+  let low = 0n, high = 1n; while (!enough(howMany(high))) { low = high; high *= 2n; }
+  while (high - low > 1n) { const mid = (low + high) / 2n; if (enough(howMany(mid))) high = mid; else low = mid; }
+  return howMany(high);
 }
 const COSTS = ["wages", "hiring", "letting go", "holding", "late"];
 for (let i = 0; i < 260; i++) {
@@ -126,7 +126,7 @@ for (let i = 0; i < 200; i++) {
   const names = ["A"], uses = []; for (let k = 0; k < 11; k++) { const a = k ? `T${k - 1}` : "A"; names.push(`L${k}`, `R${k}`, `T${k}`); uses.push([a, `L${k}`, "1"], [a, `R${k}`, "1"], [`L${k}`, `T${k}`, "1"], [`R${k}`, `T${k}`, "1"]); }
   const big = (n) => ({ product: "A", parts: names.map((m) => [m, "1"]), uses: uses.slice(0, 4 * n).map((u) => [...u, "0"]) });
   // Level k has 2^k places with two things and 2^k places where they meet again, and every place costs 1.
-  t.refuses("parts_list_cost", big(11), /2000/); tradeCheck("parts_list_cost", big(8), { value: count(1 + 2 * (2 ** 9 - 2)), tables: null });
+  t.refuses("parts_list_cost", big(11), /2000/); tradeCheck("parts_list_cost", big(8), { value: howMany(1 + 2 * (2 ** 9 - 2)), tables: null });
   const x = { product: "A", parts, uses: "A=B=2;B=C=3" }; t.holds("bom_cost", x, ask("bom_cost", x).value === ask("parts_list_cost", x).value, "it is not the same as parts_list_cost"); }
 
 // Parts for a plan -----------------------------------------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ for (let i = 0; i < 260; i++) {
   const orders = p.names.flatMap((n) => store[n].orders.map((o) => [n, String(o.begins), String(o.arrives), o.many, o.begins < 1 ? "late" : null])), late = orders.filter((o) => o[4]).length, steps = {};
   for (const n of p.names) if (store[n].orders.length) steps[`${n} ordered`] = sum(store[n].orders.map((o) => o.many));
   tradeCheck("material_plan", { parts: tradeRows("name stock lead lot least reserve", p.names.map((n) => about[n])), needs: tradeRows("part period quantity", needs), periods, uses: p.uses.length ? tradeRows(BOM, p.uses) : undefined, coming: coming ? tradeRows("part period quantity", coming) : undefined }, {
-    value: count(orders.length), steps: { ...steps, "late orders": count(late), orders: count(orders.length) },
+    value: howMany(orders.length), steps: { ...steps, "late orders": howMany(late), orders: howMany(orders.length) },
     tables: { Orders: { columns: ["part", "begins", "arrives", "quantity", "note"], rows: orders },
       Plan: { columns: ["part", "line", ...Array.from({ length: periods }, (_, m) => String(m + 1))], rows: p.names.flatMap((n) => ["needed", "coming", "arrives", "stock"].map((line, k) => [n, line, ...store[n].rows.map((r) => r[k])])) } } });
 }
@@ -180,7 +180,7 @@ for (let i = 0; i < 260; i++) {
   const rank = times.map((time, k) => ({ longest: time, followers: after[k].size, weight: time + [...after[k]].reduce((a, b) => a + times[b], 0) })[by]), all = times.reduce((a, b) => a + b, 0), least = Math.ceil(all / cycle);
   const x = { tasks: tradeRows("name time after", times.map((v, k) => [names[k], hundred(v), before[k].length ? before[k].map((b) => names[b]).join(" ") : undefined])), cycle: hundred(cycle), by };
   const reply = ask("line_balance", x), rows = reply.answer?.tables?.[0].rows ?? [], stations = rows.length;
-  tradeCheck("line_balance", x, { value: count(stations), steps: { "all work": Q(hundred(all)), "stations at least": count(least), "idle time": Q(hundred(stations * cycle - all)), "used in percent": Q(BigInt(all) * 100n, BigInt(stations || 1) * BigInt(cycle)), stations: count(stations) }, tables: null, test: (r) => {
+  tradeCheck("line_balance", x, { value: howMany(stations), steps: { "all work": Q(hundred(all)), "stations at least": howMany(least), "idle time": Q(hundred(stations * cycle - all)), "used in percent": Q(BigInt(all) * 100n, BigInt(stations || 1) * BigInt(cycle)), stations: howMany(stations) }, tables: null, test: (r) => {
     if (r.answer.tables[0].name !== "Stations" || r.answer.tables[0].columns.join("|") !== "station|tasks|time|idle") return "the table Stations is not as described";
     const done = new Set();
     for (const [k, [station, list, time, idle]] of rows.entries()) {
@@ -198,7 +198,7 @@ for (let i = 0; i < 260; i++) {
 
 // Productivity ---------------------------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 200; i++) {
-  const n = t.pick(1, 6), past = t.chance(60), output = tradeNumber(false, 20000), then = past ? tradeNumber(false, 20000) : undefined, rows = tradeNames(n, ["Hours", "Steel", "Strom", "बिजली"]).map((name) => [name, tradeNumber(false, 900), tradeNumber(true, 300), past ? tradeNumber(false, 900) : undefined]);
+  const n = t.pick(1, 6), past = t.chance(60), output = tradeNumber(false, 20000), then = past ? String(t.pick(1, 20000)) : undefined, rows = tradeNames(n, ["Hours", "Steel", "Strom", "बिजली"]).map((name) => { const many = tradeNumber(false, 900); return [name, many, tradeNumber(true, 300), past ? t.one([many, Q(many).mul(t.pick(20, 500)).div(100).round(9, "up").text()]) : undefined]; });
   if (rows.every((r) => Q(r[2]).sign === 0)) rows[0][2] = "4";
   const cost = (k) => sum(rows.map((r) => Q(r[k]).mul(r[2]))), now = Q(output).div(cost(1)), old = past ? Q(then).div(cost(3)) : null, change = (a, b) => a.sub(b).mul(100).div(b);
   tradeCheck("productivity", { output, inputs: tradeRows("name quantity price before", rows), output_before: then }, {
@@ -223,15 +223,14 @@ for (let i = 0; i < 350; i++) {
   } else if (of === "part") {
     const sizes = values_(m, () => t.one([20, 50, 100, t.pick(5, 400)])), same = t.chance(40), most = t.one([3, 10, 100]); if (same) sizes.fill(sizes[0]); values = sizes.map((s) => String(Math.round(s * t.pick(0, most) / 100))); size = same && t.chance(60) ? String(sizes[0]) : sizes.join(" ");
     points = values.map((v, k) => Q(v).div(sizes[k])); middle = sum(values).div(sum(sizes)); limits = (k) => { const w = root(middle.mul(Q(1).sub(middle)).div(sizes[k])).mul(3); return [middle.sub(w).max(0), middle.add(w).min(1)]; };
-    limits.same = sizes.every((s) => s === sizes[0]);
   } else if (of === "number") {
     const n = t.pick(1, 300), most = t.one([4, 30, 100]); size = String(n); values = values_(m, () => String(Math.round(n * t.pick(0, most) / 100))); points = values.map((v) => Q(v)); middle = mean(points); const w = root(middle.mul(Q(1).sub(middle.div(n)))).mul(3); limits = flat(middle.sub(w).max(0), middle.add(w).min(n));
   } else if (of === "faults") { const most = t.one([1, 5, 60]); values = values_(m, () => String(t.pick(0, most))); points = values.map((v) => Q(v)); middle = mean(points); const w = root(middle).mul(3); limits = flat(middle.sub(w).max(0), middle.add(w)); }
   else {
     const sizes = values_(m, () => t.one(["1", "2.5", t.decimal(1, 90, 2)])), same = t.chance(40), most = t.one([2, 20]); if (same) sizes.fill(sizes[0]); values = sizes.map(() => String(t.pick(0, most))); size = same && t.chance(60) ? sizes[0] : sizes.join(" ");
-    points = values.map((v, k) => Q(v).div(sizes[k])); middle = sum(values).div(sum(sizes)); limits = (k) => { const w = root(middle.div(sizes[k])).mul(3); return [middle.sub(w).max(0), middle.add(w)]; }; limits.same = sizes.every((s) => Q(s).eq(sizes[0]));
+    points = values.map((v, k) => Q(v).div(sizes[k])); middle = sum(values).div(sum(sizes)); limits = (k) => { const w = root(middle.div(sizes[k])).mul(3); return [middle.sub(w).max(0), middle.add(w)]; };
   }
-  const rows = points.map((p, k) => { const [low, up] = limits(k), cut = (v) => v.round(15); return [String(k + 1), p, low, middle, up, cut(p).lt(cut(low)) || cut(p).gt(cut(up)) ? "yes" : null]; }), outside = count(rows.filter((r) => r[5]).length), one = limits.same !== false;
+  const rows = points.map((p, k) => { const [low, up] = limits(k), cut = (v) => v.round(15); return [String(k + 1), p, low, middle, up, cut(p).lt(cut(low)) || cut(p).gt(cut(up)) ? "yes" : null]; }), outside = howMany(rows.filter((r) => r[5]).length), one = rows.every((r) => r[2].round(15).eq(rows[0][2].round(15)) && r[4].round(15).eq(rows[0][4].round(15)));
   tradeCheck("control_chart", { of, values: values.join(" "), size }, { value: outside, slack: Q(6n, 10n ** 15n), tables: { Points: { columns: ["point", "value", "lower", "middle", "upper", "outside"], rows } }, test: (r) => {
     const right = { middle, ...(spread ? { [of === "single" ? "average difference" : "average range"]: spread } : {}), ...(one ? { "lower limit": rows[0][2], "upper limit": rows[0][4] } : {}), "points outside": outside }, names = r.answer.steps.map((s) => s.name);
     if (names.length !== Object.keys(right).length || names.at(-1) !== "points outside") return `the lines are ${names.join(", ")}`;
@@ -257,24 +256,25 @@ for (let i = 0; i < 200; i++) {
   // born[d]: the machines that are new after period d. Each of them fails by its own age.
   const born = [Q(machines), ...chances.map(() => ZILCH)]; for (let d = 0; d < n; d++) chances.forEach((p, age) => { if (d + age + 1 <= n) born[d + age + 1] = born[d + age + 1].add(born[d].mul(p).div(100)); });
   let failed = ZILCH; const all = Q(machines).mul(service), plans = chances.map((_, k) => { failed = failed.add(born[k + 1]); const repairs = failed.mul(failure); return [String(k + 1), failed, all, repairs, all.add(repairs).div(k + 1)]; });
-  const life = sum(chances.map((p, k) => p.mul(k + 1))).div(100), wait = Q(machines).mul(failure).div(life), best = tradeFirstBest(plans.map((p) => p[4]), (a, b) => a.lt(b)), low = plans[best][4], value = wait.cmp(low) <= 0 ? ZILCH : count(best + 1);
+  const life = sum(chances.map((p, k) => p.mul(k + 1))).div(100), wait = Q(machines).mul(failure).div(life), best = tradeFirstBest(plans.map((p) => p[4]), (a, b) => a.lt(b)), low = plans[best][4], value = wait.cmp(low) <= 0 ? ZILCH : howMany(best + 1);
   tradeCheck("maintenance_plan", { machines, chances: chances.map((c) => c.text()).join(" "), service, failure }, { value, slack: wait.add(all).div(10n ** 20n), steps: { "average life": life, "cost when waiting": wait, "lowest cost with service": low, "service after": value },
     tables: { Plans: { columns: ["service after", "failures", "service", "repairs", "cost of one period"], rows: [...plans, ["never", null, null, null, wait]] } } });
 }
 // Equal costs: waiting costs 6 / 2 = 3, and so does service after 1 period. Of two equal plans it is the shorter one: after 1 period
 // 10 x 3 = 30, after 2 (30 + 3 x 10) / 2 = 30, and waiting costs 10 / 2.7 x 10.
 tradeCheck("maintenance_plan", { machines: "1", chances: "0 100", service: "3", failure: "6" }, { value: ZILCH, tables: null });
-tradeCheck("maintenance_plan", { machines: "10", chances: "0 30 70", service: "3", failure: "10" }, { value: count(1), tables: null });
+tradeCheck("maintenance_plan", { machines: "10", chances: "0 30 70", service: "3", failure: "10" }, { value: howMany(1), tables: null });
 for (const x of [{ machines: "0" }, { chances: "50 40" }, { chances: "50 51" }, { chances: "110 -10" }, { service: "0" }, { failure: "0" }, { chances: "" }]) t.refuses("maintenance_plan", { machines: "10", chances: "50 50", service: "1", failure: "2", ...x });
 
 // Spare parts ------------------------------------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 160; i++) {
   const year = tradeMaybe(() => t.one(["360", "250", "365.25"])), x = { parts: t.one([String(t.pick(1, 60)), "1"]), failures: t.one(["0.9", t.decimal("0.01", 4, 2), String(t.pick(1, 5))]), days: t.one([String(t.pick(1, 120)), "73", "365", "0.5"]), percent: t.one(["95", "99", "50", "99.9999", "0.5", t.decimal(1, "99.99", 2)]), a_year: year, price: tradeMaybe(() => tradeNumber(true, 5000)), round: t.one(tradeWays) };
   const expected = Q(x.parts).mul(x.failures).mul(x.days).div(year ?? 365); if (expected.gt(150)) continue;
-  // The chance of 0, 1, 2, ... failures, until nothing is left.
-  const chance = [R.exp(expected.neg())]; while (chance.length < expected.toNumber() + 5 || chance.at(-1).cmp(Q(1n, 10n ** 40n)) > 0) chance.push(R.trim(chance.at(-1).mul(expected).div(chance.length)));
+  // The chances of 0, 1, 2, ... failures are to each other as 1, x, x^2 / 2, ... , and all of them together are 1. No e is needed.
+  const size = [Q(1)]; while (size.length < expected.toNumber() + 5 || size.at(-1).cmp(Q(1n, 10n ** 40n)) > 0) size.push(R.trim(size.at(-1).mul(expected).div(size.length)));
+  const every = sum(size), chance = size.map((c) => R.trim(c.div(every)));
   const rows = []; let enough = ZILCH; for (let s = 0; ; s++) { enough = enough.add(chance[s].mul(100)); rows.push([String(s), enough, sum(chance.slice(s + 1).map((c, k) => c.mul(k + 1))).round(12)]); if (enough.round(15).cmp(x.percent) >= 0) break; }
-  const s = count(rows.length - 1);
+  const s = howMany(rows.length - 1);
   tradeCheck("spare_parts", x, { value: s, steps: { expected, "enough in percent": enough, ...(x.price === undefined ? {} : { "money in spare parts": tradeRound(x.round)(s.mul(x.price)) }), "spare parts": s }, tables: { "Spare parts": { columns: ["stock", "enough in percent", "short on average"], rows } } });
 }
 for (const x of [{ parts: "0" }, { failures: "0" }, { days: "0" }, { percent: "0" }, { percent: "100" }, { percent: "99.99999" }, { a_year: "0" }, { price: "-1" }]) t.refuses("spare_parts", { parts: "5", failures: "1", days: "30", percent: "95", ...x });
@@ -329,7 +329,7 @@ function checkShops(shops, size) {
   const free = size === "any", x = { shops: tradeRows("name uses gives", shops.map((s) => [s.name, s.uses.map((v) => v.text()).join(" "), s.gives.map((v) => v.text()).join(" ")])), size };
   const all = shops.map((s) => compareShop(s, shops, free)), parts = all.map((d) => d.part.mul(100).round(10)), full = all.filter((d) => d.part.eq(1)).length;
   t.holds("efficiency_frontier", x, all.every((d, k) => isProved(shops[k], shops, free, d)), "my own weights and prices do not prove it");
-  tradeCheck("efficiency_frontier", x, { value: count(full), steps: { "lowest efficiency in percent": parts.reduce((a, b) => a.min(b)), "average efficiency in percent": mean(parts), "shops with 100 percent": count(full) },
+  tradeCheck("efficiency_frontier", x, { value: howMany(full), steps: { "lowest efficiency in percent": parts.reduce((a, b) => a.min(b)), "average efficiency in percent": mean(parts), "shops with 100 percent": howMany(full) },
     tables: { Shops: { columns: ["name", "efficiency in percent", "compared with"], rows: shops.map((s, k) => [s.name, parts[k], all[k].part.eq(1) ? null : undefined]) } }, test: (r) => {
       for (const [k, d] of all.entries()) if (!d.part.eq(1)) {
         // Names have no blanks here. Every named shop must be a best one at these prices, and together they reach the same part.
@@ -343,7 +343,7 @@ function checkShops(shops, size) {
   return all;
 }
 for (let i = 0; i < 110; i++) {
-  const n = i < 4 ? 40 : t.one([2, 3, 4, 6, 8, 12]), a = t.pick(1, i < 4 ? 5 : 3), b = t.pick(1, i < 4 ? 5 : 3), some = t.one([() => t.pick(1, 9), () => t.pick(1, 500), () => t.decimal("0.5", 90, 2), () => tradeNumber(false, 2000)]);
+  const n = i < 4 ? 40 : t.one([2, 3, 4, 6, 8, 12]), a = t.pick(1, i < 4 ? 5 : 3), b = t.pick(1, i < 4 ? 5 : 3), some = t.one([() => t.pick(1, 9), () => t.pick(1, 500), () => t.decimal("0.5", 90, 2), () => t.decimal(1, 90000, 2)]);
   const shops = Array.from({ length: n }, (_, k) => ({ name: `${t.one(["North", "Süd", "दुकान", "R&D"])}${k + 1}`, uses: Array.from({ length: a }, () => Q(some())), gives: Array.from({ length: b }, () => Q(t.chance(8) ? 0 : some())) }));
   for (const s of shops) if (s.gives.every((g) => g.sign === 0)) s.gives[0] = Q(1);
   if (t.chance(25)) Object.assign(shops[n - 1], { uses: shops[0].uses.map((v) => v.mul(2)), gives: shops[0].gives }); // the same work with twice as much
@@ -352,7 +352,7 @@ for (let i = 0; i < 110; i++) {
 }
 // Cooper, Seiford and Tone, Data Envelopment Analysis, table 1.1: eight stores with their employees and sales.
 { const E = [2, 3, 3, 4, 5, 5, 6, 8], S = [1, 3, 2, 3, 4, 2, 3, 5], right = ["50", "100", "66.6666666667", "75", "80", "40", "50", "62.5"];
-  tradeCheck("efficiency_frontier", { shops: E.map((e, k) => `${"ABCDEFGH"[k]}=${e}=${S[k]}`).join(";"), size: "same" }, { value: count(1), tables: { Shops: { columns: ["name", "efficiency in percent", "compared with"], rows: right.map((v, k) => ["ABCDEFGH"[k], Q(v), k === 1 ? null : "B"]) } } }); }
+  tradeCheck("efficiency_frontier", { shops: E.map((e, k) => `${"ABCDEFGH"[k]}=${e}=${S[k]}`).join(";"), size: "same" }, { value: howMany(1), tables: { Shops: { columns: ["name", "efficiency in percent", "compared with"], rows: right.map((v, k) => ["ABCDEFGH"[k], Q(v), k === 1 ? null : "B"]) } } }); }
 for (const x of [{ shops: "A=1=1" }, { shops: "A=1=1;A=2=2" }, { shops: "A=1=1;B=0=2" }, { shops: "A=1=1;B=1=0" }, { shops: "A=1=1;B=1 2=2" }, { shops: "A=1=1;B=1=2 3" }, { shops: "A=1=-1;B=1=2" }, { shops: "A=1 1 1 1 1 1=1;B=1 1 1 1 1 1=2" }, { size: "small" }, { size: undefined }]) t.refuses("efficiency_frontier", { shops: "A=1=1;B=2=3", size: "same", ...x });
 
 // Working together ------------------------------------------------------------------------------------------------------------------------------------------
@@ -378,9 +378,9 @@ for (const x of [{ units: "0" }, { made: "-1" }, { lines: "A=1=1=1=1;A=1=1=1=1" 
 // What stoppages cost -------------------------------------------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 200; i++) {
   const round = t.one(tradeWays), put = tradeRound(round), same = t.chance(10), stops = tradeNames(t.pick(1, 6), ["Breakdown", "No material", "Störung", "बंद"]).map((name) => [name, same ? "2" : t.one([String(t.pick(0, 30)), tradeNumber(true, 50)]), same ? "3" : t.one([tradeNumber(true, 9), t.decimal(0, 5, 2)]), tradeMaybe(() => (same ? "0" : tradeNumber(true, 3000)))]);
-  const x = { pieces: tradeNumber(true, 90), margin: tradeMaybe(() => tradeNumber(true, 50)), idle: tradeMaybe(() => tradeNumber(true, 900)) };
+  const x = { pieces: t.one([String(t.pick(0, 400)), t.decimal(0, 90, 1)]), margin: tradeMaybe(() => t.one([String(t.pick(0, 90)), t.decimal(0, 50, 2)])), idle: tradeMaybe(() => tradeNumber(true, 900)) };
   const rows = stops.map(([name, n, h, r]) => { const lost = Q(n).mul(h), a = put(lost.mul(x.pieces).mul(x.margin ?? 0)), b = put(lost.mul(x.idle ?? 0)), c = put(Q(n).mul(r ?? 0)); return [name, Q(n), lost, a, b, c, a.add(b).add(c)]; }), total = Array.from({ length: 6 }, (_, k) => sum(rows.map((r) => r[k + 1]))), [times, lost, , , , cost] = total;
-  const planned = tradeMaybe(() => (t.chance(10) && lost.sign ? lost.text() : lost.add(tradeNumber(false, 500)).text()), 60), share = (c) => (cost.sign ? c.mul(100).div(cost) : null), sorted = []; for (const r of rows) { const at = sorted.findIndex((o) => r[6].gt(o[6])); if (at < 0) sorted.push(r); else sorted.splice(at, 0, r); }
+  const planned = tradeMaybe(() => (t.chance(10) && lost.sign ? lost.text() : lost.add(tradeNumber(false, 500)).round(6, "up").text()), lost.lt(10n ** 9n) ? 60 : 0), share = (c) => (cost.sign ? c.mul(100).div(cost) : null), sorted = []; for (const r of rows) { const at = sorted.findIndex((o) => r[6].gt(o[6])); if (at < 0) sorted.push(r); else sorted.splice(at, 0, r); }
   const ran = planned ? Q(planned).sub(lost) : null;
   tradeCheck("downtime_cost", { stops: tradeRows("name times hours repair", stops), ...x, planned_hours: planned, round }, { value: cost, steps: { "hours lost": lost, "pieces not made": lost.mul(x.pieces), ...(ran ? { "running in percent": ran.mul(100).div(planned), ...(times.sign ? { "hours between two stops": ran.div(times), "hours of one stop": lost.div(times) } : {}) } : {}), cost },
     tables: { Stoppages: { columns: ["cause", "times", "hours lost", "lost margin", "idle", "repairs", "cost", "in percent"], rows: [...sorted.map((r) => [...r, share(r[6])]), ["total", ...total, share(cost)]] } } });

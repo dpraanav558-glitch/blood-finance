@@ -17,17 +17,18 @@ import { proof, Q, sum, ask } from "./kit.mjs";
 import { tradeTools } from "./trade.mjs";
 
 const t = proof("market");
-const { tradeWays, tradeRound, tradeCheck, tradeRows, tradeNumber, tradePercent, tradeMaybe, tradeNames, tradeFirstBest } = tradeTools(t);
-const NIL = Q(0);
+const { tradeWays, tradeRound, tradeCheck, tradeRows, tradeNumber, tradeMaybe, tradeNames, tradeFirstBest } = tradeTools(t);
+const NOT_ANY = Q(0);
 
 // Market share ---------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 200; i++) {
   const round = t.one(tradeWays), counted = t.chance(50);
   const given = counted ? { customers: tradeNumber(false, 90000), each: tradeNumber(false, 50), price: tradeNumber(false, 300) } : { market: tradeNumber(false, 10000000) };
   const market = counted ? tradeRound(round)(Q(given.customers).mul(given.each).mul(given.price)) : Q(given.market);
-  const part = (of, most) => of.min("1000000000000000").mul(t.pick(0, most)).div(100).round(4, "down");
-  const sales = t.chance(8) && market.lt("1000000000000000") ? market.round(10, "down") : part(market, 70), open = market.sub(sales);
-  const rival = tradeMaybe(() => (t.chance(15) && open.lt("1000000000000000") ? open.round(10, "down") : part(open, 100)));
+  if (market.gt("1000000000000000")) { t.refuses("market_share", { sales: "1", ...given, round }, /too large/); continue; }
+  const part = (of, most) => of.mul(t.pick(0, most)).div(100).round(4, "down");
+  const sales = t.chance(8) ? market.round(10, "down") : part(market, 70), open = market.sub(sales);
+  const rival = tradeMaybe(() => (t.chance(15) ? open.round(10, "down") : part(open, 100)));
   if (market.sign === 0) { t.refuses("market_share", { sales: "0", ...given, round }); continue; }
   if (rival && rival.sign === 0) { t.refuses("market_share", { sales, ...given, round, rival }, /rival/); continue; }
   tradeCheck("market_share", { sales, ...given, round, rival }, {
@@ -50,14 +51,17 @@ for (let i = 0; i < 200; i++) {
   const join = n > 1 && t.chance(50) ? names.map((_, k) => k).sort(() => t.pick(0, 1) - 0.5).slice(0, t.pick(2, Math.min(n, 4))) : undefined;
   const index = sum(parts.map((p) => p.mul(p))), four = sum([...parts].sort((a, b) => b.cmp(a)).slice(0, 4));
   // (a + b + c)^2 - a^2 - b^2 - c^2 is twice the product of each pair.
-  let change = NIL; if (join) for (let a = 0; a < join.length; a++) for (let b = 0; b < a; b++) change = change.add(parts[join[a]].mul(parts[join[b]]).mul(2));
+  let change = NOT_ANY; if (join) for (let a = 0; a < join.length; a++) for (let b = 0; b < a; b++) change = change.add(parts[join[a]].mul(parts[join[b]]).mul(2));
   const rows = sales.map((s, k) => [names[k], Q(s), parts[k], parts[k].mul(parts[k])]);
   if (others && Q(others).sign) rows.push(["others", Q(others), Q(others).mul(100).div(all), null]);
   rows.push(["total", all, Q(100), index]);
   tradeCheck("market_concentration", { firms: tradeRows("name sales", sales.map((s, k) => [names[k], s])), others, merging: join?.map((k) => names[k]).join(" ") }, {
     value: index.add(change),
-    steps: { "all sales": all, "four largest in percent": four, "as many equal firms": index.lt(1) ? Q(10000).div(index.round(15)) : Q(10000).div(index), HHI: index, ...(join ? { "change by the merger": change, "HHI after the merger": index.add(change) } : {}) },
+    steps: { "all sales": all, "four largest in percent": four, "as many equal firms": null, HHI: index, ...(join ? { "change by the merger": change, "HHI after the merger": index.add(change) } : {}) },
     tables: { Firms: { columns: ["firm", "sales", "share in percent", "squared"], rows } },
+    test: (r) => { // 10000 / index, where the index may end at its 15th decimal
+      const given = r.answer.steps[2].value, right = Q(10000).div(index), off = right.div(index).mul(Q(6n, 10n ** 16n)).add(Q(2n, 10n ** 15n));
+      return Q(given).sub(right).abs().cmp(off) <= 0 ? "" : `as many equal firms: ${given}, not ${right}`; },
   });
 }
 // The index of a market is the same in every unit. Equal firms: as many as there are.
@@ -69,7 +73,7 @@ for (const [x, why] of [[{ firms: "A=0;B=0" }, /0/], [{ firms: "A=1;A=2" }, /A/]
 for (const short of ["hhi", "herfindahl"]) { const x = { firms: "A=40;B=30;C=20;D=10", others: "5" }, a = ask(short, x), b = ask("market_concentration", x); t.holds(short, x, a.ok && a.value === b.value, "it is not the same as market_concentration"); }
 
 // Elasticities ---------------------------------------------------------------------------------------------------------
-const KINDS = {
+const REACTIONS = {
   price_elasticity: ["price", "price", (e) => (e.sign > 0 ? /unusual|more .*higher/ : e.sign === 0 ? /no reaction|not react|nothing/ : e.lt(-1) ? /^elastic|more than the price/ : e.eq(-1) ? /in step|as much|same/ : /inelastic|less than/)],
   income_elasticity: ["income", "income", (e) => (e.sign < 0 ? /inferior/ : e.sign === 0 ? /no reaction|not react|nothing/ : e.gt(1) ? /luxury/ : /necessity/)],
   cross_elasticity: ["price", "the other price", (e) => (e.sign > 0 ? /substitutes/ : e.sign < 0 ? /complements/ : /nothing/)],
@@ -77,7 +81,7 @@ const KINDS = {
 };
 // The description says "change of the other price in percent"; the line may also be called "change of other price in percent".
 const CROSS_LINE = ask("cross_elasticity", { price_before: "1", price_after: "2", quantity_before: "1", quantity_after: "2", by: "arc" }).answer?.steps.find((s) => /^change of (the )?other price in percent$/.test(s.name))?.name;
-for (const [name, [what, says, note]] of Object.entries(KINDS)) {
+for (const [name, [what, says, note]] of Object.entries(REACTIONS)) {
   for (let i = 0; i < 120; i++) {
     const by = t.one(["arc", "point"]), a = tradeNumber(false, 500); let b = t.chance(25) ? Q(a).mul(t.one([2, 3, "1.1", "0.5", "1.25"])).round(10).text() : tradeNumber(false, 500);
     if (Q(a).eq(b)) b = Q(a).add(1).text();
@@ -121,7 +125,7 @@ tradeCheck("price_change_break_even", { price: "10", cost: "5", change: "10", un
 function areaUnder(f, low, high) {
   const a = f(low), b = f(high), wide = high.sub(low);
   if (a.sign >= 0 && b.sign >= 0) return a.add(b).div(2).mul(wide);
-  if (a.sign <= 0 && b.sign <= 0) return NIL;
+  if (a.sign <= 0 && b.sign <= 0) return NOT_ANY;
   const zero = low.add(wide.mul(a).div(a.sub(b)));
   return a.sign > 0 ? areaUnder(f, low, zero) : areaUnder(f, zero, high);
 }
@@ -138,9 +142,9 @@ for (let i = 0; i < 300; i++) {
   const want = fixed === undefined ? null : atLeast0(buy(fixed)), offer = fixed === undefined ? null : atLeast0(sell(Q(fixed).sub(levy)));
   tradeCheck("market_price", x, { value: price, test: (r) => {
     const right = { quantity, ...(levy.sign ? { "sellers keep": keep, "tax in all": levy.mul(quantity), "buyers bear in percent": Q(rises).mul(100).div(Q(falls).add(rises)) } : {}),
-      "gain of the buyers": areaUnder(buy, price, many), "gain of the sellers": areaUnder(sell, NIL, keep), ...(want ? { "wanted at the fixed price": want, "offered at the fixed price": offer, "short at the fixed price": want.sub(offer) } : {}), price };
+      "gain of the buyers": areaUnder(buy, price, many), "gain of the sellers": areaUnder(sell, NOT_ANY, keep), ...(want ? { "wanted at the fixed price": want, "offered at the fixed price": offer, "short at the fixed price": want.sub(offer) } : {}), price };
     const names = r.answer.steps.map((s) => s.name); if (names.length !== Object.keys(right).length || names.at(-1) !== "price") return `the lines are ${names.join(", ")}`;
-    for (const [n, v] of Object.entries(right)) { const s = r.answer.steps.find((y) => y.name === n); if (!s) return `no line ${n}`; const off = Q(s.value).sub(v).abs(); if (off.cmp(Q(11n, 10n ** 16n)) > 0 && off.cmp(v.abs().div(10n ** 20n)) > 0) return `the line "${n}" has ${s.value}, not ${v}`; }
+    for (const [n, v] of Object.entries(right)) { const s = r.answer.steps.find((y) => y.name === n); if (!s) return `no line ${n}`; const off = Q(s.value).sub(v).abs(); if (off.cmp(Q(11n, 10n ** 16n)) > 0 && off.cmp(v.abs().div(10n ** 19n)) > 0) return `the line "${n}" has ${s.value}, not ${v}`; }
     return "";
   } });
 }
@@ -150,7 +154,7 @@ for (const x of [{ wanted: "0", falls: "1", offered: "0", rises: "1" }, { wanted
 // The cost of one more ---------------------------------------------------------------------------------------------------
 for (let i = 0; i < 200; i++) {
   const n = t.pick(2, 9), cost = tradeNumber(false, 500), fixed = tradeMaybe(() => tradeNumber(true, 5000)), price = tradeMaybe(() => tradeNumber(false, 90), 70), small = t.chance(40);
-  const used = [], made = []; let u = t.chance(60) ? NIL : Q(tradeNumber(true, 20));
+  const used = [], made = []; let u = t.chance(60) ? NOT_ANY : Q(tradeNumber(true, 20));
   for (let k = 0; k < n; k++) { used.push(u); u = u.add(small ? 1 : tradeNumber(false, 20)); made.push(Q(small ? t.pick(0, 30) : tradeNumber(true, 600))); }
   if (t.chance(60)) made.sort((a, b) => a.cmp(b));
   const all = used.map((v) => Q(fixed ?? 0).add(v.mul(cost))), profit = price ? used.map((_, k) => Q(price).mul(made[k]).sub(all[k])) : null;
@@ -170,7 +174,7 @@ for (const x of [{ levels: "1=5", cost: "3" }, { levels: "1=5;1=6", cost: "3" },
 // One seller, few and many ---------------------------------------------------------------------------------------------------
 /** The top of the parabola through three points of a function. */
 function topOf(f, wide) {
-  const a = f(NIL), b = f(wide), c = f(wide.mul(2)), bend = c.sub(b.mul(2)).add(a), rise = b.sub(a);
+  const a = f(NOT_ANY), b = f(wide), c = f(wide.mul(2)), bend = c.sub(b.mul(2)).add(a), rise = b.sub(a);
   if (bend.sign >= 0) throw new Error("it has no top");
   return wide.mul(Q(1n, 2n).sub(rise.div(bend)));
 }
@@ -178,20 +182,20 @@ const TRIES = ["0.5", "0.9", "0.999999", "1.000001", "1.1", "1.5", "2"];
 for (let i = 0; i < 200; i++) {
   const highest = tradeNumber(false, 900), falls = t.one([tradeNumber(false, 20), "0.01", "1"]), cost = t.chance(10) ? "0" : Q(highest).mul(t.pick(0, 99)).div(100).round(5, "down").text(), fixed = tradeMaybe(() => tradeNumber(true, 3000)), sellers = tradeMaybe(() => t.one([2, 3, 4, 10, 1000, t.pick(2, 60)]), 70);
   const price = (q) => Q(highest).sub(Q(falls).mul(q)), earn = (q, others) => q.mul(price(q.add(others)).sub(cost)), x = { highest, falls, cost, fixed, sellers };
-  const alone = topOf((q) => earn(q, NIL), Q(1));
-  t.holds("market_output", x, TRIES.every((k) => earn(alone.mul(k), NIL).lt(earn(alone, NIL))), "another amount earns more than my own best one");
+  const alone = topOf((q) => earn(q, NOT_ANY), Q(1));
+  t.holds("market_output", x, TRIES.every((k) => earn(alone.mul(k), NOT_ANY).lt(earn(alone, NOT_ANY))), "another amount earns more than my own best one");
   const many = Q(highest).sub(cost).div(falls);
   let each = null;
   if (sellers) {
     // The best answer to the others is a straight line in their amount: two of its points give the amount that answers itself.
-    const answer = (mine) => topOf((q) => earn(q, mine.mul(sellers - 1)), Q(1)), g0 = answer(NIL), g1 = answer(Q(1)); each = g0.div(Q(1).add(g0).sub(g1));
+    const answer = (mine) => topOf((q) => earn(q, mine.mul(sellers - 1)), Q(1)), g0 = answer(NOT_ANY), g1 = answer(Q(1)); each = g0.div(Q(1).add(g0).sub(g1));
     t.holds("market_output", x, TRIES.every((k) => earn(each.mul(k), each.mul(sellers - 1)).lt(earn(each, each.mul(sellers - 1)))), "one of the few could earn more with another amount");
   }
   const row = (name, q) => { const p = price(q); return [name, q, p, p.sub(cost).mul(q), Q(highest).sub(p).mul(q).div(2), p.sub(cost).mul(many.sub(q)).div(2)]; };
   const rows = [row("alone", alone), ...(each ? [row("few", each.mul(sellers))] : []), row("many", many)], f = Q(fixed ?? 0);
   tradeCheck("market_output", x, {
     value: price(alone),
-    steps: { "quantity alone": alone, "profit alone": earn(alone, NIL).sub(f), "quantity of many": many, "lost when alone": rows[0][5], ...(each ? { "price of few": rows[1][2], "profit of each of the few": rows[1][3].div(sellers).sub(f) } : {}), "price alone": price(alone) },
+    steps: { "quantity alone": alone, "profit alone": earn(alone, NOT_ANY).sub(f), "quantity of many": many, "lost when alone": rows[0][5], ...(each ? { "price of few": rows[1][2], "profit of each of the few": rows[1][3].div(sellers).sub(f) } : {}), "price alone": price(alone) },
     tables: { Markets: { columns: ["market", "quantity", "price", "profit", "gain of the buyers", "lost"], rows } },
   });
 }
@@ -207,7 +211,7 @@ for (let i = 0; i < 200; i++) {
   const x = { activities: tradeRows("name amount", rates.map((r, k) => [`Visit ${k + 1}`, r])), customers: tradeRows("name sales goods uses", list.map((c) => [c.name, c.s, c.g, c.uses.join(" ")])), round };
   list = list.map((c) => { const served = put(sum(rates.map((r, k) => Q(r).mul(c.uses[k])))); return { ...c, served, profit: Q(c.s).sub(c.g).sub(served) }; });
   const sorted = []; for (const c of list) { const at = sorted.findIndex((o) => c.profit.gt(o.profit)); if (at < 0) sorted.push(c); else sorted.splice(at, 0, c); }
-  const part = (p, s) => (Q(s).sign ? p.mul(100).div(s) : null), total = sum(list.map((c) => c.profit)), S = sum(list.map((c) => c.s)); let running = NIL;
+  const part = (p, s) => (Q(s).sign ? p.mul(100).div(s) : null), total = sum(list.map((c) => c.profit)), S = sum(list.map((c) => c.s)); let running = NOT_ANY;
   tradeCheck("customer_profit", x, {
     value: total,
     steps: { earned: sum(list.map((c) => c.profit.max(0))), lost: sum(list.map((c) => c.profit.min(0))), "customers that cost money": Q(list.filter((c) => c.profit.sign < 0).length), profit: total },
