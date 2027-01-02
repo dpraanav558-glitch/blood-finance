@@ -178,7 +178,7 @@ for (let i = 0; i < 160; i++) {
     lower = mean(oq).sub(d); upper = mean(oq).add(d);
   }
   const out = oq.filter((x) => x.lt(lower) || x.gt(upper));
-  t.table("outliers", by, { value: Q(out.length), exact: true, steps: { "lower limit": lower, "upper limit": upper }, within: "0.0000000000001", more: (r) => {
+  t.table("outliers", by, { value: Q(out.length), exact: true, steps: { "low limit": lower, "high limit": upper }, within: "0.0000000000001", more: (r) => {
     const lines = r.answer.steps.filter((s) => s.name === "outlier").map((s) => s.value);
     return lines.length === out.length && lines.every((x, j) => Q(x).eq(out[j])) ? "" : `the lines "outlier" have ${lines.join(", ")}, not ${out.join(", ")}`;
   } });
@@ -229,7 +229,7 @@ for (let i = 0; i < 100; i++) {
 const plain = { harmonic_mean: {}, median: {}, mode: {}, trimmed_mean: { percent: "20" }, percentile: { percent: "50" }, variance: { spread: "population" }, mean_deviation: {},
   variation: { spread: "population" }, quartile_deviation: {}, quartile_skewness: {}, skewness: { spread: "population" }, kurtosis: { spread: "population" }, outliers: {}, frequency_table: { width: "10" } };
 for (const [name, more] of Object.entries(plain)) {
-  t.refuses(name, { values: "", ...more }, /values/);
+  t.refuses(name, { values: "", ...more }, /numbers? (is|are) needed/);
   t.refuses(name, { ...more }, /values/);
   t.refuses(name, { values: "1 two 3", ...more }, /two|number/);
   t.refuses(name, { values: Array.from({ length: 10001 }, (_, i) => i % 97 + 1).join(" "), ...more }, /10,?000|many/);
@@ -251,7 +251,7 @@ for (const [name, more] of Object.entries(plain)) {
   t.check("mode", { values: text }, { value: Q(big.find((x) => counts.get(x) === Math.max(...counts.values()))) });
   t.check("percentile", { values: text, percent: "90", rule: "nearest" }, { value: at(9000) });
   t.check("quartile_deviation", { values: text, rule: "nearest" }, { value: at(7500).sub(at(2500)).div(2) });
-  t.check("trimmed_mean", { values: text, percent: "100".replace("100", "98") }, { value: sum(Array.from({ length: 200 }, (_, k) => at(4901 + k))).div(200) });
+  t.check("trimmed_mean", { values: text, percent: "98" }, { value: sum(Array.from({ length: 200 }, (_, k) => at(4901 + k))).div(200) });
   t.check("outliers", { values: text }, { value: Q(0), exact: true });
   t.check("weighted_mean", { values: text, weights: text }, { value: S((v) => v.pow(2)).div(S((v) => v)), within: "0.000000000001" });
   t.check("covariance", { a: text, b: text, spread: "population" }, { value: s2, within: "0.000000000001" });
@@ -262,17 +262,17 @@ for (const [name, more] of Object.entries(plain)) {
 }
 t.refuses("harmonic_mean", { values: "3 0 5" }, /above 0/);
 t.refuses("harmonic_mean", { values: "3 -2 5" }, /above 0/);
-t.refuses("harmonic_mean", { values: "3 2", weights: "1" }, /weight/);
+t.refuses("harmonic_mean", { values: "3 2", weights: "1" }, /same length/);
 t.refuses("harmonic_mean", { values: "3 2", weights: "1 0" }, /weight/);
-t.refuses("weighted_mean", { values: "3 2", weights: "1" }, /weight/);
-t.refuses("weighted_mean", { values: "3 2", weights: "1 2 3" }, /weight/);
+t.refuses("weighted_mean", { values: "3 2", weights: "1" }, /same length/);
+t.refuses("weighted_mean", { values: "3 2", weights: "1 2 3" }, /same length/);
 t.refuses("weighted_mean", { values: "3 2", weights: "1 -1" }, /weight/);
 t.refuses("weighted_mean", { values: "3 2", weights: "0 0" }, /weight/);
 t.refuses("weighted_mean", { values: "3 2" }, /weight/);
 t.refuses("mode", { values: "1 2 3" }, /twice|once|common/);
 t.check("mode", { values: "7" }, { value: Q(7), exact: true });
 t.check("mode", { values: "7 7.0 8" }, { value: Q(7), exact: true }); // the same number, written in two ways
-for (const percent of ["100", "-1", "150"]) t.refuses("trimmed_mean", { values: "1 2 3", percent }, /percent/);
+for (const percent of ["100", "-1", "150"]) t.refuses("trimmed_mean", { values: "1 2 3", percent }, /below 100%/);
 for (const percent of ["-1", "100.01"]) for (const rule of RULES) t.refuses("percentile", { values: "1 2 3", percent, rule }, /percent/);
 t.refuses("percentile", { values: "1 2 3", percent: "24", rule: "exclusive" }); // the place 0.96
 t.check("percentile", { values: "1 2 3", percent: "25", rule: "exclusive" }, { value: Q(1) }); // the place 1
