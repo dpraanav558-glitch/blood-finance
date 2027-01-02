@@ -1,0 +1,59 @@
+/// Assets that nobody can touch: patents, development, goodwill, the search for minerals, and software.
+namespace finance
+
+@derive(Copy)
+pub enum DevelopmentKind { Research, Development, Other }
+
+/// Money spent on something new.
+pub struct DevelopmentCost {
+    pub name: str
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+    pub kind: DevelopmentKind
+}
+
+/// What came out of a search.
+@derive(Copy)
+pub enum SearchResult {
+    Found
+    Dry
+    /// Not known yet.
+    Open
+    /// A general search that belongs to no place.
+    Survey
+}
+
+/// Money spent on a search for oil, gas or minerals.
+pub struct SearchCost {
+    pub name: str
+    pub cost: decimal.Decimal
+    pub result: SearchResult
+}
+
+@derive(Copy)
+pub enum SoftwareKind {
+    Planning
+    Building
+    Setup
+    /// Changes by the supplier inside its service.
+    Tailoring
+    Training
+    Running
+}
+
+/// Money spent on software.
+pub struct SoftwareCost {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub kind: SoftwareKind
+}
+
+pub fn amortisation(cost: decimal.Decimal, residual: decimal.Decimal, life: Option<u32>, legal_life: Option<u32>, months: u32, year: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn development_costs(costs: [DevelopmentCost], ready: Option<std.time.Date>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn goodwill_impairment(goodwill: decimal.Decimal, net_assets: decimal.Decimal, recoverable: decimal.Decimal, owned_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn exploration_cost(places: [SearchCost], full: bool, reserves: Option<decimal.Decimal>, produced: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn software_cost(costs: [SoftwareCost], control: bool, years: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

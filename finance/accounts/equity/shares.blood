@@ -1,0 +1,49 @@
+/// Shares given out: issues in steps, bonus, rights, shares taken back, underwriting, and shares for work.
+namespace finance
+
+/// A year with its profit and its shares.
+pub struct EarningsYear {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub shares: decimal.Decimal
+}
+
+/// What changed the number of shares.
+@derive(Copy)
+pub enum ShareEvent {
+    Bonus
+    Split
+    Rights { price: decimal.Decimal, market: decimal.Decimal }
+}
+
+/// One step in which the price of a share is paid.
+pub struct CallStep {
+    pub name: str
+    /// What is asked for one share, with the premium.
+    pub amount: decimal.Decimal
+    pub premium: decimal.Decimal
+    /// How many shares did not pay it.
+    pub unpaid: u32
+}
+
+/// Somebody who promised to take the shares that nobody else wants.
+pub struct Underwriter {
+    pub name: str
+    pub shares: u32
+    pub marked: u32
+    pub firm: u32
+}
+
+pub fn restated_earnings_per_share(years: [EarningsYear], event: ShareEvent, new: decimal.Decimal, held: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn share_issue(shares: u32, face: decimal.Decimal, price: decimal.Decimal, steps: [CallStep], costs: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn bonus_issue(shares: u32, new: u32, held: u32, face: decimal.Decimal, reserves: [NamedSum], market: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn rights_issue(held: decimal.Decimal, new: decimal.Decimal, price: decimal.Decimal, market: decimal.Decimal, shares: Option<u32>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn share_forfeiture(shares: u32, called: decimal.Decimal, paid: decimal.Decimal, reissued: u32, reissue_price: decimal.Decimal, credited: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn underwriting(shares: u32, underwriters: [Underwriter], applied: u32, firm_unmarked: bool, price: decimal.Decimal, commission_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn sweat_equity(shares: u32, value: decimal.Decimal, face: decimal.Decimal, price: decimal.Decimal, years: u32, leave_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

@@ -1,0 +1,29 @@
+/// The price of a contract, how it is shared among the promises, and when it becomes revenue (IFRS 15).
+namespace finance
+
+/// Something that a contract promises. It is delivered evenly from the period `from` to the period `until`.
+pub struct Promise {
+    pub name: str
+    pub own_price: decimal.Decimal
+    pub from: u32
+    pub until: u32
+}
+
+/// A later change of the price of a contract.
+@derive(Copy)
+pub struct PriceChange {
+    pub period: u32
+    pub amount: decimal.Decimal
+}
+
+/// Something that is sold with others, and what it costs alone.
+pub struct OwnPrice {
+    pub name: str
+    pub own_price: Option<decimal.Decimal>
+}
+
+pub fn contract_revenue(promises: [Promise], price: decimal.Decimal, billed: [decimal.Decimal], changes: [PriceChange], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn allocate_price(price: decimal.Decimal, promises: [OwnPrice], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn variable_price(fixed_part: decimal.Decimal, cases: [Outcome], likely: bool, sure_percent: Option<decimal.Decimal>, returned_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

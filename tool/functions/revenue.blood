@@ -1,0 +1,95 @@
+/// Revenue from contracts with customers, in the five steps of IFRS 15, and what belongs to it.
+namespace tool
+
+fn revenue_funs() -> Vec<Fun> {
+    [
+        fun("contract_revenue", "How does a contract with several promises become revenue, period by period (IFRS 15)?",
+            "the revenue of all periods together, which is the price with all its changes. The price is shared among the promises in the ratio of their own prices, as allocate_price does it: rounded shares, and the last one takes the difference. A promise is revenue in equal parts of the periods from its first to its last one; with from = until it is revenue in one go. A change of the price is shared in the same way, and what belongs to the work done before is made up for in the period of the change. For each promise and period: share of the price as it is then x periods done / all periods, rounded, less what was revenue before. The tables have the shares, the revenue of each period by promise, and each period's contract balance: all revenue until then less all that was billed until then. Above 0 it is a contract asset, below 0 a contract liability",
+            [
+                rows_in("promises", "what the customer gets; 50 at most", [text_in("name", "what it is; each name once"), num("own_price", "what it would cost alone, above 0"), count_in("from", "the first period in which it is delivered; 1 is the first one"), count_in("until", "the last period; left out, it is the same one").opt()]),
+                num("price", "the price of the whole contract as it is expected at the start, with the part of a bonus or a penalty that counts; not below 0; variable_price works it out"),
+                list_in("billed", "what is billed in each period, in order; periods left out have 0").opt(),
+                rows_in("changes", "later changes of the expected price; 100 at most", [count_in("period", "the period in which it changes"), num("amount", "by how much; below 0 when it gets lower")]).opt(), money_round(),
+            ],
+            "promises=Machine=800000=1;Service=200000=1=4|price=900000|billed=450000 450000|changes=3=-50000", "850000.00",
+            { a => try {
+                let all: Vec<finance.Promise> = []
+                for r in a.rows("promises", "name own_price from until")? { all.push(finance.Promise { name: r.str_of("name")?, own_price: r.num("own_price")?, from: r.count("from")?, until: r.maybe_count("until")? ?? r.count("from")? }) }
+                let changes: Vec<finance.PriceChange> = []
+                if a.has("changes") { for r in a.rows("changes", "period amount")? { changes.push(finance.PriceChange { period: r.count("period")?, amount: r.num("amount")? }) } }
+                stated(finance.contract_revenue(all, a.num("price")?, a.numbers_or_none("billed")?, changes, a.round("round")?)?, a)
+            } }),
+        fun("allocate_price", "How is one price split among several things that are sold together (IFRS 15)?",
+            "the discount: all own prices together less the price; below 0 when the whole costs more. The table has each share: price x own price / all own prices, rounded; the last one takes the difference that rounding leaves. At most one promise may come without an own price, when nobody knows it: it gets what is left of the price after the own prices of all others, and the discount is then 0; it is refused when nothing is left for it",
+            [num("price", "the price of everything together, not below 0"), rows_in("promises", "what is sold; 200 at most", [text_in("name", "what it is"), num("own_price", "what it would cost alone, above 0; left out for at most one of them").opt()]), money_round()],
+            "price=100|promises=A=50;B=25;C=75", "50",
+            { a => try {
+                let all: Vec<finance.OwnPrice> = []
+                for r in a.rows("promises", "name own_price")? { all.push(finance.OwnPrice { name: r.str_of("name")?, own_price: r.maybe_num("own_price")? }) }
+                stated(finance.allocate_price(a.num("price")?, all, a.round("round")?)?, a)
+            } }),
+        fun("variable_price", "How much of a price with a bonus, a penalty or returns counts as revenue (IFRS 15)?",
+            "the price that counts, rounded once at the end. The variable part is estimated from the cases: expected = every amount x its chance, added; likely = the amount with the highest chance (of two that are equal, the smaller amount). With sure_percent the estimate is cut to the largest amount of the cases that will be reached or passed with at least that chance, when the estimate is above it. Then returned_percent of fixed + variable part is taken off as a debt for returns. The working has each part",
+            [num("fixed", "the part of the price that is certain, not below 0"), rows_in("cases", "the possible amounts of the variable part; 100 at most", [num("amount", "the amount: above 0 for a bonus, below 0 for a penalty or a discount"), pct("chance", "its chance in percent; all together must give exactly 100")]), pick("way", "how the variable part is estimated", "expected: every amount with its chance; for many contracts of one kind|likely: the one most likely amount; for a yes or no"), pct("sure_percent", "how certain it must be that the amount is not taken back later, above 0 and at most 100; the standard says highly probable and gives no number").opt(), pct("returned_percent", "how much of the price will be paid back for returned goods, in percent").or("0"), money_round()],
+            "fixed=1000000|cases=150000=60;100000=30;0=10|way=expected|sure_percent=80", "1100000.00",
+            { a => try {
+                let cases: Vec<finance.Outcome> = []
+                for r in a.rows("cases", "amount chance")? { cases.push(finance.Outcome { value: r.num("amount")?, percent: r.pct("chance")? }) }
+                let sure: Option<decimal.Decimal> = .None
+                if a.has("sure_percent") { sure = .Some(a.pct("sure_percent")?) }
+                worked(finance.variable_price(a.num("fixed")?, cases, a.word("way", "expected likely")? == 1, sure, a.pct("returned_percent")?, a.round("round")?)?, a)
+            } }),
+        fun("revenue_over_time", "How much revenue belongs to this period when the work goes on over several periods (IFRS 15)?",
+            "the revenue of this period, rounded: all revenue until now less before. All revenue until now: at_cost + (price - at_cost) x (done - at_cost) / (total - at_cost), rounded. With measurable=no nobody can say how far the work is, but the costs will be paid: then all revenue until now is done, which is the cost until now, at most the price",
+            [num("price", "the whole price, not below 0"), num("done", "what was done until now, from the start: costs, hours or units; 30 for 30%"), num("total", "all that will be done in the end, in the same unit; 100 for a percentage; above 0"), num("before", "the revenue of all earlier periods").or("0"), num("at_cost", "costs in done and total for something big that was only bought and delivered, such as lifts; they bring revenue without any profit").or("0"), yes_in("measurable", "can you say how far the work is?").or("yes"), money_round()],
+            "price=5000000|done=2000000|total=4000000|at_cost=1500000", "2200000.00",
+            { a => try { worked(finance.revenue_over_time(a.num("price")?, a.num("done")?, a.num("total")?, a.num("at_cost")?, a.num("before")?, a.yes("measurable")?, a.round("round")?)?, a) } }),
+        fun("construction_contract", "How does a building contract over several years stand in the books: revenue, profit, a loss to come, and what was billed?",
+            "the profit of the last year in the list. For each year: part done = all costs until then / (all costs until then + costs still to come); revenue until then = price x part done, rounded; the year's revenue is the difference. When all costs are higher than the price, the loss of the work still to do is booked at once as a provision: (all costs - price) less the loss until then. Profit = revenue - cost - change of that provision. The contract balance is all revenue less all that was billed: an asset above 0, a debt below 0",
+            [num("price", "the price of the contract, above 0"), rows_in("years", "the years in order; 100 at most", [text_in("name", "the year"), num("cost", "the costs of this year, not below 0"), num("to_come", "the costs still to come after this year, as they are estimated at its end; 0 when it is finished"), num("billed", "what was billed in this year; left out, it is 0").opt(), num("price", "a new price of the whole contract from this year on; left out, it stays").opt()]), money_round()],
+            "price=10000000|years=2025=2000000=6000000=3000000;2026=4000000=5000000=3500000;2027=5000000=0=3500000", "0.00",
+            { a => try {
+                let all: Vec<finance.BuildYear> = []
+                for r in a.rows("years", "name cost to_come billed price")? { all.push(finance.BuildYear { name: r.str_of("name")?, cost: r.num("cost")?, to_come: r.num("to_come")?, billed: r.or_0("billed")?, price: r.maybe_num("price")? }) }
+                stated(finance.construction_contract(a.num("price")?, all, a.round("round")?)?, a)
+            } }),
+        fun("financing_in_price", "How much of a price is really interest, because it is paid much later or much earlier (IFRS 15)?",
+            "the revenue, rounded. paid=later: amount / (1 + percent / 100)^years, and the rest is interest income. paid=earlier: amount x (1 + percent / 100)^years, and the rest is an interest cost. The table has each year: the amount at its start, the interest of the year, rounded, and the amount at its end; the last year takes the difference. For a year or less the standard lets you leave it out",
+            [num("amount", "what the customer really pays, above 0"), pct("percent", "the rate the two would agree on for a loan, in percent a year, from 0 to 1000"), count_in("years", "how many whole years lie between the payment and the delivery, from 1 to 100"), pick("paid", "when the customer pays", "later: after the delivery|earlier: before the delivery"), money_round()],
+            "amount=4000|percent=6|years=2|paid=earlier", "4494.40",
+            { a => try { stated(finance.financing_in_price(a.num("amount")?, a.pct("percent")?, a.count("years")?, a.word("paid", "later earlier")? == 0, a.round("round")?)?, a) } }),
+        fun("loyalty_points", "How much of the sales belongs to points that customers will use later (IFRS 15)?",
+            "what is still a debt for points: their share of the sales less the part already used. Their share: sales x points worth / (sales + points worth), rounded, where points worth = point_value x expected. Revenue from points until now: share x used / expected_now, rounded",
+            [num("sales", "what the customers paid; also taken as the price of the goods alone; above 0"), num("point_value", "what one point is worth to a customer, above 0"), num("expected", "how many of the points will be used in the end, as it was thought when they were given; above 0"), num("used", "how many of them were used until now, from 0 to expected_now").or("0"), num("expected_now", "how many will be used in the end, as it is thought now; left out, it is expected").opt(), money_round()],
+            "sales=100000|point_value=1|expected=9500|used=4500", "4566.21",
+            { a => try { worked(finance.loyalty_points(a.num("sales")?, a.num("point_value")?, a.num("expected")?, a.num("used")?, a.maybe_num("expected_now")? ?? a.num("expected")?, a.round("round")?)?, a) } }),
+        fun("warranty_provision", "How much must be set aside for repairs under warranty (IAS 37)?",
+            "the provision at the end: sold x the chance of each fault x its cost, added, and rounded once. The working also has the cost of the year: provision at the end - (opening - spent). This is for a warranty that the thing works as agreed; a warranty that is sold as a service of its own is a promise with its own price (IFRS 15)",
+            [num("sold", "how many pieces are still under warranty; 1 when the costs are for all of them together; not below 0"), rows_in("faults", "what can be wrong; 100 at most. Pieces without a fault need no row", [text_in("name", "the fault"), pct("percent", "how many of the pieces have it, in percent; all together at most 100"), num("cost", "what the repair of one piece costs, not below 0")]), num("opening", "the provision at the start of the year").or("0"), num("spent", "what the repairs of the year cost").or("0"), money_round()],
+            "sold=1|faults=Small=20=1000000;Large=5=4000000", "400000.00",
+            { a => try {
+                let all: Vec<finance.Fault> = []
+                for r in a.rows("faults", "name percent cost")? { all.push(finance.Fault { name: r.str_of("name")?, percent: r.pct("percent")?, cost: r.num("cost")? }) }
+                worked(finance.warranty_provision(a.num("sold")?, all, a.num("opening")?, a.num("spent")?, a.round("round")?)?, a)
+            } }),
+        fun("contract_cost", "Is the cost of winning a contract, such as a commission, an asset or a cost of the year (IFRS 15)?",
+            "the asset that is left after done periods: amount - amount x done / periods, rounded. When still_expected is given and lower, the asset falls to it, and the difference is a loss. With only_if_won=no it was a cost at once, and the value is 0. The working has what was written off. For a year or less the standard lets you take it as a cost at once",
+            [num("amount", "the cost, above 0"), count_in("periods", "over how many periods the contract brings something, with renewals that are expected; from 1 to 10000"), count_in("done", "how many of them have passed, from 0 to periods"), yes_in("only_if_won", "would this cost not be there if the contract had not been won?").or("yes"), num("still_expected", "what the customer will still pay, less the costs still to come for it; not below 0").opt(), money_round()],
+            "amount=120000|periods=36|done=12", "80000.00",
+            { a => try { worked(finance.contract_cost(a.num("amount")?, a.count("periods")?, a.count("done")?, a.yes("only_if_won")?, a.maybe_num("still_expected")?, a.round("round")?)?, a) } }),
+        fun("principal_or_agent", "Is the whole price my revenue, or only my commission (IFRS 15)?",
+            "the revenue: the whole price when you control the goods or the service before the customer gets them (principal), and price - supplier when you do not (agent). Only controls decides. The three other answers are signs of control; the working says how many of them fit to your answer, and warns when most of them speak against it. The profit is the same both ways. Nothing is rounded",
+            [num("price", "what the customer pays, not below 0"), num("supplier", "what the other company gets of it, not below 0"), yes_in("controls", "do you control the goods or the service before the customer gets them?"), yes_in("responsible", "are you the one who must make it good when something is wrong?"), yes_in("stock_risk", "do you carry the loss when the goods are not sold or come back?"), yes_in("sets_price", "can you set the price yourself?")],
+            "price=10000|supplier=8500|controls=no|responsible=no|stock_risk=no|sets_price=no", "1500",
+            { a => try { worked(finance.principal_or_agent(a.num("price")?, a.num("supplier")?, a.yes("controls")?, a.yes("responsible")?, a.yes("stock_risk")?, a.yes("sets_price")?)?, a) } }),
+        fun("regulatory_balance", "What may a company with prices set by the state still charge, or what must it give back (IFRS 14)?",
+            "the balance at the end of the last year: above 0 it may be charged later (an asset), below 0 it must be given back (a debt). Each year: balance at the start + interest on it (x percent / 100, rounded) + allowed - billed",
+            [rows_in("years", "the years in order; 200 at most", [text_in("name", "the year"), num("allowed", "the revenue that the state allows for the year"), num("billed", "what was really billed")]), num("opening", "the balance before the first year; below 0 for a debt").or("0"), pct("percent", "the interest that the state allows on the balance, in percent a year, not below 0").or("0"), money_round()],
+            "years=2025=1000000=900000;2026=1000000=1050000|percent=8", "58000.00",
+            { a => try {
+                let all: Vec<finance.RegulatedYear> = []
+                for r in a.rows("years", "name allowed billed")? { all.push(finance.RegulatedYear { name: r.str_of("name")?, allowed: r.num("allowed")?, billed: r.num("billed")? }) }
+                stated(finance.regulatory_balance(all, a.num("opening")?, a.pct("percent")?, a.round("round")?)?, a)
+            } }),
+    ]
+}

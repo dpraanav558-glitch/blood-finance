@@ -1,0 +1,50 @@
+/// New values for assets: revaluation, impairment, property that is let, assets for sale, living assets, and new standards.
+namespace finance
+
+/// An asset in a group that earns money only together.
+pub struct UnitAsset {
+    pub name: str
+    pub book_value: decimal.Decimal
+    /// It must not go below this.
+    pub least: decimal.Decimal
+}
+
+/// How a property that is let stands in the books.
+@derive(Copy)
+pub enum PropertyModel {
+    Fair { closing: decimal.Decimal }
+    Cost { years_left: u32, residual: decimal.Decimal }
+}
+
+/// Animals or plants of the same age or kind.
+pub struct LivingGroup {
+    pub name: str
+    pub count_before: decimal.Decimal
+    pub price_before: decimal.Decimal
+    /// The price now of one that is as it was then.
+    pub price_same: decimal.Decimal
+    pub count_now: decimal.Decimal
+    pub price_now: decimal.Decimal
+}
+
+/// An item whose value changes with new standards.
+pub struct AdoptedItem {
+    pub name: str
+    pub debt: bool
+    pub old: decimal.Decimal
+    pub new: decimal.Decimal
+}
+
+pub fn revaluation(cost: decimal.Decimal, depreciation: decimal.Decimal, new_value: decimal.Decimal, surplus_before: decimal.Decimal, loss_before: decimal.Decimal, gross: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn impairment(book_value: decimal.Decimal, fair_value: Option<decimal.Decimal>, value_in_use: Option<decimal.Decimal>, surplus: decimal.Decimal, without_loss: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn impairment_of_unit(goodwill: decimal.Decimal, assets: [UnitAsset], recoverable: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn investment_property(model: PropertyModel, opening: decimal.Decimal, added: decimal.Decimal, rent: decimal.Decimal, costs: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn held_for_sale(book_value: decimal.Decimal, fair_value: decimal.Decimal, selling_costs: decimal.Decimal, earlier_loss: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn living_assets(groups: [LivingGroup], taken: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn first_adoption(items: [AdoptedItem], tax_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

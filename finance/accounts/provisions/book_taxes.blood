@@ -1,0 +1,47 @@
+/// Tax in the books (IAS 12): the tax of the year, deferred tax, losses, and why the rate is not the one of the law.
+namespace finance
+
+/// An amount with a name.
+pub struct NamedSum {
+    pub name: str
+    pub amount: decimal.Decimal
+}
+
+/// Something whose value in the books is not its value for the tax law.
+pub struct TaxItem {
+    pub name: str
+    pub debt: bool
+    pub book: decimal.Decimal
+    pub tax: decimal.Decimal
+    /// Its own tax rate.
+    pub percent: Option<decimal.Decimal>
+    /// The change goes straight into equity.
+    pub equity: bool
+    /// The deferred tax a year ago: a debt above 0, an asset below 0.
+    pub before: decimal.Decimal
+}
+
+/// The taxable income of a year.
+@derive(Copy)
+pub struct IncomeYear {
+    pub year: u32
+    pub amount: decimal.Decimal
+}
+
+/// A reason why a tax is higher or lower than the rate of the law says.
+pub struct TaxReason {
+    pub name: str
+    pub amount: decimal.Decimal
+    /// The amount is a tax and not an income.
+    pub is_tax: bool
+}
+
+pub fn current_tax(profit: decimal.Decimal, percent: decimal.Decimal, changes: [NamedSum], losses: decimal.Decimal, credits: decimal.Decimal, earlier: decimal.Decimal, paid: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn deferred_tax(items: [TaxItem], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn loss_tax_asset(losses: [OldLoss], incomes: [IncomeYear], percent: decimal.Decimal, most_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn tax_reconciliation(profit: decimal.Decimal, percent: decimal.Decimal, tax: decimal.Decimal, reasons: [TaxReason], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn effective_tax_rate(profit: decimal.Decimal, tax: decimal.Decimal, paid: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

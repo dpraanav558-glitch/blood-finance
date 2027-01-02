@@ -1,0 +1,25 @@
+/// A register of all assets of a company, and how it develops in a year.
+namespace finance
+
+/// How an asset in the register is written off.
+@derive(Copy)
+pub enum RegisterMethod {
+    Line { life: u32 }
+    Declining { percent: decimal.Decimal }
+    Nothing
+}
+
+/// One asset of the register.
+pub struct RegisterAsset {
+    pub name: str
+    pub group: str
+    pub cost: decimal.Decimal
+    pub bought: std.time.Date
+    pub method: RegisterMethod
+    pub residual: decimal.Decimal
+    pub sold: Option<std.time.Date>
+    /// What the sale brought, less its costs.
+    pub price: decimal.Decimal
+}
+
+pub fn asset_register(assets: [RegisterAsset], from: std.time.Date, by_months: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
