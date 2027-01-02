@@ -111,6 +111,12 @@ pub fn average_due_date(amounts: [Dated], base: Option<std.time.Date>) -> DatedS
     let from: std.time.Date = base ?? amounts[0].on
     if base is .None { for a in amounts { if is_before(a.on, from) { from = a.on } } }
     let zero: i64 = std.time.days_from_civil(from)
+    let first: std.time.Date = amounts[0].on
+    let last: std.time.Date = amounts[0].on
+    for a in amounts {
+        if is_before(a.on, first) { first = a.on }
+        if is_before(last, a.on) { last = a.on }
+    }
     let t: Table = new_table("products", ["date", "amount", "days", "product"])
     let sum: decimal.Decimal = book_zero()
     let products: decimal.Decimal = book_zero()
@@ -129,12 +135,16 @@ pub fn average_due_date(amounts: [Dated], base: Option<std.time.Date>) -> DatedS
     book_put(mut w, "amounts", "all together", sum)
     book_put(mut w, "products", "amount x days, all together", products)
     let exact: decimal.Decimal = div(products, sum)?
-    if exact.abs().gt(int(4_000_000)) { fail Trouble.Input("the amounts of both sides are almost the same, and that day lies outside the calendar") }
+    // Amounts that almost cancel each other push the day far away, and then it means nothing.
+    let low: i64 = std.time.days_from_civil(first) - zero
+    let high: i64 = std.time.days_from_civil(last) - zero
+    if exact.lt(int(low - (high - low))) || exact.gt(int(high + (high - low))) { fail Trouble.Input("the amounts of the two sides almost cancel each other, and the day would lie far away from ${date_text(first)} to ${date_text(last)}; agree on a day for the ${plain(sum.abs())} that is left") }
     // Half a day goes up, before the base day as well, so that the base day changes nothing.
     let rounded: decimal.Decimal = settle(add(exact, div(int(1), int(2))?)?, Rounded { places: 0, how: .Floor })?
     put(mut w, "days", "${typed(products)} / ${typed(sum)}", kept(exact), never_0(kept(exact), 6))
     remark(mut w, "rounded to a whole day, half a day up")
     let days: i64 = (rounded.abs().to_u64_trunc() catch { std.Overflow {} => 0 }).to_i64()
+    if exact.lt(int(low)) || exact.gt(int(high)) { remark(mut w, "the day lies outside of the dates, because there are bills in both directions") }
     let on: std.time.Date = workday_date(zero + if rounded.is_negative() { -days } else { days })?
     put(mut w, "average due date", "${date_text(from)} and ${plain(rounded)} days", rounded.normalize(), date_text(on))
     DatedStatement { on, statement: Statement { title: "Average due date: ${date_text(on)}", tables: [t], worked: w } }
@@ -187,8 +197,8 @@ pub fn account_current(lines: [BookEntry], to: std.time.Date, percent: decimal.D
     let interest: decimal.Decimal = if bottoms.len() == 1 {
         book_part(mut w, "interest", "${typed(tops[0])} x ${plain(percent)} / 100 / ${bottoms[0]}", div(mul(tops[0], percent)?, int(bottoms[0] * 100))?, round)?
     } else {
-        put(mut w, "amount x part of a year", "all rows together", kept(years), carried(kept(years)))
-        book_part(mut w, "interest", "${in_brackets(carried(kept(years)))} x ${plain(percent)} / 100", div(mul(years, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        put(mut w, "amount x part of a year", "all rows together", book_carried(years), carried(years))
+        book_part(mut w, "interest", "${in_brackets(carried(years))} x ${plain(percent)} / 100", div(mul(years, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
     }
     let end: decimal.Decimal = whole_sum(balance, interest)?
     if interest.is_negative() { book_add(mut credits, interest.neg())? } else { book_add(mut debits, interest)? }
