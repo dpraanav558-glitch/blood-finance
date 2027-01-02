@@ -343,6 +343,9 @@ function textFault(reply, right) {
   if (!head) return `words: ${JSON.stringify(words)}`;
   const said = head.slice(1).join(), due = [right.sums.length, count("adds up"), count("only rounding"), wrong.length].join();
   if (said !== due) return versus("counts in the words", said, due);
+  const short = wrong.filter((s) => s.missing.length).length;
+  const told = !short ? "" : short < wrong.length ? `In ${short} of these a part is not in the report.` : short === 1 ? "A part of it is not in the report." : "A part of each is not in the report.";
+  if (told ? !words.includes(told) : /is not in the report/.test(words)) return `words: ${JSON.stringify(words)}, and it should say ${JSON.stringify(told)}`;
   const unjudged = /(\d+) (?:sums? )?could not be judged/.exec(words);
   if (Number(unjudged?.[1] ?? 0) !== right.skipped.length) return `words say ${unjudged?.[1] ?? 0} skipped, right ${right.skipped.length}: ${words}`;
   if (!text.startsWith(words)) return "the text does not begin with the words";

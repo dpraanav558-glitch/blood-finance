@@ -81,7 +81,7 @@ consistent: the difference of 1,000 is not more than rounding can make
   rounding can make   (1,000 + 1,000 + 1,000) / 2 = 1,500
 ```
 
-`r.words()` is the first sentence alone, and `r.json()` is everything for a program. `r.sums` has every sum, with the names from the list, the values and the verdict.
+`r.words()` is the summary alone, and `r.json()` is everything for a program. `r.sums` has every sum, with the names from the list, the values and the verdict.
 
 ## Your own sums
 
@@ -112,7 +112,7 @@ This is the rule of the standard XBRL Calculations 1.1, rounding to the nearest.
 
 **A sum that does not add up is a question to the company, and not always a mistake.** Common reasons in real filings:
 
-- A part is not in the report for this time. The working names these parts. Often the company gives such a part only for pieces of the business, for example one amount for each kind of liability, and not for the whole company.
+- A part is not in the report for this time. The summary says how many sums this is the case for. The working names these parts. Often the company gives such a part only for pieces of the business, for example one amount for each kind of liability, and not for the whole company.
 - A note shows only one or two of the parts for an earlier year, while the links list them for the statement as a whole.
 - A part is reported with the other sign than the links expect.
 - The links are wrong or not complete.

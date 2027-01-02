@@ -490,6 +490,12 @@ pub fn Report.words(r: Report) -> str {
     let differ: str = if t[1] == 1 { "differs" } else { "differ" }
     let does: str = if t[2] == 1 { "does" } else { "do" }
     let out: str = "${count_of(r.sums.len(), "sum")} checked: ${t[0]} $adds, ${t[1]} $differ by rounding only, ${t[2]} $does not add up."
+    // A part that is not reported explains most of them in real filings, so the reader has to know.
+    let short: u64 = 0
+    for s in r.sums { if s.verdict is .DoesNotAdd && s.missing.len() > 0 { short += 1 } }
+    if short > 0 {
+        out.push(if short == t[2] { if short == 1 { " A part of it is not in the report." } else { " A part of each is not in the report." } } else { " In $short of these a part is not in the report." })
+    }
     if r.skipped.len() > 0 { out.push(" ${r.skipped.len()} could not be judged.") }
     out
 }
