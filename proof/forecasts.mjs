@@ -160,7 +160,9 @@ for (let i = 0; i < 180; i++) {
     const at = curve === "exponential" ? t.decimal(-25, 25, 1) : above(() => t.decimal("0.1", wide * 2, 1)); inputs.at = at;
     steps[`y at ${Q(at)}`] = curve === "logarithmic" ? a.add(b.mul(ln(at))) : curve === "exponential" ? up(f.b[0].add(b.mul(at))) : up(f.b[0].add(b.mul(ln(at))));
   }
-  table("curve_fit", inputs, { value: b, steps, within: FINE }, Object.values(steps));
+  const none = []; // a note stands in the place of an a that needs more than 28 digits
+  if (a.abs().gt(Q(2).pow(96))) { delete steps.a; none.push("a"); }
+  table("curve_fit", inputs, { value: b, steps, none, within: FINE }, Object.values(steps));
 }
 
 // Years as x: then ln(a) is far from 0, and a has more zeros or digits than a number can have. b and y are plain numbers.

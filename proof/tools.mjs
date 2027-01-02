@@ -213,6 +213,8 @@ for (let i = 0; i < 220; i++) {
 // Matrices ------------------------------------------------------------------------------------------------------------------------------------------------
 const asMatrix = (rows) => rows.map((r) => r.join(t.chance(90) ? " " : "  ")).join(t.one([";", "; "]));
 const matrix = (rows, columns, places = t.pick(0, 2), wide = t.one([5, 20, 1000])) => Array.from({ length: rows }, () => Array.from({ length: columns }, () => Q(t.decimal(-wide, wide, places)).text()));
+/** The line with the determinant, or none when it needs more than 28 digits. */
+const determined = (d) => (d.abs().gt(Q(2).pow(96)) ? { none: ["determinant"] } : { steps: { determinant: d } });
 const heads = (n) => ["row", ...Array.from({ length: n }, (_, j) => String(j + 1))];
 const product = (a, b) => a.map((r) => b[0].map((_, j) => sum(r.map((x, k) => Q(x).mul(b[k][j])))));
 for (let i = 0; i < 150; i++) {
@@ -230,7 +232,7 @@ for (let i = 0; i < 150; i++) {
       const x = reply.answer.tables[0].rows.map((r) => [Q(String(r[1]).replace(/,/g, ""))]), back = product(rows, x);
       t.holds("solve_equations", given, back.every(([v], j) => close(v, right[j], Q("0.0000000001").mul(size))), `put into the equations the solution gives ${back.join(", ")}`);
     }
-    const turn = t.table("matrix_inverse", { matrix: given.matrix }, { within, steps: { determinant: d }, tables: { Inverse: { columns: heads(n), rows: inverse.map((r, j) => [Q(j + 1), ...r]) } } });
+    const turn = t.table("matrix_inverse", { matrix: given.matrix }, { within, ...determined(d), tables: { Inverse: { columns: heads(n), rows: inverse.map((r, j) => [Q(j + 1), ...r]) } } });
     if (turn) {
       const back = product(rows, turn.answer.tables.find((x) => x.name === "Inverse").rows.map((r) => r.slice(1).map((x) => String(x).replace(/,/g, ""))));
       t.holds("matrix_inverse", given, back.every((r, a) => r.every((v, b) => close(v, a === b ? 1 : 0, Q("0.0000000001").mul(size)))), "the matrix times its inverse is not 1 on the diagonal and 0 beside it");
@@ -247,7 +249,7 @@ for (const [n, size] of [[10, "1000"], [6, "1000000"], [15, "100"]]) {
 { // 20 rows and columns are allowed, 21 not
   const big = Array.from({ length: 20 }, (_, a) => Array.from({ length: 20 }, (_, b) => String(((a * 7 + b * b * 3 + a * b) % 11) - 4 + (a === b ? 30 : 0)))), right = big.map((_, a) => String(a - 7));
   const inverse = solve(big, big.map((_, a) => big.map((_, b) => Q(a === b ? 1 : 0))));
-  t.table("matrix_inverse", { matrix: asMatrix(big) }, { within: LOOSE, steps: { determinant: determinant(big) }, tables: { Inverse: { columns: heads(20), rows: inverse.map((r, j) => [Q(j + 1), ...r]) } } });
+  t.table("matrix_inverse", { matrix: asMatrix(big) }, { within: LOOSE, ...determined(determinant(big)), tables: { Inverse: { columns: heads(20), rows: inverse.map((r, j) => [Q(j + 1), ...r]) } } });
   t.table("solve_equations", { matrix: asMatrix(big), right: right.join(" ") }, { within: LOOSE, tables: { Solution: { columns: ["unknown", "value"], rows: solve(big, right.map((x) => [x])).map(([x], j) => [Q(j + 1), x]) } } });
   t.table("matrix_product", { a: asMatrix(big), b: asMatrix(big) }, { exact: true, tables: { Product: { columns: heads(20), rows: product(big, big).map((x, j) => [Q(j + 1), ...x]) } } });
   const wide = Array.from({ length: 21 }, (_, a) => Array.from({ length: 21 }, (_, b) => (a === b ? 1 : 0)).join(" ")).join(";");

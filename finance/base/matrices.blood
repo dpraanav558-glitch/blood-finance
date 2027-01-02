@@ -96,19 +96,38 @@ priv fn matrix_solve(rows: [Vec<decimal.Decimal>], right: [Vec<decimal.Decimal>]
         }
         for r in 0..n { out[r].push(stat_clean(column[r], size)?) }
     }
-    .Some(MatrixSolved { right: out, determinant: matrix_determinant(pivots, units, turned) })
+    .Some(MatrixSolved { right: out, determinant: matrix_determinant(pivots, units, turned)? })
 }
 
-/// The pivots and the powers of ten of the rows multiplied together, or nothing when that is too large.
-priv fn matrix_determinant(pivots: [decimal.Decimal], units: [decimal.Decimal], turned: bool) -> Option<decimal.Decimal> {
+/// The pivots and the powers of ten of the rows multiplied together, or nothing when that is too large. A number from 1
+/// to 10 is carried with a power of ten beside it, so that nothing on the way is too large or loses its digits.
+priv fn matrix_determinant(pivots: [decimal.Decimal], units: [decimal.Decimal], turned: bool) -> Option<decimal.Decimal> fails { Trouble } {
+    let ten: decimal.Decimal = decimal.Decimal.TEN
     let all: decimal.Decimal = if turned { int(-1) } else { decimal.Decimal.ONE }
+    let tens: i64 = 0
     for p in 0..pivots.len() {
         for x in [pivots[p], units[p]] {
-            let .Some(next) = (try mul(all, x)).ok() else { return .None }
-            all = next
+            let part: decimal.Decimal = x
+            while !part.abs().lt(ten) {
+                part = div(part, ten)?
+                tens += 1
+            }
+            while part.abs().lt(decimal.Decimal.ONE) {
+                part = mul(part, ten)?
+                tens -= 1
+            }
+            all = mul(all, part)?
+            if !all.abs().lt(ten) {
+                all = div(all, ten)?
+                tens += 1
+            }
         }
     }
-    .Some(all)
+    if tens > 28 { return .None }
+    if tens < -28 { return .Some(decimal.Decimal.ZERO) }
+    let scale: decimal.Decimal = power(ten, tens.abs().to_u32())?
+    if tens < 0 { return .Some(div(all, scale)?) }
+    (try mul(all, scale)).ok()
 }
 
 /// A number of a matrix: 15 places, or 15 digits that count when it is small.
