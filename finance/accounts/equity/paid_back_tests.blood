@@ -1,0 +1,22 @@
+namespace finance
+
+test "a buyback" {
+    let w: Worked = share_buyback_books(1000, int(150), int(10), int(0), int(100_000), int(500_000), .Cancelled(true))?
+    assert same(w.value, int(150_000)) && same(posted_line(w, "from the share premium")?, int(100_000)) && same(posted_line(w, "from other reserves")?, int(40_000)) && same(posted_line(w, "other reserves left")?, int(450_000))
+    assert same(share_buyback_books(1000, int(150), int(10), int(500), int(0), int(0), .Kept)?.value, int(150_500))
+    assert (try share_buyback_books(1000, int(150), int(10), int(0), int(100_000), int(49_999), .Cancelled(true))) is .Err(_)
+}
+
+test "preference shares paid back" {
+    let w: Worked = preference_redemption(int(500), int(600), true, int(50), int(200), int(30))?
+    assert same(w.value, int(550)) && same(posted_line(w, "into the redemption reserve")?, int(300)) && same(posted_line(w, "profits left")?, int(280)) && posted_line(w, "share premium left")?.is_zero()
+    assert (try preference_redemption(int(500), int(319), true, int(50), int(200), int(30))) is .Err(_)
+    assert posted_line(preference_redemption(int(500), int(0), false, int(0), int(0), int(0))?, "into the redemption reserve")?.is_zero()
+}
+
+test "debentures paid back" {
+    let w: Worked = debenture_redemption(int(1000), int(1050), int(1020), int(10), int(60), int(400), paise())?
+    assert same(w.value, int(-30)) && same(posted_line(w, "still to be moved into it")?, int(40)) && same(posted_line(w, "reserve that goes back after it")?, int(100))
+    assert (try debenture_redemption(int(1000), int(1050), int(1020), int(10), int(60), int(39), paise())) is .Err(_)
+    assert debenture_redemption(int(1000), int(980), int(1000), int(0), int(0), int(0), paise())?.find("reserve needed") is .None
+}

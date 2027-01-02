@@ -1,0 +1,239 @@
+/// The price of a contract, how it is shared among the promises, and when it becomes revenue (IFRS 15).
+namespace finance
+
+/// Something that a contract promises. It is delivered evenly from the period `from` to the period `until`.
+pub struct Promise {
+    pub name: str
+    pub own_price: decimal.Decimal
+    pub from: u32
+    pub until: u32
+}
+
+/// A later change of the price of a contract.
+@derive(Copy)
+pub struct PriceChange {
+    pub period: u32
+    pub amount: decimal.Decimal
+}
+
+/// Something that is sold with others, and what it costs alone.
+pub struct OwnPrice {
+    pub name: str
+    pub own_price: Option<decimal.Decimal>
+}
+
+/// The price of a contract at one time, shared among its promises.
+priv fn contract_shares(price: decimal.Decimal, promises: [Promise], round: Rounded) -> Vec<decimal.Decimal> fails { Trouble } {
+    let weights: Vec<decimal.Decimal> = []
+    for p in promises { weights.push(p.own_price) }
+    posted_shares(price, weights, round)?
+}
+
+/// How does a contract with several promises become revenue, period by period? These are the five steps of IFRS 15: the contract and
+/// its promises are the input, the price is shared by the own prices (paragraph 74), and each promise is revenue when it is
+/// delivered. A change of the price is made up for in its period (paragraph 88).
+pub fn contract_revenue(promises: [Promise], price: decimal.Decimal, billed: [decimal.Decimal], changes: [PriceChange], round: Rounded) -> Statement fails { Trouble } {
+    posted_count(promises.len(), 50, "promises")?
+    rules_not_below_0(price, "the price")?
+    if changes.len() > 100 { fail Trouble.Input("there can be 100 changes of the price at most") }
+    let periods: u32 = billed.len().to_u32()
+    for i in 0..promises.len() {
+        let p: Promise = promises[i].clone()
+        ratio_above_0(p.own_price, "the own price of ${p.name}")?
+        if p.from == 0 || p.until < p.from { fail Trouble.Input("${p.name}: the periods begin with 1, and until must not be before from") }
+        for k in 0..i { if promises[k].name == p.name { fail Trouble.Input("the promise ${p.name} is there twice; give each one a name of its own") } }
+        periods = std.num.max(periods, p.until)
+    }
+    for c in changes {
+        if c.period == 0 { fail Trouble.Input("the periods begin with 1") }
+        periods = std.num.max(periods, c.period)
+    }
+    if periods > 600 { fail Trouble.Input("there can be 600 periods at most") }
+    let w: Worked = start("Contract with ${count_of(promises.len(), "promise")} at a price of ${plain(price)}")
+    let now: decimal.Decimal = price
+    let shares: Vec<decimal.Decimal> = contract_shares(price, promises, round)?
+    let first_shares: Vec<decimal.Decimal> = shares.clone()
+    let all_own: decimal.Decimal = decimal.Decimal.ZERO
+    let heads: Vec<str> = ["period"]
+    for p in promises {
+        all_own = add(all_own, p.own_price)?
+        heads.push(p.name.clone())
+    }
+    heads.push("all")
+    posted_sum(mut w, "all own prices", "of ${count_of(promises.len(), "promise")}", all_own)
+    let names: Vec<str> = []
+    let weights: Vec<decimal.Decimal> = []
+    for p in promises {
+        names.push("share of ${p.name}")
+        weights.push(p.own_price)
+    }
+    put_shares(mut w, names, price, weights, shares, round)?
+    let t: Table = new_table("Revenue", heads)
+    let balances: Table = new_table("Balance", ["period", "revenue until then", "billed until then", "contract balance"])
+    let sums: Vec<decimal.Decimal> = Vec.filled(promises.len(), decimal.Decimal.ZERO)
+    let total: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
+    let bills: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 1..=periods {
+        let changed: bool = false
+        for c in changes {
+            if c.period != k { continue }
+            now = add(now, c.amount)?
+            changed = true
+        }
+        if now.is_negative() { fail Trouble.Input("with the change in period $k the price falls below 0") }
+        if changed { shares = contract_shares(now, promises, round)? }
+        let line: Vec<Cell> = [number_cell(int(k.to_i64()))]
+        let all: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..promises.len() {
+            let p: Promise = promises[i].clone()
+            let long: i64 = p.until.to_i64() - p.from.to_i64() + 1
+            let done: i64 = std.num.clamp(k.to_i64() - p.from.to_i64() + 1, 0, long)
+            let until: decimal.Decimal = if done == long { shares[i] } else { settle(div(mul(shares[i], int(done))?, int(long))?, round)? }
+            let revenue: decimal.Decimal = sub(until, sums[i])?
+            sums[i] = until
+            all = add(all, revenue)?
+            line.push(money_cell(revenue, round))
+        }
+        line.push(money_cell(all, round))
+        t.rows.push(line)
+        total = add(total, all)?
+        if k.to_u64() <= billed.len() { bills = add(bills, billed[k.to_u64() - 1])? }
+        balances.rows.push([number_cell(int(k.to_i64())), money_cell(total, round), money_cell(bills, round), money_cell(sub(total, bills)?, round)])
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for x in sums { last.push(money_cell(x, round)) }
+    last.push(money_cell(total, round))
+    t.rows.push(last)
+    t.total = true
+    let split: Table = new_table("Shares", ["promise", "own price", "share at the start", "share at the end"])
+    for i in 0..promises.len() { split.rows.push([words_cell(promises[i].name), money_cell(promises[i].own_price, round), money_cell(first_shares[i], round), money_cell(shares[i], round)]) }
+    split.rows.push([words_cell("total"), money_cell(all_own, round), money_cell(price, round), money_cell(now, round)])
+    split.total = true
+    let balance: decimal.Decimal = sub(total, bills)?
+    posted_sum(mut w, "contract balance at the end", "${plain(total)} - ${plain(bills)}", balance)
+    remark(mut w, if balance.is_negative() { "a contract liability: more was billed than was delivered" } else if balance.is_zero() { "all that was delivered was billed" } else { "a contract asset: more was delivered than was billed" })
+    put(mut w, "revenue", "of ${count_of(periods.to_u64(), "period")}", total, money(total, round))
+    Statement { title: w.title.clone(), tables: [split, t, balances], worked: w }
+}
+
+/// How is one price split among several things that are sold together? In the ratio of what each one costs alone (IFRS 15,
+/// paragraphs 76 to 80). One thing whose own price nobody knows can get the rest (the residual approach of paragraph 79c).
+pub fn allocate_price(price: decimal.Decimal, promises: [OwnPrice], round: Rounded) -> Statement fails { Trouble } {
+    posted_count(promises.len(), 200, "promises")?
+    rules_not_below_0(price, "the price")?
+    let known: decimal.Decimal = decimal.Decimal.ZERO
+    let missing: Option<u64> = .None
+    for i in 0..promises.len() {
+        match promises[i].own_price {
+            .Some(x) => {
+                ratio_above_0(x, "the own price of ${promises[i].name}")?
+                known = add(known, x)?
+            }
+            .None => {
+                if missing is .Some(_) { fail Trouble.Input("only one promise may come without its own price, and ${promises[i].name} is the second one") }
+                missing = .Some(i)
+            }
+        }
+    }
+    let w: Worked = start("${plain(price)} split among ${count_of(promises.len(), "promise")}")
+    let weights: Vec<decimal.Decimal> = []
+    let all: decimal.Decimal = known
+    if missing is .Some(_) {
+        let rest: decimal.Decimal = sub(price, known)?
+        if !rest.is_positive() { fail Trouble.Input("the other own prices of ${plain(known)} leave nothing of the price for the one without an own price") }
+        for p in promises { weights.push(p.own_price.unwrap_or(rest)) }
+        all = price
+    } else {
+        for p in promises { weights.push(p.own_price.unwrap_or(decimal.Decimal.ZERO)) }
+    }
+    let shares: Vec<decimal.Decimal> = if missing is .Some(_) { weights.clone() } else { posted_shares(price, weights, round)? }
+    posted_sum(mut w, "all own prices", posted_terms(weights), all)
+    let t: Table = new_table("Shares", ["promise", "own price", "share", "discount"])
+    let names: Vec<str> = []
+    for i in 0..promises.len() {
+        let off: decimal.Decimal = sub(weights[i], shares[i])?
+        t.rows.push([words_cell(promises[i].name), if promises[i].own_price is .None { .Empty } else { money_cell(weights[i], round) }, money_cell(shares[i], round), money_cell(off, round)])
+        if promises[i].own_price is .None {
+            posted_sum(mut w, promises[i].name, "${plain(price)} - ${plain(known)}", shares[i])
+            remark(mut w, "nobody knows its own price, so it gets what the others leave")
+        } else if missing is .Some(_) {
+            posted_sum(mut w, promises[i].name, plain(weights[i]), shares[i])
+        }
+        names.push(promises[i].name.clone())
+    }
+    if missing is .None { put_shares(mut w, names, price, weights, shares, round)? }
+    let discount: decimal.Decimal = sub(all, price)?
+    t.rows.push([words_cell("total"), money_cell(all, round), money_cell(price, round), money_cell(discount, round)])
+    t.total = true
+    posted_sum(mut w, "discount", "${plain(all)} - ${plain(price)}", discount)
+    if discount.is_negative() { remark(mut w, "strange: together they cost more than each one alone") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// All chances together are 100%, and none is below 0.
+priv fn posted_chances(cases: [Outcome]) fails { Trouble } {
+    posted_count(cases.len(), 100, "cases")?
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    for c in cases {
+        rules_percent(c.percent, "a chance")?
+        all = add(all, c.percent)?
+    }
+    if !same(all, decimal.Decimal.ONE_HUNDRED) { fail not_100("the chances", all) }
+}
+
+/// Every amount x its chance, added, and how that is written.
+priv fn posted_expected(cases: [Outcome]) -> (decimal.Decimal, str) fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let text: str = ""
+    for c in cases {
+        sum = add(sum, mul(c.value, c.percent)?)?
+        text.push("${if text.len() > 0 { " + " } else { "" }}${in_brackets(plain(c.value))} x ${plain(c.percent)} / 100")
+    }
+    (div(sum, decimal.Decimal.ONE_HUNDRED)?, if cases.len() > TIME_MOST_WRITTEN { "every amount x its chance, all ${cases.len()} added" } else { text })
+}
+
+/// How much of a price with a bonus, a penalty or returns counts as revenue? IFRS 15, paragraphs 50 to 58: one of two estimates,
+/// and only what will most likely not be taken back.
+pub fn variable_price(fixed_part: decimal.Decimal, cases: [Outcome], likely: bool, sure_percent: Option<decimal.Decimal>, returned_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(fixed_part, "the fixed part")?
+    posted_chances(cases)?
+    rules_percent(returned_percent, "the part that comes back")?
+    let w: Worked = start("Price of ${plain(fixed_part)} with a part that can change")
+    let estimate: decimal.Decimal = decimal.Decimal.ZERO
+    if likely {
+        let best: Outcome = cases[0]
+        for c in cases { if c.percent.gt(best.percent) || (same(c.percent, best.percent) && c.value.lt(best.value)) { best = c } }
+        estimate = best.value
+        posted_sum(mut w, "estimate", plain(estimate), estimate)
+        remark(mut w, "the most likely amount, with a chance of ${plain(best.percent)}%")
+    } else {
+        let (mean, text) = posted_expected(cases)?
+        estimate = mean
+        put(mut w, "estimate", text, estimate, carried(estimate))
+    }
+    if sure_percent is .Some(sure) {
+        if !sure.is_positive() || sure.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("sure_percent must be above 0% and at most 100%") }
+        let safe: Option<decimal.Decimal> = .None
+        for c in cases {
+            let chance: decimal.Decimal = decimal.Decimal.ZERO
+            for o in cases { if o.value.ge(c.value) { chance = add(chance, o.percent)? } }
+            if chance.lt(sure) { continue }
+            if safe is .Some(x) && x.ge(c.value) { continue }
+            safe = .Some(c.value)
+        }
+        let limit: decimal.Decimal = safe.unwrap_or(estimate)
+        put_beside(mut w, "sure enough", "the largest amount that is reached with a chance of ${plain(sure)}% or more", limit, plain(limit))
+        if limit.lt(estimate) { estimate = limit } else { remark(mut w, "the estimate is not above it") }
+    }
+    posted_sum(mut w, "variable part that counts", carried(estimate), estimate)
+    let all: decimal.Decimal = add(fixed_part, estimate)?
+    put(mut w, "price before returns", "${plain(fixed_part)} + ${in_brackets(carried(estimate))}", all, carried(all))
+    if all.is_negative() { remark(mut w, "strange: the price is below 0") }
+    let exact: decimal.Decimal = div(mul(all, sub(decimal.Decimal.ONE_HUNDRED, returned_percent)?)?, decimal.Decimal.ONE_HUNDRED)?
+    if !returned_percent.is_zero() {
+        let back: decimal.Decimal = sub(all, exact)?
+        put_beside(mut w, "debt for returns", "${in_brackets(carried(all))} x ${plain(returned_percent)} / 100", back, carried(back))
+    }
+    let _ = posted(mut w, "price that counts", if returned_percent.is_zero() { carried(all) } else { "${in_brackets(carried(all))} x (100 - ${plain(returned_percent)}) / 100" }, exact, round)?
+    w
+}

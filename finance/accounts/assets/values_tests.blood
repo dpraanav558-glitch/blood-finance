@@ -1,0 +1,69 @@
+namespace finance
+
+test "a revaluation up and down" {
+    let up: Worked = revaluation(int(1000), int(400), int(750), int(0), int(50), true, paise())?
+    assert same(up.value, int(100)) && same(posted_line(up, "into the profit")?, int(50))
+    assert same(posted_line(up, "new cost")?, int(1250)) && same(posted_line(up, "new depreciation")?, int(500))
+    let down: Worked = revaluation(int(1000), int(400), int(450), int(100), int(0), false, paise())?
+    assert same(down.value, int(-100)) && same(posted_line(down, "into the profit")?, int(-50))
+    assert (try revaluation(int(1000), int(1000), int(450), int(0), int(0), false, paise())) is .Err(_)
+}
+
+test "impairment and how it comes back" {
+    let loss: Worked = impairment(int(800), .Some(int(600)), .Some(int(650)), int(40), .None)?
+    assert same(loss.value, int(150)) && same(posted_line(loss, "loss in the profit")?, int(110))
+    assert same(impairment(int(650), .None, .Some(int(900)), int(0), .Some(int(700)))?.value, int(-50))
+    assert impairment(int(650), .Some(int(900)), .None, int(0), .None)?.value.is_zero()
+    assert (try impairment(int(650), .None, .None, int(0), .None)) is .Err(_)
+}
+
+test "a loss is shared and nobody goes below the least value" (seed: u64) {
+    for k in 0u64..10 {
+        let n: u64 = seed * 10 + k + 1
+        let assets: Vec<UnitAsset> = []
+        let all: decimal.Decimal = int(100)
+        for i in 0u64..(1 + n % 6) {
+            let book: decimal.Decimal = decimal.Decimal.from_u64_scale(1 + n * (i + 3) * 7919 % 1_000_000, 2)?
+            let least: decimal.Decimal = if (n + i) % 3 == 0 { div_to(book, int(2), paise())? } else { int(0) }
+            all = add(all, book)?
+            assets.push(UnitAsset { name: "asset $i", book_value: book, least })
+        }
+        let recoverable: decimal.Decimal = div_to(mul(all, int((n * 37 % 110).to_i64()))?, int(100), paise())?
+        let s: Statement = impairment_of_unit(int(100), assets, recoverable, paise())?
+        let wanted: decimal.Decimal = sub(all, recoverable)?.max(int(0))
+        let open: decimal.Decimal = match s.worked.find("not written off") { .Some(x) => x.value, .None => int(0) }
+        assert same(add(s.worked.value, open)?, wanted)
+        for a in assets {
+            let after: decimal.Decimal = s.number("Assets", a.name, "after").unwrap_or(int(-1))
+            assert after.ge(a.least) && after.le(a.book_value)
+        }
+    }
+}
+
+test "a share that does not fit goes to the others" {
+    let assets: Vec<UnitAsset> = [UnitAsset { name: "a", book_value: int(500), least: int(490) }, UnitAsset { name: "b", book_value: int(300), least: int(0) }, UnitAsset { name: "c", book_value: int(200), least: int(0) }]
+    let s: Statement = impairment_of_unit(int(0), assets, int(900), paise())?
+    assert same(posted_at(s, "Assets", "a", "loss")?, int(10)) && same(posted_at(s, "Assets", "b", "loss")?, int(54)) && same(posted_at(s, "Assets", "c", "loss")?, int(36))
+}
+
+test "the animals of IAS 41" {
+    // Illustrative example 2 of IAS 41: ten animals, one bought and one born; 292 in all, of which prices 55 and growth 237. The
+    // newborn one starts with its value at birth, 70, and that is added as a gain.
+    let herd: Vec<LivingGroup> = [
+        LivingGroup { name: "ten", count_before: int(10), price_before: int(100), price_same: int(105), count_now: int(10), price_now: int(120) },
+        LivingGroup { name: "bought", count_before: int(1), price_before: int(108), price_same: int(111), count_now: int(1), price_now: int(120) },
+        LivingGroup { name: "born", count_before: int(1), price_before: int(70), price_same: int(72), count_now: int(1), price_now: int(80) },
+    ]
+    let s: Statement = living_assets(herd, int(70), paise())?
+    assert s.worked.value.to_str() == "292.00"
+    assert same(posted_line(s.worked, "gain from prices")?, int(55)) && same(posted_line(s.worked, "gain from growth")?, int(237))
+}
+
+test "property, sale and new standards" {
+    assert investment_property(.Cost { years_left: 20, residual: int(2_000_000) }, int(10_000_000), int(0), int(600_000), int(150_000), paise())?.value.normalize().to_str() == "50000"
+    assert same(held_for_sale(int(500), int(700), int(20), int(0))?.value, int(500))
+    assert same(held_for_sale(int(500), int(700), int(20), int(60))?.value, int(560))
+    assert (try held_for_sale(int(500), int(10), int(20), int(60))) is .Err(_)
+    let items: Vec<AdoptedItem> = [AdoptedItem { name: "loan", debt: true, old: int(100), new: int(80) }]
+    assert first_adoption(items, int(0), paise())?.worked.value.to_str() == "20.00"
+}

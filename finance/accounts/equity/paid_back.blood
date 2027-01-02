@@ -1,0 +1,100 @@
+/// Shares and debentures that a company pays back.
+namespace finance
+
+/// What happens to shares that a company buys back.
+@derive(Copy)
+pub enum BuybackWay {
+    /// They are gone. `reserve` says whether the law asks for a redemption reserve in place of the capital.
+    Cancelled { reserve: bool }
+    /// The company keeps them as treasury shares.
+    Kept
+}
+
+/// What changes in equity when a company buys back its own shares? There is never a gain or a loss in it (IAS 32, paragraph 33). Laws
+/// differ on which reserves may pay for it, so what there is and what is asked for are inputs.
+pub fn share_buyback_books(shares: u32, price: decimal.Decimal, face: decimal.Decimal, costs: decimal.Decimal, premium: decimal.Decimal, reserves: decimal.Decimal, way: BuybackWay) -> Worked fails { Trouble } {
+    if shares == 0 { fail Trouble.Input("the number of shares must be above 0") }
+    ratio_above_0(price, "the price")?
+    ratio_above_0(face, "the face value")?
+    rules_not_below_0(costs, "the costs")?
+    rules_not_below_0(premium, "the share premium")?
+    rules_not_below_0(reserves, "the other reserves")?
+    let n: decimal.Decimal = int(shares.to_i64())
+    let w: Worked = start("${count_of(shares.to_u64(), "share")} bought back at ${plain(price)}")
+    let cash: decimal.Decimal = add(mul(n, price)?, costs)?
+    let text: str = "$shares x ${plain(price)}${if costs.is_zero() { "" } else { " + ${plain(costs)}" }}"
+    let .Cancelled(reserve) = way else {
+        posted_sum(mut w, "treasury shares", text, cash)
+        remark(mut w, "one amount taken off equity; capital and reserves stay as they are")
+        posted_sum(mut w, "cash paid", text, cash)
+        return w
+    }
+    let capital: decimal.Decimal = mul(n, face)?
+    posted_sum(mut w, "capital falls by", "$shares x ${plain(face)}", capital)
+    let above: decimal.Decimal = sub(cash, capital)?
+    posted_sum(mut w, "paid above the face value", "${plain(cash)} - ${plain(capital)}", above)
+    let from_premium: decimal.Decimal = premium.min(above.max(decimal.Decimal.ZERO))
+    posted_sum(mut w, "from the share premium", "the smaller one of ${plain(premium)} and ${plain(above)}, and not below 0", from_premium)
+    let from_reserves: decimal.Decimal = sub(above, from_premium)?
+    posted_sum(mut w, "from other reserves", "${in_brackets(plain(above))} - ${plain(from_premium)}", from_reserves)
+    if from_reserves.is_negative() { remark(mut w, "below 0: less was paid than the face value, and the difference is a capital reserve") }
+    let moved: decimal.Decimal = if reserve { capital } else { decimal.Decimal.ZERO }
+    if reserve {
+        posted_sum(mut w, "into the redemption reserve", plain(capital), capital)
+        remark(mut w, "it moves from the other reserves, so that the protected capital stays as large as it was")
+    }
+    let need: decimal.Decimal = add(from_reserves.max(decimal.Decimal.ZERO), moved)?
+    if need.gt(reserves) { fail Trouble.Input("the other reserves of ${plain(reserves)} are not enough; ${plain(need)} is needed") }
+    posted_sum(mut w, "other reserves left", "${plain(reserves)} - ${plain(need)}", sub(reserves, need)?)
+    posted_sum(mut w, "cash paid", text, cash)
+    w
+}
+
+/// What happens in the books when preference shares are paid back? Many laws want the capital replaced, by new shares or by a reserve
+/// out of the profits.
+pub fn preference_redemption(amount: decimal.Decimal, profits: decimal.Decimal, reserve: bool, premium: decimal.Decimal, new_shares: decimal.Decimal, share_premium: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(amount, "the face value of the shares")?
+    rules_not_below_0(profits, "the profits")?
+    rules_not_below_0(premium, "the premium")?
+    rules_not_below_0(new_shares, "the face value of the new shares")?
+    rules_not_below_0(share_premium, "the share premium")?
+    let w: Worked = start("Preference shares of ${plain(amount)} paid back")
+    let moved: decimal.Decimal = if reserve { sub(amount, new_shares)?.max(decimal.Decimal.ZERO) } else { decimal.Decimal.ZERO }
+    posted_sum(mut w, "into the redemption reserve", if reserve && new_shares.lt(amount) { "${plain(amount)} - ${plain(new_shares)}" } else { "0" }, moved)
+    if !reserve { remark(mut w, "the law does not ask for it") } else if moved.is_zero() { remark(mut w, "new shares replace all of the capital") }
+    let from_premium: decimal.Decimal = share_premium.min(premium)
+    posted_sum(mut w, "premium from the share premium", "the smaller one of ${plain(share_premium)} and ${plain(premium)}", from_premium)
+    let from_profits: decimal.Decimal = sub(premium, from_premium)?
+    posted_sum(mut w, "premium from the profits", "${plain(premium)} - ${plain(from_premium)}", from_profits)
+    let need: decimal.Decimal = add(moved, from_profits)?
+    if need.gt(profits) { fail Trouble.Input("the profits of ${plain(profits)} are not enough; ${plain(need)} is needed, or more new shares") }
+    posted_sum(mut w, "share premium left", "${plain(share_premium)} - ${plain(from_premium)}", sub(share_premium, from_premium)?)
+    remark(mut w, "without the premium of the new shares")
+    posted_sum(mut w, "profits left", "${plain(profits)} - ${plain(moved)} - ${plain(from_profits)}", sub(profits, need)?)
+    posted_sum(mut w, "cash paid", "${plain(amount)} + ${plain(premium)}", add(amount, premium)?)
+    w
+}
+
+/// What happens in the books when debentures are paid back? The difference to what they stand for goes into the profit (IFRS 9,
+/// paragraph 3.3.3). A reserve before it is a matter of the law, and so an input.
+pub fn debenture_redemption(face: decimal.Decimal, paid: decimal.Decimal, book_value: decimal.Decimal, reserve_percent: decimal.Decimal, reserve_there: decimal.Decimal, profits: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    ratio_above_0(face, "the face value")?
+    rules_not_below_0(paid, "what is paid")?
+    rules_not_below_0(book_value, "the value in the books")?
+    rules_percent(reserve_percent, "the reserve")?
+    rules_not_below_0(reserve_there, "the reserve that is there")?
+    rules_not_below_0(profits, "the profits")?
+    let w: Worked = start("Debentures of ${plain(face)} paid back with ${plain(paid)}")
+    if !reserve_percent.is_zero() {
+        let need: decimal.Decimal = posted(mut w, "reserve needed", "${plain(face)} x ${plain(reserve_percent)} / 100", div(mul(face, reserve_percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        let move_in: decimal.Decimal = sub(need, reserve_there)?.max(decimal.Decimal.ZERO)
+        if move_in.gt(profits) { fail Trouble.Input("the profits of ${plain(profits)} are not enough; ${plain(move_in)} must be moved into the reserve") }
+        posted_sum(mut w, "still to be moved into it", if need.gt(reserve_there) { "${plain(need)} - ${plain(reserve_there)}" } else { "0" }, move_in)
+        posted_sum(mut w, "profits left", "${plain(profits)} - ${plain(move_in)}", sub(profits, move_in)?)
+        posted_sum(mut w, "reserve that goes back after it", "${plain(reserve_there)} + ${plain(move_in)}", add(reserve_there, move_in)?)
+        remark(mut w, "once all debentures are paid back")
+    }
+    posted_sum(mut w, "gain", "${plain(book_value)} - ${plain(paid)}", sub(book_value, paid)?)
+    if paid.gt(book_value) { remark(mut w, "below 0, so it is a loss") }
+    w
+}

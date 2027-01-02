@@ -1,0 +1,272 @@
+/// What belongs to the cost of an asset, how it is spread over the years, and what comes out when it is sold.
+namespace finance
+
+/// A part of an asset with a life of its own.
+pub struct AssetPart {
+    pub name: str
+    pub cost: decimal.Decimal
+    pub residual: decimal.Decimal
+    pub life: u32
+}
+
+/// Where a grant for an asset stands.
+@derive(Copy)
+pub enum GrantWay {
+    /// Income of later years.
+    Income
+    /// Taken off the cost of the asset.
+    Cost
+}
+
+/// How is an asset written off when its parts have different lives? Each part that matters is written off by itself
+/// (IAS 16, paragraph 43).
+pub fn asset_components(parts: [AssetPart], year: u32, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(parts.len(), 200, "parts")?
+    posted_years(year, "the year")?
+    let w: Worked = start("Depreciation of year $year of an asset with ${count_of(parts.len(), "part")}")
+    let t: Table = new_table("Parts", ["part", "cost", "residual value", "life", "depreciation", "value at the end"])
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    let charges: Vec<decimal.Decimal> = []
+    for p in parts {
+        posted_asset(p.cost, p.residual)?
+        posted_years(p.life, "the life of ${p.name}")?
+        let (charge, end) = posted_year(p.cost, p.residual, p.life, year, round)?
+        put(mut w, p.name, posted_year_text(p.cost, p.residual, p.life, year, round)?, charge, money(charge, round))
+        if year > p.life { remark(mut w, "its life is over") } else if year == p.life { remark(mut w, "the last year takes what is left") }
+        t.rows.push([words_cell(p.name), money_cell(p.cost, round), money_cell(p.residual, round), number_cell(int(p.life.to_i64())), money_cell(charge, round), money_cell(end, round)])
+        charges.push(charge)
+        let row: [decimal.Decimal; 4] = [p.cost, p.residual, charge, end]
+        for k in 0..4 { sums[k] = add(sums[k], row[k])? }
+    }
+    t.rows.push([words_cell("total"), money_cell(sums[0], round), money_cell(sums[1], round), .Empty, money_cell(sums[2], round), money_cell(sums[3], round)])
+    t.total = true
+    put(mut w, "depreciation", posted_terms(charges), sums[2], money(sums[2], round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How much interest belongs to the cost of something that is being built? The rules are those of IAS 23: the real interest of a
+/// loan taken for it, and the average rate of the general loans on everything else that was spent, but never more than the
+/// interest really paid. Times without any work are not taken out here.
+pub fn capitalised_interest(spending: [Dated], percent: decimal.Decimal, to: std.time.Date, special_loan: decimal.Decimal, special_interest: decimal.Decimal, most: Option<decimal.Decimal>, year_days: u32, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(spending.len(), 1000, "amounts")?
+    let _ = posted_growth(percent, "the rate")?
+    rules_not_below_0(special_loan, "the loan taken for this")?
+    if special_loan.is_zero() && !special_interest.is_zero() { fail Trouble.Input("special_interest needs special_loan, the loan it was paid for") }
+    if most is .Some(x) { rules_not_below_0(x, "the interest really paid")? }
+    if year_days < 360 || year_days > 366 { fail Trouble.Input("the days of a year must be from 360 to 366") }
+    let sorted: Vec<Dated> = []
+    for s in spending {
+        if !s.amount.is_positive() { fail Trouble.Input("the amount on ${date_text(s.on)} must be above 0") }
+        if !is_before(s.on, to) { fail Trouble.Input("the amount on ${date_text(s.on)} was not spent before ${date_text(to)}") }
+        sorted.push(s)
+    }
+    sorted.sort_by { a, b => std.time.days_from_civil(a.on).cmp(std.time.days_from_civil(b.on)) }
+    let t: Table = new_table("Spending", ["date", "spent", "from the special loan", "from general loans", "days", "amount x days"])
+    let left: decimal.Decimal = special_loan
+    let spent: decimal.Decimal = decimal.Decimal.ZERO
+    let general: decimal.Decimal = decimal.Decimal.ZERO
+    let products: decimal.Decimal = decimal.Decimal.ZERO
+    let terms: str = ""
+    for s in sorted {
+        let special: decimal.Decimal = left.min(s.amount)
+        left = sub(left, special)?
+        let rest: decimal.Decimal = sub(s.amount, special)?
+        let long: i64 = std.time.days_from_civil(to) - std.time.days_from_civil(s.on)
+        if long > 73_000 { fail Trouble.Input("${date_text(s.on)} lies more than 73000 days before ${date_text(to)}") }
+        let product: decimal.Decimal = mul(rest, int(long))?
+        products = add(products, product)?
+        spent = add(spent, s.amount)?
+        general = add(general, rest)?
+        terms.push("${if terms.len() > 0 { " + " } else { "" }}${plain(rest)} x $long")
+        t.rows.push([words_cell(date_text(s.on)), money_cell(s.amount, round), money_cell(special, round), money_cell(rest, round), number_cell(int(long)), number_cell(product)])
+    }
+    t.rows.push([words_cell("total"), money_cell(spent, round), money_cell(sub(special_loan, left)?, round), money_cell(general, round), .Empty, number_cell(products)])
+    t.total = true
+    let w: Worked = start("Interest inside the cost until ${date_text(to)}, at ${plain(percent)}% a year")
+    put(mut w, "amounts x days", if sorted.len() <= TIME_MOST_WRITTEN { terms } else { "all ${sorted.len()} amounts from general loans x their days" }, products, plain(products))
+    remark(mut w, "only what the special loan did not pay for; the last day does not count")
+    let exact: decimal.Decimal = div(mul(products, percent)?, mul(decimal.Decimal.ONE_HUNDRED, int(year_days.to_i64()))?)?
+    let interest: decimal.Decimal = posted(mut w, "interest on general loans", "${plain(products)} x ${plain(percent)} / 100 / $year_days", exact, round)?
+    if most is .Some(x) && interest.gt(x) {
+        interest = x
+        posted_sum(mut w, "not more than was paid", plain(x), x)
+    }
+    let value: decimal.Decimal = add(interest, special_interest)?
+    put(mut w, "interest in the cost", "${plain(interest)} + ${in_brackets(plain(special_interest))}", value, money(value, round))
+    let cost: decimal.Decimal = add(spent, value)?
+    put_beside(mut w, "cost with interest", "${plain(spent)} + ${in_brackets(plain(value))}", cost, plain(cost))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What is the depreciation after the life or the residual value was estimated anew? A new estimate changes only the years that
+/// come (IAS 8, IAS 16 paragraph 51).
+pub fn changed_estimate(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, after: u32, years_left: u32, new_residual: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    posted_asset(cost, residual)?
+    posted_years(life, "the life")?
+    posted_years(years_left, "the years left")?
+    if after >= life { fail Trouble.Input("the years that have passed must be fewer than the life of $life") }
+    rules_not_below_0(new_residual, "the new residual value")?
+    let w: Worked = start("New depreciation after ${count_of(after.to_u64(), "year")}, with ${count_of(years_left.to_u64(), "year")} left")
+    let yearly: decimal.Decimal = posted(mut w, "depreciation a year until now", "(${plain(cost)} - ${plain(residual)}) / $life", div(sub(cost, residual)?, int(life.to_i64()))?, round)?
+    let book: decimal.Decimal = sub(cost, mul(yearly, int(after.to_i64()))?)?
+    // Very coarse rounding could write off more than there is.
+    let used_up: bool = book.lt(residual)
+    if used_up { book = residual }
+    posted_sum(mut w, "value in the books", if used_up { plain(residual) } else { "${plain(cost)} - $after x ${plain(yearly)}" }, book)
+    if used_up { remark(mut w, "rounded like this, the charges reached the old residual value before") }
+    if !new_residual.lt(book) {
+        put(mut w, "new depreciation a year", "0", decimal.Decimal.ZERO, "0")
+        remark(mut w, "the residual value of ${plain(new_residual)} is not below the value in the books, so nothing is written off")
+        return w
+    }
+    let _ = posted(mut w, "new depreciation a year", "(${plain(book)} - ${plain(new_residual)}) / $years_left", div(sub(book, new_residual)?, int(years_left.to_i64()))?, round)?
+    remark(mut w, "the years before stay as they are")
+    w
+}
+
+/// Does money spent on an asset count as a cost of the year, or does it add to the asset? Keeping it running is a cost of the
+/// year; a new part is added, and the old part is taken out (IAS 16, paragraphs 12 to 14 and 70).
+pub fn asset_improvement(book_value: decimal.Decimal, spent: decimal.Decimal, adds: bool, years_left: u32, replaced: decimal.Decimal, residual: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(book_value, "the book value")?
+    ratio_above_0(spent, "the money spent")?
+    posted_years(years_left, "the years left")?
+    rules_not_below_0(replaced, "the value of the old part")?
+    rules_not_below_0(residual, "the residual value")?
+    if replaced.gt(book_value) { fail Trouble.Input("the old part cannot stand for more than the whole asset, ${plain(book_value)}") }
+    if !adds && !replaced.is_zero() { fail Trouble.Input("an old part is only taken out when the money adds to the asset; write adds=yes, or leave replaced out") }
+    let w: Worked = start("${plain(spent)} spent on an asset with a book value of ${plain(book_value)}")
+    let cost: decimal.Decimal = if adds { replaced } else { spent }
+    posted_sum(mut w, "cost of the year", plain(cost), cost)
+    remark(mut w, if !adds { "it only keeps the asset running" } else if replaced.is_zero() { "all of it adds to the asset" } else { "the old part is gone" })
+    let value: decimal.Decimal = if adds { sub(add(book_value, spent)?, replaced)? } else { book_value }
+    let after: str = if adds { "${plain(book_value)} + ${plain(spent)}${if replaced.is_zero() { "" } else { " - ${plain(replaced)}" }}" } else { plain(book_value) }
+    let base: decimal.Decimal = sub(value, residual)?
+    let none: bool = !base.is_positive()
+    let _ = posted(mut w, "new depreciation a year", if none { "0" } else { "($after - ${plain(residual)}) / $years_left" }, if none { decimal.Decimal.ZERO } else { div(base, int(years_left.to_i64()))? }, round)?
+    posted_sum(mut w, "value in the books", after, value)
+    w
+}
+
+/// What is the gain or the loss when an asset is sold? The gain is the difference to the book value, and a revaluation surplus
+/// goes to retained earnings without touching the profit (IAS 16, paragraphs 41 and 71).
+pub fn asset_sale(cost: decimal.Decimal, depreciation: decimal.Decimal, price: decimal.Decimal, costs: decimal.Decimal, surplus: decimal.Decimal) -> Worked fails { Trouble } {
+    posted_asset(cost, decimal.Decimal.ZERO)?
+    if depreciation.is_negative() || depreciation.gt(cost) { fail Trouble.Input("the depreciation must lie between 0 and the cost") }
+    rules_not_below_0(price, "the price")?
+    rules_not_below_0(costs, "the costs of selling")?
+    rules_not_below_0(surplus, "the surplus")?
+    let w: Worked = start("Sale of an asset for ${plain(price)}")
+    let book: decimal.Decimal = sub(cost, depreciation)?
+    posted_sum(mut w, "value in the books", "${plain(cost)} - ${plain(depreciation)}", book)
+    let net: decimal.Decimal = sub(price, costs)?
+    posted_sum(mut w, "the sale brings", "${plain(price)} - ${plain(costs)}", net)
+    if !surplus.is_zero() {
+        posted_sum(mut w, "surplus to retained earnings", plain(surplus), surplus)
+        remark(mut w, "it does not pass through the profit")
+    }
+    let gain: decimal.Decimal = sub(net, book)?
+    posted_sum(mut w, "gain", "${in_brackets(plain(net))} - ${plain(book)}", gain)
+    if gain.is_negative() { remark(mut w, "below 0, so it is a loss") }
+    w
+}
+
+/// How does a grant from the state for an asset stand in the books? IAS 20 allows both ways. A grant that must be paid back
+/// later is not worked out here.
+pub fn government_grant(grant: decimal.Decimal, cost: decimal.Decimal, residual: decimal.Decimal, life: u32, way: GrantWay, year: u32, round: Rounded) -> Worked fails { Trouble } {
+    posted_asset(cost, residual)?
+    posted_years(life, "the life")?
+    if year == 0 || year > life { fail Trouble.Input("the year must be from 1 to $life") }
+    if !grant.is_positive() || grant.gt(sub(cost, residual)?) { fail Trouble.Input("the grant must be above 0 and at most cost less residual value, ${plain(sub(cost, residual)?)}") }
+    let w: Worked = start("Grant of ${plain(grant)} for an asset of ${plain(cost)}, year $year of $life")
+    let ends: str = if year == life { "the last year takes what is left" } else { "" }
+    if way is .Cost {
+        let less: decimal.Decimal = sub(cost, grant)?
+        posted_sum(mut w, "cost after the grant", "${plain(cost)} - ${plain(grant)}", less)
+        let (charge, end) = posted_year(less, residual, life, year, round)?
+        put(mut w, "asset at the end", "${plain(less)} less the depreciation until year $year", end, money(end, round))
+        put(mut w, "cost of the year", posted_year_text(less, residual, life, year, round)?, charge, money(charge, round))
+        if ends.len() > 0 { remark(mut w, ends) }
+        return w
+    }
+    let (charge, end) = posted_year(cost, residual, life, year, round)?
+    put(mut w, "asset at the end", "${plain(cost)} less the depreciation until year $year", end, money(end, round))
+    let (income, unused) = posted_year(grant, decimal.Decimal.ZERO, life, year, round)?
+    put(mut w, "grant not yet used", "${plain(grant)} less the income until year $year", unused, money(unused, round))
+    remark(mut w, "it stands among the debts as income of later years")
+    put(mut w, "depreciation", posted_year_text(cost, residual, life, year, round)?, charge, money(charge, round))
+    if ends.len() > 0 { remark(mut w, ends) }
+    put(mut w, "income from the grant", posted_year_text(grant, decimal.Decimal.ZERO, life, year, round)?, income, money(income, round))
+    if ends.len() > 0 { remark(mut w, ends) }
+    let net: decimal.Decimal = sub(charge, income)?
+    put(mut w, "cost of the year", "${money(charge, round)} - ${money(income, round)}", net, money(net, round))
+    w
+}
+
+/// How far apart are the company's books and the tax books for one asset? The deferred tax is the tax on the difference of the
+/// two values (IAS 12).
+pub fn two_books(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, tax_percent: decimal.Decimal, tax_of_rest: bool, tax_rate: decimal.Decimal, years: u32, round: Rounded) -> Statement fails { Trouble } {
+    posted_asset(cost, residual)?
+    posted_years(life, "the life")?
+    posted_years(years, "the time shown")?
+    if !tax_percent.is_positive() || tax_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the depreciation for tax must be above 0% and at most 100%") }
+    rules_percent(tax_rate, "the tax rate")?
+    let w: Worked = start("Two books for an asset of ${plain(cost)}, after ${count_of(years.to_u64(), "year")}")
+    let t: Table = new_table("Years", ["year", "depreciation in the books", "value in the books", "depreciation for tax", "value for tax", "difference", "deferred tax", "change"])
+    let for_tax: decimal.Decimal = cost
+    let value: decimal.Decimal = cost
+    let before: decimal.Decimal = decimal.Decimal.ZERO
+    for year in 1..=years {
+        let (charge, end) = posted_year(cost, residual, life, year, round)?
+        value = end
+        let of: decimal.Decimal = if tax_of_rest { for_tax } else { cost }
+        let allowed: decimal.Decimal = settle(div(mul(of, tax_percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?.min(for_tax)
+        for_tax = sub(for_tax, allowed)?
+        let apart: decimal.Decimal = sub(value, for_tax)?
+        let tax: decimal.Decimal = settle(div(mul(apart, tax_rate)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        t.rows.push([number_cell(int(year.to_i64())), money_cell(charge, round), money_cell(value, round), money_cell(allowed, round), money_cell(for_tax, round), money_cell(apart, round), money_cell(tax, round), money_cell(sub(tax, before)?, round)])
+        before = tax
+    }
+    put(mut w, "value in the books", "${plain(cost)} less the depreciation of ${count_of(years.to_u64(), "year")}", value, money(value, round))
+    put(mut w, "value for tax", "${plain(cost)} less ${plain(tax_percent)}% a year of ${if tax_of_rest { "what is left" } else { "the cost" }}", for_tax, money(for_tax, round))
+    let apart: decimal.Decimal = sub(value, for_tax)?
+    put(mut w, "difference", "${money(value, round)} - ${money(for_tax, round)}", apart, money(apart, round))
+    let _ = posted(mut w, "deferred tax", "${in_brackets(plain(apart))} x ${plain(tax_rate)} / 100", div(mul(apart, tax_rate)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+    if before.is_positive() { remark(mut w, "a debt: less tax was paid until now than the books say") } else if before.is_negative() { remark(mut w, "an asset: more tax was paid until now than the books say") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How much is written off when assets of one kind are written down together? Many tax laws do it this way, and the rates, the
+/// part for late additions and the end of a pool differ, so they are inputs.
+pub fn asset_pool(opening: decimal.Decimal, percent: decimal.Decimal, added: decimal.Decimal, added_part: decimal.Decimal, part_percent: decimal.Decimal, sold: decimal.Decimal, empty: bool, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(opening, "the value at the start")?
+    rules_percent(percent, "the rate")?
+    rules_not_below_0(added, "the cost of added assets")?
+    rules_not_below_0(added_part, "the cost of assets added late")?
+    rules_percent(part_percent, "the part of the rate")?
+    rules_not_below_0(sold, "what the sales brought")?
+    let w: Worked = start("Pool of assets with ${plain(percent)}% a year")
+    let all: decimal.Decimal = add(add(opening, added)?, added_part)?
+    let pool: decimal.Decimal = sub(all, sold)?
+    let gain: decimal.Decimal = decimal.Decimal.ZERO
+    posted_sum(mut w, "pool", "${plain(opening)} + ${plain(added)} + ${plain(added_part)} - ${plain(sold)}", pool)
+    if pool.is_negative() {
+        gain = pool.neg()
+        pool = decimal.Decimal.ZERO
+        posted_sum(mut w, "gain", "${plain(sold)} - ${plain(all)}", gain)
+        remark(mut w, "the sales brought more than the pool, so the pool is 0")
+    }
+    if empty {
+        posted_sum(mut w, "loss", plain(pool), pool)
+        remark(mut w, "no asset is left in the pool, so nothing is carried on")
+        put_beside(mut w, "carried to the next year", "0", decimal.Decimal.ZERO, "0")
+        let _ = posted(mut w, "allowance", "0", decimal.Decimal.ZERO, round)?
+        return w
+    }
+    let low: decimal.Decimal = added_part.min(pool)
+    let whole_part: decimal.Decimal = sub(pool, low)?
+    let exact: decimal.Decimal = div(mul(add(whole_part, div(mul(low, part_percent)?, decimal.Decimal.ONE_HUNDRED)?)?, percent)?, decimal.Decimal.ONE_HUNDRED)?
+    let allowance: decimal.Decimal = posted(mut w, "allowance", if low.is_zero() { "${plain(pool)} x ${plain(percent)} / 100" } else { "${plain(whole_part)} x ${plain(percent)} / 100 + ${plain(low)} x ${plain(percent)} / 100 x ${plain(part_percent)} / 100" }, exact, round)?
+    let next: decimal.Decimal = sub(pool, allowance)?
+    put_beside(mut w, "carried to the next year", "${plain(pool)} - ${money(allowance, round)}", next, plain(next))
+    w
+}

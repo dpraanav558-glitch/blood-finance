@@ -24,11 +24,6 @@ fn Args.num_or_0(a: Args, name: str) -> decimal.Decimal fails { finance.Trouble 
 
 fn Args.text_or(a: Args, name: str, other: str) -> str fails { finance.Trouble } { if a.has(name) { a.str_of(name)? } else { other.clone() } }
 
-fn Args.maybe_date(a: Args, name: str) -> Option<std.time.Date> fails { finance.Trouble } {
-    if !a.has(name) { return .None }
-    .Some(a.date(name)?)
-}
-
 fn Args.book_kind(a: Args, name: str) -> finance.BookKind fails { finance.Trouble } {
     match a.word(name, "asset liability equity income expense")? { 0 => .Asset, 1 => .Liability, 2 => .Equity, 3 => .Income, _ => .Expense }
 }

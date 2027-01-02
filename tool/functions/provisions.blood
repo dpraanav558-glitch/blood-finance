@@ -1,0 +1,99 @@
+/// Tax in the books, and provisions for what is not certain yet.
+namespace tool
+
+fn book_tax_funs() -> Vec<Fun> {
+    [
+        fun("current_tax", "How much tax belongs to the year, and how much of it is still to be paid (IAS 12)?",
+            "the current tax of the year in the profit: tax on the taxable income - credits + earlier. Taxable income: profit + all changes - losses; the losses take away at most the income, and below 0 it counts as 0. The tax is the taxable income x percent / 100, rounded, and the credits take away at most that tax. The working also has the loss left for later years, and what is still to be paid (above 0) or comes back (below 0) after paid",
+            [num("profit", "the profit before tax in the books; below 0 for a loss"), pct("percent", "the tax rate in percent, from 0 to 100"), rows_in("changes", "what makes the taxable income different; 200 at most", [text_in("name", "what it is"), num("amount", "above 0 when it makes the income higher, such as a cost that the law does not accept; below 0 when it makes it lower")]).opt(), num("losses", "losses of earlier years that may be used now, not below 0").or("0"), num("credits", "what is taken off the tax itself, not below 0").or("0"), num("earlier", "tax of earlier years that was booked too low; below 0 when it was too high").or("0"), num("paid", "what was paid for this year already").or("0"), money_round()],
+            "profit=1000000|percent=25|changes=Fines=40000;Extra depreciation=-140000|losses=100000|paid=150000", "200000.00",
+            { a => try { worked(finance.current_tax(a.num("profit")?, a.pct("percent")?, a.named_sums("changes")?, a.num("losses")?, a.num("credits")?, a.num("earlier")?, a.num("paid")?, a.round("round")?)?, a) } }),
+        fun("deferred_tax", "What deferred tax comes from values that differ between the books and the tax law (IAS 12)?",
+            "the deferred tax of all items together: a debt above 0, an asset below 0. For something owned: (book value - tax value) x rate / 100; for something owed: (tax value - book value) x rate / 100; each item is rounded. The tables have each item, and then the debt, the asset, and the change since the year before in the profit and in equity. Assets are counted in full; whether there will be enough income to use them is for you to judge, and loss_tax_asset helps with losses",
+            [rows_in("items", "everything with two different values; 500 at most", [text_in("name", "what it is"), pick("kind", "what it is", "asset: something owned|debt: something owed"), num("book", "its value in the books, not below 0"), num("tax", "its value for the tax law, not below 0. For something owed: its book value less what the law will accept as a cost later"), pct("percent", "its own tax rate; left out, it is the rate below").opt(), pick("into", "where the change goes; left out, it is the profit", "profit: into the profit of the year|equity: straight into equity, as for a revaluation").opt(), num("before", "the deferred tax of this item a year ago, a debt above 0, an asset below 0; left out, it is 0").opt()]), pct("percent", "the tax rate that will hold when the difference ends, from 0 to 100"), money_round()],
+            "items=Machines=asset=600000=400000;Land=asset=900000=500000==equity;Warranty=debt=80000=0|percent=25", "130000.00",
+            { a => try {
+                let all: Vec<finance.TaxItem> = []
+                for r in a.rows("items", "name kind book tax percent into before")? {
+                    let own: Option<decimal.Decimal> = .None
+                    if r.has("percent") { own = .Some(r.pct("percent")?) }
+                    let equity: bool = false
+                    if r.has("into") { equity = r.word("into", "profit equity")? == 1 }
+                    all.push(finance.TaxItem { name: r.str_of("name")?, debt: r.word("kind", "asset debt")? == 1, book: r.num("book")?, tax: r.num("tax")?, percent: own, equity, before: r.or_0("before")? })
+                }
+                stated(finance.deferred_tax(all, a.pct("percent")?, a.round("round")?)?, a)
+            } }),
+        fun("loss_tax_asset", "How much of old losses may stand in the books as a tax asset (IAS 12)?",
+            "the tax asset: the losses that will be used x percent / 100, rounded once. Year by year, in the order of the years, the expected income takes losses, at most most_percent of it. A loss counts only in years after its own, up to and including its last year, and in each year the loss that ends first is used first (one without an end comes last, and of two that are equal the one that stands first). The table has each loss with what is used and what is not",
+            [rows_in("losses", "the losses that are left; 50 at most", [count_in("year", "the year of the loss"), num("amount", "what is left of it, above 0"), count_in("last", "the last year in which it can be used; left out, there is no end").opt()]), rows_in("incomes", "the taxable income expected in the coming years, with differences that turn round; 50 at most", [count_in("year", "the year; each year once"), num("amount", "the income; 0 or less takes no loss")]), pct("percent", "the tax rate in percent, from 0 to 100"), pct("most_percent", "how much of an income the losses may take away, in percent, from 0 to 100").or("100"), money_round()],
+            "losses=2022=500000=2028;2024=800000=2032|incomes=2027=300000;2028=100000;2029=200000|percent=25", "150000.00",
+            { a => try {
+                let losses: Vec<finance.OldLoss> = []
+                for r in a.rows("losses", "year amount last")? { losses.push(finance.OldLoss { year: r.count("year")?, amount: r.num("amount")?, last: r.maybe_count("last")? }) }
+                let incomes: Vec<finance.IncomeYear> = []
+                for r in a.rows("incomes", "year amount")? { incomes.push(finance.IncomeYear { year: r.count("year")?, amount: r.num("amount")? }) }
+                stated(finance.loss_tax_asset(losses, incomes, a.pct("percent")?, a.pct("most_percent")?, a.round("round")?)?, a)
+            } }),
+        fun("tax_reconciliation", "Why is the tax in the books not the rate of the law times the profit (IAS 12)?",
+            "the real rate in percent: tax / profit x 100, with up to 15 decimals. The table begins with profit x percent / 100, then has each reason in money and in percent of the profit, then what none of them explains, and ends with the tax. A reason of the kind income counts with amount x percent / 100, one of the kind tax counts as it is. Each amount of money is rounded",
+            [num("profit", "the profit before tax; not 0, and below 0 for a loss"), pct("percent", "the tax rate of the law in percent, from 0 to 100"), num("tax", "the whole tax in the books, current and deferred; below 0 when it is an income"), rows_in("reasons", "what makes the difference; 200 at most", [text_in("name", "the reason"), num("amount", "above 0 when it makes the tax higher, below 0 when it makes it lower"), pick("kind", "what the amount is", "income: an income without tax (below 0), or a cost that the law does not accept (above 0)|tax: an amount of tax, such as another rate abroad")]), money_round()],
+            "profit=1000000|percent=25|tax=232000|reasons=Fines=40000=income;Income without tax=-100000=income;Lower rate abroad=-3000=tax", "23.2",
+            { a => try {
+                let all: Vec<finance.TaxReason> = []
+                for r in a.rows("reasons", "name amount kind")? { all.push(finance.TaxReason { name: r.str_of("name")?, amount: r.num("amount")?, is_tax: r.word("kind", "income tax")? == 1 }) }
+                stated(finance.tax_reconciliation(a.num("profit")?, a.pct("percent")?, a.num("tax")?, all, a.round("round")?)?, a)
+            } }),
+        fun("effective_tax_rate", "Which part of its profit does a company really pay as tax, in the books and in cash?",
+            "the rate in the books: tax / profit x 100, with up to 15 decimals. With paid the working also has the rate in cash, paid / profit x 100, and the difference of the two rates. A loss as profit is worked out too, with a note, because such a rate says little",
+            [num("profit", "the profit before tax; not 0"), num("tax", "the whole tax in the books, current and deferred; below 0 when it is an income"), num("paid", "the tax really paid in the year, from the cash flow statement; below 0 when more came back").opt()],
+            "profit=1000000|tax=232000|paid=180000", "23.2",
+            { a => try { worked(finance.effective_tax_rate(a.num("profit")?, a.num("tax")?, a.maybe_num("paid")?)?, a) } }),
+    ]
+}
+
+fn provision_funs() -> Vec<Fun> {
+    [
+        fun("best_estimate", "How high is a provision when the amount is not certain (IAS 37)?",
+            "the provision, rounded once. way=expected, for many cases of one kind: every amount x its chance, added. way=likely, for one single case: when the chance of having to pay anything is not above 50%, the value is 0, and it is only told in the notes; otherwise it is the amount above 0 with the highest chance (of two that are equal, the larger one). The working has the chance of having to pay, and for likely also the expected value to compare with",
+            [rows_in("cases", "what can happen; 100 at most", [num("amount", "what must be paid, not below 0; 0 when nothing must be paid"), pct("chance", "its chance in percent; all together must give exactly 100")]), pick("way", "what kind of thing it is", "expected: many cases, such as all goods sold with a warranty|likely: one case, such as one lawsuit"), money_round()],
+            "cases=0=30;400000=45;1000000=25|way=likely", "400000.00",
+            { a => try {
+                let cases: Vec<finance.Outcome> = []
+                for r in a.rows("cases", "amount chance")? { cases.push(finance.Outcome { value: r.num("amount")?, percent: r.pct("chance")? }) }
+                worked(finance.best_estimate(cases, a.word("way", "expected likely")? == 1, a.round("round")?)?, a)
+            } }),
+        fun("discounted_provision", "What is a provision worth today when it must be paid only in some years (IAS 37)?",
+            "the provision today, rounded: amount x (1 + price_rise / 100)^years / (1 + percent / 100)^years. The amount that will be paid is rounded first. The table has each year: the provision at its start, the interest of the year, rounded, which is a finance cost, and the provision at its end; the last year takes the difference, so it ends exactly at the amount to be paid",
+            [num("amount", "what must be paid, above 0: at the prices of that day, or at today's prices when you give price_rise"), pct("percent", "the rate before tax in percent a year, from 0 to 1000"), count_in("years", "in how many whole years it is paid, from 1 to 200"), pct("price_rise", "by how many percent a year the cost will rise, from 0 to 1000; only when amount is at today's prices").or("0"), money_round()],
+            "amount=1000000|percent=8|years=5", "680583.20",
+            { a => try { stated(finance.discounted_provision(a.num("amount")?, a.pct("percent")?, a.count("years")?, a.pct("price_rise")?, a.round("round")?)?, a) } }),
+        fun("onerous_contract", "How much must be set aside for a contract that will lose money (IAS 37)?",
+            "the provision: the smaller one of the loss when the contract is carried out, cost - income, and the price for getting out of it, exit. It is 0 when the income covers the cost. Nothing is rounded and nothing is discounted; give amounts of today when the contract is long",
+            [num("income", "what the contract will still bring, not below 0"), num("cost", "what it will still cost to carry it out, with the costs that belong straight to it; not below 0"), num("exit", "what it costs to get out of it; left out, there is no way out").opt()],
+            "income=500000|cost=800000|exit=250000", "250000",
+            { a => try { worked(finance.onerous_contract(a.num("income")?, a.num("cost")?, a.maybe_num("exit")?)?, a) } }),
+        fun("site_restoration", "How does the later cost of clearing a site stand in the books (IAS 16, IAS 37, IFRIC 1)?",
+            "the provision: today's value of the cost, amount / (1 + percent / 100)^years, rounded; with a change, the new provision on the day of the change, new_amount / (1 + new_percent / 100)^(years - after), rounded. On the first day the provision is added to the cost of the asset. The table has each year: the interest on the provision (the last year takes the difference), the depreciation of the asset in equal parts over the years, rounded, and both values at the end. On the day of a change, at the end of the year after, the difference of the two provisions goes to the asset, and the depreciation is worked out anew over the years left. When the provision falls by more than the asset stands for, the asset becomes 0, and the rest is income",
+            [num("amount", "what the clearing will cost when it is done, above 0"), pct("percent", "the rate before tax in percent a year, from 0 to 1000"), count_in("years", "in how many whole years it is done; also the life of the asset; from 1 to 200"), num("asset", "what the asset itself cost, without the clearing").or("0"), count_in("after", "only for a change: at the end of which year it comes, from 1 to years - 1").opt(), num("new_amount", "only for a change: what the clearing will cost, as it is thought now; not below 0. Left out, it stays").opt(), pct("new_percent", "only for a change: the new rate. Left out, it stays").opt(), money_round()],
+            "amount=500000|percent=8|years=10|asset=2000000", "231596.74",
+            { a => try {
+                let change: Option<finance.RestoreChange> = .None
+                if a.has("after") {
+                    let rate: decimal.Decimal = if a.has("new_percent") { a.pct("new_percent")? } else { a.pct("percent")? }
+                    change = .Some(finance.RestoreChange { after: a.count("after")?, amount: a.maybe_num("new_amount")? ?? a.num("amount")?, percent: rate })
+                } else if a.has("new_amount") || a.has("new_percent") {
+                    fail a.fault("after", "after is missing: at the end of which year does the change come?")
+                }
+                stated(finance.site_restoration(a.num("asset")?, a.num("amount")?, a.pct("percent")?, a.count("years")?, change, a.round("round")?)?, a)
+            } }),
+        fun("events_after", "What happens after the end of the year: which events change the accounts, and which are only told (IAS 10)?",
+            "the profit with all events that change the accounts. An event counts from the day after year_end until and including approved. It changes the accounts when what it shows was there at the end of the year already (existed=yes), such as a customer who was broke; otherwise it is only told in the notes, such as a fire or a dividend. An event after approved belongs to the next accounts. One on or before year_end is refused, because it belongs in the accounts anyway. Nothing is rounded and no tax is worked out. The table says for each event what to do",
+            [num("profit", "the profit before these events; below 0 for a loss"), date_in("year_end", "the last day of the year"), date_in("approved", "the day on which the accounts are approved, after year_end"), rows_in("events", "what happened; 200 at most", [text_in("name", "what happened"), date_in("date", "when it happened or was learned"), num("amount", "what it changes in the profit: below 0 for a loss"), yes_in("existed", "was it there at the end of the year already?")])],
+            "profit=1000000|year_end=2026-03-31|approved=2026-06-30|events=Customer broke=2026-05-10=-80000=yes;Fire=2026-04-20=-300000=no", "920000",
+            { a => try {
+                let all: Vec<finance.LateEvent> = []
+                for r in a.rows("events", "name date amount existed")? { all.push(finance.LateEvent { name: r.str_of("name")?, on: r.date("date")?, amount: r.num("amount")?, existed: r.yes("existed")? }) }
+                stated(finance.events_after(a.num("profit")?, a.date("year_end")?, a.date("approved")?, all)?, a)
+            } }),
+    ]
+}

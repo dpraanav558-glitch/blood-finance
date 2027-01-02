@@ -1,0 +1,168 @@
+/// A register of all assets of a company, and how it develops in a year.
+namespace finance
+
+/// How an asset in the register is written off.
+@derive(Copy)
+pub enum RegisterMethod {
+    Line { life: u32 }
+    Declining { percent: decimal.Decimal }
+    Nothing
+}
+
+/// One asset of the register.
+pub struct RegisterAsset {
+    pub name: str
+    pub group: str
+    pub cost: decimal.Decimal
+    pub bought: std.time.Date
+    pub method: RegisterMethod
+    pub residual: decimal.Decimal
+    pub sold: Option<std.time.Date>
+    /// What the sale brought, less its costs.
+    pub price: decimal.Decimal
+}
+
+/// What was written off from an asset until a day, which does not count itself. `from` is the first day of a year of accounts.
+priv fn register_until(a: RegisterAsset, until: std.time.Date, from: std.time.Date, by_months: bool, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    if !is_before(a.bought, until) { return decimal.Decimal.ZERO }
+    let base: decimal.Decimal = sub(a.cost, a.residual)?
+    match a.method {
+        .Nothing => decimal.Decimal.ZERO,
+        .Line(life) => {
+            let end: std.time.Date = shifted(a.bought, .Year, life.to_i64(), .SameDay)?
+            let all: i64 = if by_months { life.to_i64() * 12 } else { register_time(a.bought, end, false) }
+            let used: i64 = std.num.min(register_time(a.bought, until, by_months), all)
+            settle(div(mul(base, int(used))?, int(all))?, round)?
+        }
+        .Declining(percent) => {
+            // The first year of accounts that holds the day of buying.
+            let back: i64 = 0
+            while is_before(a.bought, shifted(from, .Year, -back, .SameDay)?) { back += 1 }
+            let off: decimal.Decimal = decimal.Decimal.ZERO
+            let k: i64 = -back
+            loop {
+                let first: std.time.Date = shifted(from, .Year, k, .SameDay)?
+                let next: std.time.Date = shifted(from, .Year, k + 1, .SameDay)?
+                if !is_before(first, until) { break }
+                let low: std.time.Date = if is_before(first, a.bought) { a.bought } else { first }
+                let high: std.time.Date = if is_before(until, next) { until } else { next }
+                let used: i64 = register_time(low, high, by_months)
+                let all: i64 = if by_months { 12 } else { register_time(first, next, false) }
+                let charge: decimal.Decimal = settle(div(mul(mul(sub(a.cost, off)?, percent)?, int(used))?, mul(decimal.Decimal.ONE_HUNDRED, int(all))?)?, round)?
+                off = add(off, charge)?.min(base)
+                k += 1
+            }
+            off
+        }
+    }
+}
+
+/// Days between two days, or months from the month of the first one to the month of the last one.
+priv fn register_time(from: std.time.Date, to: std.time.Date, by_months: bool) -> i64 {
+    if by_months { return (to.year.to_i64() - from.year.to_i64()) * 12 + to.month.to_i64() - from.month.to_i64() }
+    std.time.days_from_civil(to) - std.time.days_from_civil(from)
+}
+
+priv fn register_check(a: RegisterAsset, from: std.time.Date, next: std.time.Date) fails { Trouble } {
+    let who: str = "the asset ${a.name}"
+    if !a.cost.is_positive() { fail Trouble.Input("$who: the cost must be above 0") }
+    if a.residual.is_negative() || a.residual.gt(a.cost) { fail Trouble.Input("$who: the residual value must lie between 0 and the cost") }
+    if !is_before(a.bought, next) { fail Trouble.Input("$who was bought on ${date_text(a.bought)}, after this year") }
+    if is_before(a.bought, shifted(from, .Year, -200, .SameDay)?) { fail Trouble.Input("$who was bought more than 200 years before") }
+    match a.method {
+        .Line(life) => { if life == 0 || life > 200 { fail Trouble.Input("$who: the life must be from 1 to 200 years") } }
+        .Declining(percent) => { if !percent.is_positive() || !percent.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("$who: the rate must be above 0% and below 100%") } }
+        .Nothing => {}
+    }
+    rules_not_below_0(a.price, "$who: the price")?
+    match a.sold {
+        .Some(day) => { if is_before(day, a.bought) { fail Trouble.Input("$who was sold on ${date_text(day)}, before it was bought") } }
+        .None => { if !a.price.is_zero() { fail Trouble.Input("$who has a price of a sale, but no day on which it was sold") } }
+    }
+}
+
+/// The ten numbers of a line of the register, with the words before them.
+priv fn register_cells(words: [str], row: [decimal.Decimal], round: Rounded) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    for x in words { out.push(if x.len() == 0 { .Empty } else { words_cell(x) }) }
+    for x in row { out.push(money_cell(x, round)) }
+    out
+}
+
+/// How do all assets of a company develop in a year: cost, additions, depreciation, sales and value at the end?
+///
+/// It is the table that IAS 16 asks for in paragraph 73. All depreciation until a day is worked out from the day of buying, so
+/// the same register gives the same numbers in every year, and the end of one year is the start of the next one.
+pub fn asset_register(assets: [RegisterAsset], from: std.time.Date, by_months: bool, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(assets.len(), 1000, "assets")?
+    if by_months && from.day.to_i64() != 1 { fail Trouble.Input("when months are counted, the year must begin on the first day of a month, and not on ${date_text(from)}") }
+    let next: std.time.Date = shifted(from, .Year, 1, .SameDay)?
+    let heads: Vec<str> = ["cost at the start", "cost added", "cost taken out", "cost at the end", "depreciation at the start", "depreciation of the year", "depreciation taken out", "depreciation at the end", "value at the start", "value at the end"]
+    let group_heads: Vec<str> = ["group"]
+    let asset_heads: Vec<str> = ["asset", "group"]
+    for h in heads {
+        group_heads.push(h.clone())
+        asset_heads.push(h.clone())
+    }
+    let by_asset: Table = new_table("Assets", asset_heads)
+    let sales: Table = new_table("Sales", ["asset", "day", "price", "value in the books", "gain"])
+    let groups: Vec<str> = []
+    let sums: Vec<Vec<decimal.Decimal>> = []
+    let all: Vec<decimal.Decimal> = Vec.filled(10, decimal.Decimal.ZERO)
+    let all_gain: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..assets.len() {
+        let a: RegisterAsset = assets[i].clone()
+        register_check(a, from, next)?
+        for k in 0..i { if assets[k].name == a.name { fail Trouble.Input("the asset ${a.name} is there twice; give each one a name of its own") } }
+        let gone: bool = false
+        let until: std.time.Date = next
+        if a.sold is .Some(day) {
+            if is_before(day, from) { continue }
+            if is_before(day, next) {
+                gone = true
+                until = day
+            }
+        }
+        let old: bool = is_before(a.bought, from)
+        let before: decimal.Decimal = register_until(a, from, from, by_months, round)?
+        let after: decimal.Decimal = register_until(a, until, from, by_months, round)?
+        let value_before: decimal.Decimal = if old { sub(a.cost, before)? } else { decimal.Decimal.ZERO }
+        let row: [decimal.Decimal; 10] = [
+            if old { a.cost } else { decimal.Decimal.ZERO }, if old { decimal.Decimal.ZERO } else { a.cost }, if gone { a.cost } else { decimal.Decimal.ZERO }, if gone { decimal.Decimal.ZERO } else { a.cost },
+            before, sub(after, before)?, if gone { after } else { decimal.Decimal.ZERO }, if gone { decimal.Decimal.ZERO } else { after },
+            value_before, if gone { decimal.Decimal.ZERO } else { sub(a.cost, after)? },
+        ]
+        let at: u64 = groups.len()
+        for g in 0..groups.len() { if groups[g] == a.group { at = g } }
+        if at == groups.len() {
+            groups.push(a.group.clone())
+            sums.push(Vec.filled(10, decimal.Decimal.ZERO))
+        }
+        for k in 0..10 {
+            sums[at][k] = add(sums[at][k], row[k])?
+            all[k] = add(all[k], row[k])?
+        }
+        by_asset.rows.push(register_cells([a.name.clone(), a.group.clone()], row, round))
+        if gone {
+            let book: decimal.Decimal = sub(a.cost, after)?
+            let gain: decimal.Decimal = sub(a.price, book)?
+            all_gain = add(all_gain, gain)?
+            sales.rows.push([words_cell(a.name), words_cell(date_text(until)), money_cell(a.price, round), money_cell(book, round), money_cell(gain, round)])
+        }
+    }
+    let by_group: Table = new_table("Groups", group_heads)
+    for g in 0..groups.len() { by_group.rows.push(register_cells([groups[g].clone()], sums[g], round)) }
+    by_group.rows.push(register_cells(["total"], all, round))
+    by_group.total = true
+    by_asset.rows.push(register_cells(["total", ""], all, round))
+    by_asset.total = true
+    let w: Worked = start("Assets in the year from ${date_text(from)}")
+    posted_sum(mut w, "cost at the end", "${plain(all[0])} + ${plain(all[1])} - ${plain(all[2])}", all[3])
+    posted_sum(mut w, "depreciation at the end", "${plain(all[4])} + ${plain(all[5])} - ${plain(all[6])}", all[7])
+    if sales.rows.len() > 0 { posted_sum(mut w, "gain from sales", "what the sales brought less the values in the books", all_gain) }
+    let value: decimal.Decimal = add(all[9], round_to(decimal.Decimal.ZERO, round)?)?
+    put(mut w, "value at the end", "${plain(all[3])} - ${plain(all[7])}", value, money(value, round))
+    let tables: Vec<Table> = [by_group, by_asset]
+    if sales.rows.len() > 0 { tables.push(sales) }
+    Statement { title: w.title.clone(), tables, worked: w }
+}

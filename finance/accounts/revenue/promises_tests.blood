@@ -1,0 +1,28 @@
+namespace finance
+
+test "points of IFRS 15" {
+    // Example 52 of IFRS 15: 8676 for the points; after two years 8500 of 9700 points are used, and 4110 + 3493 = 7603 is revenue.
+    let one: Worked = loyalty_points(int(100_000), int(1), int(9500), int(4500), int(9500), whole())?
+    assert same(posted_line(one, "share of the points")?, int(8676)) && same(posted_line(one, "revenue from points used")?, int(4110))
+    assert same(posted_line(loyalty_points(int(100_000), int(1), int(9500), int(8500), int(9700), whole())?, "revenue from points used")?, int(7603))
+    assert (try loyalty_points(int(100), int(1), int(95), int(96), int(95), paise())) is .Err(_)
+}
+
+test "a warranty of IAS 37" {
+    // The example of paragraph 39: 20% small faults for 1 million in all, 5% large ones for 4 million: 400000.
+    let faults: Vec<Fault> = [Fault { name: "small", percent: int(20), cost: int(1_000_000) }, Fault { name: "large", percent: int(5), cost: int(4_000_000) }]
+    let w: Worked = warranty_provision(int(1), faults, int(300_000), int(120_000), paise())?
+    assert w.value.to_str() == "400000.00" && same(posted_line(w, "cost of the year")?, int(220_000))
+    assert (try warranty_provision(int(1), [Fault { name: "x", percent: int(101), cost: int(1) }], int(0), int(0), paise())) is .Err(_)
+}
+
+test "cost of a contract, agent and balance" {
+    assert contract_cost(int(1200), 12, 4, true, .Some(int(500)), paise())?.value.to_str() == "500.00"
+    assert contract_cost(int(1200), 12, 12, true, .None, paise())?.value.is_zero()
+    assert contract_cost(int(1200), 12, 1, false, .None, paise())?.value.is_zero()
+    let odd: Worked = principal_or_agent(int(100), int(70), true, ControlSigns { responsible: false, stock_risk: false, sets_price: true })?
+    assert same(odd.value, int(100)) && odd.text(.Plain).contains("look again")
+    // An agent that keeps 10%.
+    assert same(principal_or_agent(int(100), int(90), false, ControlSigns { responsible: false, stock_risk: false, sets_price: false })?.value, int(10))
+    assert regulatory_balance([RegulatedYear { name: "1", allowed: int(90), billed: int(100) }], int(-100), int(5), paise())?.worked.value.to_str() == "-115.00"
+}

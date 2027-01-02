@@ -1,0 +1,360 @@
+/// Shares given out: issues in steps, bonus, rights, shares taken back, underwriting, and shares for work.
+namespace finance
+
+/// A year with its profit and its shares.
+pub struct EarningsYear {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub shares: decimal.Decimal
+}
+
+/// What changed the number of shares.
+@derive(Copy)
+pub enum ShareEvent {
+    Bonus
+    Split
+    Rights { price: decimal.Decimal, market: decimal.Decimal }
+}
+
+/// One step in which the price of a share is paid.
+pub struct CallStep {
+    pub name: str
+    /// What is asked for one share, with the premium.
+    pub amount: decimal.Decimal
+    pub premium: decimal.Decimal
+    /// How many shares did not pay it.
+    pub unpaid: u32
+}
+
+/// Somebody who promised to take the shares that nobody else wants.
+pub struct Underwriter {
+    pub name: str
+    pub shares: u32
+    pub marked: u32
+    pub firm: u32
+}
+
+/// What were the earnings per share of earlier years, when shares are counted as after a bonus issue, a split or a rights issue? IAS
+/// 33, paragraphs 26 to 28 and 64, and A2 for the bonus that is inside a rights issue.
+pub fn restated_earnings_per_share(years: [EarningsYear], event: ShareEvent, new: decimal.Decimal, held: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(years.len(), 50, "years")?
+    ratio_above_0(new, "the new shares in the ratio")?
+    ratio_above_0(held, "the held shares in the ratio")?
+    let w: Worked = start("Earnings per share of earlier years after a ${match event { .Bonus => "bonus issue", .Split => "split", .Rights { .. } => "rights issue" }} of ${plain(new)} for ${plain(held)}")
+    let top: decimal.Decimal = decimal.Decimal.ZERO
+    let bottom: decimal.Decimal = held
+    let text: str = ""
+    match event {
+        .Bonus => {
+            top = add(held, new)?
+            text = "(${plain(held)} + ${plain(new)}) / ${plain(held)}"
+        }
+        .Split => {
+            top = new
+            text = "${plain(new)} / ${plain(held)}"
+        }
+        .Rights { price, market } => {
+            rules_not_below_0(price, "the price of a new share")?
+            if !market.gt(price) { fail Trouble.Input("the market price must be above the price of a new share; otherwise there is no bonus in the rights") }
+            let worth: decimal.Decimal = add(mul(held, market)?, mul(new, price)?)?
+            let all: decimal.Decimal = add(held, new)?
+            let after: decimal.Decimal = div(worth, all)?
+            put(mut w, "price after the issue", "(${plain(held)} x ${plain(market)} + ${plain(new)} x ${plain(price)}) / (${plain(held)} + ${plain(new)})", after, carried(after))
+            top = mul(market, all)?
+            bottom = worth
+            text = "${plain(market)} / ${carried(after)}"
+        }
+    }
+    let factor: decimal.Decimal = div(top, bottom)?
+    put(mut w, "factor", text, factor, carried(factor))
+    remark(mut w, "so many shares stand for one share of before")
+    let t: Table = new_table("Years", ["year", "profit", "shares before", "earnings per share before", "shares restated", "earnings per share restated"])
+    for y in years {
+        ratio_above_0(y.shares, "the shares of ${y.name}")?
+        let before: decimal.Decimal = settle(div(y.profit, y.shares)?, round)?
+        let shares: decimal.Decimal = div(mul(y.shares, top)?, bottom)?
+        let value: decimal.Decimal = posted(mut w, y.name, "${in_brackets(plain(y.profit))} / (${plain(y.shares)} x ${carried(factor)})", div(mul(y.profit, bottom)?, mul(y.shares, top)?)?, round)?
+        t.rows.push([words_cell(y.name), number_cell(y.profit), number_cell(y.shares), money_cell(before, round), number_cell(kept(shares)), money_cell(value, round)])
+    }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What goes into share capital and what into the premium when shares are issued? The capital is the face value that was asked for,
+/// the premium is the rest, and the costs of the issue are taken off equity (IAS 32, paragraph 37).
+pub fn share_issue(shares: u32, face: decimal.Decimal, price: decimal.Decimal, steps: [CallStep], costs: decimal.Decimal) -> Statement fails { Trouble } {
+    if shares == 0 { fail Trouble.Input("the number of shares must be above 0") }
+    ratio_above_0(face, "the face value")?
+    if price.lt(face) { fail Trouble.Input("the price must be at least the face value; most laws forbid an issue below it") }
+    rules_not_below_0(costs, "the costs")?
+    if steps.len() > 20 { fail Trouble.Input("there can be 20 steps at most") }
+    let n: decimal.Decimal = int(shares.to_i64())
+    let w: Worked = start("${count_of(shares.to_u64(), "share")} of ${plain(face)} issued at ${plain(price)}")
+    let all: Vec<CallStep> = []
+    for s in steps { all.push(s.clone()) }
+    if all.len() == 0 { all.push(CallStep { name: "All at once", amount: price, premium: sub(price, face)?, unpaid: 0 }) }
+    let t: Table = new_table("Steps", ["step", "asked for a share", "asked", "not paid", "received", "share capital", "share premium"])
+    let asked: decimal.Decimal = decimal.Decimal.ZERO
+    let premium_asked: decimal.Decimal = decimal.Decimal.ZERO
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    let terms: str = ""
+    for s in all {
+        if !s.amount.is_positive() { fail Trouble.Input("${s.name}: the amount asked for a share must be above 0") }
+        if s.premium.is_negative() || s.premium.gt(s.amount) { fail Trouble.Input("${s.name}: the premium must lie between 0 and the amount of the step") }
+        if s.unpaid > shares { fail Trouble.Input("${s.name}: more shares did not pay than there are") }
+        asked = add(asked, s.amount)?
+        premium_asked = add(premium_asked, s.premium)?
+        let called: decimal.Decimal = mul(n, s.amount)?
+        let missing: decimal.Decimal = mul(int(s.unpaid.to_i64()), s.amount)?
+        let premium: decimal.Decimal = mul(n, s.premium)?
+        let row: [decimal.Decimal; 5] = [called, missing, sub(called, missing)?, sub(called, premium)?, premium]
+        let line: Vec<Cell> = [words_cell(s.name), number_cell(s.amount)]
+        for k in 0..5 {
+            sums[k] = add(sums[k], row[k])?
+            line.push(number_cell(row[k]))
+        }
+        t.rows.push(line)
+        posted_sum(mut w, s.name, "($shares - ${s.unpaid}) x ${plain(s.amount)}", row[2])
+        terms.push("${if terms.len() > 0 { " + " } else { "" }}${plain(row[2])}")
+    }
+    if asked.gt(price) { fail Trouble.Input("all steps together ask for ${plain(asked)} a share, more than the price of ${plain(price)}") }
+    if sub(asked, premium_asked)?.gt(face) { fail Trouble.Input("the steps ask for ${plain(sub(asked, premium_asked)?)} of capital a share, more than the face value of ${plain(face)}; say in premium how much of a step is premium") }
+    t.rows.push([words_cell("total"), number_cell(asked), number_cell(sums[0]), number_cell(sums[1]), number_cell(sums[2]), number_cell(sums[3]), number_cell(sums[4])])
+    t.total = true
+    posted_sum(mut w, "share capital", "$shares x ${plain(sub(asked, premium_asked)?)}", sums[3])
+    if asked.lt(price) { remark(mut w, "${plain(sub(price, asked)?)} a share is not asked for yet") }
+    let premium_left: decimal.Decimal = sub(sums[4], costs)?.max(decimal.Decimal.ZERO)
+    let over: decimal.Decimal = sub(costs, sub(sums[4], premium_left)?)?
+    posted_sum(mut w, "share premium", if sums[4].lt(costs) { "0" } else { "$shares x ${plain(premium_asked)} - ${plain(costs)}" }, premium_left)
+    if over.is_positive() { remark(mut w, "${plain(over)} of the costs is more than the premium and is taken off other reserves") }
+    posted_sum(mut w, "arrears", "what was asked and not paid", sums[1])
+    remark(mut w, "they are taken off the capital in the balance sheet")
+    let cash: decimal.Decimal = sub(sums[2], costs)?
+    posted_sum(mut w, "equity", "${plain(sums[3])} + ${plain(sums[4])} - ${plain(sums[1])} - ${plain(costs)}", cash)
+    posted_sum(mut w, "cash", "$terms - ${plain(costs)}", cash)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How many shares are given out in a bonus issue, and which reserves become capital? Equity as a whole stays the same, and so the
+/// price of a share falls.
+pub fn bonus_issue(shares: u32, new: u32, held: u32, face: decimal.Decimal, reserves: [NamedSum], market: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    if shares == 0 || new == 0 || held == 0 { fail Trouble.Input("the shares and both numbers of the ratio must be above 0") }
+    ratio_above_0(face, "the face value")?
+    posted_count(reserves.len(), 20, "reserves")?
+    let w: Worked = start("Bonus issue of $new for $held on ${count_of(shares.to_u64(), "share")}")
+    let product: u64 = shares.to_u64() * new.to_u64()
+    let given: i64 = (product / held.to_u64()).to_i64()
+    put(mut w, "new shares", "$shares x $new / $held${if product % held.to_u64() == 0 { "" } else { ", cut to whole shares" }}", int(given), "$given")
+    if given == 0 { fail Trouble.Input("$shares shares are too few for one new share") }
+    let amount: decimal.Decimal = mul(int(given), face)?
+    let t: Table = new_table("Reserves", ["reserve", "before", "used", "after"])
+    let left: decimal.Decimal = amount
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for r in reserves {
+        rules_not_below_0(r.amount, "the reserve ${r.name}")?
+        let used: decimal.Decimal = r.amount.min(left)
+        left = sub(left, used)?
+        sums[0] = add(sums[0], r.amount)?
+        sums[1] = add(sums[1], used)?
+        t.rows.push([words_cell(r.name), number_cell(r.amount), number_cell(used), number_cell(sub(r.amount, used)?)])
+        posted_sum(mut w, "from ${r.name}", "the smaller one of ${plain(r.amount)} and what is still needed", used)
+    }
+    if left.is_positive() { fail Trouble.Input("the reserves of ${plain(sums[0])} are not enough for new capital of ${plain(amount)}") }
+    t.rows.push([words_cell("total"), number_cell(sums[0]), number_cell(sums[1]), number_cell(sub(sums[0], sums[1])?)])
+    t.total = true
+    if market is .Some(x) {
+        ratio_above_0(x, "the market price")?
+        let after: i64 = shares.to_i64() + given
+        let _ = posted(mut w, "price after the issue", "${plain(x)} x $shares / ($shares + $given)", div(mul(x, int(shares.to_i64()))?, int(after))?, round)?
+        remark(mut w, "in theory, because nobody brought any money")
+    }
+    posted_sum(mut w, "new share capital", "$given x ${plain(face)}", amount)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What is a share worth after a rights issue, and what is a right worth? The price after it is the average of the old shares at the
+/// market price and the new ones at theirs.
+pub fn rights_issue(held: decimal.Decimal, new: decimal.Decimal, price: decimal.Decimal, market: decimal.Decimal, shares: Option<u32>, round: Rounded) -> Worked fails { Trouble } {
+    ratio_above_0(held, "the held shares in the ratio")?
+    ratio_above_0(new, "the new shares in the ratio")?
+    rules_not_below_0(price, "the price of a new share")?
+    ratio_above_0(market, "the market price")?
+    let w: Worked = start("Rights issue of ${plain(new)} for ${plain(held)} at ${plain(price)}, with a market price of ${plain(market)}")
+    let all: decimal.Decimal = add(held, new)?
+    let sum: decimal.Decimal = add(mul(held, market)?, mul(new, price)?)?
+    let after: decimal.Decimal = div(sum, all)?
+    put(mut w, "worth of all", "${plain(held)} x ${plain(market)} + ${plain(new)} x ${plain(price)}", sum, plain(sum))
+    let apart: decimal.Decimal = sub(market, price)?
+    // market - after = new x (market - price) / all, and after - price = held x (market - price) / all.
+    let right: decimal.Decimal = posted(mut w, "right of one held share", "${plain(new)} x (${plain(market)} - ${plain(price)}) / ${plain(all)}", div(mul(new, apart)?, all)?, round)?
+    remark(mut w, "the market price less the price after the issue")
+    let _ = posted(mut w, "gain on one new share", "${plain(held)} x (${plain(market)} - ${plain(price)}) / ${plain(all)}", div(mul(held, apart)?, all)?, round)?
+    if !apart.is_positive() { remark(mut w, "the new shares are not cheaper than the market, so the right is worth nothing") }
+    if shares is .Some(n) {
+        let many: decimal.Decimal = div(mul(int(n.to_i64()), new)?, held)?.trunc()
+        posted_sum(mut w, "new shares for the holder", "$n x ${plain(new)} / ${plain(held)}, cut to whole shares", many)
+        posted_sum(mut w, "they cost", "${plain(many)} x ${plain(price)}", mul(many, price)?)
+        let _ = posted(mut w, "all rights when sold", "$n x ${plain(new)} x (${plain(market)} - ${plain(price)}) / ${plain(all)}", div(mul(mul(int(n.to_i64()), new)?, apart)?, all)?, round)?
+        if right.is_zero() { remark(mut w, "nobody will pay for these rights") }
+    }
+    let _ = posted(mut w, "price after the issue", "${plain(sum)} / ${plain(all)}", after, round)?
+    w
+}
+
+/// What happens in the books when shares are taken back because a call was not paid, and then sold again? What the first holder had
+/// paid covers a lower new price, and the rest of it is a capital reserve.
+pub fn share_forfeiture(shares: u32, called: decimal.Decimal, paid: decimal.Decimal, reissued: u32, reissue_price: decimal.Decimal, credited: decimal.Decimal) -> Worked fails { Trouble } {
+    if shares == 0 { fail Trouble.Input("the number of shares must be above 0") }
+    ratio_above_0(called, "what was asked for a share")?
+    if paid.is_negative() || !paid.lt(called) { fail Trouble.Input("what was paid for a share must be from 0 to below ${plain(called)}, what was asked") }
+    if reissued > shares { fail Trouble.Input("only $shares shares were taken back, so $reissued cannot be sold again") }
+    rules_not_below_0(reissue_price, "the new price")?
+    ratio_above_0(credited, "what counts as paid after the new sale")?
+    let w: Worked = start("${count_of(shares.to_u64(), "share")} taken back, $reissued sold again")
+    let n: decimal.Decimal = int(shares.to_i64())
+    let again: decimal.Decimal = int(reissued.to_i64())
+    posted_sum(mut w, "capital falls by", "$shares x ${plain(called)}", mul(n, called)?)
+    posted_sum(mut w, "arrears gone", "$shares x (${plain(called)} - ${plain(paid)})", mul(n, sub(called, paid)?)?)
+    posted_sum(mut w, "forfeited shares", "$shares x ${plain(paid)}", mul(n, paid)?)
+    remark(mut w, "what the holders had paid stays in the company")
+    if reissued == 0 {
+        posted_sum(mut w, "capital reserve", "0", decimal.Decimal.ZERO)
+        remark(mut w, "none of them is sold again yet")
+        return w
+    }
+    let discount: decimal.Decimal = sub(credited, reissue_price)?.max(decimal.Decimal.ZERO)
+    if discount.gt(paid) { fail Trouble.Input("the new price must be at least ${plain(sub(credited, paid)?)}: a discount must not be more than the ${plain(paid)} that was paid for a share before") }
+    posted_sum(mut w, "cash from the new sale", "$reissued x ${plain(reissue_price)}", mul(again, reissue_price)?)
+    posted_sum(mut w, "capital rises by", "$reissued x ${plain(credited)}", mul(again, credited)?)
+    posted_sum(mut w, "discount of a share", if reissue_price.gt(credited) { "0" } else { "${plain(credited)} - ${plain(reissue_price)}" }, discount)
+    let premium: decimal.Decimal = mul(again, sub(reissue_price, credited)?.max(decimal.Decimal.ZERO))?
+    posted_sum(mut w, "share premium", if premium.is_zero() { "0" } else { "$reissued x (${plain(reissue_price)} - ${plain(credited)})" }, premium)
+    posted_sum(mut w, "forfeited shares left", "${shares - reissued} x ${plain(paid)}", mul(int((shares - reissued).to_i64()), paid)?)
+    posted_sum(mut w, "capital reserve", "$reissued x (${plain(paid)} - ${plain(discount)})", mul(again, sub(paid, discount)?)?)
+    w
+}
+
+/// Whole shares in the ratio of the shares underwritten, for those who still have something open. The last of them gets the rest.
+priv fn underwriting_split(amount: i64, underwriters: [Underwriter], joins: [bool]) -> Vec<i64> {
+    let all: i64 = 0
+    let last: u64 = 0
+    for i in 0..underwriters.len() { if joins[i] {
+        all += underwriters[i].shares.to_i64()
+        last = i
+    } }
+    let out: Vec<i64> = []
+    let left: i64 = amount
+    for i in 0..underwriters.len() {
+        let part: i64 = if joins[i] && all > 0 { amount * underwriters[i].shares.to_i64() / all } else { 0 }
+        left -= part
+        out.push(part)
+    }
+    out[last] += left
+    out
+}
+
+/// How many shares must each underwriter take when an issue is not fully taken up? Each one answers for the part underwritten, less the
+/// applications with the own mark and a share of those without one.
+pub fn underwriting(shares: u32, underwriters: [Underwriter], applied: u32, firm_unmarked: bool, price: decimal.Decimal, commission_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(underwriters.len(), 50, "underwriters")?
+    rules_not_below_0(price, "the price")?
+    rules_percent(commission_percent, "the commission")?
+    let whole_issue: i64 = 0
+    let marked: i64 = 0
+    let firm: i64 = 0
+    for u in underwriters {
+        if u.shares == 0 { fail Trouble.Input("${u.name}: the shares underwritten must be above 0") }
+        whole_issue += u.shares.to_i64()
+        marked += u.marked.to_i64()
+        firm += u.firm.to_i64()
+    }
+    if whole_issue != shares.to_i64() { fail Trouble.Input("together they underwrite $whole_issue shares and not $shares; what nobody underwrites is a row for the company itself") }
+    if shares > 1_000_000_000 { fail Trouble.Input("there can be 1000000000 shares at most") }
+    if firm > whole_issue { fail Trouble.Input("the firm shares of $firm are more than the whole issue") }
+    if marked > applied.to_i64() { fail Trouble.Input("$marked applications carry a mark, more than all $applied applications") }
+    let w: Worked = start("Underwriting of $shares shares with $applied applications")
+    let open: i64 = applied.to_i64() - marked + (if firm_unmarked { firm } else { 0 })
+    put(mut w, "applications without a mark", "$applied - $marked${if firm_unmarked { " + $firm" } else { "" }}", int(open), "$open")
+    if firm_unmarked && firm > 0 { remark(mut w, "with the firm shares of all underwriters") }
+    let everybody: Vec<bool> = Vec.filled(underwriters.len(), true)
+    let first: Vec<i64> = underwriting_split(open, underwriters, everybody)
+    let left: Vec<i64> = []
+    for i in 0..underwriters.len() {
+        let u: Underwriter = underwriters[i].clone()
+        left.push(u.shares.to_i64() - first[i] - u.marked.to_i64() - (if firm_unmarked { 0 } else { u.firm.to_i64() }))
+    }
+    let before: Vec<i64> = left.clone()
+    loop {
+        let surplus: i64 = 0
+        let joins: Vec<bool> = []
+        let some: bool = false
+        for x in mut left {
+            if x < 0 {
+                surplus -= x
+                x = 0
+            }
+            joins.push(x > 0)
+            if x > 0 { some = true }
+        }
+        if surplus == 0 || !some { break }
+        let parts: Vec<i64> = underwriting_split(surplus, underwriters, joins)
+        for i in 0..left.len() { left[i] -= parts[i] }
+    }
+    let t: Table = new_table("Underwriters", ["underwriter", "underwritten", "without a mark", "marked", "firm", "left", "from the surplus of others", "to take", "with firm shares", "commission"])
+    let sums: Vec<decimal.Decimal> = Vec.filled(9, decimal.Decimal.ZERO)
+    for i in 0..underwriters.len() {
+        let u: Underwriter = underwriters[i].clone()
+        let fee: decimal.Decimal = settle(div(mul(mul(int(u.shares.to_i64()), price)?, commission_percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        let own_firm: i64 = u.firm.to_i64()
+        let row: [decimal.Decimal; 9] = [int(u.shares.to_i64()), int(first[i]), int(u.marked.to_i64()), int(own_firm), int(before[i]), int(before[i] - left[i]), int(left[i]), int(left[i] + own_firm), fee]
+        let line: Vec<Cell> = [words_cell(u.name)]
+        for k in 0..9 {
+            sums[k] = add(sums[k], row[k])?
+            line.push(if k == 8 { money_cell(row[k], round) } else { number_cell(row[k]) })
+        }
+        t.rows.push(line)
+        put(mut w, u.name, "${u.shares} - ${first[i]} - ${u.marked}${if firm_unmarked { "" } else { " - ${u.firm}" }}${if before[i] == left[i] { "" } else { " - ${in_brackets("${before[i] - left[i]}")}" }}", int(left[i]), "${left[i]}")
+        if before[i] < 0 { remark(mut w, "more applications than underwritten; the surplus helps the others") }
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for k in 0..9 { last.push(if k == 8 { money_cell(sums[k], round) } else { number_cell(sums[k]) }) }
+    t.rows.push(last)
+    t.total = true
+    put(mut w, "commission of all", "$shares x ${plain(price)} x ${plain(commission_percent)} / 100", sums[8], money(sums[8], round))
+    remark(mut w, "on all shares underwritten, each one rounded")
+    posted_sum(mut w, "with firm shares", "${plain(sums[6])} + $firm", sums[7])
+    posted_sum(mut w, "shares to take", "of all underwriters", sums[6])
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What do shares cost that are given for work or know-how instead of money? The worth of the shares on the day they are promised, less
+/// what is paid for them, spread over the years in which the work is done (IFRS 2, paragraphs 10 to 20).
+pub fn sweat_equity(shares: u32, value: decimal.Decimal, face: decimal.Decimal, price: decimal.Decimal, years: u32, leave_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    if shares == 0 { fail Trouble.Input("the number of shares must be above 0") }
+    ratio_above_0(value, "what a share is worth")?
+    ratio_above_0(face, "the face value")?
+    if price.is_negative() || price.gt(value) { fail Trouble.Input("the price must lie between 0 and ${plain(value)}, what a share is worth") }
+    if years > 50 { fail Trouble.Input("the time must be 50 years at most") }
+    if leave_percent.is_negative() || !leave_percent.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the part that leaves must be from 0% to below 100%") }
+    let w: Worked = start("${count_of(shares.to_u64(), "share")} for work, each worth ${plain(value)} and paid with ${plain(price)}")
+    let stay: decimal.Decimal = div(mul(int(shares.to_i64()), sub(decimal.Decimal.ONE_HUNDRED, leave_percent)?)?, decimal.Decimal.ONE_HUNDRED)?
+    posted_sum(mut w, "shares that stay", "$shares x (100 - ${plain(leave_percent)}) / 100", stay)
+    let cash: decimal.Decimal = mul(stay, price)?
+    posted_sum(mut w, "cash", "${plain(stay)} x ${plain(price)}", cash)
+    posted_sum(mut w, "share capital", "${plain(stay)} x ${plain(face)}", mul(stay, face)?)
+    let premium: decimal.Decimal = mul(stay, sub(value, face)?)?
+    posted_sum(mut w, "share premium", "${plain(stay)} x (${plain(value)} - ${plain(face)})", premium)
+    if premium.is_negative() { remark(mut w, "strange: a share is worth less than its face value") }
+    let cost: decimal.Decimal = posted(mut w, "whole cost", "${plain(stay)} x (${plain(value)} - ${plain(price)})", mul(stay, sub(value, price)?)?, round)?
+    let t: Table = new_table("Years", ["year", "cost of the year", "all cost until then"])
+    let before: decimal.Decimal = decimal.Decimal.ZERO
+    let n: u32 = std.num.max(years, 1)
+    for year in 1..=n {
+        let until: decimal.Decimal = if year == n { cost } else { settle(div(mul(cost, int(year.to_i64()))?, int(n.to_i64()))?, round)? }
+        t.rows.push([number_cell(int(year.to_i64())), money_cell(sub(until, before)?, round), money_cell(until, round)])
+        before = until
+    }
+    t.rows.push([words_cell("total"), money_cell(cost, round), .Empty])
+    t.total = true
+    if years == 0 { remark(mut w, "the work is done already, so all of it counts at once") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
