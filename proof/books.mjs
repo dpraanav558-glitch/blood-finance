@@ -420,9 +420,9 @@ for (let i = 0; i < 150; i++) {
     return [worth(2), worth(3)].every((x) => cells.some((c) => c.eq(x))) ? "" : "the capital is not in the statement of affairs";
   } });
   // The same by the other way: the profit is the movement of the capital that is missing.
-  if (reply && ask("roll_forward", { movements: "x=1" }).ok !== undefined) {
+  if (reply) {
     const missing = ask("roll_forward", { movements: `Profit;Drawings=${(drawings ?? ZERO).neg()};New capital=${added ?? ZERO}`, opening: worth(2), closing: worth(3) });
-    if (missing.error !== "not built yet") t.holds("incomplete_records", input, missing.ok && num(missing.value).eq(profit), `roll_forward finds ${missing.value ?? missing.error}, not ${profit}`);
+    t.holds("incomplete_records", input, missing.ok && num(missing.value).eq(profit), `roll_forward finds ${missing.value ?? missing.error}, not ${profit}`);
   }
 }
 t.refuses("incomplete_records", { items: "Cash=asset=-5" }, /below 0/);
@@ -607,7 +607,7 @@ for (let i = 0; i < 150; i++) {
   const rows = t.list(1, 30, () => { const d = t.chance(55); return [t.date(...YEAR), t.one(PARTIES), d ? money(t) : null, d ? null : money(t), t.one(TEXTS)]; });
   const want = [...new Set(rows.map((r) => r[1]))].map((p) => { const mine = rows.filter((r) => r[1] === p), d = sum(mine.map((r) => r[2] ?? ZERO)), c = sum(mine.map((r) => r[3] ?? ZERO)); return [p, d, c, d.sub(c).max(0), c.sub(d).max(0)]; });
   const total = ["total", ...[1, 2, 3, 4].map((k) => sum(want.map((w) => w[k])))];
-  t.check("party_balances", { entries: write(t, ["date", "party", "debit", "credit", "text"], rows) }, { value: total[3].sub(total[4]), exact: true, test: (r) => differs(r, "parties", [table(r, "parties")?.columns[0], ...["debit", "credit"].map((c) => table(r, "parties")?.columns.find((x) => x.startsWith(c))), "owes_me", "i_owe"], [...want, total]) });
+  t.check("party_balances", { entries: write(t, ["date", "party", "debit", "credit", "text"], rows) }, { value: total[3].sub(total[4]), exact: true, test: (r) => differs(r, "parties", ["party", "debits", "credits", "owes_me", "i_owe"], [...want, total]) });
 }
 t.refuses("party_balances", { entries: "2026-04-01=Asha=-5" }, /below 0/);
 t.refuses("party_balances", { entries: "" });
@@ -640,16 +640,16 @@ t.refuses("match_payments", { bills: "B1=2026-04-01=5", payments: "P1=2026-04-01
 t.refuses("match_payments", { bills: "B1=2026-04-01=0", payments: "P1=2026-04-01=5" }, /above 0/);
 
 for (let i = 0; i < 200; i++) {
-  const due = t.chance(70), bills = t.list(1, 15, (n) => { const d = day(t.date("2026-04-01", "2026-09-30")); return [`B${n + 1}`, dayText(d), money(t), t.chance(80) ? dayText(d + t.pick(0, 120)) : null, due ? dayText(d + t.pick(0, 60)) : null]; });
+  const due = t.chance(70), bills = t.list(1, 15, (n) => { const d = day(t.date("2026-04-01", "2026-09-30")); return [`B${n + 1}`, dayText(d), money(t), t.chance(80) ? dayText(d + t.pick(0, 120)) : null, due && t.chance(85) ? dayText(d + t.pick(0, 60)) : null]; });
   const paid = bills.filter((b) => b[3]), on = t.chance(50) ? undefined : "2027-02-15";
   if (!paid.length) { t.refuses("days_to_pay", { bills: write(t, ["bill", "date", "amount", "paid", "due"], bills), on }); continue; }
-  const took = (b) => Q(day(b[3]) - day(b[1])), late = (b) => Q(Math.max(0, day(b[3]) - day(b[4]))), weigh = (f) => sum(paid.map((b) => b[2].mul(f(b)))).div(sum(paid.map((b) => b[2])));
+  const took = (b) => Q(day(b[3]) - day(b[1])), late = (b) => Q(Math.max(0, day(b[3]) - day(b[4]))), weigh = (f, of = paid) => sum(of.map((b) => b[2].mul(f(b)))).div(sum(of.map((b) => b[2]))), dated = paid.filter((b) => b[4]);
   t.check("days_to_pay", { bills: write(t, ["bill", "date", "amount", "paid", "due"], bills), on }, {
     value: weigh(took),
     test: (r) => {
       const all = r.answer.steps.filter((s) => /^-?[\d.]+$/.test(s.value)).map((s) => num(s.value)), near = (x) => all.some((v) => v.sub(x).abs().lt("0.000000000001"));
       if (!near(mean(paid.map(took)))) return `the plain average, ${mean(paid.map(took))}, is not in the working`;
-      if (due && !near(weigh(late))) return `the days late, ${weigh(late)}, are not in the working`;
+      if (dated.length && !near(weigh(late, dated))) return `the days late, ${weigh(late, dated)}, are not in the working`; // only bills with a due date
       const tb = table(r, "bills"); if (!tb) return "there is no table bills";
       for (const b of bills) { const g = tb.rows.find((x) => x[0] === b[0]), want = b[3] ? took(b) : on ? Q(day(on) - day(b[1])) : null; if (!g || (want && !g.slice(1).some((x) => /^\d+$/.test(x ?? "") && num(x).eq(want)))) return `the bill ${b[0]} has no ${want} days: ${g?.join(" ")}`; }
       return "";
@@ -661,9 +661,8 @@ t.refuses("days_to_pay", { bills: "B1=2026-04-02=0=2026-04-05" }, /above 0/);
 
 for (let i = 0; i < 200; i++) {
   const bills = t.list(1, 12, (n) => [`B${n + 1}`, money(t, 9000)]), advance = t.chance(50) ? money(t, 30000) : Q(t.pick(1, 90) * 100), percent = t.one([undefined, "100", "10", "5", t.decimal("0.01", 100, 2)]), { round, r: cut } = rounding();
-  let left = advance; const rows = bills.map(([n, x]) => { const take = cut(x.percent(percent ?? 100)).min(left); left = left.sub(take); return [n, x, take, x.sub(take), left]; });
-  // Rounded up to whole money a bill could take more than it is.
-  if (rows.some((w) => w[3].sign < 0)) continue;
+  // The whole of a bill is not rounded, and no bill takes more than it is.
+  let left = advance; const rows = bills.map(([n, x]) => { const take = (percent === undefined || Q(percent).eq(100) ? x : cut(x.percent(percent)).min(x)).min(left); left = left.sub(take); return [n, x, take, x.sub(take), left]; });
   t.check("apply_advance", { advance, bills: write(t, ["bill", "amount"], bills), percent, round }, {
     value: left, exact: true,
     test: (r) => { const tb = table(r, "bills"); if (!tb) return "there is no table bills"; for (const w of rows) { const g = tb.rows.find((x) => x[0] === w[0]); if (!g || w.slice(1).some((x, k) => !num(g[k + 1]).eq(x))) return `${g?.join(" ")}, not ${w.join(" ")}`; } return ""; },

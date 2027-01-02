@@ -54,15 +54,14 @@ const noted = (reply, x) => reply.answer.steps.some((s) => isNumber(s.value) && 
 const PARTNER = ["partner", "capital", "share", "new_share", "drawings", "salary", "brings", "can_pay"];
 const CAP = "capital accounts";
 for (let i = 0; i < 250; i++) {
-  const names = people(1, 6), s = shares(names.length), caps = names.map(() => (t.chance(8) ? ZERO : money(t))), draws = names.map(() => (t.chance(40) ? ZERO : money(t, 9000))), pay = names.map(() => (t.chance(50) ? ZERO : money(t, 9000)));
+  const names = people(1, 6), s = shares(names.length), caps = names.map(() => (t.chance(8) ? ZERO : t.chance(8) ? money(t, 9000).neg() : money(t))), draws = names.map(() => (t.chance(40) ? ZERO : money(t, 9000))), pay = names.map(() => (t.chance(50) ? ZERO : money(t, 9000)));
   if (names.length > 2 && t.chance(15)) s[t.pick(0, names.length - 1)] = ZERO;
   const capital_percent = t.chance(30) ? undefined : Q(t.one(["5", "6", "10", t.decimal(0, 15, 2)])), drawings_percent = t.chance(40) ? undefined : Q(t.one(["6", "12", t.decimal(0, 15, 2)])), drawings_months = t.chance(40) ? undefined : Q(t.one(["6.5", "5.5", "12", "0", String(t.pick(0, 12))]));
   const short = t.one([undefined, "reduce", "full"]), { round, r } = rounding();
-  const ic = caps.map((c) => r(c.percent(capital_percent ?? 0))), id = draws.map((d) => r(d.percent(drawings_percent ?? 0).mul(drawings_months ?? 6).div(12)));
-  const need = sum(ic).add(sum(pay)), profit = t.chance(60) ? need.add(money(t)) : t.chance(50) ? need.mul(t.pick(0, 99)).div(100).round(2) : money(t, 20000).neg();
+  const ic = caps.map((c) => r(c.max(0).percent(capital_percent ?? 0))), id = draws.map((d) => r(d.percent(drawings_percent ?? 0).mul(drawings_months ?? 6).div(12)));
+  const need = sum(ic).add(sum(pay)), profit = t.chance(5) ? Q(-1) : t.chance(60) ? need.add(money(t)) : t.chance(50) ? need.mul(t.pick(0, 99)).div(100).round(2) : money(t, 20000).neg();
+  // What is there is the profit with the interest on drawings; so a small loss can still leave something for the others.
   const there = profit.add(sum(id)), cut = short !== "full" && there.lt(need) && need.sign;
-  // Between a loss and nothing: the interest on drawings can turn a small loss into something to give out. Left out here.
-  if (cut && there.sign > 0 && profit.sign < 0) continue;
   const rest = cut ? there.min(0) : there.sub(need), part = cut && there.sign <= 0 ? ZERO : cut ? there.div(need) : Q(1), loose = cut && there.sign > 0;
   const give = share(rest, s, r);
   t.check("partnership", { event: "share", partners: write(t, PARTNER, names.map((n, k) => [n, caps[k], s[k], null, draws[k], pay[k]])), profit, capital_percent, drawings_percent, drawings_months, short, round }, {
@@ -76,7 +75,7 @@ for (let i = 0; i < 250; i++) {
         if (!sum([...(a ?? []), ...(b ?? [])]).eq(there)) return `interest and salaries are ${sum([...(a ?? []), ...(b ?? [])])} together, and there is ${there}`;
         for (let k = 0; k < names.length; k++) for (const [got, full] of [[a, ic], [b, pay]]) if (got && got[k].sub(full[k].mul(part)).abs().gt(unit)) return `${names[k]} gets ${got[k]} of ${full[k]}, and the part is ${part}`;
         return "";
-      }, () => { const end = cell(x, CAP, "total", -1), want = sum(caps).sub(sum(draws)).add(profit); return end && !end.eq(want) ? `all capitals are ${end} at the end, and ${want} is right` : ""; });
+      }, () => { const why = balances(x, "appropriation account"); if (why) return why; const end = cell(x, CAP, "total", -1), want = sum(caps).sub(sum(draws)).add(profit); return end && !end.eq(want) ? `all capitals are ${end} at the end, and ${want} is right` : ""; });
     },
   });
 }
@@ -132,6 +131,17 @@ for (let i = 0; i < 300; i++) {
   t.check("partnership", { event: "close", partners: write(t, PARTNER, names.map((x, k) => [x, caps[k], s[k], null, null, null, null, poor[k]])), reserves, cash, assets, realised, liabilities, expenses, shortfall, round }, {
     value: gain, exact: true,
     test: (x) => first(() => col(x, CAP, -1, names, last), () => { const all = cell(x, CAP, "total", -1), want = (cash ?? ZERO).add(realised).sub(expenses ?? 0).sub(liabilities ?? 0); return all?.eq(want) ? "" : `the partners get ${all} together, and there is ${want}`; }),
+  });
+}
+// Who has a can_pay is insolvent, and only the solvent ones bear what is missing. An insolvent partner with a capital that is
+// left gets it, and one who can pay enough pays all.
+for (let i = 0; i < 100; i++) {
+  const names = people(3, 6), n = names.length, s = shares(n), caps = names.map((_, k) => (k ? money(t, 9000).min(20000).mul(t.chance(35) ? -1 : 1) : Q(t.pick(50, 90) * 1000))), can = names.map((_, k) => (k && t.chance(70) ? Q(t.chance(40) ? 0 : t.pick(0, 9000)) : null)), shortfall = t.one(["ratio", "garner_murray"]);
+  const assets = sum(caps); if (assets.sign <= 0) continue;
+  const realised = assets.mul(t.pick(30, 110)).div(100).round(2), gain = realised.sub(assets), cut = (x) => x.round(2), end = share(gain, s, cut).map((x, k) => x.add(caps[k]));
+  const missing = end.map((e, k) => (can[k] ? e.neg().sub(can[k]).max(0) : ZERO)), bear = share(sum(missing), s.map((w, k) => (can[k] ? ZERO : shortfall === "ratio" ? w : caps[k].max(0))), cut), want = end.map((e, k) => e.add(missing[k]).sub(bear[k]));
+  t.check("partnership", { event: "close", partners: write(t, PARTNER, names.map((x, k) => [x, caps[k], s[k], null, null, null, null, can[k]])), assets, realised, shortfall }, {
+    value: gain, exact: true, test: (x) => first(() => col(x, CAP, -1, names, want), () => (sum(want).eq(realised) ? "" : "the parts are not the cash"), () => balances(x, "realisation account"), () => balances(x, "cash account")),
   });
 }
 t.refuses("partnership", { event: "close", partners: "Asha=100=1;Ravi=100=1", cash: "50", assets: "100", realised: "90", liabilities: "0" });
@@ -238,7 +248,7 @@ for (let i = 0; i < 250; i++) {
   t.check("firm_to_company", { items: write(t, ["name", "kind", "book", "agreed"], items), partners: write(t, ["partner", "capital", "share"], names.map((n, k) => [n, caps[k], s[k]])), price, in_shares, expenses, shares_by, round }, {
     value: all, exact: true,
     test: (x) => first(() => balances(x, "realisation"), () => balances(x, "books of the company"), () => col(x, "partners", /^capital/, names, caps), () => col(x, "partners", /shares/, names, stock), () => col(x, "partners", -1, names, cash), () => {
-      const more = all.sub(net(3)), cells = (fits) => table(x, "books of the company").rows.filter((w) => fits.test(w[0]) && !items.some((z) => z[0] === w[0]));
+      const more = all.sub(net(3)), cells = (fits) => table(x, "books of the company").rows.filter((w) => fits.test(w[0]));
       if (more.sign > 0) { const g = cells(/^goodwill/i); return g.some((w) => w.some((v) => isNumber(v) && num(v).eq(more))) ? "" : `no goodwill of ${more} in the books of the company`; }
       if (more.sign < 0) { const g = cells(/capital reserve/i); return g.some((w) => w.some((v) => isNumber(v) && num(v).eq(more.neg()))) ? "" : `no capital reserve of ${more.neg()} in the books of the company`; }
       return "";
@@ -259,7 +269,7 @@ for (let i = 0; i < 200; i++) {
   t.check("branch_accounts", { items: write(t, ["name", "kind", "amount"], items), markup_percent, round }, { value: plain.add(extra), exact: true, test: (x) => balances(x, "branch account") });
 }
 t.refuses("branch_accounts", { items: "A=goods_sent=-5" }, /below 0/);
-t.refuses("branch_accounts", { items: "A=goods_sent=5", markup_percent: "-5" }, /below 0/);
+t.refuses("branch_accounts", { items: "A=goods_sent=5", markup_percent: "-5" }, /from 0/);
 t.refuses("branch_accounts", { items: "" });
 
 for (let i = 0; i < 200; i++) {
@@ -274,7 +284,7 @@ for (let i = 0; i < 200; i++) {
 t.refuses("department_accounts", { departments: "Shoes=5;Shoes=6" }, /Shoes/);
 t.refuses("department_accounts", { departments: "Shoes=5;Bags=6", shared: "Rent=6=ratio=1:2:3" });
 t.refuses("department_accounts", { departments: "Shoes=5;Bags=6", shared: "Rent=6=ratio" }, /ratio/);
-t.refuses("department_accounts", { departments: "Shoes=5;Bags=6", shared: "Freight=6=purchases" }, /purchases/);
+t.refuses("department_accounts", { departments: "Shoes=5;Bags=6", shared: "Freight=6=purchases" }, /Freight/);
 
 for (let i = 0; i < 200; i++) {
   const b = Books.random(t, { least: 2, most: 14 }), base = t.pick(1, 120), rate = () => Q(t.decimal(base * 0.8, base * 1.2, 4)).max("0.0001"), closing_rate = rate(), average_rate = rate(), { round, r } = rounding();
@@ -284,7 +294,7 @@ for (let i = 0; i < 200; i++) {
   const own = rows.map((x, k) => (x[5] ? x[5] : r(x[2].max(x[3]).mul(x[4] ?? (/income|expense/.test(x[1]) ? average_rate : closing_rate)))).mul(at[k])), gap = sum(own), profit = sum(own.filter((_, k) => /income|expense/.test(rows[k][1]))).neg();
   t.check("foreign_branch", { accounts: write(t, [...ACCOUNT, "rate", "home"], rows), closing_rate, average_rate, round }, {
     value: gap, exact: true,
-    test: (x) => first(() => balances(x, "trial balance"), () => { const tb = table(x, "trial balance"), [d, c] = ["debit", "credit"].map((w) => tb.columns.indexOf(w)); for (let k = 0; k < rows.length; k++) { const g = tb.rows.find((w) => w[0] === rows[k][0]); if (!g || !num(g[d]).sub(num(g[c])).eq(own[k])) return `${rows[k][0]} is ${g?.join(" ")}, not ${own[k]}`; } return ""; }, () => (noted(x, profit) ? "" : `the profit of the branch, ${profit}, is not in the working`)),
+    test: (x) => first(() => balances(x, "trial balance"), () => { const tb = table(x, "trial balance"), [d, c] = ["debit", "credit"].map((w) => tb.columns.indexOf(w)); for (let k = 0; k < rows.length; k++) { const g = tb.rows.find((w) => w[0] === rows[k][0]); if (!g ? own[k].sign : !num(g[d]).sub(num(g[c])).eq(own[k])) return `${rows[k][0]} is ${g?.join(" ")}, not ${own[k]}`; } return ""; }, () => (noted(x, profit) ? "" : `the profit of the branch, ${profit}, is not in the working`)),
   });
 }
 t.refuses("foreign_branch", { accounts: "Bank=asset=5;Head office=equity==5", closing_rate: "85", average_rate: "83" }, /Head office/);
@@ -331,7 +341,7 @@ for (let i = 0; i < 150; i++) {
   });
 }
 t.refuses("goods_on_approval", { items: "Asha=0=kept", markup_percent: "20" }, /above 0/);
-t.refuses("goods_on_approval", { items: "Asha=5=kept", markup_percent: "-20" }, /below 0/);
+t.refuses("goods_on_approval", { items: "Asha=5=kept", markup_percent: "-20" }, /from 0/);
 t.refuses("goods_on_approval", { items: "Asha=5=lost", markup_percent: "20" }, /lost|state/);
 
 const YEARLY = { week: 52, fortnight: 26, month: 12, quarter: 4, "half-year": 2, year: 1 };
@@ -339,7 +349,7 @@ for (let i = 0; i < 250; i++) {
   const n = t.pick(1, t.one([5, 24, 60])), same = t.chance(60), one = money(t, 9000), instalments = Array.from({ length: n }, () => (same ? one : money(t, 9000))), down = t.chance(25) ? ZERO : money(t, 9000), every = t.one([undefined, ...Object.keys(YEARLY)]), { round, r } = rounding();
   const way = t.one(["price", "percent", "both"]), p = Q(t.one(["0", "12", t.decimal(0, 30, 2)])), i1 = p.div(100 * YEARLY[every ?? "month"]), worth = sum(instalments.map((x, k) => x.div(i1.add(1).pow(k + 1))));
   if (i1.top.toString().length * n > 400) continue;
-  const fair = down.add(r(worth)), price = way === "percent" ? fair : way === "both" ? (t.chance(50) ? fair : fair.add(t.decimal(-5, 5, 2))) : down.add(sum(instalments).mul(t.pick(60, 100)).div(100).round(2)), all = down.add(sum(instalments)).sub(price);
+  const fair = r(down.add(worth)), price = way === "percent" ? fair : way === "both" ? (t.chance(50) ? fair : fair.add(t.decimal(-5, 5, 2))) : down.add(sum(instalments).mul(t.pick(60, 100)).div(100).round(2)), all = down.add(sum(instalments)).sub(price);
   if (price.sub(down).sign <= 0 || all.sign < 0) continue;
   let open = price.sub(down), ahead = sum(instalments); const digits = sum(instalments.map((_, k) => sum(instalments.slice(k)))), rows = []; let given = ZERO;
   instalments.forEach((x, k) => { const c = k === n - 1 ? all.sub(given) : way === "price" ? r(all.mul(ahead).div(digits)) : r(open.mul(i1)); rows.push([open, c, x.sub(c), open.add(c).sub(x)]); given = given.add(c); open = open.add(c).sub(x); ahead = ahead.sub(x); });
@@ -389,6 +399,7 @@ for (let i = 0; i < 250; i++) {
   const amount = money(t), a = t.chance(30) ? day(t.one(["2026-01-31", "2024-01-31", "2025-11-30", "2023-08-31", "2026-12-31"])) : day(t.date("2023-06-01", "2027-01-31")), unit = t.one([undefined, "month", "day"]), count = unit === "day" ? t.pick(1, 180) : t.pick(1, 12), grace = t.one([undefined, "0", "3", String(t.pick(0, 10))]);
   const due = (unit === "day" ? a + count : months(a, count)) + Number(grace ?? 0), sell = t.chance(65), discount_percent = sell ? Q(t.decimal(0, 20, 2)) : undefined, on = sell && t.chance(60) ? t.pick(a, due) : undefined, rule = sell ? t.one([undefined, ...RULES]) : undefined, matures = rule === "isda" ? dayText(due) : undefined, dishonoured = t.one([undefined, "no", "yes"]), noting = dishonoured === "yes" && t.chance(60) ? money(t, 500) : undefined, { round, r } = rounding();
   const off = sell ? r(amount.percent(discount_percent).mul(year(on ?? a, due, rule ?? "act365", due))) : ZERO;
+  if (off.gt(amount)) continue; // rounded up to whole money, and refused
   t.check("bill_of_exchange", { amount, drawn: dayText(a), count, unit, grace, discount_percent, discount_on: on === undefined ? undefined : dayText(on), rule, matures, dishonoured, noting, round }, {
     value: dishonoured === "yes" ? amount.add(noting ?? 0) : amount.sub(off), exact: true,
     test: (x) => first(() => (text(x).includes(dayText(due)) ? "" : `the due date ${dayText(due)} is not in the tables`), () => balances(x, "books of the drawer"), () => balances(x, "books of the acceptor"), () => (!sell || !off.sign || text(x).includes(`"${off.text()}"`) ? "" : `the discount ${off} is not in the tables`)),
@@ -417,7 +428,7 @@ for (let i = 0; i < 250; i++) {
   const interest = r(sum(rows.map((x) => { const d = day(x[0]); return net(x).percent(percent).mul(d <= to ? year(d, to, rule ?? "act365", 0) : year(to, d, rule ?? "act365", 0).neg()); }))), total = sum(rows.map(net));
   t.check("account_current", { lines: write(t, ["date", "debit", "credit"], rows), to: dayText(to), percent, rule, matures, round }, {
     value: total.add(interest), exact: true,
-    test: (x) => { if (!interest.sign ? false : !noted(x, interest)) return `the interest ${interest} is not in the working`; if (rule && !/^act/.test(rule)) return ""; const seen = text(x); for (const w of rows) if (!seen.includes(`"${net(w).mul(to - day(w[0])).text()}"`) && !seen.includes(`"${net(w).abs().mul(to - day(w[0])).text()}"`)) return `the product ${net(w).mul(to - day(w[0]))} is not in the table`; return ""; },
+    test: (x) => { const row = table(x, "account").rows.find((w) => w[1] === "interest"); if (!(row ? num(row[2]).sub(num(row[3])) : ZERO).eq(interest)) return `the interest is ${row?.join(" ")}, not ${interest}`; const why = balances(x, "account"); if (why) return why; if (rule && !/^act/.test(rule)) return ""; const seen = text(x); for (const w of rows) if (!seen.includes(`"${net(w).mul(to - day(w[0])).text()}"`) && !seen.includes(`"${net(w).abs().mul(to - day(w[0])).text()}"`)) return `the product ${net(w).mul(to - day(w[0]))} is not in the table`; return ""; },
   });
 }
 // Without interest it is the running balance of the same rows.
@@ -426,6 +437,6 @@ for (let i = 0; i < 40; i++) {
   t.holds("account_current", inputs, a.ok && num(a.value).eq(num(b.value)), `it gives ${a.value ?? a.error}, and the running balance is ${b.value}`);
 }
 t.refuses("account_current", { lines: "2026-04-01=-5", to: "2026-04-30", percent: "5" }, /below 0/);
-t.refuses("account_current", { lines: "2026-04-01=5", to: "2026-04-30", percent: "-5" }, /below 0/);
+t.refuses("account_current", { lines: "2026-04-01=5", to: "2026-04-30", percent: "-5" }, /from 0/);
 t.refuses("account_current", { lines: "", to: "2026-04-30", percent: "5" });
 t.end();
