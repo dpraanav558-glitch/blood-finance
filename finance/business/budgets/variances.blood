@@ -1,0 +1,474 @@
+/// Standards against what really happened: why did a cost or a profit come out differently?
+///
+/// One sign rule holds everywhere: above 0 is good for the profit (favourable), below 0 is bad for it (adverse).
+namespace finance
+
+/// A material, or a group of workers: what the real output should have taken, and what it took.
+pub struct StandardUse {
+    pub name: str
+    pub standard: decimal.Decimal
+    pub standard_price: decimal.Decimal
+    pub used: decimal.Decimal
+    pub price: decimal.Decimal
+    /// What was bought, for the price variance at the purchase.
+    pub bought: Option<decimal.Decimal>
+    /// Hours that were paid and in which nobody could work.
+    pub idle: decimal.Decimal
+}
+
+/// Fixed overhead: the plan, and what happened.
+pub struct FixedOverhead {
+    pub budget: decimal.Decimal
+    pub budget_hours: decimal.Decimal
+    pub standard_hours: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub overhead: decimal.Decimal
+    pub budget_days: Option<decimal.Decimal>
+    pub days: Option<decimal.Decimal>
+}
+
+/// A product that was planned and sold.
+pub struct SoldProduct {
+    pub name: str
+    pub budget_quantity: decimal.Decimal
+    pub budget_price: decimal.Decimal
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub cost: Option<decimal.Decimal>
+}
+
+/// A standard that was wrong from the start, and what would have been right.
+pub struct PlannedUse {
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub right_quantity: decimal.Decimal
+    pub right_price: decimal.Decimal
+    pub used: decimal.Decimal
+    pub paid: decimal.Decimal
+}
+
+/// A difference that somebody may look into.
+pub struct WatchedCost {
+    pub name: str
+    pub standard: decimal.Decimal
+    pub real: decimal.Decimal
+    pub deviation: Option<decimal.Decimal>
+    pub chance: Option<decimal.Decimal>
+    pub loss: Option<decimal.Decimal>
+}
+
+/// When a difference is large enough.
+pub struct WatchLimits {
+    pub amount: Option<decimal.Decimal>
+    pub percent: Option<decimal.Decimal>
+    pub times: Option<decimal.Decimal>
+    pub look_cost: Option<decimal.Decimal>
+    pub correct_cost: decimal.Decimal
+}
+
+// What the files about budgets, working capital and pay share --------------------------------------------------------
+
+/// Is a difference good or bad for the profit?
+priv fn budget_word(x: decimal.Decimal) -> str { if x.is_zero() { "none" } else if x.is_negative() { "adverse" } else { "favourable" } }
+
+/// A quantity or a price for one that must be above 0.
+priv fn budget_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    stock_check(x, what)?
+    if x.is_zero() { fail Trouble.Input("$what must be above 0") }
+}
+
+/// An amount of money above 0.
+priv fn budget_money_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    accounts_not_below_0(x, what)?
+    if x.is_zero() { fail Trouble.Input("$what must be above 0") }
+}
+
+/// A percentage from 0 to `most`.
+priv fn budget_percent(x: decimal.Decimal, most: i64, what: str) fails { Trouble } {
+    if x.is_negative() || x.gt(int(most)) { fail Trouble.Input("$what must be from 0 to $most percent; 20 means 20%") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("$what has more than 10 decimals; round it first") }
+}
+
+priv fn budget_year_days(days: u32) fails { Trouble } { if days == 0 || days > 366 { fail Trouble.Input("a year has from 1 to 366 days that count, such as 365 or 360") } }
+
+/// Money in a table: as many decimals as it is rounded to, or more when it came in with more.
+priv fn budget_cell(x: decimal.Decimal, round: Rounded) -> Cell {
+    let own: u8 = x.normalize().scale()
+    if round.places > 4 || own > 10 { return number_cell(x.normalize()) }
+    .Number { value: x.normalize(), places: .Some(std.num.max(round.places, own)) }
+}
+
+/// A result that is not rounded: fifteen decimals are kept.
+priv fn budget_exact(mut w: Worked, name: str, formula: str, x: decimal.Decimal) -> decimal.Decimal {
+    let short: decimal.Decimal = kept(x)
+    put(mut w, name, formula, short, carried(short))
+    short
+}
+
+/// A percentage of two numbers, not rounded.
+priv fn budget_share(mut w: Worked, name: str, top: decimal.Decimal, under: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let x: decimal.Decimal = kept(div(mul(top, decimal.Decimal.ONE_HUNDRED)?, under)?)
+    put(mut w, name, "${typed(top)} / ${typed(under)} x 100", x, "${never_0(x, 6)}%")
+    x
+}
+
+priv fn budget_of(x: decimal.Decimal, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } { div(mul(x, percent)?, decimal.Decimal.ONE_HUNDRED)? }
+
+/// `percent` of an amount, rounded.
+priv fn budget_part(mut w: Worked, name: str, x: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    stock_put(mut w, name, "${typed(x)} x ${plain(percent)} / 100", budget_of(x, percent)?, round)?
+}
+
+/// Variances, one below the other.
+priv fn variance_statement(title: str, rows: [(str, decimal.Decimal)], round: Rounded, move w: Worked) -> Statement {
+    let t: Table = new_table("Variances", ["variance", "amount", "word"])
+    for r in rows { t.rows.push([words_cell(r.0), budget_cell(r.1, round), words_cell(budget_word(r.1))]) }
+    t.total = true
+    Statement { title: title.clone(), tables: [t], worked: w }
+}
+
+// Materials and wages -----------------------------------------------------------------------------------------------
+
+/// The same table for materials and for wages.
+priv fn variance_uses(title: str, rows: [StandardUse], labour: bool, at_purchase: bool, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(rows.len(), 200, if labour { "groups of workers" } else { "materials" })?
+    let names: Vec<str> = []
+    let wanted: Vec<decimal.Decimal> = []
+    let worked_all: Vec<decimal.Decimal> = []
+    for r in rows {
+        names.push(r.name.clone())
+        stock_check(r.standard, "the standard of ${r.name}")?
+        stock_check(r.standard_price, "the standard ${if labour { "rate" } else { "price" }} of ${r.name}")?
+        stock_check(r.used, "the ${if labour { "hours" } else { "use" }} of ${r.name}")?
+        stock_check(r.price, "the ${if labour { "rate" } else { "price" }} of ${r.name}")?
+        stock_check(r.idle, "the idle time of ${r.name}")?
+        if r.idle.gt(r.used) { fail Trouble.Input("${r.name} has more idle hours than hours that were paid") }
+        if r.bought is .Some(b) { stock_check(b, "what was bought of ${r.name}")? } else if at_purchase { fail Trouble.Input("${r.name} needs bought, because the price variance is found at the purchase") }
+        wanted.push(r.standard)
+        worked_all.push(sub(r.used, r.idle)?)
+    }
+    accounts_once(names, if labour { "group" } else { "material" })?
+    let all_wanted: decimal.Decimal = sum_of(wanted)?
+    let all_used: decimal.Decimal = sum_of(worked_all)?
+    if all_wanted.is_zero() { fail Trouble.Input("the standard is 0 for all rows, so there is nothing to compare with") }
+    let w: Worked = start(title)
+    let heads: Vec<str> = if labour { ["workers", "rate", "idle", "efficiency", "mix", "yield", "total", "word"] } else { ["material", "price", "usage", "mix", "yield", "total", "word"] }
+    let t: Table = new_table(if labour { "Workers" } else { "Materials" }, heads)
+    // Standard cost, real cost, price, idle, usage, mix, yield, total.
+    let columns: Vec<Vec<decimal.Decimal>> = []
+    for _ in 0..8 { columns.push([]) }
+    for i in 0..rows.len() {
+        let r: StandardUse = rows[i].clone()
+        let n: str = r.name.clone()
+        let sp: str = plain(r.standard_price)
+        let standard: decimal.Decimal = stock_put(mut w, "$n, standard cost", "${plain(r.standard)} x $sp", mul(r.standard, r.standard_price)?, round)?
+        let planned: decimal.Decimal = stock_put(mut w, "$n, in the planned mixture", "${plain(all_used)} x ${plain(r.standard)} / ${plain(all_wanted)} x $sp", mul(div(mul(all_used, r.standard)?, all_wanted)?, r.standard_price)?, round)?
+        let at: decimal.Decimal = stock_put(mut w, "$n, ${if labour { "worked at the standard rate" } else { "used at the standard price" }}", "${plain(worked_all[i])} x $sp", mul(worked_all[i], r.standard_price)?, round)?
+        let real: decimal.Decimal = stock_put(mut w, "$n, real cost", "${plain(r.used)} x ${plain(r.price)}", mul(r.used, r.price)?, round)?
+        let paid_at: decimal.Decimal = at
+        let paid: decimal.Decimal = real
+        if labour && !r.idle.is_zero() { paid_at = stock_put(mut w, "$n, paid at the standard rate", "${plain(r.used)} x $sp", mul(r.used, r.standard_price)?, round)? }
+        if at_purchase {
+            let bought: decimal.Decimal = r.bought.unwrap_or(decimal.Decimal.ZERO)
+            paid_at = stock_put(mut w, "$n, bought at the standard price", "${plain(bought)} x $sp", mul(bought, r.standard_price)?, round)?
+            paid = stock_put(mut w, "$n, bought at the real price", "${plain(bought)} x ${plain(r.price)}", mul(bought, r.price)?, round)?
+        }
+        let price: decimal.Decimal = sub(paid_at, paid)?
+        let idle: decimal.Decimal = if labour { sub(at, paid_at)? } else { decimal.Decimal.ZERO }
+        let usage: decimal.Decimal = sub(standard, at)?
+        let xs: Vec<decimal.Decimal> = [standard, real, price, idle, usage, sub(planned, at)?, sub(standard, planned)?, add(add(price, idle)?, usage)?]
+        for k in 0..8 { columns[k].push(xs[k]) }
+        t.rows.push(variance_row(n, xs, labour, round))
+    }
+    let sums: Vec<decimal.Decimal> = []
+    let names_of: Vec<str> = ["standard cost", "real cost", if labour { "rate variance" } else { "price variance" }, "idle variance", if labour { "efficiency variance" } else { "usage variance" }, "mix variance", "yield variance"]
+    for k in 0..7 { sums.push(if k == 3 && !labour { decimal.Decimal.ZERO } else { accounts_put(mut w, names_of[k], columns[k])? }) }
+    let parts: Vec<decimal.Decimal> = [sums[2], sums[4]]
+    if labour { parts = [sums[2], sums[3], sums[4]] }
+    let total: decimal.Decimal = accounts_put(mut w, "total variance", parts)?
+    remark(mut w, budget_word(total))
+    sums.push(total)
+    t.rows.push(variance_row("total", sums, labour, round))
+    t.total = true
+    Statement { title: title.clone(), tables: [t], worked: w }
+}
+
+priv fn variance_row(name: str, xs: [decimal.Decimal], labour: bool, round: Rounded) -> Vec<Cell> {
+    let row: Vec<Cell> = [words_cell(name)]
+    for k in 2..8 { if k != 3 || labour { row.push(budget_cell(xs[k], round)) } }
+    row.push(words_cell(budget_word(xs[7])))
+    row
+}
+
+/// Why did the material cost more or less than planned?
+///
+/// Price, usage, mix and yield as in the textbooks of cost accounting. The standard quantity is the one for the real output.
+/// Found at the purchase, the price variance belongs to what was bought, and then the parts do not add up to the cost of
+/// what was used.
+pub fn material_variance(materials: [StandardUse], at_purchase: bool, round: Rounded) -> Statement fails { Trouble } {
+    variance_uses("Material variances", materials, false, at_purchase, round)?
+}
+
+/// Why did the wages cost more or less than planned?
+///
+/// Idle time is taken out of the efficiency, because nobody could work then. Mix and yield split the efficiency of several
+/// groups of workers.
+pub fn labour_variance(workers: [StandardUse], round: Rounded) -> Statement fails { Trouble } {
+    variance_uses("Wage variances", workers, true, false, round)?
+}
+
+// Overheads ---------------------------------------------------------------------------------------------------------
+
+/// Why did the variable overhead cost more or less than planned?
+pub fn variable_overhead_variance(standard_hours: decimal.Decimal, rate: decimal.Decimal, hours: decimal.Decimal, overhead: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    stock_check(standard_hours, "the standard hours")?
+    stock_check(rate, "the rate")?
+    stock_check(hours, "the hours")?
+    accounts_not_below_0(overhead, "the overhead")?
+    let w: Worked = start("Variable overhead variances")
+    let absorbed: decimal.Decimal = stock_put(mut w, "absorbed", "${plain(standard_hours)} x ${plain(rate)}", mul(standard_hours, rate)?, round)?
+    let at: decimal.Decimal = stock_put(mut w, "at the standard rate", "${plain(hours)} x ${plain(rate)}", mul(hours, rate)?, round)?
+    let spending: decimal.Decimal = accounts_put(mut w, "expenditure variance", [at, minus(overhead)])?
+    let speed: decimal.Decimal = accounts_put(mut w, "efficiency variance", [absorbed, minus(at)])?
+    let total: decimal.Decimal = accounts_put(mut w, "total variance", [spending, speed])?
+    remark(mut w, budget_word(total))
+    variance_statement("Variable overhead variances", [("expenditure", spending), ("efficiency", speed), ("total", total)], round, w)
+}
+
+/// Why was too much or too little fixed overhead charged to the products?
+///
+/// For absorption costing. With marginal costing only the expenditure variance has a meaning.
+pub fn fixed_overhead_variance(x: FixedOverhead, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(x.budget, "the budget")?
+    budget_above_0(x.budget_hours, "the planned hours")?
+    stock_check(x.standard_hours, "the standard hours")?
+    stock_check(x.hours, "the hours")?
+    accounts_not_below_0(x.overhead, "the overhead")?
+    let w: Worked = start("Fixed overhead variances")
+    let absorbed: decimal.Decimal = stock_put(mut w, "absorbed", "${plain(x.budget)} x ${plain(x.standard_hours)} / ${plain(x.budget_hours)}", div(mul(x.budget, x.standard_hours)?, x.budget_hours)?, round)?
+    let for_hours: decimal.Decimal = stock_put(mut w, "for the hours worked", "${plain(x.budget)} x ${plain(x.hours)} / ${plain(x.budget_hours)}", div(mul(x.budget, x.hours)?, x.budget_hours)?, round)?
+    let calendar: Option<decimal.Decimal> = .None
+    let base: decimal.Decimal = x.budget
+    match (x.budget_days, x.days) {
+        (.Some(planned), .Some(real)) => {
+            budget_above_0(planned, "the planned days")?
+            stock_check(real, "the real days")?
+            base = stock_put(mut w, "for the days worked", "${plain(x.budget)} x ${plain(real)} / ${plain(planned)}", div(mul(x.budget, real)?, planned)?, round)?
+            calendar = .Some(sub(base, x.budget)?)
+        }
+        (.None, .None) => {}
+        _ => fail Trouble.Input("days and budget_days belong together: give both or none"),
+    }
+    let rows: Vec<(str, decimal.Decimal)> = []
+    let spending: decimal.Decimal = accounts_put(mut w, "expenditure variance", [x.budget, minus(x.overhead)])?
+    rows.push(("expenditure", spending))
+    rows.push(("efficiency", accounts_put(mut w, "efficiency variance", [absorbed, minus(for_hours)])?))
+    rows.push(("capacity", accounts_put(mut w, "capacity variance", [for_hours, minus(base)])?))
+    if calendar is .Some(_) { rows.push(("calendar", accounts_put(mut w, "calendar variance", [base, minus(x.budget)])?)) }
+    let volume: decimal.Decimal = accounts_put(mut w, "volume variance", [absorbed, minus(x.budget)])?
+    rows.push(("volume", volume))
+    let total: decimal.Decimal = accounts_put(mut w, "total variance", [spending, volume])?
+    remark(mut w, budget_word(total))
+    rows.push(("total", total))
+    variance_statement("Fixed overhead variances", rows, round, w)
+}
+
+// Sales and the plan ------------------------------------------------------------------------------------------------
+
+/// Why did sales or their profit differ from the plan?
+///
+/// On margin, costs are taken as planned, because the variances of the costs explain the rest.
+pub fn sales_variance(products: [SoldProduct], on_margin: bool, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(products.len(), 200, "products")?
+    let names: Vec<str> = []
+    let planned: Vec<decimal.Decimal> = []
+    let sold: Vec<decimal.Decimal> = []
+    for p in products {
+        names.push(p.name.clone())
+        for x in [(p.budget_quantity, "planned quantity"), (p.budget_price, "planned price"), (p.quantity, "quantity"), (p.price, "price")] { stock_check(x.0, "the ${x.1} of ${p.name}")? }
+        if p.cost is .Some(c) { stock_check(c, "the cost of ${p.name}")? } else if on_margin { fail Trouble.Input("${p.name} needs its standard cost, because the margin is measured") }
+        planned.push(p.budget_quantity)
+        sold.push(p.quantity)
+    }
+    accounts_once(names, "product")?
+    let all_planned: decimal.Decimal = sum_of(planned)?
+    let all_sold: decimal.Decimal = sum_of(sold)?
+    if all_planned.is_zero() { fail Trouble.Input("nothing was planned, so there is nothing to compare with") }
+    let title: str = if on_margin { "Sales variances, on the margin" } else { "Sales variances, on the sales" }
+    let w: Worked = start(title)
+    let t: Table = new_table("Products", ["product", "price", "volume", "mix", "quantity", "total", "word"])
+    let columns: Vec<Vec<decimal.Decimal>> = [[], [], [], [], []]
+    for p in products {
+        let n: str = p.name.clone()
+        let one: decimal.Decimal = p.budget_price
+        if on_margin { one = accounts_put(mut w, "$n, planned margin", [p.budget_price, minus(p.cost.unwrap_or(decimal.Decimal.ZERO))])? }
+        let u: str = typed(one)
+        let before: decimal.Decimal = stock_put(mut w, "$n, planned", "${plain(p.budget_quantity)} x $u", mul(p.budget_quantity, one)?, round)?
+        let mixed: decimal.Decimal = stock_put(mut w, "$n, in the planned mixture", "${plain(all_sold)} x ${plain(p.budget_quantity)} / ${plain(all_planned)} x $u", mul(div(mul(all_sold, p.budget_quantity)?, all_planned)?, one)?, round)?
+        let now: decimal.Decimal = stock_put(mut w, "$n, sold at the planned ${if on_margin { "margin" } else { "price" }}", "${plain(p.quantity)} x $u", mul(p.quantity, one)?, round)?
+        let real: decimal.Decimal = stock_put(mut w, "$n, real sales", "${plain(p.quantity)} x ${plain(p.price)}", mul(p.quantity, p.price)?, round)?
+        let should: decimal.Decimal = if on_margin { stock_put(mut w, "$n, sales at the planned price", "${plain(p.quantity)} x ${plain(p.budget_price)}", mul(p.quantity, p.budget_price)?, round)? } else { now }
+        let price: decimal.Decimal = sub(real, should)?
+        let volume: decimal.Decimal = sub(now, before)?
+        let xs: Vec<decimal.Decimal> = [price, volume, sub(now, mixed)?, sub(mixed, before)?, add(price, volume)?]
+        let row: Vec<Cell> = [words_cell(n)]
+        for k in 0..5 {
+            columns[k].push(xs[k])
+            row.push(budget_cell(xs[k], round))
+        }
+        row.push(words_cell(budget_word(xs[4])))
+        t.rows.push(row)
+    }
+    let heads: Vec<str> = ["price variance", "volume variance", "mix variance", "quantity variance"]
+    let last: Vec<Cell> = [words_cell("total")]
+    let sums: Vec<decimal.Decimal> = []
+    for k in 0..4 {
+        sums.push(accounts_put(mut w, heads[k], columns[k])?)
+        last.push(budget_cell(sums[k], round))
+    }
+    let total: decimal.Decimal = accounts_put(mut w, "total variance", [sums[0], sums[1]])?
+    remark(mut w, budget_word(total))
+    last.push(budget_cell(total, round))
+    last.push(words_cell(budget_word(total)))
+    t.rows.push(last)
+    t.total = true
+    Statement { title, tables: [t], worked: w }
+}
+
+/// How much of a cost variance comes from a wrong plan, and how much from the work itself?
+///
+/// Managers can only answer for the running part. Books split the parts in two ways, which give the same total.
+pub fn planning_variance(x: PlannedUse, at_first: bool, round: Rounded) -> Statement fails { Trouble } {
+    for c in [(x.quantity, "the quantity"), (x.price, "the price"), (x.right_quantity, "the right quantity"), (x.right_price, "the right price"), (x.used, "the quantity used"), (x.paid, "the price paid")] { stock_check(c.0, c.1)? }
+    let w: Worked = start("Planning and running variances")
+    let old: decimal.Decimal = stock_put(mut w, "old standard cost", "${plain(x.quantity)} x ${plain(x.price)}", mul(x.quantity, x.price)?, round)?
+    let right_old: decimal.Decimal = stock_put(mut w, "right quantity at the old price", "${plain(x.right_quantity)} x ${plain(x.price)}", mul(x.right_quantity, x.price)?, round)?
+    let used_right: decimal.Decimal = stock_put(mut w, "used at the right price", "${plain(x.used)} x ${plain(x.right_price)}", mul(x.used, x.right_price)?, round)?
+    let real: decimal.Decimal = stock_put(mut w, "real cost", "${plain(x.used)} x ${plain(x.paid)}", mul(x.used, x.paid)?, round)?
+    // The two amounts that depend on the way of splitting.
+    let top: decimal.Decimal = decimal.Decimal.ZERO
+    let low: decimal.Decimal = decimal.Decimal.ZERO
+    if at_first {
+        top = stock_put(mut w, "used at the old price", "${plain(x.used)} x ${plain(x.price)}", mul(x.used, x.price)?, round)?
+        low = used_right
+    } else {
+        top = right_old
+        low = stock_put(mut w, "right standard cost", "${plain(x.right_quantity)} x ${plain(x.right_price)}", mul(x.right_quantity, x.right_price)?, round)?
+    }
+    let plan_price: decimal.Decimal = accounts_put(mut w, "planning price", [top, minus(low)])?
+    let plan_usage: decimal.Decimal = accounts_put(mut w, "planning usage", [old, minus(right_old)])?
+    let run_price: decimal.Decimal = accounts_put(mut w, "running price", [used_right, minus(real)])?
+    let run_usage: decimal.Decimal = accounts_put(mut w, "running usage", if at_first { [right_old, minus(top)] } else { [low, minus(used_right)] })?
+    let running: decimal.Decimal = accounts_put(mut w, "running", [run_price, run_usage])?
+    let total: decimal.Decimal = accounts_put(mut w, "total", [old, minus(real)])?
+    let planning: decimal.Decimal = accounts_put(mut w, "planning", [plan_price, plan_usage])?
+    remark(mut w, budget_word(planning))
+    variance_statement("Planning and running variances", [("planning price", plan_price), ("planning usage", plan_usage), ("planning", planning), ("running price", run_price), ("running usage", run_usage), ("running", running), ("total", total)], round, w)
+}
+
+/// How do I get from the planned profit to the real profit, step by step?
+///
+/// What the steps do not explain stays visible in a row of its own.
+pub fn profit_bridge(budget: decimal.Decimal, steps: [NamedAmount], real: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    accounts_check(budget, "the budget")?
+    accounts_count(steps.len(), ACCOUNTS_MOST, "steps")?
+    let names: Vec<str> = []
+    let good: Vec<decimal.Decimal> = []
+    let bad: Vec<decimal.Decimal> = []
+    let all: Vec<decimal.Decimal> = [budget]
+    for s in steps {
+        accounts_check(s.amount, s.name)?
+        names.push(s.name.clone())
+        all.push(s.amount)
+        if s.amount.is_negative() { bad.push(s.amount) } else { good.push(s.amount) }
+    }
+    accounts_once(names, "step")?
+    if real is .Some(r) { accounts_check(r, "the real profit")? }
+    let places: u8 = accounts_places(all)
+    if real is .Some(r) { places = std.num.max(places, r.normalize().scale()) }
+    let t: Table = new_table("Bridge", ["what", "amount", "profit so far", "word"])
+    t.rows.push([words_cell("budget profit"), accounts_cell(budget, places), accounts_cell(budget, places), .Empty])
+    let w: Worked = start("From the planned profit to the real profit")
+    let so_far: decimal.Decimal = budget
+    for s in steps {
+        so_far = add(so_far, s.amount)?
+        t.rows.push([words_cell(s.name), accounts_cell(s.amount, places), accounts_cell(so_far, places), words_cell(budget_word(s.amount))])
+    }
+    let better: decimal.Decimal = accounts_put(mut w, "favourable", good)?
+    let worse: decimal.Decimal = accounts_put(mut w, "adverse", bad)?
+    let explained: decimal.Decimal = accounts_put(mut w, "explained profit", [budget, better, worse])?
+    let end: decimal.Decimal = explained
+    if real is .Some(r) {
+        let gap: decimal.Decimal = accounts_put(mut w, "not explained", [r, minus(explained)])?
+        end = accounts_put(mut w, "real profit", [explained, gap])?
+        if !gap.is_zero() { t.rows.push([words_cell("not explained"), accounts_cell(gap, places), accounts_cell(end, places), words_cell(budget_word(gap))]) }
+    } else { end = accounts_put(mut w, "real profit", [explained])? }
+    t.rows.push([words_cell("real profit"), .Empty, accounts_cell(end, places), .Empty])
+    t.total = true
+    Statement { title: "From the planned profit to the real profit", tables: [t], worked: w }
+}
+
+/// Which variances are worth a closer look?
+///
+/// Limits in money and in percent, limits in standard deviations as on a control chart, and the test by cost: looking pays
+/// when its cost, with the chance of a repair, is below the loss that is to be expected without it.
+pub fn variance_control(costs: [WatchedCost], limits: WatchLimits, all: bool) -> Statement fails { Trouble } {
+    accounts_count(costs.len(), ACCOUNTS_MOST, "rows")?
+    if limits.amount is .None && limits.percent is .None && limits.times is .None && limits.look_cost is .None { fail Trouble.Input("there is no limit; give amount, percent, times or look_cost") }
+    if limits.amount is .Some(x) { accounts_not_below_0(x, "the limit in money")? }
+    if limits.percent is .Some(x) { stock_check(x, "the limit in percent")? }
+    if limits.times is .Some(x) { budget_above_0(x, "the number of standard deviations")? }
+    if limits.look_cost is .Some(x) { accounts_not_below_0(x, "the cost of a look")? }
+    accounts_not_below_0(limits.correct_cost, "the cost of putting a fault right")?
+    let names: Vec<str> = []
+    let money_of: Vec<decimal.Decimal> = []
+    for c in costs {
+        names.push(c.name.clone())
+        accounts_check(c.standard, c.name)?
+        accounts_check(c.real, c.name)?
+        if c.deviation is .Some(x) { budget_money_above_0(x, "the deviation of ${c.name}")? }
+        if c.chance is .Some(x) { budget_percent(x, 100, "the chance of ${c.name}")? }
+        if c.loss is .Some(x) { accounts_not_below_0(x, "the loss of ${c.name}")? }
+        money_of.push(c.standard)
+        money_of.push(c.real)
+    }
+    accounts_once(names, "row")?
+    let places: u8 = accounts_places(money_of)
+    let t: Table = new_table("Variances", ["name", "standard", "real", "difference", "percent", "tests passed", "look"])
+    let w: Worked = start("Variances that are worth a look")
+    let found: i64 = 0
+    for c in costs {
+        let gap: decimal.Decimal = accounts_put(mut w, c.name, [c.real, minus(c.standard)])?
+        let size: decimal.Decimal = gap.abs()
+        let made: u64 = 0
+        let passed: Vec<str> = []
+        if limits.amount is .Some(x) {
+            made += 1
+            if size.ge(x) { passed.push("amount") }
+        }
+        if limits.percent is .Some(x) {
+            made += 1
+            if c.standard.is_zero() || mul(size, decimal.Decimal.ONE_HUNDRED)?.ge(mul(c.standard.abs(), x)?) { passed.push("percent") }
+        }
+        match (limits.times, c.deviation) {
+            (.Some(x), .Some(one)) => {
+                made += 1
+                if size.ge(mul(x, one)?) { passed.push("times") }
+            }
+            _ => {}
+        }
+        match (limits.look_cost, c.chance, c.loss) {
+            (.Some(x), .Some(chance), .Some(loss)) => {
+                made += 1
+                if add(x, budget_of(limits.correct_cost, chance)?)?.lt(budget_of(loss, chance)?) { passed.push("look_cost") }
+            }
+            _ => {}
+        }
+        let look: bool = made > 0 && (if all { passed.len() == made } else { passed.len() > 0 })
+        if look { found += 1 }
+        remark(mut w, if made == 0 { "no test could be made" } else if passed.len() == 0 { "no test passed" } else { "passed: ${std.text.join(passed, ", ")}" })
+        t.rows.push([words_cell(c.name), accounts_cell(c.standard, places), accounts_cell(c.real, places), accounts_cell(gap, places), accounts_percent(size, c.standard.abs())?, words_cell(std.text.join(passed, ", ")), words_cell(if look { "yes" } else { "no" })])
+    }
+    put(mut w, "worth a look", "${if all { "all tests" } else { "one test" }} passed", int(found), "$found")
+    Statement { title: "Variances that are worth a look", tables: [t], worked: w }
+}

@@ -1,0 +1,48 @@
+namespace finance
+
+priv fn some_order(demand: i64, order_cost: i64, holding: i64, percent: i64) -> OrderTerms { OrderTerms { demand: int(demand), order_cost: int(order_cost), holding: int(holding), holding_percent: int(percent), year_days: 360 } }
+
+test "order quantities" {
+    let w: Worked = order_quantity(some_order(10000, 150, 3, 0), int(0), .Some(int(2000)), paise())?
+    assert same(w.value, int(1000)) && budget_step(w, "both costs", "3000")? && budget_step(w, "saved", "750")? && budget_step(w, "days between orders", "36")?
+    assert same(order_quantity(some_order(10000, 150, 0, 10), int(30), .None, paise())?.value, int(1000))
+    assert why_not(try order_quantity(some_order(10000, 150, 0, 0), int(30), .None, paise())).contains("cost something to keep") && why_not(try order_quantity(some_order(1, 1, 0, 5), int(0), .None, paise())).contains("needs the price")
+    // (2 x 12000 x 100 / 5 x 25 / 20)^(1/2)
+    let s: Worked = order_quantity_shortage(some_order(12000, 100, 5, 0), int(0), int(20), paise())?
+    assert is_about(s.value, "774.596669")? && budget_step(s, "cost of ordering", "1549.19")? && budget_step(s, "all costs", "3098.38")? && is_about(s.find("largest shortage").unwrap_or(s.steps[0].clone()).value, "154.919334")?
+    let p: Worked = production_quantity(some_order(12000, 300, 5, 0), int(0), int(36000), paise())?
+    assert is_about(p.value, "1469.693846")? && budget_step(p, "both costs", "4898.98")?
+    assert why_not(try production_quantity(some_order(10, 1, 1, 0), int(0), int(10), paise())).contains("above the demand")
+}
+
+test "a lower price for large orders" {
+    let prices: Vec<PriceBreak> = [PriceBreak { from: int(0), price: int(5) }, PriceBreak { from: int(500), price: d("4.5")? }, PriceBreak { from: int(1000), price: d("3.9")? }]
+    let s: Statement = order_quantity_discount(some_order(10000, 20, 0, 20), prices, paise())?
+    // At 5 the best quantity is 632, which already gets 4.5. At 3.9 it is 716, so 1000 are ordered.
+    assert is_value(s, "1000")? && has_step(s, "cost of a year", "39590")? && has_cell(s, "Prices", "500", "order", "666.666666666666667")?
+    prices[2].price = int(5)
+    assert why_not(try order_quantity_discount(some_order(10000, 20, 0, 20), prices, paise())).contains("below the one before")
+}
+
+test "levels of stock" {
+    let w: Worked = reorder_level(int(40), int(12), int(150), .Some(int(700)), int(0))?
+    assert same(w.value, int(630)) && budget_step(w, "days until the order", "1.75")?
+    let x: StockLimits = StockLimits { use_normal: int(300), use_most: int(420), use_least: int(240), days_normal: int(5), days_most: int(7), days_least: int(3), order: int(3600) }
+    let l: Worked = safety_stock(.Limits(x))?
+    assert same(l.value, int(1440)) && budget_step(l, "reorder level", "2940")? && budget_step(l, "highest stock", "5820")? && budget_step(l, "average stock", "3240")?
+    // 1.644854 x (9 x 20^2)^(1/2) = 98.69
+    let c: Worked = safety_stock(.Chance { use_normal: int(100), days_normal: int(9), use_deviation: int(20), days_deviation: int(0), percent: int(95) })?
+    assert is_about(c.value, "98.69")? && why_not(try safety_stock(.Chance { use_normal: int(1), days_normal: int(1), use_deviation: int(1), days_deviation: int(0), percent: int(40) })).contains("from 50")
+}
+
+test "classes of goods, and ratios" {
+    let all: Vec<SortedItem> = []
+    for x in [("Motor", 10i64, 5000i64), ("Cable", 500i64, 20i64), ("Screw", 20000i64, 1i64), ("Pump", 8i64, 2500i64)] { all.push(SortedItem { name: x.0.clone(), quantity: int(x.1), cost: int(x.2), need: .Some(.Desirable) }) }
+    // Values 50000, 20000 (Screw), 20000 (Pump), 10000: 50, 70, 90, 100 percent.
+    let s: Statement = abc_classes(all, false, int(70), int(20))?
+    assert is_value(s, "2")? && has_cell(s, "Items", "Screw", "so far", "70")? && has_cell(s, "Items", "Pump", "watch", "2")? && has_cell(s, "Classes", "C", "items", "1")?
+    all[0].need = .None
+    assert why_not(try abc_classes(all, false, int(70), int(20))).contains("need of every item")
+    let r: Worked = stock_ratios(StockYear { opening: int(80000), closing: int(120000), cost_of_sales: int(600000), sales: .Some(int(900000)), ordered: .Some(int(500)), delivered: .Some(int(470)), slow: .Some(int(15000)), year_days: 365 })?
+    assert same(r.value, int(6)) && budget_step(r, "gross profit on stock", "300")? && budget_step(r, "delivered at once", "94")? && budget_step(r, "slow stock", "12.5")?
+}

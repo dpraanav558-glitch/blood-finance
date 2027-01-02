@@ -1,0 +1,298 @@
+/// How well does a part of a company do, and how much is it worth more than what was put in?
+namespace finance
+
+/// A division: what it earned, and with how much money.
+pub struct Division {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub assets: decimal.Decimal
+    pub sales: Option<decimal.Decimal>
+    pub percent: Option<decimal.Decimal>
+}
+
+/// A correction of the books before the value added is worked out.
+pub struct ValueFix {
+    pub name: str
+    pub before_tax: decimal.Decimal
+    pub after_tax: decimal.Decimal
+    pub capital: decimal.Decimal
+}
+
+/// One measure of a scorecard.
+pub struct ScoreMeasure {
+    pub name: str
+    pub group: str
+    pub weight: decimal.Decimal
+    pub target: decimal.Decimal
+    pub real: decimal.Decimal
+    pub from: decimal.Decimal
+}
+
+/// A line of a responsibility report.
+pub struct CentreLine {
+    pub centre: str
+    pub name: str
+    pub income: bool
+    pub budget: decimal.Decimal
+    pub real: decimal.Decimal
+    pub controlled: bool
+}
+
+/// Who stands above a centre.
+pub struct CentreAbove {
+    pub centre: str
+    pub above: str
+}
+
+priv fn divisions_check(divisions: [Division]) fails { Trouble } {
+    let _ = budget_names(divisions, { x => x.name.clone() }, 200, "division")?
+    for x in divisions {
+        accounts_check(x.profit, "the profit of ${x.name}")?
+        budget_money_above_0(x.assets, "the assets of ${x.name}")?
+        if x.sales is .Some(s) { accounts_not_below_0(s, "the sales of ${x.name}")? }
+        if x.percent is .Some(p) { budget_percent(p, 1000, "the rate of ${x.name}")? }
+    }
+}
+
+priv fn divisions_places(divisions: [Division]) -> u8 {
+    let all: Vec<decimal.Decimal> = []
+    for x in divisions {
+        all.push(x.profit)
+        all.push(x.assets)
+    }
+    accounts_places(all)
+}
+
+/// What return does each division make on the money that it works with?
+///
+/// The return is the margin times the turnover (DuPont), so it can come from good prices or from busy assets. A manager who
+/// is judged by it alone may refuse a project that is good for the company; the residual income does not have this fault.
+pub fn division_return(divisions: [Division], target: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    divisions_check(divisions)?
+    if target is .Some(x) { budget_percent(x, 1000, "the target")? }
+    let places: u8 = divisions_places(divisions)
+    let heads: Vec<str> = ["division", "profit", "assets", "return", "margin", "turnover"]
+    if target is .Some(_) { heads.push("above target") }
+    let t: Table = new_table("Divisions", heads)
+    let w: Worked = start("Return of divisions")
+    let profits: Vec<decimal.Decimal> = []
+    let assets: Vec<decimal.Decimal> = []
+    let sales: Vec<decimal.Decimal> = []
+    for x in divisions {
+        profits.push(x.profit)
+        assets.push(x.assets)
+        if x.sales is .Some(s) { sales.push(s) }
+        t.rows.push(division_row(mut w, x.name, x.name, x.profit, x.assets, x.sales, target, places)?)
+    }
+    let profit: decimal.Decimal = accounts_put(mut w, "all profits", profits)?
+    let asset: decimal.Decimal = accounts_put(mut w, "all assets", assets)?
+    let sale: Option<decimal.Decimal> = if sales.len() == divisions.len() { .Some(sum_of(sales)?) } else { .None }
+    t.rows.push(division_row(mut w, "total", "return of all", profit, asset, sale, target, places)?)
+    t.total = true
+    Statement { title: "Return of divisions", tables: [t], worked: w }
+}
+
+priv fn division_row(mut w: Worked, name: str, line: str, profit: decimal.Decimal, assets: decimal.Decimal, sales: Option<decimal.Decimal>, target: Option<decimal.Decimal>, places: u8) -> Vec<Cell> fails { Trouble } {
+    let share: decimal.Decimal = budget_share(mut w, line, profit, assets)?
+    let row: Vec<Cell> = [words_cell(name), accounts_cell(profit, places), accounts_cell(assets, places), .Number { value: share, places: .Some(2) }]
+    let s: decimal.Decimal = sales.unwrap_or(decimal.Decimal.ZERO)
+    row.push(accounts_percent(profit, s)?)
+    row.push(if s.is_zero() { .Empty } else { stock_ratio(s, assets)? })
+    if target is .Some(x) { row.push(.Number { value: kept(sub(share, x)?), places: .Some(2) }) }
+    row
+}
+
+/// What does each division earn above the cost of the money that it works with?
+pub fn residual_income_division(divisions: [Division], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    divisions_check(divisions)?
+    budget_percent(percent, 1000, "the cost of money")?
+    let places: u8 = divisions_places(divisions)
+    let t: Table = new_table("Divisions", ["division", "profit", "assets", "percent", "charge", "residual income", "return"])
+    let w: Worked = start("Residual income of divisions")
+    let sums: Vec<Vec<decimal.Decimal>> = [[], [], [], []]
+    for x in divisions {
+        let rate: decimal.Decimal = x.percent.unwrap_or(percent)
+        let charge: decimal.Decimal = budget_part(mut w, "charge of ${x.name}", x.assets, rate, round)?
+        let left: decimal.Decimal = accounts_put(mut w, x.name, [x.profit, minus(charge)])?
+        t.rows.push([words_cell(x.name), accounts_cell(x.profit, places), accounts_cell(x.assets, places), number_cell(rate.normalize()), budget_cell(charge, round), budget_cell(left, round), accounts_percent(x.profit, x.assets)?])
+        let xs: Vec<decimal.Decimal> = [x.profit, x.assets, charge, left]
+        for k in 0..4 { sums[k].push(xs[k]) }
+    }
+    let profit: decimal.Decimal = sum_of(sums[0])?
+    let assets: decimal.Decimal = sum_of(sums[1])?
+    let all: decimal.Decimal = accounts_put(mut w, "residual income", sums[3])?
+    t.rows.push([words_cell("total"), accounts_cell(profit, places), accounts_cell(assets, places), .Empty, budget_cell(sum_of(sums[2])?, round), budget_cell(all, round), accounts_percent(profit, assets)?])
+    t.total = true
+    Statement { title: "Residual income of divisions", tables: [t], worked: w }
+}
+
+/// Did the company earn more than its capital costs?
+///
+/// EVA is a trade mark of Stern Value Management, whose full method knows many corrections of the books. Here the
+/// corrections are an input.
+pub fn economic_value_added(operating_profit: decimal.Decimal, capital: decimal.Decimal, tax_percent: decimal.Decimal, percent: decimal.Decimal, fixes: [ValueFix], round: Rounded) -> Worked fails { Trouble } {
+    accounts_check(operating_profit, "the operating profit")?
+    accounts_check(capital, "the capital")?
+    accounts_percent_range(tax_percent)?
+    budget_percent(percent, 1000, "the cost of capital")?
+    if fixes.len() > 0 { let _ = budget_names(fixes, { x => x.name.clone() }, 100, "correction")? }
+    let w: Worked = start("Economic value added")
+    let before: Vec<decimal.Decimal> = [operating_profit]
+    let after: Vec<decimal.Decimal> = []
+    let base: Vec<decimal.Decimal> = [capital]
+    for x in fixes {
+        for c in [x.before_tax, x.after_tax, x.capital] { accounts_check(c, x.name)? }
+        if !x.before_tax.is_zero() { before.push(x.before_tax) }
+        if !x.after_tax.is_zero() { after.push(x.after_tax) }
+        if !x.capital.is_zero() { base.push(x.capital) }
+    }
+    let profit: decimal.Decimal = operating_profit
+    let used: decimal.Decimal = capital
+    if fixes.len() > 0 {
+        profit = accounts_put(mut w, "profit before tax", before)?
+        used = accounts_put(mut w, "capital", base)?
+    }
+    if !used.is_positive() { fail Trouble.Input("the capital${if fixes.len() > 0 { " after the corrections" } else { "" }} must be above 0") }
+    let tax: decimal.Decimal = accounts_tax(mut w, "tax", profit, tax_percent, round)?
+    if tax.is_negative() { remark(mut w, "a loss saves tax, as far as there are other profits") }
+    let terms: Vec<decimal.Decimal> = [profit, minus(tax)]
+    for x in after { terms.push(x) }
+    let net: decimal.Decimal = accounts_put(mut w, "profit after tax", terms)?
+    let charge: decimal.Decimal = budget_part(mut w, "capital charge", used, percent, round)?
+    let _ = budget_share(mut w, "return on capital", net, used)?
+    let added: decimal.Decimal = accounts_put(mut w, "economic value added", [net, minus(charge)])?
+    remark(mut w, if added.is_negative() { "the company earned less than its capital costs" } else { "what is left after all who gave money got their return" })
+    w
+}
+
+/// How much more is the company worth on the market than was put into it?
+///
+/// It is the worth today of all economic value added that the market expects.
+pub fn market_value_added(shares: decimal.Decimal, price: decimal.Decimal, capital: decimal.Decimal, other_value: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    budget_money_above_0(shares, "the number of shares")?
+    stock_check(price, "the price of a share")?
+    budget_money_above_0(capital, "the capital")?
+    accounts_not_below_0(other_value, "the other value")?
+    let w: Worked = start("Market value added")
+    let own: decimal.Decimal = stock_put(mut w, "value of the shares", "${plain(shares)} x ${plain(price)}", mul(shares, price)?, round)?
+    let all: decimal.Decimal = accounts_put(mut w, "market value", [own, other_value])?
+    let _ = budget_exact(mut w, "market value to capital", "${plain(all)} / ${plain(capital)}", div(all, capital)?)
+    let _ = accounts_put(mut w, "market value added", [all, minus(capital)])?
+    w
+}
+
+/// How well did we do over all, when many measures count with different weights?
+///
+/// A balanced scorecard (Kaplan and Norton) looks at money, customers, work and learning; the groups are an input. One
+/// straight line from `from` to the target scores measures where more is better and those where less is better.
+pub fn scorecard(measures: [ScoreMeasure], most: decimal.Decimal) -> Statement fails { Trouble } {
+    let _ = budget_names(measures, { m => m.name.clone() }, 200, "measure")?
+    if most.lt(decimal.Decimal.ONE) || most.gt(int(1000)) { fail Trouble.Input("the highest score must be from 1 to 1000, such as 100") }
+    let weights: Vec<decimal.Decimal> = []
+    for m in measures {
+        stock_check(m.weight, "the weight of ${m.name}")?
+        for x in [m.target, m.real, m.from] { accounts_check(x, m.name)? }
+        if same(m.target, m.from) { fail Trouble.Input("${m.name}: from and target must differ; from is the number that gives 0 and target the one that gives 100") }
+        weights.push(m.weight)
+    }
+    let all: decimal.Decimal = sum_of(weights)?
+    if all.is_zero() { fail Trouble.Input("at least one measure needs a weight above 0") }
+    let t: Table = new_table("Measures", ["measure", "group", "weight", "target", "real", "score", "part"])
+    let w: Worked = start("Scorecard")
+    let groups: Vec<str> = []
+    let group_weights: Vec<decimal.Decimal> = []
+    let group_sums: Vec<decimal.Decimal> = []
+    let terms: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for m in measures {
+        let exact: decimal.Decimal = kept(div(mul(sub(m.real, m.from)?, decimal.Decimal.ONE_HUNDRED)?, sub(m.target, m.from)?)?)
+        let score: decimal.Decimal = exact.max(decimal.Decimal.ZERO).min(most)
+        let _ = budget_exact(mut w, m.name, "(${plain(m.real)} - ${typed(m.from)}) / (${plain(m.target)} - ${typed(m.from)}) x 100", exact)
+        if !same(score, exact) { remark(mut w, "counted as ${plain(score)}, because a score is from 0 to ${plain(most)}") }
+        let part: decimal.Decimal = mul(m.weight, score)?
+        sum = add(sum, part)?
+        terms.push((m.weight, score))
+        t.rows.push([words_cell(m.name), if m.group == "" { .Empty } else { words_cell(m.group) }, number_cell(m.weight.normalize()), number_cell(m.target.normalize()), number_cell(m.real.normalize()), .Number { value: score, places: .Some(2) }, .Number { value: kept(div(part, all)?), places: .Some(2) }])
+        if m.group == "" { continue }
+        let at: u64 = accounts_place(groups, m.group).unwrap_or(groups.len())
+        if at == groups.len() {
+            groups.push(m.group.clone())
+            group_weights.push(decimal.Decimal.ZERO)
+            group_sums.push(decimal.Decimal.ZERO)
+        }
+        group_weights[at] = add(group_weights[at], m.weight)?
+        group_sums[at] = add(group_sums[at], part)?
+    }
+    let score: decimal.Decimal = kept(div(sum, all)?)
+    let products: Vec<str> = []
+    for x in terms { products.push("${plain(x.0)} x ${carried(x.1)}") }
+    let _ = budget_exact(mut w, "score", if terms.len() > TIME_MOST_WRITTEN { "weight x score of all ${terms.len()} measures, added, / ${plain(all)}" } else { "(${std.text.join(products, " + ")}) / ${plain(all)}" }, score)
+    t.rows.push([words_cell("total"), .Empty, number_cell(all.normalize()), .Empty, .Empty, .Empty, .Number { value: score, places: .Some(2) }])
+    t.total = true
+    let tables: Vec<Table> = [t]
+    if groups.len() > 0 {
+        let g: Table = new_table("Groups", ["group", "weight", "score"])
+        for i in 0..groups.len() { g.rows.push([words_cell(groups[i]), number_cell(group_weights[i].normalize()), if group_weights[i].is_zero() { .Empty } else { .Number { value: kept(div(group_sums[i], group_weights[i])?), places: .Some(2) } }]) }
+        tables.push(g)
+    }
+    Statement { title: "Scorecard", tables, worked: w }
+}
+
+/// How far was each manager from the budget, for what that manager can change?
+pub fn responsibility_report(lines: [CentreLine], above: [CentreAbove]) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    if above.len() > ACCOUNTS_MOST { fail Trouble.Input("there must be $ACCOUNTS_MOST rows in above at most") }
+    let centres: Vec<str> = []
+    let amounts: Vec<decimal.Decimal> = []
+    for l in lines {
+        accounts_check(l.budget, l.name)?
+        accounts_check(l.real, l.name)?
+        amounts.push(l.budget)
+        amounts.push(l.real)
+        if accounts_place(centres, l.centre) is .None { centres.push(l.centre.clone()) }
+    }
+    let _ = if above.len() == 0 { [] } else { budget_names(above, { a => a.centre.clone() }, ACCOUNTS_MOST, "centre")? }
+    for a in above { for n in [a.centre.clone(), a.above.clone()] { if accounts_place(centres, n) is .None { centres.push(n.clone()) } } }
+    let parent: Vec<Option<u64>> = Vec.filled(centres.len(), .None)
+    for a in above { parent[accounts_place(centres, a.centre).unwrap_or(0)] = accounts_place(centres, a.above) }
+    let places: u8 = accounts_places(amounts)
+    let heads: Vec<str> = ["centre", "line", "budget", "real", "difference", "word"]
+    let t: Table = new_table("Lines", heads)
+    let others: Table = new_table("Not controlled", heads)
+    let parts: Vec<Vec<decimal.Decimal>> = []
+    for _ in 0..centres.len() { parts.push([]) }
+    let rest: Vec<decimal.Decimal> = []
+    for l in lines {
+        let gap: decimal.Decimal = if l.income { sub(l.real, l.budget)? } else { sub(l.budget, l.real)? }
+        let row: Vec<Cell> = [words_cell(l.centre), words_cell(l.name), accounts_cell(l.budget, places), accounts_cell(l.real, places), accounts_cell(gap, places), words_cell(budget_word(gap))]
+        if l.controlled {
+            parts[accounts_place(centres, l.centre).unwrap_or(0)].push(gap)
+            t.rows.push(row)
+        } else {
+            rest.push(gap)
+            others.rows.push(row)
+        }
+    }
+    let w: Worked = start("Responsibility report")
+    let own: Vec<decimal.Decimal> = []
+    let below: Vec<decimal.Decimal> = Vec.filled(centres.len(), decimal.Decimal.ZERO)
+    for i in 0..centres.len() {
+        own.push(if parts[i].len() > 0 { accounts_put(mut w, centres[i], parts[i])? } else { decimal.Decimal.ZERO })
+        let at: u64 = i
+        let steps: u64 = 0
+        while parent[at] is .Some(up) {
+            steps += 1
+            if steps > centres.len() { fail Trouble.Input("${centres[i]} stands above itself; the centres in above go round in a circle") }
+            below[up] = add(below[up], own[i])?
+            at = up
+        }
+    }
+    let c: Table = new_table("Centres", ["centre", "own", "below", "together"])
+    for i in 0..centres.len() { c.rows.push([words_cell(centres[i]), accounts_cell(own[i], places), accounts_cell(below[i], places), accounts_cell(add(own[i], below[i])?, places)]) }
+    if others.rows.len() > 0 { let _ = accounts_put(mut w, "not controlled", rest)? }
+    let all: decimal.Decimal = accounts_put(mut w, "controlled", own)?
+    remark(mut w, budget_word(all))
+    let tables: Vec<Table> = [t, c]
+    if others.rows.len() > 0 { tables.push(others) }
+    Statement { title: "Responsibility report", tables, worked: w }
+}

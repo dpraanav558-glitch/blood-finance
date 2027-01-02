@@ -1,0 +1,605 @@
+/// Budgets: for several levels of activity, for sales, making, buying and wages, for cash, and for the months to come.
+namespace finance
+
+/// A line of a flexible budget.
+pub struct FlexLine {
+    pub name: str
+    pub income: bool
+    pub fixed: decimal.Decimal
+    pub for_one: decimal.Decimal
+    pub real: Option<decimal.Decimal>
+}
+
+/// A product of the budgets of one period.
+pub struct BudgetProduct {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub closing: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub rate: decimal.Decimal
+}
+
+/// A material, with its stock at both ends.
+pub struct BudgetMaterial {
+    pub name: str
+    pub price: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// How much of a material one piece of a product takes.
+pub struct BudgetUse {
+    pub product: str
+    pub material: str
+    pub quantity: decimal.Decimal
+}
+
+/// Money that comes in or goes out, period by period.
+pub struct CashLine {
+    pub name: str
+    pub comes_in: bool
+    pub amounts: Vec<decimal.Decimal>
+    /// How much of each amount moves in its own period, in the next one, and so on, in percent.
+    pub shares: Vec<decimal.Decimal>
+}
+
+/// How a shortage of cash is filled.
+pub struct CashTerms {
+    pub opening: decimal.Decimal
+    pub minimum: Option<decimal.Decimal>
+    pub loan: decimal.Decimal
+    pub percent_period: decimal.Decimal
+    pub step: decimal.Decimal
+}
+
+/// A line of a budget that moves on.
+pub struct RollingLine {
+    pub name: str
+    pub income: bool
+    pub amounts: Vec<decimal.Decimal>
+    pub real: Vec<decimal.Decimal>
+    pub percent: Option<decimal.Decimal>
+    pub next: Vec<decimal.Decimal>
+}
+
+/// Hours and days, planned and real.
+pub struct ActivityHours {
+    pub standard_hours: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub budget_hours: decimal.Decimal
+    pub days: Option<decimal.Decimal>
+    pub budget_days: Option<decimal.Decimal>
+    pub most_hours: Option<decimal.Decimal>
+}
+
+/// A line of a year budget, with its own weights or without any.
+pub struct YearLine {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub weights: Vec<decimal.Decimal>
+}
+
+/// A bill or an order that is still open.
+pub struct OpenItem {
+    pub name: str
+    pub comes_in: bool
+    pub due: std.time.Date
+    pub amount: decimal.Decimal
+    pub late: u32
+    pub chance: decimal.Decimal
+}
+
+/// Names that are there once, and a sensible number of them.
+priv fn budget_names<T>(rows: [T], name: (T) -> str, most: u64, what: str) -> Vec<str> fails { Trouble } {
+    accounts_count(rows.len(), most, "${what}s")?
+    let out: Vec<str> = []
+    for r in rows { out.push(name(r)) }
+    accounts_once(out, what)?
+    out
+}
+
+/// What should costs and profit be at another level of activity?
+///
+/// A budget for 10000 pieces says nothing about costs at 9000 pieces. So the budget is moved to the real level first, and
+/// only then compared. The costs for each unit are taken as straight lines; steps in fixed costs are not known here.
+pub fn flexible_budget(lines: [FlexLine], levels: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } {
+    let names: Vec<str> = budget_names(lines, { l => l.name.clone() }, 500, "line")?
+    accounts_count(levels.len(), 12, "levels")?
+    let heads: Vec<str> = ["line"]
+    for i in 0..levels.len() {
+        stock_check(levels[i], "a level")?
+        for k in 0..i { if same(levels[i], levels[k]) { fail Trouble.Input("the level ${plain(levels[i])} is there twice") } }
+        heads.push("at ${plain(levels[i])}")
+    }
+    let compared: u64 = 0
+    for l in lines {
+        accounts_not_below_0(l.fixed, "the fixed part of ${l.name}")?
+        stock_check(l.for_one, "the part for one of ${l.name}")?
+        if l.real is .Some(r) {
+            accounts_check(r, "the real ${l.name}")?
+            compared += 1
+        }
+    }
+    if compared > 0 && compared < lines.len() { fail Trouble.Input("give the real amount of every line, or of none; ${lines.len() - compared} of ${lines.len()} lines have none") }
+    let w: Worked = start("Flexible budget")
+    let t: Table = new_table("Budgets", heads)
+    let last: u64 = levels.len() - 1
+    let profits: Vec<decimal.Decimal> = Vec.filled(levels.len(), decimal.Decimal.ZERO)
+    let amounts: Vec<Vec<decimal.Decimal>> = []
+    let incomes: Vec<decimal.Decimal> = []
+    let costs: Vec<decimal.Decimal> = []
+    for i in 0..lines.len() {
+        let l: FlexLine = lines[i].clone()
+        let row: Vec<Cell> = [words_cell(names[i])]
+        let own: Vec<decimal.Decimal> = []
+        for k in 0..levels.len() {
+            let exact: decimal.Decimal = add(l.fixed, mul(l.for_one, levels[k])?)?
+            let x: decimal.Decimal = if k == last { stock_put(mut w, names[i], "${plain(l.fixed)} + ${plain(l.for_one)} x ${plain(levels[k])}", exact, round)? } else { stock_round(exact, round)? }
+            own.push(x)
+            row.push(budget_cell(x, round))
+            profits[k] = add(profits[k], if l.income { x } else { minus(x) })?
+        }
+        if l.income { incomes.push(own[last]) } else { costs.push(own[last]) }
+        amounts.push(own)
+        t.rows.push(row)
+    }
+    let end: Vec<Cell> = [words_cell("profit")]
+    for p in profits { end.push(budget_cell(p, round)) }
+    t.rows.push(end)
+    t.total = true
+    let income: decimal.Decimal = accounts_put(mut w, "income", incomes)?
+    let cost: decimal.Decimal = accounts_put(mut w, "costs", costs)?
+    let tables: Vec<Table> = [t]
+    if compared > 0 {
+        let c: Table = new_table("Differences", ["line", "budget", "flexible budget", "activity", "real", "spending", "together", "word"])
+        let gains: Vec<decimal.Decimal> = []
+        for i in 0..lines.len() {
+            let real: decimal.Decimal = lines[i].real.unwrap_or(decimal.Decimal.ZERO)
+            gains.push(if lines[i].income { real } else { minus(real) })
+            c.rows.push(flex_row(names[i], amounts[i][0], amounts[i][last], real, lines[i].income, round)?)
+        }
+        let real_profit: decimal.Decimal = accounts_put(mut w, "real profit", gains)?
+        c.rows.push(flex_row("profit", profits[0], profits[last], real_profit, true, round)?)
+        c.total = true
+        tables.push(c)
+        let _ = accounts_put(mut w, "activity difference", [profits[last], minus(profits[0])])?
+        let _ = accounts_put(mut w, "spending difference", [real_profit, minus(profits[last])])?
+    }
+    let _ = accounts_put(mut w, "profit", [income, minus(cost)])?
+    Statement { title: "Flexible budget", tables, worked: w }
+}
+
+priv fn flex_row(name: str, budget: decimal.Decimal, flexed: decimal.Decimal, real: decimal.Decimal, income: bool, round: Rounded) -> Vec<Cell> fails { Trouble } {
+    let activity: decimal.Decimal = if income { sub(flexed, budget)? } else { sub(budget, flexed)? }
+    let spending: decimal.Decimal = if income { sub(real, flexed)? } else { sub(flexed, real)? }
+    let both: decimal.Decimal = add(activity, spending)?
+    [words_cell(name), budget_cell(budget, round), budget_cell(flexed, round), budget_cell(activity, round), budget_cell(real, round), budget_cell(spending, round), budget_cell(both, round), words_cell(budget_word(both))]
+}
+
+/// Checks that every use names a product and a material, and each pair once. Gives the place of both.
+priv fn budget_places(uses: [BudgetUse], products: [str], materials: [str]) -> Vec<(u64, u64)> fails { Trouble } {
+    if uses.len() > 2000 { fail Trouble.Input("there must be 2000 uses at most") }
+    let out: Vec<(u64, u64)> = []
+    for u in uses {
+        let .Some(p) = accounts_place(products, u.product) else { fail Trouble.Input("there is no product ${u.product}; the uses need the names of the products") }
+        let .Some(m) = accounts_place(materials, u.material) else { fail Trouble.Input("there is no material ${u.material}; the uses need the names of the materials") }
+        budget_above_0(u.quantity, "the ${u.material} in ${u.product}")?
+        for o in out { if o.0 == p && o.1 == m { fail Trouble.Input("${u.material} is there twice for ${u.product}") } }
+        out.push((p, m))
+    }
+    out
+}
+
+/// What must I make, buy and pay in wages for the sales that I plan?
+///
+/// Sales lead to what is made, that leads to material and hours, and the stock that is wanted at the end is added at each
+/// step, less the stock that is there.
+pub fn functional_budgets(products: [BudgetProduct], materials: [BudgetMaterial], uses: [BudgetUse], round: Rounded) -> Statement fails { Trouble } {
+    let names: Vec<str> = budget_names(products, { p => p.name.clone() }, 100, "product")?
+    let stuff: Vec<str> = if materials.len() == 0 { [] } else { budget_names(materials, { m => m.name.clone() }, 100, "material")? }
+    let places: Vec<(u64, u64)> = budget_places(uses, names, stuff)?
+    let w: Worked = start("Budgets for sales, making, buying and wages")
+    let sales: Table = new_table("Sales", ["product", "quantity", "price", "sales"])
+    let made: Table = new_table("Making", ["product", "sales", "closing", "opening", "making"])
+    let wages: Table = new_table("Wages", ["product", "making", "hours", "rate", "wages"])
+    let making: Vec<decimal.Decimal> = []
+    let sold: Vec<decimal.Decimal> = []
+    let paid: Vec<decimal.Decimal> = []
+    for p in products {
+        for x in [(p.quantity, "quantity"), (p.price, "price"), (p.opening, "opening stock"), (p.closing, "closing stock"), (p.hours, "hours"), (p.rate, "rate")] { stock_check(x.0, "the ${x.1} of ${p.name}")? }
+        let amount: decimal.Decimal = stock_put(mut w, "sales of ${p.name}", "${plain(p.quantity)} x ${plain(p.price)}", mul(p.quantity, p.price)?, round)?
+        sold.push(amount)
+        sales.rows.push([words_cell(p.name), number_cell(p.quantity.normalize()), number_cell(p.price.normalize()), budget_cell(amount, round)])
+        let make: decimal.Decimal = accounts_put(mut w, "making of ${p.name}", [p.quantity, p.closing, minus(p.opening)])?
+        if make.is_negative() { fail Trouble.Input("${p.name} has ${plain(p.opening)} in stock, and only ${plain(add(p.quantity, p.closing)?)} are needed with the closing stock; lower the opening stock or plan a higher closing stock") }
+        making.push(make)
+        made.rows.push([words_cell(p.name), number_cell(p.quantity.normalize()), number_cell(p.closing.normalize()), number_cell(p.opening.normalize()), number_cell(make)])
+        if p.hours.is_zero() { continue }
+        let hours: decimal.Decimal = mul(make, p.hours)?
+        let wage: decimal.Decimal = stock_put(mut w, "wages for ${p.name}", "${plain(make)} x ${plain(p.hours)} x ${plain(p.rate)}", mul(hours, p.rate)?, round)?
+        paid.push(wage)
+        wages.rows.push([words_cell(p.name), number_cell(make), number_cell(hours.normalize()), number_cell(p.rate.normalize()), budget_cell(wage, round)])
+    }
+    let all_sold: decimal.Decimal = accounts_put(mut w, "sales", sold)?
+    sales.rows.push([words_cell("total"), .Empty, .Empty, budget_cell(all_sold, round)])
+    sales.total = true
+    let tables: Vec<Table> = [sales, made]
+    let needs: Table = new_table("Materials", ["material", "need", "closing", "opening", "buying", "price", "cost"])
+    let bought: Vec<decimal.Decimal> = []
+    for i in 0..materials.len() {
+        let m: BudgetMaterial = materials[i].clone()
+        for x in [(m.price, "price"), (m.opening, "opening stock"), (m.closing, "closing stock")] { stock_check(x.0, "the ${x.1} of ${m.name}")? }
+        let terms: Vec<(decimal.Decimal, decimal.Decimal)> = []
+        let need: decimal.Decimal = decimal.Decimal.ZERO
+        for k in 0..uses.len() {
+            if places[k].1 != i { continue }
+            terms.push((making[places[k].0], uses[k].quantity))
+            need = add(need, mul(making[places[k].0], uses[k].quantity)?)?
+        }
+        put(mut w, "need of ${m.name}", stock_products(terms), need.normalize(), plain(need))
+        let buy: decimal.Decimal = accounts_put(mut w, "buying of ${m.name}", [need, m.closing, minus(m.opening)])?
+        if buy.is_negative() { fail Trouble.Input("${m.name} has ${plain(m.opening)} in stock, and only ${plain(add(need, m.closing)?)} are needed with the closing stock; lower the opening stock or plan a higher closing stock") }
+        let cost: decimal.Decimal = stock_put(mut w, "cost of ${m.name}", "${plain(buy)} x ${plain(m.price)}", mul(buy, m.price)?, round)?
+        bought.push(cost)
+        needs.rows.push([words_cell(m.name), number_cell(need.normalize()), number_cell(m.closing.normalize()), number_cell(m.opening.normalize()), number_cell(buy), number_cell(m.price.normalize()), budget_cell(cost, round)])
+    }
+    let all_paid: decimal.Decimal = accounts_put(mut w, "wages", paid)?
+    let purchases: decimal.Decimal = accounts_put(mut w, "purchases", bought)?
+    if materials.len() > 0 {
+        needs.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, .Empty, budget_cell(purchases, round)])
+        needs.total = true
+        tables.push(needs)
+    }
+    if wages.rows.len() > 0 {
+        wages.rows.push([words_cell("total"), .Empty, .Empty, .Empty, budget_cell(all_paid, round)])
+        wages.total = true
+        tables.push(wages)
+    }
+    Statement { title: "Budgets for sales, making, buying and wages", tables, worked: w }
+}
+
+// Cash --------------------------------------------------------------------------------------------------------------
+
+/// What moves of some amounts in each period, when each of them is spread over the periods that follow.
+priv struct Moved {
+    in_period: Vec<decimal.Decimal>
+    /// What moves after the last period.
+    later: decimal.Decimal
+}
+
+/// Spreads amounts by shares in percent. Every part is rounded so that the parts add up.
+priv fn cash_moved(amounts: [decimal.Decimal], shares: [decimal.Decimal], round: Rounded) -> Moved fails { Trouble } {
+    let out: Vec<decimal.Decimal> = Vec.filled(amounts.len(), decimal.Decimal.ZERO)
+    let later: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..amounts.len() {
+        if shares.len() == 0 {
+            out[i] = add(out[i], amounts[i])?
+            continue
+        }
+        let so_far: decimal.Decimal = decimal.Decimal.ZERO
+        let given: decimal.Decimal = decimal.Decimal.ZERO
+        for k in 0..shares.len() {
+            so_far = add(so_far, shares[k])?
+            let upto: decimal.Decimal = stock_round(budget_of(amounts[i], so_far)?, round)?
+            let part: decimal.Decimal = sub(upto, given)?
+            given = upto
+            if i + k < amounts.len() { out[i + k] = add(out[i + k], part)? } else { later = add(later, part)? }
+        }
+    }
+    Moved { in_period: out, later }
+}
+
+priv fn cash_shares_check(shares: [decimal.Decimal], what: str, whole_sum: bool) fails { Trouble } {
+    if shares.len() > 24 { fail Trouble.Input("$what must have 24 shares at most") }
+    for s in shares { budget_percent(s, 100, "a share of $what")? }
+    let all: decimal.Decimal = sum_of(shares)?
+    if all.gt(int(100)) { fail Trouble.Input("the shares of $what are ${plain(all)} percent together; 100 is the most") }
+    if whole_sum && !same(all, int(100)) { fail Trouble.Input("the shares of $what are ${plain(all)} percent together and must be 100") }
+}
+
+/// Cash from period to period, with a loan that fills gaps.
+priv struct CashRun {
+    start_of: Vec<decimal.Decimal>
+    interest: Vec<decimal.Decimal>
+    taken: Vec<decimal.Decimal>
+    back: Vec<decimal.Decimal>
+    end_of: Vec<decimal.Decimal>
+    loan: Vec<decimal.Decimal>
+}
+
+priv fn cash_terms_check(x: CashTerms) fails { Trouble } {
+    accounts_check(x.opening, "the cash at the start")?
+    if x.minimum is .Some(m) { accounts_not_below_0(m, "the lowest cash")? }
+    accounts_not_below_0(x.loan, "the loan at the start")?
+    accounts_not_below_0(x.step, "the step of the loans")?
+    budget_percent(x.percent_period, 100, "the interest for one period")?
+}
+
+priv fn cash_run(x: CashTerms, changes: [decimal.Decimal], round: Rounded) -> CashRun fails { Trouble } {
+    let r: CashRun = CashRun { start_of: [], interest: [], taken: [], back: [], end_of: [], loan: [] }
+    let cash: decimal.Decimal = x.opening
+    let loan: decimal.Decimal = x.loan
+    for change in changes {
+        r.start_of.push(cash)
+        let interest: decimal.Decimal = stock_round(budget_of(loan, x.percent_period)?, round)?
+        cash = sub(add(cash, change)?, interest)?
+        let taken: decimal.Decimal = decimal.Decimal.ZERO
+        let back: decimal.Decimal = decimal.Decimal.ZERO
+        if x.minimum is .Some(lowest) {
+            if cash.lt(lowest) {
+                taken = sub(lowest, cash)?
+                if !x.step.is_zero() {
+                    let times: decimal.Decimal = div(taken, x.step)?.trunc()
+                    if mul(times, x.step)?.lt(taken) { times = add(times, decimal.Decimal.ONE)? }
+                    taken = mul(times, x.step)?
+                }
+            } else if loan.is_positive() {
+                let free: decimal.Decimal = sub(cash, lowest)?
+                if free.ge(loan) { back = loan } else if x.step.is_zero() { back = free } else { back = mul(div(free, x.step)?.trunc(), x.step)? }
+            }
+        }
+        cash = sub(add(cash, taken)?, back)?
+        loan = sub(add(loan, taken)?, back)?
+        r.interest.push(interest)
+        r.taken.push(taken)
+        r.back.push(back)
+        r.end_of.push(cash)
+        r.loan.push(loan)
+    }
+    r
+}
+
+priv fn cash_row(name: str, xs: [decimal.Decimal], off: bool, round: Rounded) -> Vec<Cell> {
+    let row: Vec<Cell> = [words_cell(name)]
+    for x in xs { row.push(budget_cell(if off { minus(x) } else { x }, round)) }
+    row
+}
+
+priv fn cash_heads(first: str, periods: u64) -> Vec<str> {
+    let heads: Vec<str> = [first.clone()]
+    for i in 0..periods { heads.push("period ${i + 1}") }
+    heads
+}
+
+/// The rows from the change of the cash to its end, and the lines of the working. Gives the lowest cash.
+priv fn cash_finish(mut t: Table, mut w: Worked, x: CashTerms, r: CashRun, changes: [decimal.Decimal], round: Rounded) fails { Trouble } {
+    let with_loan: bool = x.minimum is .Some(_) || !x.loan.is_zero()
+    t.rows.push(cash_row("change", changes, false, round))
+    if with_loan {
+        t.rows.push(cash_row("interest", r.interest, true, round))
+        t.rows.push(cash_row("new loan", r.taken, false, round))
+        t.rows.push(cash_row("paid back", r.back, true, round))
+    }
+    t.rows.push(cash_row("at the end", r.end_of, false, round))
+    if with_loan { t.rows.push(cash_row("loan owed", r.loan, false, round)) }
+    let lowest: u64 = 0
+    for i in 0..changes.len() {
+        let terms: Vec<decimal.Decimal> = [r.start_of[i], changes[i]]
+        if !r.interest[i].is_zero() { terms.push(minus(r.interest[i])) }
+        if !r.taken[i].is_zero() { terms.push(r.taken[i]) }
+        if !r.back[i].is_zero() { terms.push(minus(r.back[i])) }
+        let _ = accounts_put(mut w, "period ${i + 1}", terms)?
+        if !r.taken[i].is_zero() { remark(mut w, "${plain(r.taken[i])} is borrowed") }
+        if !r.back[i].is_zero() { remark(mut w, "${plain(r.back[i])} of the loan is paid back") }
+        if r.end_of[i].is_negative() { remark(mut w, "the cash is below 0, so money is missing") }
+        if r.end_of[i].lt(r.end_of[lowest]) { lowest = i }
+    }
+    put(mut w, "lowest cash", "the lowest of ${count_of(changes.len(), "period")}", r.end_of[lowest].normalize(), plain(r.end_of[lowest]))
+    remark(mut w, "at the end of period ${lowest + 1}")
+}
+
+/// How much cash will I have at the end of each period, and when must I borrow?
+///
+/// Only money that moves counts: no depreciation, and sales when they are paid. A loan moves at the end of a period, so its
+/// interest begins in the next one.
+pub fn cash_budget(lines: [CashLine], terms: CashTerms, round: Rounded) -> Statement fails { Trouble } {
+    let _ = budget_names(lines, { l => l.name.clone() }, 200, "line")?
+    let periods: u64 = lines[0].amounts.len()
+    if periods == 0 || periods > 60 { fail Trouble.Input("there must be from 1 to 60 periods") }
+    cash_terms_check(terms)?
+    let w: Worked = start("Cash budget")
+    let t: Table = new_table("Cash", cash_heads("line", periods))
+    let changes: Vec<decimal.Decimal> = Vec.filled(periods, decimal.Decimal.ZERO)
+    let later: Vec<Vec<decimal.Decimal>> = [[], []]
+    let rows: Vec<Vec<Cell>> = []
+    let shared: bool = false
+    for l in lines {
+        if l.amounts.len() != periods { fail Trouble.Input("${l.name} has ${count_of(l.amounts.len(), "amount")}, and ${lines[0].name} has $periods; give one for each period, 0 where there is none") }
+        for x in l.amounts { accounts_not_below_0(x, "an amount of ${l.name}")? }
+        cash_shares_check(l.shares, l.name, false)?
+        let m: Moved = cash_moved(l.amounts, l.shares, round)?
+        for i in 0..periods { changes[i] = add(changes[i], if l.comes_in { m.in_period[i] } else { minus(m.in_period[i]) })? }
+        rows.push(cash_row(l.name, m.in_period, !l.comes_in, round))
+        if l.shares.len() > 0 {
+            shared = true
+            later[if l.comes_in { 0 } else { 1 }].push(m.later)
+        }
+    }
+    let r: CashRun = cash_run(terms, changes, round)?
+    t.rows.push(cash_row("at the start", r.start_of, false, round))
+    for row in rows { t.rows.push(row.clone()) }
+    cash_finish(mut t, mut w, terms, r, changes, round)?
+    if shared {
+        let _ = accounts_put(mut w, "still to come", later[0])?
+        let _ = accounts_put(mut w, "still to pay", later[1])?
+    }
+    w.value = r.end_of[periods - 1].normalize()
+    Statement { title: "Cash budget", tables: [t], worked: w }
+}
+
+// The months to come ------------------------------------------------------------------------------------------------
+
+/// How do I move a budget on by some periods?
+///
+/// A rolling budget always looks as far ahead as the first one did. New periods are argued for from zero (zero-base), or
+/// they grow from the same period of the round before.
+pub fn rolling_budget(lines: [RollingLine], done: u32, round: Rounded) -> Statement fails { Trouble } {
+    let _ = budget_names(lines, { l => l.name.clone() }, 500, "line")?
+    let n: u64 = lines[0].amounts.len()
+    if n == 0 || n > 60 { fail Trouble.Input("there must be from 1 to 60 periods") }
+    let k: u64 = done.to_u64()
+    if k == 0 || k > n { fail Trouble.Input("done must be from 1 to $n, the number of periods of the budget") }
+    let heads: Vec<str> = ["line"]
+    for i in k..n + k { heads.push("period ${i + 1}") }
+    heads.push("total")
+    let w: Worked = start("Rolling budget, moved on by ${count_of(k, "period")}")
+    let t: Table = new_table("New budget", heads)
+    let over: Table = new_table("Done", ["line", "budget", "real", "difference", "word"])
+    let profits: Vec<decimal.Decimal> = Vec.filled(n + 1, decimal.Decimal.ZERO)
+    let incomes: Vec<decimal.Decimal> = []
+    let costs: Vec<decimal.Decimal> = []
+    for l in lines {
+        if l.amounts.len() != n { fail Trouble.Input("${l.name} has ${count_of(l.amounts.len(), "amount")}, and ${lines[0].name} has $n; give one for each period, 0 where there is none") }
+        if l.real.len() != 0 && l.real.len() != k { fail Trouble.Input("${l.name} needs one real amount for each of the $k periods that are over") }
+        if l.next.len() != 0 && l.next.len() != k { fail Trouble.Input("${l.name} needs one amount in next for each of the $k new periods") }
+        for x in l.amounts { accounts_check(x, l.name)? }
+        for x in l.real { accounts_check(x, l.name)? }
+        for x in l.next { accounts_check(x, l.name)? }
+        if l.percent is .Some(p) { if p.lt(int(-100)) || p.gt(int(1000)) { fail Trouble.Input("the growth of ${l.name} must be from -100 to 1000 percent; 5 means 5%") } }
+        let xs: Vec<decimal.Decimal> = l.amounts.slice(k, n)
+        for i in 0..k {
+            if l.next.len() > 0 { xs.push(l.next[i]); continue }
+            let .Some(p) = l.percent else { xs.push(decimal.Decimal.ZERO); continue }
+            let base: decimal.Decimal = if l.real.len() > 0 { l.real[i] } else { l.amounts[i] }
+            xs.push(stock_put(mut w, "${l.name}, period ${n + i + 1}", "${typed(base)} x (100 + ${typed(p)}) / 100", budget_of(base, add(int(100), p)?)?, round)?)
+        }
+        let total: decimal.Decimal = accounts_put(mut w, l.name, xs)?
+        if l.next.len() == 0 && l.percent is .None { remark(mut w, "nobody asked for the new periods, so they are 0") }
+        xs.push(total)
+        t.rows.push(cash_row(l.name, xs, false, round))
+        for i in 0..n + 1 { profits[i] = add(profits[i], if l.income { xs[i] } else { minus(xs[i]) })? }
+        if l.income { incomes.push(total) } else { costs.push(total) }
+        if l.real.len() == 0 { continue }
+        let planned: decimal.Decimal = sum_of(l.amounts.slice(0, k))?
+        let real: decimal.Decimal = sum_of(l.real)?
+        let gap: decimal.Decimal = if l.income { sub(real, planned)? } else { sub(planned, real)? }
+        over.rows.push([words_cell(l.name), budget_cell(planned, round), budget_cell(real, round), budget_cell(gap, round), words_cell(budget_word(gap))])
+    }
+    t.rows.push(cash_row("profit", profits, false, round))
+    t.total = true
+    let income: decimal.Decimal = accounts_put(mut w, "income", incomes)?
+    let cost: decimal.Decimal = accounts_put(mut w, "costs", costs)?
+    let _ = accounts_put(mut w, "profit", [income, minus(cost)])?
+    let tables: Vec<Table> = [t]
+    if over.rows.len() > 0 { tables.push(over) }
+    Statement { title: w.title.clone(), tables, worked: w }
+}
+
+/// How busy, how fast and how full was the work, against the plan?
+pub fn activity_ratios(x: ActivityHours) -> Worked fails { Trouble } {
+    stock_check(x.standard_hours, "the standard hours")?
+    budget_above_0(x.hours, "the hours")?
+    budget_above_0(x.budget_hours, "the planned hours")?
+    let w: Worked = start("Activity, efficiency and capacity")
+    let _ = budget_share(mut w, "efficiency ratio", x.standard_hours, x.hours)?
+    remark(mut w, "above 100 the work went faster than the standard")
+    let _ = budget_share(mut w, "capacity ratio", x.hours, x.budget_hours)?
+    match (x.days, x.budget_days) {
+        (.Some(real), .Some(planned)) => {
+            stock_check(real, "the real days")?
+            budget_above_0(planned, "the planned days")?
+            let _ = budget_share(mut w, "calendar ratio", real, planned)?
+        }
+        (.None, .None) => {}
+        _ => fail Trouble.Input("days and budget_days belong together: give both or none"),
+    }
+    if x.most_hours is .Some(most) {
+        budget_above_0(most, "the most hours")?
+        let _ = budget_share(mut w, "planned use of capacity", x.budget_hours, most)?
+        let _ = budget_share(mut w, "real use of capacity", x.hours, most)?
+        if x.hours.gt(most) { remark(mut w, "strange: more was worked than is possible") }
+    }
+    let _ = budget_share(mut w, "activity ratio", x.standard_hours, x.budget_hours)?
+    w
+}
+
+priv const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+/// How do I spread the budget of a year over its months?
+pub fn spread_budget(lines: [YearLine], weights: [decimal.Decimal], first_month: Option<u32>, places: u8) -> Statement fails { Trouble } {
+    let _ = budget_names(lines, { l => l.name.clone() }, 200, "line")?
+    let n: u64 = weights.len()
+    if n == 0 || n > 60 { fail Trouble.Input("there must be from 1 to 60 weights, one for each period") }
+    let heads: Vec<str> = []
+    if first_month is .Some(m) {
+        if m < 1 || m > 12 { fail Trouble.Input("first_month is from 1 for January to 12 for December") }
+        if n != 12 { fail Trouble.Input("with first_month there must be 12 weights, and there are $n") }
+        for i in 0..12 { heads.push(MONTHS[((m - 1).to_u64() + i) % 12].clone()) }
+    } else { for i in 0..n { heads.push("period ${i + 1}") } }
+    let columns: Vec<str> = ["line"]
+    for h in heads { columns.push(h.clone()) }
+    columns.push("total")
+    let t: Table = new_table("Months", columns)
+    let round: Rounded = Rounded { places, how: .HalfAwayFromZero }
+    let parts: Vec<Vec<decimal.Decimal>> = []
+    for _ in 0..n { parts.push([]) }
+    let sums: Vec<decimal.Decimal> = []
+    for l in lines {
+        accounts_check(l.amount, l.name)?
+        if l.weights.len() != 0 && l.weights.len() != n { fail Trouble.Input("${l.name} has ${count_of(l.weights.len(), "weight")} of its own, and there are $n periods") }
+        let xs: Vec<decimal.Decimal> = accounts_shares(l.amount, if l.weights.len() > 0 { l.weights.clone() } else { weights.to_vec() }, places)?
+        for i in 0..n { parts[i].push(xs[i]) }
+        xs.push(l.amount)
+        sums.push(l.amount)
+        t.rows.push(cash_row(l.name, xs, false, round))
+    }
+    let w: Worked = start("Budget of a year, month by month")
+    let last: Vec<decimal.Decimal> = []
+    for i in 0..n { last.push(accounts_put(mut w, heads[i], parts[i])?) }
+    last.push(accounts_put(mut w, "total", sums)?)
+    t.rows.push(cash_row("total", last, false, round))
+    t.total = true
+    Statement { title: "Budget of a year, month by month", tables: [t], worked: w }
+}
+
+/// How much cash will I have in the next weeks or months, from what is open today?
+///
+/// Late payers and orders that are not sure are taken as they usually are. What nobody has ordered yet is not in it.
+pub fn cash_projection(items: [OpenItem], opening: decimal.Decimal, from: std.time.Date, every: Every, count: u32, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(items.len(), 2000, "items")?
+    accounts_check(opening, "the cash at the start")?
+    if count == 0 || count > 120 { fail Trouble.Input("there must be from 1 to 120 periods") }
+    let n: u64 = count.to_u64()
+    let (size, unit) = match every { .Week => (7i64, TimeUnit.Day), .Fortnight => (14i64, TimeUnit.Day), .Month => (1i64, TimeUnit.Month), .Quarter => (3i64, TimeUnit.Month), .HalfYear => (6i64, TimeUnit.Month), .Year => (12i64, TimeUnit.Month) }
+    // The first day of each period, and the day after the last one.
+    let begins: Vec<i64> = []
+    for i in 0..n + 1 { begins.push(std.time.days_from_civil(date_after(from, size * i.to_i64(), unit, .SameDay)?.on)) }
+    let came: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let went: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let later: Vec<decimal.Decimal> = []
+    let list: Table = new_table("Items", ["item", "expected", "amount", "period"])
+    for x in items {
+        accounts_not_below_0(x.amount, "the amount of ${x.name}")?
+        budget_percent(x.chance, 100, "the chance of ${x.name}")?
+        if x.late > 3650 { fail Trouble.Input("${x.name} is more than 3650 days late") }
+        let on: std.time.Date = date_after(x.due, x.late.to_i64(), .Day, .SameDay)?.on
+        let day: i64 = std.time.days_from_civil(on)
+        let amount: decimal.Decimal = stock_round(budget_of(x.amount, x.chance)?, round)?
+        let signed: decimal.Decimal = if x.comes_in { amount } else { minus(amount) }
+        let at: u64 = 0
+        while at < n && day >= begins[at + 1] { at += 1 }
+        if at == n { later.push(signed) } else if x.comes_in { came[at] = add(came[at], amount)? } else { went[at] = add(went[at], amount)? }
+        list.rows.push([words_cell(x.name), words_cell(date_text(on)), budget_cell(signed, round), if at == n { words_cell("later") } else { number_cell(int(at.to_i64() + 1)) }])
+    }
+    let w: Worked = start("Cash from ${date_text(from)}")
+    let t: Table = new_table("Cash", ["period", "from", "to", "at the start", "in", "out", "at the end"])
+    let cash: decimal.Decimal = opening.normalize()
+    let lowest: decimal.Decimal = opening
+    let lowest_at: u64 = 0
+    for i in 0..n {
+        let before: decimal.Decimal = cash
+        cash = accounts_put(mut w, "period ${i + 1}", [before, came[i], minus(went[i])])?
+        if i == 0 || cash.lt(lowest) {
+            lowest = cash
+            lowest_at = i
+        }
+        t.rows.push([number_cell(int(i.to_i64() + 1)), words_cell(date_text(std.time.civil_from_days(begins[i]))), words_cell(date_text(std.time.civil_from_days(begins[i + 1] - 1))), budget_cell(before, round), budget_cell(came[i], round), budget_cell(went[i], round), budget_cell(cash, round)])
+    }
+    put(mut w, "lowest cash", "the lowest of ${count_of(n, "period")}", lowest.normalize(), plain(lowest))
+    remark(mut w, "at the end of period ${lowest_at + 1}${if lowest.is_negative() { "; money is missing then" } else { "" }}")
+    let _ = accounts_put(mut w, "later", later)?
+    w.value = cash
+    Statement { title: w.title.clone(), tables: [t, list], worked: w }
+}

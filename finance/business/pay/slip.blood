@@ -1,0 +1,346 @@
+/// The salary slip with own rules, and a yearly offer split into its parts.
+namespace finance
+
+/// What a line of a salary slip is.
+@derive(Copy, std.Eq)
+pub enum PayGroup { Earning, Rest, Deduction, Employer }
+
+/// A line of a salary slip: an amount, a part of other lines, or both.
+pub struct PayLine {
+    pub name: str
+    pub group: PayGroup
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    /// The names of the lines that the percentage is of, with + between them, or `gross`.
+    pub of: str
+    pub base_most: Option<decimal.Decimal>
+    pub most: Option<decimal.Decimal>
+    pub from: Option<decimal.Decimal>
+    pub to: Option<decimal.Decimal>
+    /// Is it less when days are not paid?
+    pub by_days: bool
+}
+
+/// The month of a salary slip.
+pub struct PayMonth {
+    pub days: decimal.Decimal
+    pub paid_days: decimal.Decimal
+    pub gross: Option<decimal.Decimal>
+    /// The net pay that is wanted, and the line whose amount is searched for it.
+    pub net: Option<decimal.Decimal>
+    pub find: str
+}
+
+/// Where a part of an offer goes.
+@derive(Copy, std.Eq)
+pub enum OfferGroup { Monthly, Yearly, Employer }
+
+/// A part of a yearly offer.
+pub struct OfferPart {
+    pub name: str
+    pub group: OfferGroup
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub of: str
+    pub most: Option<decimal.Decimal>
+}
+
+/// What the percentage of a line is counted on: everything that is earned, or the lines with these places.
+priv struct PayBase {
+    there: bool
+    gross: bool
+    places: Vec<u64>
+}
+
+/// The amounts of a slip, line by line: for a full month, and for this one.
+priv struct PayRun {
+    full: Vec<decimal.Decimal>
+    now: Vec<decimal.Decimal>
+    /// The base of each percentage, before any limit.
+    base: Vec<decimal.Decimal>
+    gross: decimal.Decimal
+    deductions: decimal.Decimal
+    employer: decimal.Decimal
+    net: decimal.Decimal
+}
+
+/// Reads `Basic + Allowance`. Every name must stand above the line.
+priv fn pay_base(of: str, names: [str], at: u64, all: str) -> PayBase fails { Trouble } {
+    let words: str = of.trim().clone()
+    if words == "" { return PayBase { there: false, gross: false, places: [] } }
+    if words == all { return PayBase { there: true, gross: true, places: [] } }
+    let places: Vec<u64> = []
+    for part in words.split("+") {
+        let name: str = part.trim().clone()
+        let .Some(k) = accounts_place(names, name) else { fail Trouble.Input("${names[at]} uses \"$name\", and there is no line with this name") }
+        if k >= at { fail Trouble.Input("${names[at]} uses $name, which must stand above it") }
+        if places.contains(k) { fail Trouble.Input("${names[at]} uses $name twice") }
+        places.push(k)
+    }
+    PayBase { there: true, gross: false, places }
+}
+
+/// Names of lines: each one once, without a + and not the word for all of them.
+priv fn pay_names(names: [str], most: u64, all: str) fails { Trouble } {
+    accounts_count(names.len(), most, "lines")?
+    accounts_once(names, "line")?
+    for n in names { if n == all || n.contains("+") || n.trim() != n || n == "" { fail Trouble.Input("a line cannot have the name \"$n\"; $all and names with + or blanks around them have another meaning") } }
+}
+
+priv fn pay_limit(x: Option<decimal.Decimal>, what: str) fails { Trouble } { if x is .Some(v) { accounts_not_below_0(v, what)? } }
+
+priv fn pay_least(x: decimal.Decimal, most: Option<decimal.Decimal>) -> decimal.Decimal { match most { .Some(m) => x.min(m), .None => x } }
+
+/// Does a line hold for this base?
+priv fn pay_holds(l: PayLine, base: decimal.Decimal) -> bool {
+    if l.from is .Some(x) { if base.lt(x) { return false } }
+    if l.to is .Some(x) { if base.gt(x) { return false } }
+    true
+}
+
+/// A line for a base, rounded.
+priv fn pay_amount(l: PayLine, base: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    if !pay_holds(l, base) { return decimal.Decimal.ZERO }
+    stock_round(pay_least(add(l.amount, budget_of(pay_least(base, l.base_most), l.percent)?)?, l.most), round)?
+}
+
+/// Works out a slip. `find` is the place of a line whose amount is replaced.
+priv fn pay_run(lines: [PayLine], bases: [PayBase], month: PayMonth, gross: decimal.Decimal, find: Option<u64>, amount: decimal.Decimal, round: Rounded, round_net: Rounded) -> PayRun fails { Trouble } {
+    let n: u64 = lines.len()
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let r: PayRun = PayRun { full: Vec.filled(n, zero), now: Vec.filled(n, zero), base: Vec.filled(n, zero), gross: zero, deductions: zero, employer: zero, net: zero }
+    let rest: Option<u64> = .None
+    let others: decimal.Decimal = zero
+    for i in 0..n {
+        if lines[i].group == PayGroup.Rest { rest = .Some(i); continue }
+        if lines[i].group != PayGroup.Earning { continue }
+        for k in bases[i].places { r.base[i] = add(r.base[i], r.full[k])? }
+        let l: PayLine = lines[i].clone()
+        if find is .Some(f) { if f == i { l.amount = amount } }
+        r.full[i] = pay_amount(l, r.base[i], round)?
+        others = add(others, r.full[i])?
+    }
+    if rest is .Some(i) {
+        r.full[i] = stock_round(sub(gross, others)?, round)?
+        if r.full[i].is_negative() { fail Trouble.Input("the other earnings are ${plain(others)}, which is more than the gross pay of ${plain(gross)}, so nothing is left for ${lines[i].name}") }
+    }
+    for i in 0..n {
+        if lines[i].group != PayGroup.Earning && lines[i].group != PayGroup.Rest { continue }
+        r.now[i] = if lines[i].by_days && !same(month.days, month.paid_days) { stock_round(div(mul(r.full[i], month.paid_days)?, month.days)?, round)? } else { r.full[i] }
+        r.gross = add(r.gross, r.now[i])?
+    }
+    for i in 0..n {
+        if lines[i].group != PayGroup.Deduction && lines[i].group != PayGroup.Employer { continue }
+        if bases[i].gross { r.base[i] = r.gross } else { for k in bases[i].places { r.base[i] = add(r.base[i], r.now[k])? } }
+        r.now[i] = pay_amount(lines[i], r.base[i], round)?
+        if lines[i].group == PayGroup.Deduction { r.deductions = add(r.deductions, r.now[i])? } else { r.employer = add(r.employer, r.now[i])? }
+    }
+    r.net = stock_round(sub(r.gross, r.deductions)?, round_net)?
+    r
+}
+
+/// Does this amount give the net pay that is wanted, or more?
+priv fn pay_enough(lines: [PayLine], bases: [PayBase], month: PayMonth, find: Option<u64>, net: decimal.Decimal, x: decimal.Decimal, round: Rounded, round_net: Rounded) -> bool {
+    // A gross pay that is too low for the other earnings is too low for the net pay as well.
+    match (try pay_run(lines, bases, month, x, find, x, round, round_net)) { .Ok(r) => r.net.ge(net), .Err(_) => false }
+}
+
+/// The smallest amount, in units of the rounding, that gives the net pay that is wanted.
+priv fn pay_search(lines: [PayLine], bases: [PayBase], month: PayMonth, find: Option<u64>, net: decimal.Decimal, round: Rounded, round_net: Rounded) -> decimal.Decimal fails { Trouble } {
+    let places: u8 = if round.places > 10 { 2 } else { round.places }
+    let scale: decimal.Decimal = power(decimal.Decimal.TEN, places.to_u32())?
+    if pay_enough(lines, bases, month, find, net, decimal.Decimal.ZERO, round, round_net) { return decimal.Decimal.ZERO }
+    let low: i64 = 0
+    let high: i64 = 1
+    while !pay_enough(lines, bases, month, find, net, div(int(high), scale)?, round, round_net) {
+        low = high
+        high = high * 2
+        if high > 1_000_000_000_000_000 { fail Trouble.Input("no amount of ${month.find} gives a net pay of ${plain(net)}; look at the percentages and the limits again") }
+    }
+    while high - low > 1 {
+        let middle: i64 = low + (high - low) / 2
+        if pay_enough(lines, bases, month, find, net, div(int(middle), scale)?, round, round_net) { high = middle } else { low = middle }
+    }
+    div(int(high), scale)?
+}
+
+/// How a line is worked out, in the working.
+priv fn pay_put(mut w: Worked, name: str, l: PayLine, base: decimal.Decimal, amount: decimal.Decimal, round: Rounded) fails { Trouble } {
+    if !pay_holds(l, base) {
+        put(mut w, name, "0", amount, money(amount, round))
+        remark(mut w, "the base of ${plain(base)} is outside the limits of this line")
+        return
+    }
+    let counted: decimal.Decimal = pay_least(base, l.base_most)
+    let parts: Vec<str> = []
+    if !l.amount.is_zero() || l.percent.is_zero() { parts.push(plain(l.amount)) }
+    if !l.percent.is_zero() { parts.push("${plain(counted)} x ${plain(l.percent)} / 100") }
+    let formula: str = std.text.join(parts, " + ")
+    let exact: decimal.Decimal = add(l.amount, budget_of(counted, l.percent)?)?
+    let most: bool = false
+    if l.most is .Some(m) { if exact.gt(m) { most = true; formula = "the lower one of $formula and ${plain(m)}" } }
+    put(mut w, name, formula, amount, money(amount, round))
+    if !l.percent.is_zero() && !same(counted, base) { remark(mut w, "the base of ${plain(base)} counts up to ${plain(counted)}") }
+    if !most && !same(amount, tidy(exact)) { remark(mut w, "rounded ${round.words()}") }
+}
+
+/// What is the salary slip of a month, by the rules that I give?
+///
+/// An engine without a country: every fund, tax and insurance is a line with a percentage, a base and limits. The tax of a
+/// year is not worked out here; give it as an amount.
+pub fn salary_slip(lines: [PayLine], month: PayMonth, round: Rounded, round_net: Rounded) -> Statement fails { Trouble } {
+    let names: Vec<str> = []
+    for l in lines { names.push(l.name.clone()) }
+    pay_names(names, 60, "gross")?
+    budget_above_0(month.days, "the days of the month")?
+    if month.days.gt(int(31)) { fail Trouble.Input("a month has 31 days at most") }
+    stock_check(month.paid_days, "the days that are paid")?
+    if month.paid_days.gt(month.days) { fail Trouble.Input("more days are paid than the month has") }
+    let bases: Vec<PayBase> = []
+    let rests: u64 = 0
+    let earnings: u64 = 0
+    for i in 0..lines.len() {
+        let l: PayLine = lines[i].clone()
+        accounts_not_below_0(l.amount, "the amount of ${l.name}")?
+        budget_percent(l.percent, 1000, "the percentage of ${l.name}")?
+        for x in [(l.base_most, "base_most"), (l.most, "most"), (l.from, "from"), (l.to, "to")] { pay_limit(x.0, "${x.1} of ${l.name}")? }
+        let b: PayBase = pay_base(l.of, names, i, "gross")?
+        if !b.there && (!l.percent.is_zero() || l.base_most is .Some(_) || l.from is .Some(_) || l.to is .Some(_)) { fail Trouble.Input("${l.name} has a percentage or a limit for its base, so it needs of: the lines that make the base") }
+        if l.group == PayGroup.Rest {
+            rests += 1
+            if b.there || !l.amount.is_zero() || l.most is .Some(_) { fail Trouble.Input("${l.name} takes what is left of gross, so it has no amount, no base and no limit") }
+        }
+        if l.group == PayGroup.Earning || l.group == PayGroup.Rest { earnings += 1 }
+        if l.group == PayGroup.Earning {
+            if b.gross { fail Trouble.Input("${l.name} is an earning and cannot be a part of gross, because gross is made of the earnings; name the lines, or use the kind rest") }
+            for k in b.places { if lines[k].group != PayGroup.Earning { fail Trouble.Input("${l.name} is an earning, and its base can only have earnings that are not the rest") } }
+        }
+        bases.push(b)
+    }
+    if earnings == 0 { fail Trouble.Input("a salary slip needs at least one earning") }
+    if rests > 1 { fail Trouble.Input("only one line can take the rest") }
+    if month.gross is .Some(g) { accounts_not_below_0(g, "the gross pay")? }
+    let by_gross: bool = month.net is .Some(_) && month.find == "gross"
+    if by_gross && rests == 0 { fail Trouble.Input("find=gross needs a line of the kind rest") }
+    if rests == 1 && month.gross is .None && !by_gross { fail Trouble.Input("the line that takes the rest needs gross, the full pay of a month") }
+    let w: Worked = start("Salary slip")
+    let shown: Vec<PayLine> = lines.to_vec()
+    let gross: decimal.Decimal = month.gross.unwrap_or(decimal.Decimal.ZERO)
+    if month.net is .Some(net) {
+        budget_money_above_0(net, "the net pay that is wanted")?
+        let find: Option<u64> = .None
+        if !by_gross {
+            let .Some(k) = accounts_place(names, month.find) else { fail Trouble.Input("find must be the name of a line or gross, and not \"${month.find}\"") }
+            if lines[k].group != PayGroup.Earning { fail Trouble.Input("${month.find} must be an earning with an amount, because its amount is searched") }
+            find = .Some(k)
+        }
+        let found: decimal.Decimal = pay_search(lines, bases, month, find, net, round, round_net)?
+        put(mut w, "searched amount", "the smallest ${month.find} that gives a net pay of ${plain(net)}", found.normalize(), plain(found))
+        if find is .Some(k) { shown[k].amount = found } else { gross = found }
+    }
+    let r: PayRun = pay_run(shown, bases, month, gross, .None, decimal.Decimal.ZERO, round, round_net)?
+    if month.net is .Some(net) { if !same(r.net, net) { remark(mut w, "the rules jump here, so the net pay is ${plain(r.net)}; no amount gives ${plain(net)} exactly") } }
+    let cut_days: bool = !same(month.days, month.paid_days)
+    let t: Table = new_table("Earnings", ["line", "full month", "this month"])
+    let off: Table = new_table("Deductions", ["line", "amount"])
+    let top: Table = new_table("Employer", ["line", "amount"])
+    let fulls: Vec<decimal.Decimal> = []
+    let paid: Vec<decimal.Decimal> = []
+    for i in 0..shown.len() {
+        let l: PayLine = shown[i].clone()
+        if l.group != PayGroup.Earning && l.group != PayGroup.Rest { continue }
+        let days: bool = cut_days && l.by_days
+        let name: str = if days { "${l.name}, full month" } else { l.name.clone() }
+        if l.group == PayGroup.Rest {
+            put(mut w, name, "${plain(gross)} - the other earnings of ${plain(sub(gross, r.full[i])?)}", r.full[i], money(r.full[i], round))
+        } else { pay_put(mut w, name, l, r.base[i], r.full[i], round)? }
+        if days { let _ = stock_put(mut w, l.name, "${plain(r.full[i])} x ${plain(month.paid_days)} / ${plain(month.days)}", div(mul(r.full[i], month.paid_days)?, month.days)?, round)? }
+        fulls.push(r.full[i])
+        paid.push(r.now[i])
+        t.rows.push([words_cell(l.name), budget_cell(r.full[i], round), budget_cell(r.now[i], round)])
+    }
+    let earned: decimal.Decimal = accounts_put(mut w, "gross pay", paid)?
+    t.rows.push([words_cell("total"), budget_cell(sum_of(fulls)?, round), budget_cell(earned, round)])
+    t.total = true
+    let sums: Vec<Vec<decimal.Decimal>> = [[], []]
+    for i in 0..shown.len() {
+        let l: PayLine = shown[i].clone()
+        if l.group != PayGroup.Deduction && l.group != PayGroup.Employer { continue }
+        pay_put(mut w, l.name, l, r.base[i], r.now[i], round)?
+        let row: Vec<Cell> = [words_cell(l.name), budget_cell(r.now[i], round)]
+        if l.group == PayGroup.Deduction {
+            sums[0].push(r.now[i])
+            off.rows.push(row)
+        } else {
+            sums[1].push(r.now[i])
+            top.rows.push(row)
+        }
+    }
+    let less: decimal.Decimal = accounts_put(mut w, "deductions", sums[0])?
+    let more: decimal.Decimal = accounts_put(mut w, "part of the employer", sums[1])?
+    let _ = stock_put(mut w, "net pay", "${plain(earned)} - ${plain(less)}", sub(earned, less)?, round_net)?
+    if r.net.is_negative() { remark(mut w, "strange: more is taken off than is earned") }
+    let tables: Vec<Table> = [t]
+    for x in [(off, less), (top, more)] {
+        if x.0.rows.len() == 0 { continue }
+        let y: Table = x.0.clone()
+        y.rows.push([words_cell("total"), budget_cell(x.1, round)])
+        y.total = true
+        tables.push(y)
+    }
+    let all: Table = new_table("Totals", ["what", "amount"])
+    all.rows.push([words_cell("gross pay"), budget_cell(earned, round)])
+    all.rows.push([words_cell("deductions"), budget_cell(less, round)])
+    all.rows.push([words_cell("net pay"), budget_cell(r.net, round_net)])
+    all.rows.push([words_cell("part of the employer"), budget_cell(more, round)])
+    all.rows.push([words_cell("cost of the employer"), budget_cell(add(earned, more)?, round)])
+    tables.push(all)
+    Statement { title: "Salary slip", tables, worked: w }
+}
+
+/// What does a yearly offer mean in a month, when it is split into its parts?
+///
+/// The whole cost for the employer (CTC) has parts that never reach the employee in a month. What is paid is still before
+/// tax and before the employee's own part of any fund.
+pub fn salary_breakup(cost: decimal.Decimal, parts: [OfferPart], rest: str, round: Rounded) -> Statement fails { Trouble } {
+    budget_money_above_0(cost, "the cost of a year")?
+    if rest.trim() == "" { fail Trouble.Input("the part that takes the rest needs a name") }
+    let names: Vec<str> = []
+    for p in parts { names.push(p.name.clone()) }
+    pay_names(names, 50, "cost")?
+    if names.contains(rest) { fail Trouble.Input("$rest takes the rest, so it cannot be one of the parts; give another name in rest") }
+    let t: Table = new_table("Parts", ["part", "kind", "a year", "a month", "percent of the cost"])
+    let w: Worked = start("A yearly cost of ${plain(cost)}, in parts")
+    let years: Vec<decimal.Decimal> = []
+    let monthly: Vec<decimal.Decimal> = []
+    let paid: Vec<decimal.Decimal> = []
+    for i in 0..parts.len() {
+        let p: OfferPart = parts[i].clone()
+        accounts_not_below_0(p.amount, "the amount of ${p.name}")?
+        budget_percent(p.percent, 1000, "the percentage of ${p.name}")?
+        pay_limit(p.most, "most of ${p.name}")?
+        let b: PayBase = pay_base(p.of, names, i, "cost")?
+        let base: decimal.Decimal = if b.gross { cost } else { decimal.Decimal.ZERO }
+        for k in b.places { base = add(base, years[k])? }
+        let l: PayLine = PayLine { name: p.name.clone(), group: .Earning, amount: p.amount, percent: p.percent, of: "", base_most: .None, most: p.most, from: .None, to: .None, by_days: false }
+        let year: decimal.Decimal = pay_amount(l, base, round)?
+        pay_put(mut w, p.name, l, base, year, round)?
+        years.push(year)
+        let kind: str = match p.group { .Monthly => "monthly", .Yearly => "yearly", .Employer => "employer" }
+        if p.group == OfferGroup.Monthly { monthly.push(year) }
+        if p.group != OfferGroup.Employer { paid.push(year) }
+        t.rows.push([words_cell(p.name), words_cell(kind), budget_cell(year, round), if p.group == OfferGroup.Yearly { .Empty } else { budget_cell(stock_round(div(year, int(12))?, round)?, round) }, accounts_percent(year, cost)?])
+    }
+    let used: decimal.Decimal = accounts_put(mut w, "all parts", years)?
+    let left: decimal.Decimal = accounts_put(mut w, rest, [cost, minus(used)])?
+    if left.is_negative() { fail Trouble.Input("the parts are ${plain(used)} together, which is more than the cost of ${plain(cost)}; lower a part") }
+    monthly.push(left)
+    paid.push(left)
+    t.rows.push([words_cell(rest), words_cell("monthly"), budget_cell(left, round), budget_cell(stock_round(div(left, int(12))?, round)?, round), accounts_percent(left, cost)?])
+    t.rows.push([words_cell("total"), .Empty, budget_cell(cost, round), .Empty, accounts_percent(cost, cost)?])
+    t.total = true
+    let _ = accounts_put(mut w, "paid in a year", paid)?
+    let all: decimal.Decimal = accounts_put(mut w, "monthly parts of a year", monthly)?
+    let _ = stock_put(mut w, "paid in a month", "${plain(all)} / 12", div(all, int(12))?, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

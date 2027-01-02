@@ -1,0 +1,38 @@
+namespace finance
+
+test "return and residual income of divisions" {
+    let north: Division = Division { name: "North", profit: int(120000), assets: int(800000), sales: .Some(int(1500000)), percent: .None }
+    let south: Division = Division { name: "South", profit: int(90000), assets: int(450000), sales: .Some(int(900000)), percent: .Some(int(14)) }
+    let r: Statement = division_return([north.clone(), south.clone()], .Some(int(16)))?
+    assert is_value(r, "16.8")? && has_cell(r, "Divisions", "North", "margin", "8")? && has_cell(r, "Divisions", "North", "turnover", "1.875")? && has_cell(r, "Divisions", "South", "above target", "4")?
+    let s: Statement = residual_income_division([north, south.clone()], int(12), paise())?
+    assert is_value(s, "51000")? && has_step(s, "North", "24000")? && has_step(s, "South", "27000")?
+    south.assets = int(0)
+    assert why_not(try division_return([south], .None)).contains("above 0")
+}
+
+test "value that a company adds" {
+    let fix: ValueFix = ValueFix { name: "Research", before_tax: int(80000), after_tax: int(0), capital: int(200000) }
+    let w: Worked = economic_value_added(int(500000), int(2000000), int(25), int(12), [fix], paise())?
+    // 580000 less 25% tax is 435000, less 12% of 2200000.
+    assert same(w.value, int(171000)) && budget_step(w, "capital charge", "264000")?
+    assert same(economic_value_added(int(500000), int(2000000), int(25), int(12), [], paise())?.value, int(135000))
+    assert same(market_value_added(int(100000), int(85), int(6000000), int(1500000), paise())?.value, int(4000000))
+    assert why_not(try economic_value_added(int(1), int(0), int(25), int(12), [], paise())).contains("capital must be above 0")
+}
+
+test "a scorecard, and a report for managers" {
+    let sales: ScoreMeasure = ScoreMeasure { name: "Sales", group: "Money", weight: int(3), target: int(10), real: int(8), from: int(0) }
+    let faults: ScoreMeasure = ScoreMeasure { name: "Faults", group: "Work", weight: int(1), target: int(2), real: int(4), from: int(10) }
+    let days: ScoreMeasure = ScoreMeasure { name: "Days", group: "Work", weight: int(1), target: int(5), real: int(9), from: int(0) }
+    let s: Statement = scorecard([sales, faults, days], int(100))?
+    // 3 x 80 + 75 + 100 (not 180) = 415, divided by 5.
+    assert is_value(s, "83")? && has_cell(s, "Groups", "Work", "score", "87.5")? && has_cell(s, "Measures", "Faults", "part", "15")?
+    let lines: Vec<CentreLine> = []
+    for x in [("Cutting", "Wages", 50000i64, 52000i64, true), ("Cutting", "Rent", 10000i64, 12000i64, false), ("Sewing", "Wages", 70000i64, 66500i64, true), ("Works", "Repairs", 8000i64, 9000i64, true)] { lines.push(CentreLine { centre: x.0.clone(), name: x.1.clone(), income: false, budget: int(x.2), real: int(x.3), controlled: x.4 }) }
+    let above: Vec<CentreAbove> = [CentreAbove { centre: "Cutting", above: "Works" }, CentreAbove { centre: "Sewing", above: "Works" }]
+    let r: Statement = responsibility_report(lines, above)?
+    assert is_value(r, "500")? && has_cell(r, "Centres", "Works", "below", "1500")? && has_cell(r, "Centres", "Works", "together", "500")? && has_step(r, "not controlled", "-2000")?
+    above.push(CentreAbove { centre: "Works", above: "Sewing" })
+    assert why_not(try responsibility_report(lines, above)).contains("circle")
+}

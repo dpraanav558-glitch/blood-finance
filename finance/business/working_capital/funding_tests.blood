@@ -1,0 +1,51 @@
+namespace finance
+
+test "bills that are sold before they are paid" {
+    let x: SoldBill = SoldBill { amount: int(500000), percent: int(12), days: 73, true_discount: false, margin_percent: int(10), fee_percent: d("0.25")?, fee: int(500), year_days: 365 }
+    let w: Worked = bill_discounting(x, paise())?
+    // 450000 less 10800 (2.4%) less 1750.
+    assert same(w.value, int(437450)) && budget_step(w, "margin that comes later", "50000")? && is_about(w.find("real cost a year").unwrap_or(w.steps[0].clone()).value, "14.34")?
+    x.true_discount = true
+    assert budget_step(bill_discounting(x, paise())?, "discount", "10546.88")?
+    let two: Vec<ForfaitBill> = [ForfaitBill { amount: int(100000), days: 177 }, ForfaitBill { amount: int(100000), days: 357 }]
+    let y: ForfaitTerms = ForfaitTerms { percent: int(8), grace_days: 3, to_yield: false, commitment_percent: int(1), commitment_days: 60, fee: int(0), exchange_rate: d("84.5")?, year_days: 360 }
+    // 4000 + 8000 of discount and 333.33 for the commitment.
+    assert is_value(forfaiting(two, y, paise())?, "15857833.62")?
+    y.to_yield = true
+    assert has_step(forfaiting(two, y, paise())?, "discount", "11253.56")?
+}
+
+test "a factor against waiting" {
+    let x: FactorOffer = FactorOffer { sales: int(7200000), days_now: int(60), days_then: int(40), commission_percent: int(2), advance_percent: int(80), advance_rate: int(15), own_rate: int(12), bad_percent: int(1), saved: int(90000), without_risk: true, year_days: 360 }
+    let s: Statement = factoring(x, paise())?
+    // Now 144000 + 72000 + 90000. With the factor 144000 + 96000 + 19200.
+    assert has_step(s, "cost now", "306000")? && has_step(s, "cost with the factor", "259200")? && is_value(s, "46800")?
+    x.without_risk = false
+    assert is_value(factoring(x, paise())?, "-25200")?
+}
+
+test "how much cash to keep" {
+    let b: Worked = cash_balance_baumol(int(2400000), int(150), int(8), paise())?
+    assert is_about(b.value, "94868.33")? && budget_step(b, "both costs", "7589.46")?
+    // 3 x (0.75 x 1000 x 4000000 / 0.00025)^(1/3) = 3 x 22894.2849
+    let m: Worked = cash_balance_miller_orr(int(1000), int(2000), int(9), int(10000), 360, paise())?
+    assert is_about(m.value, "32894.28")? && budget_step(m, "upper limit", "78682.85")?
+}
+
+test "papers and promises" {
+    let p: ShortPaper = ShortPaper { amount: int(1000000), percent: int(10), days: 73, on_face: true, fee_percent: int(1), fee: int(5000), year_days: 365 }
+    let w: Worked = commercial_paper(p, paise())?
+    assert budget_step(w, "net money", "965000")? && is_about(w.value, "18.134715")? && is_about(w.find("cost with interest on interest").unwrap_or(w.steps[0].clone()).value, "19.5")?
+    p.on_face = false
+    assert budget_step(commercial_paper(p, paise())?, "issue price", "980392.16")?
+    let c: BankPromise = BankPromise { amount: int(2000000), percent: d("1.8")?, days: 100, period_days: 90, least: int(0), fee: int(1500), tax_percent: int(18), margin_percent: int(10), own_percent: int(12), deposit_percent: int(6), year_days: 360 }
+    // 180 days: 18000, with the fee 19500, tax 3510, and 6% on 200000 for 100 days.
+    assert same(credit_letter_cost(c, paise())?.value, d("26343.33")?)
+    c.least = int(20000)
+    assert budget_step(credit_letter_cost(c, paise())?, "commission", "20000")?
+    let s: EarlySupplier = EarlySupplier { amount: int(1000000), days: 90, early_day: 17, percent: int(7), supplier_percent: int(14), fee_percent: d("0.1")?, days_before: .Some(17), buyer_percent: int(8), year_days: 365 }
+    let g: Worked = supply_chain_finance(s, paise())?
+    assert same(g.value, int(13000)) && budget_step(g, "gain of the customer", "16000")?
+    s.early_day = 90
+    assert why_not(try supply_chain_finance(s, paise())).contains("before days")
+}
