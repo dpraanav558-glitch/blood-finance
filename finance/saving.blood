@@ -1,0 +1,621 @@
+/// Saving and taking money out: what regular payments grow to, the payment that reaches a goal, what inflation does,
+/// and how long money lasts.
+///
+/// A rate per period is `i`, and money grows by `g = 1 + i` in a period. The same rate holds for all periods.
+namespace finance
+
+/// Nothing here has more payments than this. It is 100 years of weeks.
+priv const MOST_PAYMENTS: u32 = 5200
+/// A result with more digits before the point than this is refused: its last places would be noise.
+priv const MOST_WHOLE: u64 = 19
+/// The same for a growth. A larger one could not be printed so that its formula gives it again.
+priv const MOST_GROWTH_WHOLE: u64 = 20
+
+/// What regular payments have grown to.
+pub struct Savings {
+    /// At the end, rounded.
+    pub value: decimal.Decimal
+    /// The start and all payments together, not rounded.
+    pub paid: decimal.Decimal
+    /// `value - paid`. Below 0 it is a loss.
+    pub gain: decimal.Decimal
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Savings.text(x: Savings, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn Savings.json(x: Savings) -> str { x.worked.json() }
+
+/// What `start` and a payment in every period grow to (often called SIP). `.Beginning` pays at the start of each period,
+/// so every payment earns for one period more.
+pub fn savings_plan(
+    start_amount: decimal.Decimal,
+    payment: decimal.Decimal,
+    percent: decimal.Decimal,
+    every: Every,
+    count: u32,
+    when: When,
+    split: RateSplit,
+    round: Rounded,
+) -> Savings fails { Trouble } {
+    if start_amount.is_negative() { fail Trouble.Input("the start must not be below 0") }
+    if payment.is_negative() { fail Trouble.Input("the payment must not be below 0") }
+    if start_amount.is_zero() && payment.is_zero() { fail Trouble.Input("with no start and no payment there is nothing to save") }
+    check_saving_count(count, "payment")?
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let growth: decimal.Decimal = saving_raised(r.g, count)?
+    let first: decimal.Decimal = saving_grown(start_amount, r.g, count, growth)?
+    let rest: decimal.Decimal = mul(payment, equal_payments(r.g, count, when)?)?
+    let exact: decimal.Decimal = add(first, rest)?
+    let paid: decimal.Decimal = add(start_amount, mul(payment, int(count.to_i64()))?)?
+    let digits: u8 = saving_digits(std.num.max(exact, paid), saving_places(exact, round)?)?
+    let w: Worked = start("Saving ${plain(payment)} every ${every.words()} at ${plain(percent)}% a year, ${count_of(count.to_u64(), "payment")} at the ${when_word(when)} of each ${every.words()}${with_start(start_amount)}")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let power: str = put_saving_growth(mut w, "growth", i, r, count, growth, digits)
+    let pays: str = "${plain(payment)} x ${saving_factor(i, r, count, when, power)}"
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    if start_amount.is_zero() {
+        value = put_money(mut w, "from the payments", pays, exact, round)?
+    } else {
+        put(mut w, "from the start", "${plain(start_amount)} x $power", first, saving_text(first, digits))
+        put(mut w, "from the payments", pays, rest, saving_text(rest, digits))
+        value = put_money(mut w, "value", "${saving_text(first, digits)} + ${saving_text(rest, digits)}", exact, round)?
+    }
+    let sum: str = "${plain(payment)} x $count"
+    if !start_amount.is_zero() { sum = "${plain(start_amount)} + $sum" }
+    let gain: decimal.Decimal = put_gain(mut w, sum, paid, value, round)?
+    Savings { value, paid, gain, worked: w }
+}
+
+/// One year of payments that rise.
+@derive(Copy)
+pub struct SavingsYear {
+    pub year: u32
+    /// Each payment in this year.
+    pub payment: decimal.Decimal
+    /// All payments in this year.
+    pub paid: decimal.Decimal
+    /// At the end of the year, rounded for this row only. The next year goes on with all digits.
+    pub value: decimal.Decimal
+}
+
+/// Savings whose payment rises once a year.
+pub struct RisingSavings {
+    pub rows: Vec<SavingsYear>
+    pub value: decimal.Decimal
+    /// The start and all payments together.
+    pub paid: decimal.Decimal
+    pub gain: decimal.Decimal
+    pub worked: Worked
+}
+
+/// The years as a table with `places` decimals.
+pub fn RisingSavings.text(s: RisingSavings, style: Style, places: u8) -> str {
+    let cells: Vec<Vec<str>> = []
+    for r in s.rows {
+        cells.push(["${r.year}", cell(r.payment, style, places), cell(r.paid, style, places), cell(r.value, style, places)])
+    }
+    // The start is in the total of what was paid, and in no year.
+    cells.push(["total", "", cell(s.paid, style, places), cell(s.value, style, places)])
+    table_text(["year", "payment", "paid in the year", "value"], cells)
+}
+
+/// The workings as text.
+pub fn RisingSavings.steps_text(s: RisingSavings, style: Style) -> str { s.worked.text(style) }
+
+/// The years and the workings as JSON, with every amount as a string.
+pub fn RisingSavings.json(s: RisingSavings) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"value\":\"${s.value.to_str()}\",\"paid\":\"${s.paid.to_str()}\",\"gain\":\"${s.gain.to_str()}\",\"rows\":[")
+    for r in s.rows {
+        if r.year > 1 { out.push_str(",") }
+        out.push_str("{\"year\":${r.year},\"payment\":\"${r.payment.to_str()}\",\"paid\":\"${r.paid.to_str()}\",\"value\":\"${r.value.to_str()}\"}")
+    }
+    out.push_str("],\"steps\":")
+    push_steps(mut out, s.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// Payments that rise by `rise_percent` once a year (often called a step-up SIP). All payments of a year are equal, and
+/// each year's payment is rounded with `round`.
+pub fn rising_savings(
+    start_amount: decimal.Decimal,
+    payment: decimal.Decimal,
+    rise_percent: decimal.Decimal,
+    percent: decimal.Decimal,
+    every: Every,
+    years: u32,
+    when: When,
+    split: RateSplit,
+    round: Rounded,
+) -> RisingSavings fails { Trouble } {
+    if start_amount.is_negative() { fail Trouble.Input("the start must not be below 0") }
+    if !payment.is_positive() { fail Trouble.Input("the payment must be above 0") }
+    if !rise_percent.gt(int(-100)) { fail Trouble.Input("a rise must be above -100%") }
+    if years == 0 || years > LONGEST_YEARS { fail Trouble.Input("there must be from 1 to $LONGEST_YEARS years") }
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let m: u32 = every.a_year()
+    let growth: decimal.Decimal = saving_raised(r.g, m)?
+    let factor: decimal.Decimal = equal_payments(r.g, m, when)?
+    let rise: decimal.Decimal = as_growth(rise_percent)?
+    let rows: Vec<SavingsYear> = []
+    // The value at the end of each year, with all its digits.
+    let values: Vec<decimal.Decimal> = []
+    let value: decimal.Decimal = start_amount
+    let paid: decimal.Decimal = start_amount
+    let largest: decimal.Decimal = start_amount
+    for year in 1..=years {
+        let each: decimal.Decimal = settle(mul(payment, raised(rise, year - 1)?)?, round)?
+        if year == 1 && each.is_zero() { fail Trouble.Input("the first payment rounds to 0; round to more places") }
+        let in_year: decimal.Decimal = mul(each, int(m.to_i64()))?
+        value = add(mul(value, growth)?, mul(each, factor)?)?
+        paid = add(paid, in_year)?
+        largest = std.num.max(largest, std.num.max(value, paid))
+        values.push(value)
+        rows.push(SavingsYear { year, payment: each, paid: in_year, value: settle(value, round)? })
+    }
+    let places: u8 = saving_places(value, round)?
+    let digits: u8 = saving_digits(largest, places)?
+    let w: Worked = start("Saving ${plain(payment)} every ${every.words()}, ${plain(rise_percent)}% more every year, at ${plain(percent)}% a year for ${count_of(years.to_u64(), "year")}, each payment at the ${when_word(when)} of its ${every.words()}${with_start(start_amount)}")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let power: str = put_saving_growth(mut w, "growth in a year", i, r, m, growth, digits)
+    let pays: str = saving_factor(i, r, m, when, power)
+    let before: str = if start_amount.is_zero() { "" } else { plain(start_amount) }
+    for k in 0..rows.len() {
+        let formula: str = "${money(rows[k].payment, round)} x $pays"
+        if before.len() > 0 { formula = if r.i.is_zero() { "$before + $formula" } else { "$before x $power + $formula" } }
+        let exact: decimal.Decimal = tidy(values[k])
+        let shown: str = if k + 1 == rows.len() { never_0(exact, places) } else { saving_text(values[k], digits) }
+        put(mut w, "year ${k + 1}", formula, exact, shown)
+        before = saving_text(values[k], digits)
+    }
+    let rounded: decimal.Decimal = rows[rows.len() - 1].value
+    put_rounded(mut w, rounded, round)
+    let sum: str = "all ${count_of(years.to_u64(), "year")} together${if start_amount.is_zero() { "" } else { ", and the start" }}"
+    if years <= 12 {
+        sum = if start_amount.is_zero() { "" } else { plain(start_amount) }
+        for row in rows {
+            if sum.len() > 0 { sum.push(" + ") }
+            sum.push(plain(row.paid))
+        }
+    }
+    let gain: decimal.Decimal = put_gain(mut w, sum, paid, rounded, round)?
+    RisingSavings { rows, value: rounded, paid, gain, worked: w }
+}
+
+/// The payment in every period that reaches `goal`.
+pub fn savings_needed(
+    goal: decimal.Decimal,
+    start_amount: decimal.Decimal,
+    percent: decimal.Decimal,
+    every: Every,
+    count: u32,
+    when: When,
+    split: RateSplit,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    if !goal.is_positive() { fail Trouble.Input("the goal must be above 0") }
+    if start_amount.is_negative() { fail Trouble.Input("the start must not be below 0") }
+    check_saving_count(count, "payment")?
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let growth: decimal.Decimal = saving_raised(r.g, count)?
+    let first: decimal.Decimal = saving_grown(start_amount, r.g, count, growth)?
+    let need: decimal.Decimal = sub(goal, first)?
+    if !need.is_positive() { fail Trouble.Input("the start alone grows to more than the goal") }
+    let factor: decimal.Decimal = equal_payments(r.g, count, when)?
+    let exact: decimal.Decimal = div(need, factor)?
+    // The check at the end has 6 decimals, so the numbers before it need that many and more.
+    let digits: u8 = saving_digits(std.num.max(factor, std.num.max(goal, first)), saving_places(exact, round)?)?
+    let w: Worked = start("Payment every ${every.words()} to reach ${plain(goal)} at ${plain(percent)}% a year, ${count_of(count.to_u64(), "payment")} at the ${when_word(when)} of each ${every.words()}${with_start(start_amount)}")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let power: str = put_saving_growth(mut w, "growth", i, r, count, growth, digits)
+    let top: str = plain(goal)
+    let held: str = ""
+    if !start_amount.is_zero() {
+        held = saving_apart(first, need, digits)
+        put(mut w, "from the start", "${plain(start_amount)} x $power", first, held)
+        put(mut w, "still needed", "${plain(goal)} - $held", need, saving_text(need, digits))
+        top = saving_text(need, digits)
+    }
+    put(mut w, "each payment adds", saving_factor(i, r, count, when, power), factor, saving_text(factor, digits))
+    let rounded: decimal.Decimal = put_money(mut w, "payment", "$top / ${saving_text(factor, digits)}", exact, round)?
+    let reached: decimal.Decimal = add(first, mul(rounded, factor)?)?
+    let sum: str = "${money(rounded, round)} x ${saving_text(factor, digits)}"
+    if !start_amount.is_zero() { sum = "$held + $sum" }
+    // Not `put`: the result stays the payment.
+    w.steps.push(step_of("check", sum, reached, show(reached, 6), "what these payments grow to"))
+    w
+}
+
+/// How many payments it takes until the value is at least `goal`.
+pub fn payments_to_goal(
+    goal: decimal.Decimal,
+    start_amount: decimal.Decimal,
+    payment: decimal.Decimal,
+    percent: decimal.Decimal,
+    every: Every,
+    when: When,
+    split: RateSplit,
+) -> Worked fails { Trouble } {
+    if start_amount.is_negative() { fail Trouble.Input("the start must not be below 0") }
+    if !goal.gt(start_amount) { fail Trouble.Input("the goal must be above the start") }
+    if !payment.is_positive() { fail Trouble.Input("the payment must be above 0") }
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let value: decimal.Decimal = start_amount
+    let before: decimal.Decimal = start_amount
+    let count: u32 = 0
+    while tidy(value).lt(goal) {
+        if count == MOST_PAYMENTS { fail Trouble.Input("the goal is not reached within $MOST_PAYMENTS payments") }
+        before = value
+        value = if when is .End { add(mul(value, r.g)?, payment)? } else { mul(add(value, payment)?, r.g)? }
+        count += 1
+    }
+    let w: Worked = start("Payments of ${plain(payment)} every ${every.words()} until ${plain(goal)}, at ${plain(percent)}% a year, each at the ${when_word(when)} of its ${every.words()}${with_start(start_amount)}")
+    let digits: u8 = saving_digits(value, 6)?
+    let _ = put_saving_rate(mut w, percent, r, digits, decimal.Decimal.ONE)?
+    let many: str = count_of(count.to_u64(), "payment")
+    put(mut w, "payments", "the first payment with which the value is at least ${plain(goal)}", int(count.to_i64()), "$count")
+    if count > 1 {
+        // A value just below the goal must not be printed as the goal.
+        let places: u8 = 6
+        while places < 26 && !cut(before, places).lt(goal) { places += 2 }
+        put(mut w, "value one payment before", "period by period, up to ${count_of(count.to_u64() - 1, "payment")}", tidy(before), show(before, places))
+    }
+    put(mut w, "value then", "period by period, up to $many", tidy(value), show(value, 6))
+    w.value = int(count.to_i64())
+    w
+}
+
+// Inflation ---------------------------------------------------------------------------------------------------------
+
+/// What a return is worth after prices have risen by `inflation` percent.
+pub fn real_return(percent: decimal.Decimal, inflation: decimal.Decimal) -> Worked fails { Trouble } {
+    let money_growth: decimal.Decimal = as_growth(percent)?
+    let prices: decimal.Decimal = as_growth(inflation)?
+    let w: Worked = start("Real return of ${plain(percent)}% with ${plain(inflation)}% inflation")
+    put(mut w, "growth of money", "1 + ${in_brackets(plain(percent))} / 100", money_growth, plain(money_growth))
+    put(mut w, "growth of prices", "1 + ${in_brackets(plain(inflation))} / 100", prices, plain(prices))
+    let result: decimal.Decimal = mul(div(sub(money_growth, prices)?, prices)?, decimal.Decimal.ONE_HUNDRED)?
+    put(mut w, "real return", "(${plain(money_growth)} / ${plain(prices)} - 1) x 100", kept(result), "${never_0(result, 6)}%")
+    remark(mut w, "taking one from the other would give ${plain(sub(percent, inflation)?)}%, which is a little off")
+    w
+}
+
+/// Prices after `years` of inflation, as a growth: 6% for 2 years is 1.1236.
+priv fn price_growth(amount: decimal.Decimal, inflation: decimal.Decimal, years: u32) -> decimal.Decimal fails { Trouble } {
+    if !amount.is_positive() { fail Trouble.Input("the amount must be above 0") }
+    if !inflation.gt(int(-100)) { fail Trouble.Input("inflation must be above -100%") }
+    if years > 200 { fail Trouble.Input("200 years are the longest time here") }
+    let growth: decimal.Decimal = saving_raised(as_growth(inflation)?, years)?
+    if growth.is_zero() { fail too_small() }
+    growth
+}
+
+/// What something that costs `amount` today will cost after `years` of inflation.
+pub fn future_cost(amount: decimal.Decimal, inflation: decimal.Decimal, years: u32, round: Rounded) -> Worked fails { Trouble } {
+    let growth: decimal.Decimal = price_growth(amount, inflation, years)?
+    let exact: decimal.Decimal = saving_grown(amount, as_growth(inflation)?, years, growth)?
+    let w: Worked = start("Cost in ${count_of(years.to_u64(), "year")} of what costs ${plain(amount)} today, with ${plain(inflation)}% inflation a year")
+    let power: str = put_price_growth(mut w, inflation, years, growth, saving_digits(exact, saving_places(exact, round)?)?)
+    let _ = put_money(mut w, "cost then", "${plain(amount)} x $power", exact, round)?
+    w
+}
+
+/// What `amount` that comes after `years` can buy, in the money of today.
+pub fn todays_money(amount: decimal.Decimal, inflation: decimal.Decimal, years: u32, round: Rounded) -> Worked fails { Trouble } {
+    let growth: decimal.Decimal = price_growth(amount, inflation, years)?
+    // A growth below 1 has few digits left, so the power of the other way round is taken then.
+    let exact: decimal.Decimal = if growth.lt(decimal.Decimal.ONE) { mul(amount, raised(div(decimal.Decimal.ONE, as_growth(inflation)?)?, years)?)? } else { div(amount, growth)? }
+    let w: Worked = start("Worth today of ${plain(amount)} in ${count_of(years.to_u64(), "year")}, with ${plain(inflation)}% inflation a year")
+    let power: str = put_price_growth(mut w, inflation, years, growth, saving_digits(std.num.max(exact, amount), saving_places(exact, round)?)?)
+    let _ = put_money(mut w, "worth today", "${plain(amount)} / $power", exact, round)?
+    w
+}
+
+priv fn put_price_growth(mut w: Worked, inflation: decimal.Decimal, years: u32, growth: decimal.Decimal, digits: u8) -> str {
+    let written: str = "(1 + ${in_brackets(plain(inflation))} / 100)^$years"
+    let (shown, used) = saving_power(written, growth, digits, false)
+    put(mut w, "growth of prices", written, growth, shown)
+    used
+}
+
+// Taking money out --------------------------------------------------------------------------------------------------
+
+/// The equal amount that can be taken out `count` times from `amount`, so that `left` remains at the end.
+pub fn withdrawal(
+    amount: decimal.Decimal,
+    percent: decimal.Decimal,
+    every: Every,
+    count: u32,
+    when: When,
+    split: RateSplit,
+    left: decimal.Decimal,
+    round: Rounded,
+) -> Worked fails { Trouble } {
+    if !amount.is_positive() { fail Trouble.Input("the amount must be above 0") }
+    if left.is_negative() { fail Trouble.Input("what is left at the end must not be below 0") }
+    check_saving_count(count, "withdrawal")?
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let growth: decimal.Decimal = saving_raised(r.g, count)?
+    if growth.is_zero() { fail too_small() }
+    // Both are worked out from `1 / g`, which keeps its digits when the rate is below 0.
+    let back: decimal.Decimal = div(decimal.Decimal.ONE, r.g)?
+    let later: decimal.Decimal = if growth.lt(decimal.Decimal.ONE) { mul(left, raised(back, count)?)? } else { div(left, growth)? }
+    let take: decimal.Decimal = sub(amount, later)?
+    if !take.is_positive() { fail Trouble.Input("there is nothing to take out, because what is kept for the end needs all of the amount") }
+    // With `.End` the first one comes a period later, so each is worth one period less on the first day.
+    let taken: When = if when is .End { .Beginning } else { .End }
+    let exact: decimal.Decimal = div(take, equal_payments(back, count, taken)?)?
+    let digits: u8 = saving_digits(std.num.max(amount, later), saving_places(exact, round)?)?
+    let rest: str = if left.is_zero() { "" } else { ", with ${plain(left)} left at the end" }
+    let w: Worked = start("Taking out ${count_of(count.to_u64(), "equal amount")} from ${plain(amount)} at ${plain(percent)}% a year, one at the ${when_word(when)} of each ${every.words()}$rest")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let power: str = put_saving_growth(mut w, "growth", i, r, count, growth, digits)
+    let top: str = plain(amount)
+    if !left.is_zero() {
+        let held: str = saving_apart(later, take, digits)
+        put(mut w, "kept for the end", "${plain(left)} / $power", later, held)
+        put(mut w, "to take out", "${plain(amount)} - $held", take, saving_text(take, digits))
+        top = saving_text(take, digits)
+    }
+    let formula: str = if r.i.is_zero() { "$top / $count" } else { "$top x ${i.value} / (1 - 1 / $power)" }
+    if !r.i.is_zero() && when is .Beginning { formula.push(" / (1 + ${i.value})") }
+    let _ = put_money(mut w, "withdrawal", formula, exact, round)?
+    w
+}
+
+/// How long money lasts.
+@derive(Copy)
+pub enum Lasting {
+    /// The interest pays for every withdrawal.
+    Forever
+    /// `full` withdrawals of the whole amount, then one smaller `last`, which can be 0.
+    Times { full: u32, last: decimal.Decimal }
+}
+
+pub struct Lasts {
+    pub answer: Lasting
+    /// Its value is the number of full withdrawals, or 0 for `Forever`.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Lasts.text(x: Lasts, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn Lasts.json(x: Lasts) -> str { x.worked.json() }
+
+/// How often `takes` can be taken out of `amount`, once in every period.
+pub fn how_long(
+    amount: decimal.Decimal,
+    takes: decimal.Decimal,
+    percent: decimal.Decimal,
+    every: Every,
+    when: When,
+    split: RateSplit,
+    round: Rounded,
+) -> Lasts fails { Trouble } {
+    if !amount.is_positive() { fail Trouble.Input("the amount must be above 0") }
+    if !takes.is_positive() { fail Trouble.Input("the withdrawal must be above 0") }
+    let r: SavingRate = saving_rate(percent, every, split)?
+    // What earns interest in the first period.
+    let earns: decimal.Decimal = if when is .End { amount } else { std.num.max(sub(amount, takes)?, decimal.Decimal.ZERO) }
+    let interest: decimal.Decimal = mul(earns, r.i)?
+    // Where the balance does not fall in the first round, it never does.
+    let forever: bool = if when is .End { !interest.lt(takes) } else { !mul(sub(amount, takes)?, r.i)?.lt(takes) }
+    let digits: u8 = saving_digits(std.num.max(amount, takes), 6)?
+    let period: str = every.words()
+    let w: Worked = start("Taking ${plain(takes)} every $period out of ${plain(amount)} at ${plain(percent)}% a year, at the ${when_word(when)} of each $period")
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, decimal.Decimal.ONE)?
+    put(mut w, "interest of the first $period", "${plain(earns)} x ${i.value}", interest, saving_text(interest, digits))
+    if forever {
+        let after: decimal.Decimal = sub(add(amount, interest)?, takes)?
+        let formula: str = if when is .End { "${plain(amount)} + ${in_brackets(saving_text(interest, digits))} - ${plain(takes)}" } else { "${plain(amount)} - ${plain(takes)} + ${in_brackets(saving_text(interest, digits))}" }
+        put(mut w, "left after the first $period", formula, after, saving_text(after, digits))
+        remark(mut w, "not less than before, so the money never runs out")
+        w.value = decimal.Decimal.ZERO
+        return Lasts { answer: .Forever, worked: w }
+    }
+    let balance: decimal.Decimal = amount
+    let full: u32 = 0
+    loop {
+        // What is there when the next withdrawal is due.
+        let there: decimal.Decimal = if when is .End { mul(balance, r.g)? } else { balance }
+        if tidy(there).lt(takes) {
+            balance = there
+            break
+        }
+        if full == MOST_PAYMENTS { fail Trouble.Input("the money lasts for more than $MOST_PAYMENTS withdrawals") }
+        let kept_back: decimal.Decimal = std.num.max(sub(there, takes)?, decimal.Decimal.ZERO)
+        balance = if when is .End { kept_back } else { mul(kept_back, r.g)? }
+        full += 1
+    }
+    let last: decimal.Decimal = settle(balance, round)?
+    put(mut w, "full withdrawals", "period by period, as long as ${plain(takes)} is there", int(full.to_i64()), "$full")
+    put(mut w, "last withdrawal", "what is left then, ${round.words()}", last, money(last, round))
+    w.value = int(full.to_i64())
+    Lasts { answer: .Times { full, last }, worked: w }
+}
+
+// What all of them share --------------------------------------------------------------------------------------------
+
+/// A rate per period.
+@derive(Copy)
+priv struct SavingRate {
+    every: Every
+    i: decimal.Decimal
+    g: decimal.Decimal
+    /// Is it the root of the yearly growth, and not the yearly rate divided?
+    is_root: bool
+}
+
+/// The rate per period as the formulas write it: after `+` or `x`, and after `/`.
+priv struct RateText {
+    value: str
+    divisor: str
+}
+
+priv fn saving_rate(percent: decimal.Decimal, every: Every, split: RateSplit) -> SavingRate fails { Trouble } {
+    let times: u32 = every.a_year()
+    if split is .Root && times > 1 {
+        let g: decimal.Decimal = root(as_growth(percent)?, times)?
+        return SavingRate { every, i: sub(g, decimal.Decimal.ONE)?, g, is_root: true }
+    }
+    let i: decimal.Decimal = div(percent, int(100 * times.to_i64()))?
+    let g: decimal.Decimal = add(decimal.Decimal.ONE, i)?
+    if !g.is_positive() { fail Trouble.Input("the rate per ${every.words()} must be above -100%") }
+    SavingRate { every, i, g, is_root: false }
+}
+
+/// Adds the line with the rate per period.
+priv fn put_saving_rate(mut w: Worked, percent: decimal.Decimal, r: SavingRate, digits: u8, growth: decimal.Decimal) -> RateText fails { Trouble } {
+    let name: str = "rate per ${r.every.words()}"
+    let times: u32 = r.every.a_year()
+    let text: str = ""
+    if r.is_root {
+        // A root has no end, so it is cut where the digits are enough for the lines that use it.
+        // A large growth over many periods needs more digits of it.
+        let large: u8 = std.num.min(saving_whole(growth) + 8, 26).to_u8()
+        text = show(r.i, places_for(r.i, std.num.max(16, std.num.max(digits, large))))
+        put(mut w, name, "${plain(as_growth(percent)?)}^(1/$times) - 1", r.i, text)
+    } else {
+        let by: i64 = 100 * times.to_i64()
+        text = rate_text(percent, by, r.i)
+        put(mut w, name, "${in_brackets(plain(percent))} / $by", r.i, never_0(r.i, 10))
+    }
+    let value: str = in_brackets(text)
+    let divisor: str = if value.contains("/") && !value.starts_with("(") { "($value)" } else { value.clone() }
+    RateText { value, divisor }
+}
+
+/// `g^n`: how it is printed, and how later lines write it. They use the printed digits, unless there are not enough of
+/// them: a growth very close to 1 has most of its digits in `g^n - 1`. Then the power itself stands there.
+priv fn saving_power(written: str, growth: decimal.Decimal, digits: u8, interest: bool) -> (str, str) {
+    let less: decimal.Decimal = growth.saturating_sub(decimal.Decimal.ONE)
+    let places: u8 = std.num.max(10, std.num.max(saving_places_of(growth, digits), if interest { saving_places_of(less, digits) } else { 0 }))
+    // The last digits of a power are not sure, so fewer places are printed of a large one: 7 or more where that is
+    // safe, and otherwise so few that the last one holds.
+    let whole: u8 = std.num.min(saving_whole(growth), MOST_GROWTH_WHOLE).to_u8()
+    let most: u8 = if growth.lt(decimal.Decimal.ONE) { 28 } else if whole <= 16 { 23 - whole } else { 21 - whole }
+    let shown: str = show(growth, std.num.min(places, most))
+    // A number below 1 has 28 places at most, so its digits can run out.
+    let enough: bool = places <= most && places < 28 && !growth.is_zero() && !(interest && less.is_zero())
+    (shown.clone(), if enough { shown } else { written.clone() })
+}
+
+/// `base^n`, refused when it is too large to be printed.
+priv fn saving_raised(base: decimal.Decimal, n: u32) -> decimal.Decimal fails { Trouble } {
+    let growth: decimal.Decimal = raised(base, n)?
+    if saving_whole(growth) > MOST_GROWTH_WHOLE { fail Trouble.TooLarge }
+    growth
+}
+
+/// `amount x base^n`. A power below 1 has 28 places and so only a few digits left. The amount is multiplied period by
+/// period then, which keeps more of them.
+priv fn saving_grown(amount: decimal.Decimal, base: decimal.Decimal, n: u32, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !growth.lt(decimal.Decimal.ONE) { return mul(amount, growth)? }
+    let x: decimal.Decimal = amount
+    for _ in 0..n { x = mul(x, base)? }
+    // What is left after 20 places is the noise of the last digit, which can never shrink to 0.
+    cut(x, 20)
+}
+
+/// Adds the line with the growth over `n` periods, and gives back how later lines write it.
+priv fn put_saving_growth(mut w: Worked, name: str, i: RateText, r: SavingRate, n: u32, growth: decimal.Decimal, digits: u8) -> str {
+    let written: str = "(1 + ${i.value})^$n"
+    let (shown, used) = saving_power(written, growth, digits, !r.i.is_zero())
+    put(mut w, name, written, growth, shown)
+    used
+}
+
+/// What `n` payments of 1 grow to: `1 + g + ... + g^(n-1)`, and with `.Beginning` that times `g`. It is the same as
+/// `(g^n - 1) / i`, but nothing is taken from anything here, so a tiny rate loses no digits. The sum of twice as many
+/// payments is `sum x (1 + g^m)`.
+priv fn equal_payments(g: decimal.Decimal, n: u32, when: When) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let power: decimal.Decimal = decimal.Decimal.ONE
+    for k in 0u32..32 {
+        sum = mul(sum, add(decimal.Decimal.ONE, power)?)?
+        power = mul(power, power)?
+        if (n >> (31 - k)) & 1 == 1 {
+            sum = add(sum, power)?
+            power = mul(power, g)?
+        }
+    }
+    if when is .End { sum } else { mul(sum, g)? }
+}
+
+/// The formula of `equal_payments`.
+priv fn saving_factor(i: RateText, r: SavingRate, n: u32, when: When, power: str) -> str {
+    if r.i.is_zero() { return "$n" }
+    let at_start: str = if when is .End { "" } else { " x (1 + ${i.value})" }
+    "($power - 1) / ${i.divisor}$at_start"
+}
+
+/// How many digits stand before the point: none below 1.
+priv fn saving_whole(x: decimal.Decimal) -> u64 {
+    if x.abs().lt(decimal.Decimal.ONE) { return 0 }
+    x.abs().trunc().normalize().to_str().len()
+}
+
+/// How many places give `x` this many digits that count.
+priv fn saving_places_of(x: decimal.Decimal, digits: u8) -> u8 {
+    if x.abs().lt(decimal.Decimal.ONE) { return places_for(x, digits) }
+    digits - std.num.min(saving_whole(x), digits.to_u64()).to_u8()
+}
+
+/// How many digits that count the numbers of a working need, so that a result as large as `largest` still comes out right
+/// to `places` decimals. It refuses a result that is too large for that.
+priv fn saving_digits(largest: decimal.Decimal, places: u8) -> u8 fails { Trouble } {
+    let whole: u64 = saving_whole(largest)
+    if whole > MOST_WHOLE { fail Trouble.TooLarge }
+    std.num.clamp(whole + std.num.max(6, places.to_u64()) + 2, 14, 26).to_u8()
+}
+
+/// `carried`, with more digits when large amounts need them.
+priv fn saving_text(x: decimal.Decimal, digits: u8) -> str {
+    if x.abs().lt(decimal.Decimal.ONE) { return show(x, places_for(x, std.num.max(16, digits))) }
+    show(x, std.num.max(12, saving_places_of(x, digits)))
+}
+
+/// A number that is taken from another one. When little is left of the two, it needs more digits.
+priv fn saving_apart(x: decimal.Decimal, left: decimal.Decimal, digits: u8) -> str {
+    if left.lt(decimal.Decimal.ONE) { show(x, places_for(left, digits)) } else { saving_text(x, digits) }
+}
+
+/// How many places the line above the rounding shows.
+priv fn saving_places(exact: decimal.Decimal, round: Rounded) -> u8 fails { Trouble } {
+    telling_places(tidy(exact), settle(exact, round)?, round)
+}
+
+/// Adds the line with an amount and the line that rounds it, and gives back the rounded amount.
+priv fn put_money(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let rounded: decimal.Decimal = settle(exact, round)?
+    put(mut w, name, formula, tidy(exact), never_0(tidy(exact), saving_places(exact, round)?))
+    put_rounded(mut w, rounded, round)
+    rounded
+}
+
+/// Adds the lines `paid in` and `gain`. The result stays the value at the end.
+priv fn put_gain(mut w: Worked, sum: str, paid: decimal.Decimal, value: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let gain: decimal.Decimal = sub(value, paid)?
+    put(mut w, "paid in", sum, paid, plain(paid))
+    put(mut w, "gain", "${money(value, round)} - ${plain(paid)}", gain, plain(gain))
+    if gain.is_negative() { remark(mut w, "less than was paid in, so this is a loss") }
+    w.value = value
+    gain
+}
+
+priv fn check_saving_count(count: u32, what: str) fails { Trouble } {
+    if count == 0 { fail Trouble.Input("there has to be at least one $what") }
+    if count > MOST_PAYMENTS { fail Trouble.Input("there can be $MOST_PAYMENTS ${what}s at most") }
+}
+
+priv fn when_word(when: When) -> str { if when is .End { "end" } else { "beginning" } }
+
+priv fn with_start(amount: decimal.Decimal) -> str { if amount.is_zero() { "" } else { ", after a start of ${plain(amount)}" } }
+
+priv fn too_small() -> Trouble { Trouble.Input("the result is too small for 28 digits") }

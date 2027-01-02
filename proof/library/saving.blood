@@ -1,7 +1,33 @@
 /// The requests of 0.5 about saving money, inflation and taking money out.
 namespace proof
 
+/// `divided` or `root`.
+priv fn saving_split(text: str) -> finance.RateSplit fails { finance.Trouble } {
+    if text == "divided" { return .Divided }
+    if text == "root" { return .Root }
+    fail unknown(text, "divided, root")
+}
+
 /// The reply to a request about saving money, inflation and taking money out, or nothing when the request is about something else.
 priv fn saving_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
+    if kind == "savings_plan" {
+        let s: finance.Savings = finance.savings_plan(n(a, 0)?, n(a, 1)?, n(a, 2)?, every(w(a, 3))?, u(a, 4)?, when(w(a, 5))?, saving_split(w(a, 6))?, rounded(w(a, 7))?)?
+        return .Some("{\"value\":\"${s.value.to_str()}\",\"paid\":\"${s.paid.to_str()}\",\"gain\":\"${s.gain.to_str()}\",\"json\":${s.json()},\"text\":${std.json.encode(s.text(style))}}")
+    }
+    if kind == "rising_savings" {
+        let s: finance.RisingSavings = finance.rising_savings(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, every(w(a, 4))?, u(a, 5)?, when(w(a, 6))?, saving_split(w(a, 7))?, rounded(w(a, 8))?)?
+        return .Some("{\"json\":${s.json()},\"text\":${std.json.encode(s.text(style, places(a, 9)?))},\"worked\":${std.json.encode(s.steps_text(style))}}")
+    }
+    if kind == "savings_needed" { return .Some(worked(finance.savings_needed(n(a, 0)?, n(a, 1)?, n(a, 2)?, every(w(a, 3))?, u(a, 4)?, when(w(a, 5))?, saving_split(w(a, 6))?, rounded(w(a, 7))?)?, style)) }
+    if kind == "payments_to_goal" { return .Some(worked(finance.payments_to_goal(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, every(w(a, 4))?, when(w(a, 5))?, saving_split(w(a, 6))?)?, style)) }
+    if kind == "real_return" { return .Some(worked(finance.real_return(n(a, 0)?, n(a, 1)?)?, style)) }
+    if kind == "future_cost" { return .Some(worked(finance.future_cost(n(a, 0)?, n(a, 1)?, u(a, 2)?, rounded(w(a, 3))?)?, style)) }
+    if kind == "todays_money" { return .Some(worked(finance.todays_money(n(a, 0)?, n(a, 1)?, u(a, 2)?, rounded(w(a, 3))?)?, style)) }
+    if kind == "withdrawal" { return .Some(worked(finance.withdrawal(n(a, 0)?, n(a, 1)?, every(w(a, 2))?, u(a, 3)?, when(w(a, 4))?, saving_split(w(a, 5))?, n(a, 6)?, rounded(w(a, 7))?)?, style)) }
+    if kind == "how_long" {
+        let x: finance.Lasts = finance.how_long(n(a, 0)?, n(a, 1)?, n(a, 2)?, every(w(a, 3))?, when(w(a, 4))?, saving_split(w(a, 5))?, rounded(w(a, 6))?)?
+        let answer: str = match x.answer { .Forever => "\"forever\"", .Times { full, last } => "\"times\",\"full\":\"$full\",\"last\":\"${last.to_str()}\"" }
+        return .Some("{\"answer\":$answer,\"json\":${x.json()},\"text\":${std.json.encode(x.text(style))}}")
+    }
     .None
 }
