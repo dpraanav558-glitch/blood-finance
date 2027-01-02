@@ -70,7 +70,7 @@ Employee and employer each pay 12% of the wage. Mandatory payments stop at the w
 
 ```blood
 let limit: decimal.Decimal = finance.epf_limit(std.time.date(2027, 1, 1)?)?
-finance.epf_month(n("40,000")?, limit, false, true)?.text(.Indian)
+finance.epf_month(n("40,000")?, limit, .UpToLimit, true)?.text(.Indian)
 ```
 
 ```
@@ -88,7 +88,7 @@ One month of provident fund on a wage of 40,000, wage limit 25,000
   into the account             3,000 + 917                      = 3,917
 ```
 
-`false` and `true` answer two questions: do both pay on the full wage, also above the limit (`above_limit`), and is the person a member of the pension scheme (`pension_member`)? Each contribution is rounded to the nearest rupee, 50 paise up. The employer's part to the fund is the rounded 12% less the rounded pension part.
+`.UpToLimit` means that both pay on the wage up to the limit only, as the law requires; with `.FullWage` both pay on all of it. `true` means that the person is a member of the pension scheme. Each contribution is rounded to the nearest rupee, 50 paise up. The employer's part to the fund is the rounded 12% less the rounded pension part.
 
 `epf_year` adds up a year from April to March. Each month earns on the balance at its start. The interest is added once, at the end of the year, to the nearest rupee.
 
@@ -176,7 +176,7 @@ All pages were looked up on 2 January 2027.
 | `gst_inside(total, percent, place, round)` | the taxes inside a price, and the value without them |
 | `gst_bill(lines, place, round, last)` | a bill of 1 to 200 lines, with the grand total rounded by `last` |
 | `epf_limit(on)` | the wage limit on a day |
-| `epf_month(wage, limit, above_limit, pension_member)` | employee, employer, pension and what goes into the account |
+| `epf_month(wage, limit, paid_on, pension_member)` | employee, employer, pension and what goes into the account |
 | `epf_year(opening, paid, percent)` | a year of the fund from 12 amounts, April to March |
 | `ppf_year(opening, deposits, first_year, percent)` | a financial year of a public provident fund, 2020-21 or later |
 | `ppf_plan(yearly, years, percent)` | the same deposit on 1 April of every year, 1 to 50 years |

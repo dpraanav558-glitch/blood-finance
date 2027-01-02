@@ -74,14 +74,23 @@ pub fn EpfMonth.text(x: EpfMonth, style: Style) -> str { x.worked.text(style) }
 /// The workings as JSON.
 pub fn EpfMonth.json(x: EpfMonth) -> str { x.worked.json() }
 
-/// One month of the employees' provident fund. `limit` is the wage limit of that month, see `epf_limit`. With
-/// `above_limit` both pay on the full wage, otherwise on the wage up to the limit. The pension always takes its part of
-/// the wage up to the limit only, and nothing when the person is no member of the pension scheme.
-pub fn epf_month(wage: decimal.Decimal, limit: decimal.Decimal, above_limit: bool, pension_member: bool) -> EpfMonth fails { Trouble } {
+/// On which wage both pay when it is above the limit.
+@derive(Copy)
+pub enum PaidOn {
+    /// On the wage up to the limit. More is not required.
+    UpToLimit
+    /// On all of it.
+    FullWage
+}
+
+/// One month of the employees' provident fund. `limit` is the wage limit of that month, see `epf_limit`. The pension
+/// always takes its part of the wage up to the limit only, and nothing when the person is no member of the pension scheme.
+pub fn epf_month(wage: decimal.Decimal, limit: decimal.Decimal, paid_on: PaidOn, pension_member: bool) -> EpfMonth fails { Trouble } {
     if !wage.is_positive() { fail Trouble.Input("the wage must be above 0") }
     if !limit.is_positive() { fail Trouble.Input("the wage limit must be above 0") }
     fund_size(wage)?
     let low: decimal.Decimal = std.num.min(wage, limit)
+    let above_limit: bool = paid_on is .FullWage
     let base: decimal.Decimal = if above_limit { wage } else { low }
     let w: Worked = start("One month of provident fund on a wage of ${plain(wage)}, wage limit ${plain(limit)}")
     let counted: str = if above_limit { "the full wage of ${plain(wage)}" } else { "the smaller of ${plain(wage)} and ${plain(limit)}" }

@@ -42,7 +42,7 @@ priv fn india_money_request(kind: str, a: [str], style: finance.Style) -> Option
     }
     if kind == "epf_limit" { return .Some("{\"value\":\"${finance.epf_limit(day(w(a, 0))?)?.to_str()}\"}") }
     if kind == "epf_month" {
-        let m: finance.EpfMonth = finance.epf_month(n(a, 0)?, n(a, 1)?, yes_no(w(a, 2))?, yes_no(w(a, 3))?)?
+        let m: finance.EpfMonth = finance.epf_month(n(a, 0)?, n(a, 1)?, if yes_no(w(a, 2))? { .FullWage } else { .UpToLimit }, yes_no(w(a, 3))?)?
         return .Some("{\"employee\":\"${m.employee.to_str()}\",\"employer\":\"${m.employer.to_str()}\",\"pension\":\"${m.pension.to_str()}\",\"fund\":\"${m.fund.to_str()}\",\"json\":${m.json()},\"text\":${std.json.encode(m.text(style))}}")
     }
     if kind == "epf_year" { return .Some(fund_reply(finance.epf_year(n(a, 0)?, list(w(a, 1))?, n(a, 2)?)?, style)) }

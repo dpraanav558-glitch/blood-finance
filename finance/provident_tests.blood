@@ -28,20 +28,20 @@ test "the wage limit" {
 
 test "one month" {
     // 12% of 25000 is 3000. 8.33% is 2082.50, which goes up to 2083.
-    let x: EpfMonth = epf_month(int(40000), int(25000), false, true)?
+    let x: EpfMonth = epf_month(int(40000), int(25000), .UpToLimit, true)?
     assert same(x.employee, int(3000)) && same(x.pension, int(2083)) && same(x.employer, int(917)) && same(x.fund, int(3917))
     assert same(x.worked.value, int(3917)) && x.worked.find("counted wage") is .Some(_)
     // On the full wage: 4800 each, and the pension still stops at the limit.
-    let full: EpfMonth = epf_month(int(40000), int(25000), true, true)?
+    let full: EpfMonth = epf_month(int(40000), int(25000), .FullWage, true)?
     assert same(full.employee, int(4800)) && same(full.pension, int(2083)) && same(full.employer, int(2717))
-    let outside: EpfMonth = epf_month(int(40000), int(25000), false, false)?
+    let outside: EpfMonth = epf_month(int(40000), int(25000), .UpToLimit, false)?
     assert outside.pension.is_zero() && same(outside.employer, int(3000)) && same(outside.fund, int(6000))
-    let low: EpfMonth = epf_month(int(15000), int(25000), false, true)?
+    let low: EpfMonth = epf_month(int(15000), int(25000), .UpToLimit, true)?
     // 1800 and 1249.50.
     assert same(low.employee, int(1800)) && same(low.pension, int(1250)) && same(low.employer, int(550))
     let _ = std.json.format_pretty(x.json())?
-    assert epf_why(try epf_month(int(0), int(25000), false, true)) == "the wage must be above 0"
-    assert epf_why(try epf_month(int(100), int(0), false, true)) == "the wage limit must be above 0"
+    assert epf_why(try epf_month(int(0), int(25000), .UpToLimit, true)) == "the wage must be above 0"
+    assert epf_why(try epf_month(int(100), int(0), .UpToLimit, true)) == "the wage limit must be above 0"
 }
 
 test "a year of the employees' fund" {

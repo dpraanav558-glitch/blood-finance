@@ -15,7 +15,7 @@ priv fn india_money(mut out: str) fails { finance.Trouble, std.Malformed } {
 
     // 2. One month of provident fund on 40,000, with the wage limit of 1 January 2027.
     let limit: decimal.Decimal = finance.epf_limit(std.time.date(2027, 1, 1)?)?
-    out.push(finance.epf_month(n("40,000")?, limit, false, true)?.text(.Indian))
+    out.push(finance.epf_month(n("40,000")?, limit, .UpToLimit, true)?.text(.Indian))
     out.push("\n")
 
     // 3. 1,50,000 on 1 April of every year into a public provident fund, for 15 years at 7.1%.
