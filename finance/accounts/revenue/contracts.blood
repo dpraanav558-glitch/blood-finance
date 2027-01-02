@@ -61,10 +61,13 @@ pub fn contract_revenue(promises: [Promise], price: decimal.Decimal, billed: [de
     }
     heads.push("all")
     posted_sum(mut w, "all own prices", "of ${count_of(promises.len(), "promise")}", all_own)
-    for i in 0..promises.len() {
-        put(mut w, "share of ${promises[i].name}", "${plain(price)} x ${plain(promises[i].own_price)} / ${plain(all_own)}", shares[i], money(shares[i], round))
-        if i + 1 == promises.len() && i > 0 { remark(mut w, "the last one takes what rounding leaves") }
+    let names: Vec<str> = []
+    let weights: Vec<decimal.Decimal> = []
+    for p in promises {
+        names.push("share of ${p.name}")
+        weights.push(p.own_price)
     }
+    put_shares(mut w, names, price, weights, shares, round)?
     let t: Table = new_table("Revenue", heads)
     let balances: Table = new_table("Balance", ["period", "revenue until then", "billed until then", "contract balance"])
     let sums: Vec<decimal.Decimal> = Vec.filled(promises.len(), decimal.Decimal.ZERO)
@@ -146,6 +149,7 @@ pub fn allocate_price(price: decimal.Decimal, promises: [OwnPrice], round: Round
     let shares: Vec<decimal.Decimal> = if missing is .Some(_) { weights.clone() } else { posted_shares(price, weights, round)? }
     posted_sum(mut w, "all own prices", posted_terms(weights), all)
     let t: Table = new_table("Shares", ["promise", "own price", "share", "discount"])
+    let names: Vec<str> = []
     for i in 0..promises.len() {
         let off: decimal.Decimal = sub(weights[i], shares[i])?
         t.rows.push([words_cell(promises[i].name), if promises[i].own_price is .None { .Empty } else { money_cell(weights[i], round) }, money_cell(shares[i], round), money_cell(off, round)])
@@ -154,11 +158,10 @@ pub fn allocate_price(price: decimal.Decimal, promises: [OwnPrice], round: Round
             remark(mut w, "nobody knows its own price, so it gets what the others leave")
         } else if missing is .Some(_) {
             posted_sum(mut w, promises[i].name, plain(weights[i]), shares[i])
-        } else {
-            put(mut w, promises[i].name, "${plain(price)} x ${plain(weights[i])} / ${plain(all)}", shares[i], money(shares[i], round))
-            if i + 1 == promises.len() && i > 0 { remark(mut w, "the last one takes what rounding leaves") }
         }
+        names.push(promises[i].name.clone())
     }
+    if missing is .None { put_shares(mut w, names, price, weights, shares, round)? }
     let discount: decimal.Decimal = sub(all, price)?
     t.rows.push([words_cell("total"), money_cell(all, round), money_cell(price, round), money_cell(discount, round)])
     t.total = true

@@ -143,8 +143,7 @@ pub fn bonus_issue(shares: u32, new: u32, held: u32, face: decimal.Decimal, rese
     let w: Worked = start("Bonus issue of $new for $held on ${count_of(shares.to_u64(), "share")}")
     let product: u64 = shares.to_u64() * new.to_u64()
     let given: i64 = (product / held.to_u64()).to_i64()
-    put(mut w, "new shares", "$shares x $new / $held", int(given), "$given")
-    if product % held.to_u64() != 0 { remark(mut w, "cut to whole shares") }
+    put(mut w, "new shares", "$shares x $new / $held${if product % held.to_u64() == 0 { "" } else { ", cut to whole shares" }}", int(given), "$given")
     if given == 0 { fail Trouble.Input("$shares shares are too few for one new share") }
     let amount: decimal.Decimal = mul(int(given), face)?
     let t: Table = new_table("Reserves", ["reserve", "before", "used", "after"])

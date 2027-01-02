@@ -131,7 +131,8 @@ pub fn regulatory_balance(years: [RegulatedYear], opening: decimal.Decimal, perc
     for y in years {
         let interest: decimal.Decimal = settle(div(mul(value, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
         let end: decimal.Decimal = sub(add(add(value, interest)?, y.allowed)?, y.billed)?
-        put(mut w, y.name, "${in_brackets(plain(value))} + ${in_brackets(plain(value))} x ${plain(percent)} / 100 + ${plain(y.allowed)} - ${in_brackets(plain(y.billed))}", end, money(end, round))
+        if !percent.is_zero() { let _ = posted(mut w, "${y.name}: interest", "${in_brackets(plain(value))} x ${plain(percent)} / 100", div(mul(value, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)? }
+        put(mut w, y.name, "${in_brackets(plain(value))} + ${in_brackets(plain(interest))} + ${in_brackets(plain(y.allowed))} - ${in_brackets(plain(y.billed))}", end, money(end, round))
         t.rows.push([words_cell(y.name), money_cell(value, round), money_cell(interest, round), money_cell(y.allowed, round), money_cell(y.billed, round), money_cell(end, round)])
         value = end
     }

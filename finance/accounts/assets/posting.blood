@@ -51,6 +51,18 @@ priv fn posted_shares(amount: decimal.Decimal, weights: [decimal.Decimal], round
     out
 }
 
+/// Adds a line for each share of `posted_shares`. The last one is written as a difference when rounding makes it another amount.
+priv fn put_shares(mut w: Worked, names: [str], amount: decimal.Decimal, weights: [decimal.Decimal], shares: [decimal.Decimal], round: Rounded) fails { Trouble } {
+    let all: decimal.Decimal = sum_of(weights)?
+    let before: Vec<decimal.Decimal> = [amount]
+    for i in 0..shares.len() {
+        let simple: bool = same(shares[i], settle(div(mul(amount, weights[i])?, all)?, round)?)
+        put(mut w, names[i], if simple { "${plain(amount)} x ${plain(weights[i])} / ${plain(all)}" } else if before.len() > TIME_MOST_WRITTEN { "${plain(amount)} less all other shares" } else { posted_terms(before) }, shares[i], money(shares[i], round))
+        if !simple { remark(mut w, "the last one takes what rounding leaves") }
+        before.push(minus(shares[i]))
+    }
+}
+
 /// One year of an asset in equal parts: its charge, and its value at the end. The last year takes what is left.
 priv fn posted_year(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, year: u32, round: Rounded) -> (decimal.Decimal, decimal.Decimal) fails { Trouble } {
     if year > life { return (decimal.Decimal.ZERO, residual) }
