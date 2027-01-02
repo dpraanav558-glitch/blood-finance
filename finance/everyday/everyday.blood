@@ -1,0 +1,57 @@
+/// What the files of this folder share: limits for rates and times, and numbers without the noise of their last digits.
+namespace finance
+
+/// A rate of interest, a tax or a fee.
+priv fn home_percent(x: decimal.Decimal, what: str) fails { Trouble } { costing_percent(x, 1000, what)? }
+
+/// A percentage of something: from 0 to 100.
+priv fn home_part(x: decimal.Decimal, what: str) fails { Trouble } { costing_percent(x, 100, what)? }
+
+/// A return, a rise or an inflation, which can be below 0.
+priv fn home_growth(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.lt(int(-90)) || x.gt(int(1000)) { fail Trouble.Input("$what must be from -90 to 1000 percent a year; 7 means 7%") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("$what has more than 10 decimals; round it first") }
+}
+
+priv fn home_count(n: u32, low: u32, high: u32, what: str) fails { Trouble } {
+    if n < low || n > high { fail Trouble.Input("$what must be from $low to $high") }
+}
+
+/// An amount that must be above 0.
+priv fn home_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    accounts_not_below_0(x, what)?
+    if x.is_zero() { fail Trouble.Input("$what must be above 0") }
+}
+
+/// Takes the noise of the last digits away from a number that came out of sums as large as `largest`. So 0 is 0, and
+/// "always up" does not make a cent of it.
+priv fn home_clean(x: decimal.Decimal, largest: decimal.Decimal) -> decimal.Decimal {
+    let whole: u64 = std.num.min(std.num.max(saving_whole(largest), saving_whole(x)), 23)
+    let out: decimal.Decimal = cut(x, std.num.min(23 - whole, 20).to_u8()).normalize()
+    if out.is_zero() { decimal.Decimal.ZERO } else { out }
+}
+
+/// How many digits the lines need whose numbers are used again.
+priv fn home_digits(largest: decimal.Decimal, round: Rounded) -> u8 fails { Trouble } { saving_digits(largest, round.places)? }
+
+/// A line that is not rounded. What it prints is enough for the lines that use it.
+priv fn home_line(mut w: Worked, name: str, formula: str, x: decimal.Decimal, digits: u8) -> str {
+    let shown: str = saving_text(tidy(x), digits)
+    put(mut w, name, formula, costing_kept(tidy(x)), shown)
+    shown
+}
+
+priv fn home_cell(x: decimal.Decimal, round: Rounded) -> Cell fails { Trouble } { stock_cell(stock_round(x, round)?, round) }
+
+priv fn home_number(n: u32) -> Cell { number_cell(int(n.to_i64())) }
+
+/// Written as it is typed: a number below 0 in brackets.
+priv fn home_grown(percent: decimal.Decimal) -> str { "(1 + ${typed(percent)} / 100)" }
+
+/// The growth of a year, from the growth of one of its periods.
+priv fn home_year_growth(r: SavingRate) -> decimal.Decimal fails { Trouble } { raised(r.g, r.every.a_year())? }
+
+/// What payments of 1 are worth on the first day.
+priv fn home_worth_of_1(r: SavingRate, count: u32, when: When) -> decimal.Decimal fails { Trouble } {
+    equal_payments(div(decimal.Decimal.ONE, r.g)?, count, if when is .End { .Beginning } else { .End })?
+}
