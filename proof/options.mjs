@@ -75,7 +75,14 @@ const NUMBER = /^-?\d+(\.\d+)?$/;
 function near(text, value, slack = 0n) {
   if (!NUMBER.test(String(text))) return false;
   const off = abs(F(text) - value);
+  // A result that is next to nothing beside the numbers it comes from is given as 0.
+  if (F(text) === 0n && off <= slack * 10n ** 4n) return true;
   return off <= E(-15) + slack || off * 10n ** 12n <= abs(value) + slack * 10n ** 12n;
+}
+/** The roundings of every number from `price - noise` to `price + noise`. */
+function around(price, noise, rounding) {
+  const unit = E(-rounding.places), from = rounded(price > noise ? price - noise : 0n, rounding), to = rounded(price + noise, rounding);
+  return list(Number((to - from) / unit) + 1, (k) => from + N(k) * unit);
 }
 const same = (text, value) => NUMBER.test(String(text)) && F(text) === value;
 /** May the printed text stand for this number? `least` places count when fewer are printed. */
@@ -304,13 +311,13 @@ function optionPrice(kind, spot, strike, years, percent, dividend, volatility, r
   const b = black(m, s);
   if (!b) return refused("too large", /28 digits/);
   const raw = kind === "call" ? b.call : b.put, price = raw < 0n ? 0n : raw;
-  // What 28 digits can leave of the two large numbers whose difference the price is.
-  const noise = larger(b.size / 10n ** 20n, E(-26));
+  // A price below a millionth of a millionth of a millionth of the share or the strike is given as 0.
+  const noise = larger(b.size / (price * 10n ** 18n <= b.size ? 10n ** 18n : 10n ** 20n), E(-26));
   const value = rounded(price, rounding);
-  const also = [rounded(price + noise, rounding), rounded(price > noise ? price - noise : 0n, rounding)];
+  const also = around(price, noise, rounding);
   const first = kind === "call" ? b.d1 : -b.d1, second = kind === "call" ? b.d2 : -b.d2;
   const name = (x) => `N(${kind === "call" ? "" : "-"}${x})`;
-  const steps = [line("d1", b.d1), line("d2", b.d2), line(name("d1"), normal(first)), line(name("d2"), normal(second)),
+  const steps = [line("d1", b.d1), line("d2", b.d2, { noise: E(-15) }), line(name("d1"), normal(first)), line(name("d2"), normal(second)),
     ...(m.q ? [line("kept of the share", b.kept)] : []), line("worth of 1 later", b.worth),
     line("price", price, { noise, slack: noise, money: true, least: Math.min(6, rounding.places + 2) }), roundedLine(value, rounding, { also, shows: also.every((x) => x === value) })];
   const answer = { value, also, exact: true, steps, price, noise };
@@ -361,7 +368,7 @@ function risks(kind, spot, strike, years, percent, dividend, volatility) {
   const slack = big / 10n ** 21n;
   const name = (x) => `N(${kind === "call" ? "" : "-"}${x})`;
   const risk = (label, value, more = {}) => line(label, value, { note: [/[a-z]/i], noise: slack, slack, ...more });
-  const steps = [line("d1", b.d1), line("d2", b.d2), line(name("d1"), first), line(name("d2"), second), line("height at d1", n),
+  const steps = [line("d1", b.d1), line("d2", b.d2, { noise: E(-15) }), line(name("d1"), first), line(name("d2"), second), line("height at d1", n),
     ...(q ? [line("kept of the share", b.kept)] : []), line("worth of 1 later", b.worth),
     risk("delta", delta), risk("gamma", gamma, { slack: E(-18), noise: E(-20) }), risk("vega", vega), risk("theta a day", theta), risk("rho", rho)];
   const answer = { value: delta, values: { delta, gamma, vega, theta, rho }, steps, slack, m, s, kind };
@@ -521,7 +528,7 @@ function tree(kind, spot, strike, years, percent, dividend, volatility, earlyTex
   }
   const price = values[0], noise = larger(times(larger(S, K), ONE) / 10n ** 19n, E(-24));
   const value = rounded(price, rounding);
-  const also = [rounded(price + noise, rounding), rounded(price > noise ? price - noise : 0n, rounding)];
+  const also = around(price, noise, rounding);
   const steps = [line("one step", dt), line("up", up), line("down", down), line("chance of up", chance), line("worth of 1 a step later", discount),
     line("price", price, { words: true, noise, slack: noise, money: true, least: Math.min(6, rounding.places + 2) }), roundedLine(value, rounding, { also, shows: also.every((x) => x === value) })];
   const atOnce = early ? (now(S) > held + noise ? 0 : now(S) + noise < held ? 1 : null) : null;

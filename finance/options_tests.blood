@@ -144,3 +144,13 @@ test "at the end" {
     assert why_not(try at_the_end(option_of(.Put, 100, 95, "1")?, int(1), int(-1))).contains("below 0")
     let _ = std.json.format_pretty(call.json())?
 }
+
+test "a price with many places is rounded once" {
+    // 32386.522003181650888461... is ...888 to 15 places. By way of 16 places it would be ...889.
+    let c: Contract = Contract { kind: .Call, spot: d("34924.96")?, strike: int(2528), years: d("0.003")? }
+    let m: Market = Market { percent: d("0.5")?, dividend: int(10), volatility: int(150) }
+    let w: Worked = option_price(c, m, unrounded())?
+    assert w.value.to_str() == "32386.522003181650888"
+    // 28313.40928300554222747...: near the middle, and no reason to refuse it.
+    assert option_price(Contract { kind: .Call, spot: d("49507.10")?, strike: d("26238.76")?, years: int(2) }, Market { percent: int(10), dividend: int(5), volatility: int(80) }, unrounded())?.value.to_str() == "28313.409283005542227"
+}

@@ -282,6 +282,15 @@ priv fn option_words(c: Contract) -> str { "${option_kind_word(c.kind)} at ${pla
 
 priv fn option_market_words(m: Market) -> str { "${plain(m.percent)}% interest, ${plain(m.dividend)}% dividend, ${plain(m.volatility)}% volatility" }
 
+/// A price for the line above the rounding, without the noise of its last digits. A rounding to many places looks at more
+/// digits than 21 (see `settle`), and then the line must have them too.
+priv fn option_unrounded(price: decimal.Decimal, round: Rounded) -> decimal.Decimal {
+    let whole: u64 = price.trunc().normalize().to_str().len()
+    let places: u64 = round.places.to_u64()
+    if whole + places + 2 > 21 && whole + places + 1 <= 24 { return cut(price, (24 - whole).to_u8()).normalize() }
+    tidy(price)
+}
+
 /// How many places the line above the rounding shows. A tiny price gets 3 digits that count, and not 0.
 priv fn option_price_places(exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> u8 {
     let places: u8 = telling_places(exact, rounded, round)
@@ -315,7 +324,7 @@ pub fn option_price(c: Contract, m: Market, round: Rounded) -> Worked fails { Tr
     let n: OptionChances = option_chances(c.kind, d.d1, d.d2)?
     let price: decimal.Decimal = option_value(c.kind, x, n)?
     let rounded: decimal.Decimal = settle(price, round)?
-    let exact: decimal.Decimal = tidy(price)
+    let exact: decimal.Decimal = option_unrounded(price, round)
     let places: u8 = option_price_places(exact, rounded, round)
     let digits: u8 = option_digits(std.num.max(c.spot, std.num.max(c.strike, std.num.max(x.share, x.strike))), places)?
     let w: Worked = start("Price of a ${option_words(c)}, ${option_market_words(m)}")
@@ -626,7 +635,7 @@ pub fn option_tree(c: Contract, m: Market, early: bool, count: u32, round: Round
     let noise: decimal.Decimal = mul(size, one_at(18))?
     let price: decimal.Decimal = if values[0].le(noise) { decimal.Decimal.ZERO } else { values[0] }
     let rounded: decimal.Decimal = settle(price, round)?
-    let exact: decimal.Decimal = tidy(price)
+    let exact: decimal.Decimal = option_unrounded(price, round)
 
     let w: Worked = start("Tree of ${count_of(n, "step")} for a ${option_words(c)}, ${option_market_words(m)}, ${if early { "can be used on any step" } else { "can only be used on the last day" }}")
     let t: str = plain(c.years)
