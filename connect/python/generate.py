@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Fills the Python package from the core.
+
+    python connect/python/generate.py path/to/finance.wasm
+
+Copies the core into the package, asks it for its catalogue, and writes
+catalog.json and the type stubs (__init__.pyi) from it. Needs wasmtime.
+Run it again whenever the functions change.
+"""
+
+import json
+import keyword
+import os
+import re
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PACKAGE = os.path.join(HERE, "src", "blood_finance")
+
+
+def ask(path, request):
+    import wasmtime
+
+    store = wasmtime.Store(wasmtime.Engine())
+    exports = wasmtime.Instance(store, wasmtime.Module.from_file(store.engine, path), []).exports(store)
+    data = json.dumps(request).encode("utf-8")
+    alloc, memory = exports["blood_alloc"], exports["memory"]
+    start, room = alloc(store, len(data), 16), 1 << 21
+    memory.write(store, data, start)
+    reply = alloc(store, room, 16)
+    length = exports["finance_run"](store, start, len(data), reply, room)
+    if length > room:
+        raise SystemExit("the catalogue is longer than %d bytes" % room)
+    return bytes(memory.read(store, reply, reply + length)).decode("utf-8")
+
+
+def python_name(name):
+    return name + "_" if keyword.iskeyword(name) else name
+
+
+def type_of(one):
+    kind = one["kind"]
+    if kind == "choice":
+        return "Literal[%s]" % ", ".join(json.dumps(c["name"]) for c in one["choices"])
+    return {
+        "number": "Number",
+        "percent": "Number",
+        "whole": "Union[int, str]",
+        "date": "Date",
+        "text": "str",
+        "yesno": "Union[bool, str]",
+        "numbers": "Numbers",
+        "dated": "Dated",
+        "rows": "Rows",
+        "round": "str",
+    }[kind]
+
+
+def docstring(entry):
+    text = "%s\n\n        Gives %s.\n" % (entry["asks"], entry["gives"])
+    for one in entry["inputs"]:
+        text += "\n        %s: %s" % (python_name(one["name"]), one["about"])
+        if "default" in one:
+            text += " (default %s)" % one["default"]
+    return text.replace("\\", "\\\\").replace('"""', "'''")
+
+
+def stub(entry):
+    inputs = entry["inputs"]
+    required = [i for i in inputs if i["required"]]
+    optional = [i for i in inputs if not i["required"]]
+    lines = ["    def %s(" % entry["name"], "        self,"]
+    lines += ["        %s: %s," % (python_name(i["name"]), type_of(i)) for i in required]
+    lines.append("        *,")
+    lines += ["        %s: Optional[%s] = ..." % (python_name(i["name"]), type_of(i)) + "," for i in optional]
+    lines.append("        style: Style = ...,")
+    value = entry["example_value"]
+    words = value is not None and not re.match(r"-?[0-9]+(\.[0-9]+)?\Z", value)
+    lines.append("    ) -> %s:" % ("TextResult" if words else "Result"))
+    lines.append('        """%s\n        """' % docstring(entry))
+    return "\n".join(lines) + "\n"
+
+
+HEAD = '''# Made by generate.py from the catalogue of the core. Do not edit.
+import datetime
+from decimal import Decimal
+from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Union
+
+Number = Union[str, int, float, Decimal]
+Date = Union[str, datetime.date]
+Numbers = Union[str, Sequence[Number]]
+Dated = Union[str, Sequence[Union[str, Tuple[Date, Number], List[Any], Mapping[str, Any]]]]
+Rows = Union[str, Sequence[Union[Sequence[Any], Mapping[str, Any]]]]
+Style = Literal["indian", "international"]
+
+__version__: str
+
+class FinanceError(ValueError):
+    input: Optional[str]
+    function: Optional[str]
+    def __init__(self, message: str, input: Optional[str] = ..., function: Optional[str] = ...) -> None: ...
+
+class Result:
+    function: str
+    value: Optional[Decimal]
+    text: str
+    steps: Optional[str]
+    answer: Any
+    def _repr_html_(self) -> str: ...
+
+class TextResult:
+    function: str
+    value: Optional[str]
+    text: str
+    steps: Optional[str]
+    answer: Any
+    def _repr_html_(self) -> str: ...
+
+def calculate(
+    name: str,
+    inputs: Union[Mapping[str, Any], Sequence[Any], None] = ...,
+    *,
+    style: Style = ...,
+) -> Result: ...
+def catalog() -> List[Dict[str, Any]]: ...
+
+class _Finance:
+'''
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    wasm = sys.argv[1]
+    reply = ask(wasm, {"catalog": True})
+    data = json.loads(reply)
+    assert data["ok"], data
+    for entry in data["functions"]:
+        names = [i["name"] for i in entry["inputs"]]
+        assert "style" not in names, "%s has an input named style" % entry["name"]
+        assert entry["name"].isidentifier() and not keyword.iskeyword(entry["name"]), entry["name"]
+    stubs = HEAD + "\n".join(stub(f) for f in data["functions"]) + "\nfinance: _Finance\n"
+    compile(stubs, "__init__.pyi", "exec")
+
+    def write(name, text):
+        with open(os.path.join(PACKAGE, name), "w", encoding="utf-8", newline="\n") as file:
+            file.write(text)
+
+    write("__init__.pyi", stubs)
+    write("catalog.json", json.dumps({"version": data["version"], "functions": data["functions"]}, ensure_ascii=False, separators=(",", ":")) + "\n")
+    shutil.copyfile(wasm, os.path.join(PACKAGE, "finance.wasm"))
+    print("python: %d functions" % len(data["functions"]))
+
+
+if __name__ == "__main__":
+    main()

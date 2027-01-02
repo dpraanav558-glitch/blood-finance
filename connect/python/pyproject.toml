@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blood-finance"
+version = "1.1.0"
+description = "Finance that shows its work: loans, returns, bonds, tax, startups and more, exact in decimals, with every step."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Pranav Dhabale" }]
+keywords = ["finance", "emi", "xirr", "irr", "loan", "bond", "cap table", "tax", "gst", "decimal"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business :: Financial",
+    "Typing :: Typed",
+]
+dependencies = ["wasmtime>=25"]
+
+[project.urls]
+Homepage = "https://blood-finance.pranavdhabale.workers.dev"
+Source = "https://github.com/dpraanav558-glitch/blood-finance"
+Issues = "https://github.com/dpraanav558-glitch/blood-finance/issues"
+
+[project.scripts]
+blood-finance = "blood_finance._cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/blood_finance"]
+# The compiled core is made by generate.py and is not kept in the repository.
+artifacts = ["src/blood_finance/finance.wasm"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "LICENSE", "pyproject.toml"]
+artifacts = ["src/blood_finance/finance.wasm"]
