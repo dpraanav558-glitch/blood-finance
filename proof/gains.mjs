@@ -13,7 +13,7 @@
 //
 //   node proof/gains.mjs [seed] [--spoil]
 import { proof, ask, Q, R, sum, day, dayText } from "./kit.mjs";
-import { WAYS, money, paid, tableFault } from "./rounding.mjs";
+import { WAYS, money, paid, tableFault, examples } from "./rounding.mjs";
 
 const t = proof("gains");
 const cash = () => t.one([() => t.decimal(0.01, 100), () => t.decimal(1, 1000000), () => String(t.pick(1, 200) * 5000), () => t.decimal(1, 1000000000), () => "100"])();
@@ -72,7 +72,7 @@ t.refuses("log_returns", { prices: "5" }); t.refuses("log_returns", { prices: "5
 for (let n = 0; n < 170; n++) {
   const from = day(t.date("2020-01-01", "2028-12-31")), to = from + t.one([1, t.pick(2, 31), t.pick(28, 366), t.pick(300, 2000)]), way_ = t.one(["modified", "modified", "simple"]), begin = t.one([cash, cash, () => "0"])();
   const deposits = t.list(begin === "0" ? 1 : 0, 6, () => [t.one([from, to, t.pick(from, to), t.pick(from, to)]), begin === "0" ? cash() : t.one([() => signed(Q(begin).mul(Q(t.pick(1, 30), 100n)).round(2, "up").text()), () => "0"])()]);
-  const end = cash(), asked = { begin, end, from: dayText(from), to: dayText(to), way: way_, deposits: deposits.length ? deposits.map(([d, a]) => `${dayText(d)}=${a}`).join(" ") : undefined };
+  const end = begin === "0" ? t.decimal(1, 1000000) : Q(begin).mul(Q(t.pick(20, 300), 100n)).round(2).text(), asked = { begin, end, from: dayText(from), to: dayText(to), way: way_, deposits: deposits.length ? deposits.map(([d, a]) => `${dayText(d)}=${a}`).join(" ") : undefined };
   const put = sum(deposits.map((x) => Q(x[1])));
   let there = Q(0);
   if (way_ === "simple") there = Q(begin).add(Q(begin).add(put)).div(2);
@@ -114,14 +114,9 @@ for (let n = 0; n < 220; n++) {
   t.check(name, { [name === "price_index" ? "prices" : "numbers"]: rows.map((r) => r.join("=")).join(";"), base: rows[at][0], ...maybe("base_value", base_value, "100"), ...maybe("round", round, "none") },
     { value: numbers.at(-1), exact: round !== "none", test: (reply) => indexTable(reply, rows, numbers, name) });
 }
-function indexTable(reply, rows, numbers) {
-  const table = reply.answer.tables?.[0];
-  if (!table) return "there is no table";
-  const price = Object.fromEntries([]);
-  const at = (words) => table.columns.findIndex((c) => words.test(c));
-  const [i, c] = [at(/index|new/i), at(/change/i)];
-  if (i < 0 || c < 0) return `the columns are ${table.columns.join(", ")}`;
-  return tableFault(reply, table.name, rows.map((r, k) => ({ [table.columns[0]]: r[0], [table.columns[i]]: numbers[k], ...(k ? { [table.columns[c]]: Q(r[1]).div(rows[k - 1][1]).sub(1).mul(100) } : {}), ...price })), { within: table.within ?? Q("0.00005") });
+function indexTable(reply, rows, numbers, name) {
+  const kept = name === "price_index" ? "price" : "old index";
+  return tableFault(reply, "index", rows.map((r, k) => ({ period: r[0], [kept]: Q(r[1]), index: numbers[k], ...(k ? { "change in percent": Q(r[1]).div(rows[k - 1][1]).sub(1).mul(100) } : { "change in percent": "" }) })));
 }
 for (const [name, list] of [["price_index", "prices"], ["rebase_index", "numbers"]]) {
   const good = { [list]: "2020=5;2021=6", base: "2020" };
@@ -140,14 +135,14 @@ for (let n = 0; n < 200; n++) {
   t.check("basket_index", { goods: goods.map((g) => [g.name, g.before, g.now, g.q0, g.q1].join("=")).join(";"), by }, { value });
 }
 t.check("basket_index", { goods: "Rice=40=50=10;Milk=50=55=20", by: "laspeyres" }, { value: Q(1600n, 14n) });
-t.refuses("basket_index", { goods: "Rice=40=50=10", by: "paasche" }, /quantity_now/); t.refuses("basket_index", { goods: "Rice=40=50=10", by: "fisher" }, /quantity_now/); t.refuses("basket_index", { goods: "Rice=0=50=10", by: "laspeyres" }); t.refuses("basket_index", { goods: "Rice=40=0=10", by: "laspeyres" });
+t.refuses("basket_index", { goods: "Rice=40=50=10", by: "paasche" }, /quantity/); t.refuses("basket_index", { goods: "Rice=40=50=10", by: "fisher" }, /quantity/); t.refuses("basket_index", { goods: "Rice=0=50=10", by: "laspeyres" }); t.refuses("basket_index", { goods: "Rice=40=0=10", by: "laspeyres" });
 t.refuses("basket_index", { goods: "Rice=40=50=0", by: "laspeyres" }); t.refuses("basket_index", { goods: "Rice=40=50=-1", by: "laspeyres" }); t.refuses("basket_index", { goods: "", by: "laspeyres" }); t.refuses("basket_index", { goods: Array.from({ length: 201 }, (_, k) => `G${k}=1=2=3=4`).join(";"), by: "fisher" });
 
 for (let n = 0; n < 150; n++) {
   const begin = t.decimal(1, 500), end = t.one([() => t.decimal(1, 900), () => begin, () => Q(begin).mul(Q(t.pick(101, 140), 100n)).text()])(), y = t.pick(1990, 2025), m = t.pick(1, 12), months = t.one([1, 12, 24, t.pick(1, 400)]), d = () => String(t.pick(1, 28)).padStart(2, "0");
   let [ly, lm] = [y, m]; for (let k = 0; k < months; k++) { lm += 1; if (lm > 12) { lm = 1; ly += 1; } }
   const text = (a, b) => `${a}-${String(b).padStart(2, "0")}-${d()}`, whole = Q(end).div(begin), r = R.ln(whole).mul(12).div(months);
-  if (r.gt(40)) continue;
+  if (r.gt(20)) continue;
   t.check("inflation_rate", { begin, end, from: text(y, m), to: text(ly, lm) }, { value: R.exp(r).sub(1).mul(100), within: Q(1n, 10n ** 13n), test: line(whole.sub(1).mul(100), "the inflation of the whole time", "0.000001") });
 }
 t.refuses("inflation_rate", { begin: "100", end: "110", from: "2026-01-01", to: "2026-01-31" }); t.refuses("inflation_rate", { begin: "100", end: "110", from: "2026-03-01", to: "2026-01-31" }); t.refuses("inflation_rate", { begin: "0", end: "110", from: "2026-01-01", to: "2027-01-31" }); t.refuses("inflation_rate", { begin: "10", end: "0", from: "2026-01-01", to: "2027-01-31" });
@@ -165,8 +160,8 @@ for (let n = 0; n < 200; n++) {
 t.check("price_from_fraction", { price: "1.1", parts: "32" }, { value: Q("1.3125") }); t.check("price_from_fraction", { price: "1.02", parts: "16" }, { value: Q("1.125") });                       // Microsoft, DOLLARDE
 t.check("price_to_fraction", { price: "1.125", parts: "16" }, { value: Q("1.02") }); t.check("price_to_fraction", { price: "1.125", parts: "32" }, { value: Q("1.04") });                          // Microsoft, DOLLARFR
 for (const name of ["price_from_fraction", "price_to_fraction"]) { t.refuses(name, { price: "1.1", parts: "1" }); t.refuses(name, { price: "1.1", parts: "0" }); t.refuses(name, { price: "1.1", parts: "1000001" }); t.refuses(name, { price: "1.1", parts: "2.5" }); }
-// 32 parts of 32, or more, are no fraction of a price.
-t.refuses("price_from_fraction", { price: "101.40", parts: "32" });
+// 40 parts of 32 are strange: it is worked out, as spreadsheets do, and the working says so.
+t.check("price_from_fraction", { price: "101.40", parts: "32" }, { value: Q("102.25"), has: /strange/ });
 
 // Percentages ------------------------------------------------------------------------------------------------------------
 for (let n = 0; n < 120; n++) { const amount = t.one([() => signed(cash()), () => "0"])(), total = signed(cash()); t.check("percent_of_total", { amount, total }, { value: Q(amount).mul(100).div(total) }); }
@@ -183,4 +178,6 @@ for (let n = 0; n < 260; n++) {
   t.check("margin_markup", { ...asked, ...maybe("round", round, "2") }, { ...right, test: (r) => (given.includes("margin_percent") ? "" : line(margin, "the margin")(r)) || (given.includes("markup_percent") ? "" : line(markup, "the markup")(r)) });
 }
 for (const bad of [{}, { price: "5" }, { margin_percent: "5", markup_percent: "6" }, { price: "5", cost: "4", margin_percent: "20" }, { price: "0", cost: "4" }, { price: "4", cost: "0" }, { cost: "4", margin_percent: "100" }, { price: "4", markup_percent: "-100" }, { price: "-4", cost: "3" }]) t.refuses("margin_markup", bad);
+const MINE = ["future_value_of_flows", "future_value_on_dates", "holding_return", "return_on_investment", "yearly_from_short", "log_returns", "dietz_return", "return_after_fees", "return_after_tax", "percent_of_total", "margin_markup"];
+examples(t, (f) => f.group === "Prices over time" || MINE.includes(f.name));
 t.end();

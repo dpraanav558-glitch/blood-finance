@@ -10,7 +10,7 @@
 //
 //   node proof/calendar.mjs [seed] [--spoil]
 import { proof, ask, Q, day, dayText } from "./kit.mjs";
-import { rowsFault } from "./rounding.mjs";
+import { rowsFault, examples } from "./rounding.mjs";
 
 const t = proof("calendar"), SPOIL = process.argv.includes("--spoil");
 const maybe = (name, value, standard) => (value === standard && t.chance(50) ? {} : { [name]: value });
@@ -148,7 +148,7 @@ for (let n = 0; n < 240; n++) {
 for (let n = 0; n < 160; n++) { const b = bond(); t.check("coupon_count", b.asked, { value: Q(coupons(b.settle, b.maturity, b.every, b.rule).length - 1), exact: true }); }
 for (let n = 0; n < 400; n++) {
   const b = bond(), [last, next] = coupons(b.settle, b.maturity, b.every, b.rule), count_by = t.one(["actual", "act360", "act365", "us", "euro", "bond"]), which = t.one(["gone", "whole", "left"]), real = /^act/.test(count_by);
-  const whole = count_by === "actual" ? Q(next - last) : Q(count_by === "act365" ? 365 : 360).div(A_YEAR[b.every]), gone = Q(real ? b.settle - last : thirty(last, b.settle, count_by)), left = real ? Q(next - b.settle) : whole.sub(gone);
+  const whole = count_by === "actual" ? Q(next - last) : Q(count_by === "act365" ? 365 : 360).div(A_YEAR[b.every]), gone = Q(real ? b.settle - last : thirty(last, b.settle, count_by)), left = real ? Q(next - b.settle) : whole.sub(gone).max(0);
   const all = { gone, whole, left };
   t.check("coupon_days", { ...b.asked, count_by, ...maybe("which", which, "gone") }, { value: all[which], test: (r) => { for (const [k, x] of Object.entries(all)) if (!r.answer.steps.some((s) => /^-?\d+(\.\d+)?$/.test(s.value) && Q(s.value).sub(x).abs().lt(Q("0.0000001")))) return `no line has ${k}, ${x.text(8)}`; return ""; } });
 }
@@ -163,5 +163,6 @@ for (const name of ["coupon_dates", "coupon_days", "coupon_count"]) {
 }
 t.refuses("coupon_days", paper, /count_by/);
 
+examples(t, (f) => f.group === "Working days and coupon dates");
 if (SPOIL) { console.log(`${moved} dates were moved on purpose, and ${seen} of these were found`); if (!moved || moved !== seen) process.exit(0); }
 t.end();

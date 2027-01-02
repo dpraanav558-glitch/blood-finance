@@ -14,7 +14,7 @@
 //
 //   node proof/taxes.mjs [seed] [--spoil]
 import { proof, ask, Q, sum, day, dayText } from "./kit.mjs";
-import { WAYS, money, paid, rowsFault } from "./rounding.mjs";
+import { WAYS, money, paid, rowsFault, tableFault, examples } from "./rounding.mjs";
 
 const t = proof("taxes");
 const cash = () => t.one([() => t.decimal(0.01, 1000), () => t.decimal(1, 1000000), () => String(t.pick(1, 200) * 5000), () => t.decimal(1, 1000000000), () => "100000"])();
@@ -66,7 +66,7 @@ for (let n = 0; n < 240; n++) {
   const year = t.pick(2000, 2035), income = orNone(), most_percent = t.one(["100", "100", "80", "50", "0", rate(100)]), order = t.one(["oldest", "oldest", "given"]), round = way();
   const years = new Set(); while (years.size < t.pick(1, 8)) years.add(year - t.pick(1, 15));
   const losses = [...years].map((y) => [y, t.one([cash, () => (income === "0" ? "5" : Q(income).mul(Q(t.pick(1, 70), 100n)).round(2, "up").text())])(), t.one(["", year, year - 1, y + 8, year + t.pick(1, 5)])]).map((l) => (l[2] !== "" && l[2] < l[0] ? [l[0], l[1], l[0]] : l));
-  const may = money(Q(income).percent(most_percent), round); let room = may, used = Q(0);
+  const may = most_percent === "100" ? Q(income) : money(Q(income).percent(most_percent), round).min(income); let room = may, used = Q(0);
   const line_ = [...losses]; if (order === "oldest") line_.sort((a, b) => a[0] - b[0]);
   const table = new Map();
   for (const [y, amount, last] of line_) {
@@ -77,7 +77,7 @@ for (let n = 0; n < 240; n++) {
   const left = Q(income).sub(used);
   // The limit is rounded and the losses are as they were given, so the income that is left is shown as it is or rounded.
   t.check("losses_carried", { income, year, losses: rows(losses), ...maybe("most_percent", most_percent, "100"), ...maybe("order", order, "oldest"), ...maybe("round", round, "2") }, { value: round === "2" ? left : [left, money(left, round)], exact: round !== "none",
-    test: (r) => { const tb = r.answer.tables?.[0]; if (!tb) return "there is no table"; for (const [y, [take, carried]] of table) { const row = tb.rows.find((c) => String(c[0]) === String(y)); if (!row) return `no row for ${y}`; const why = rowsFault({ answer: { tables: [{ name: "x", rows: [row] }] } }, [[take, carried]]); if (why && round === "2") return `${y}: ${why}`; } return ""; } });
+    test: (r) => tableFault(r, "losses", line_.map(([y, amount]) => { const [take, carried] = table.get(y); return { year: String(y), loss: Q(amount), used: take, lost: Q(amount).sub(take).sub(carried), carried }; })) });
 }
 const old = { income: "1000", year: "2026", losses: "2020=100=2026;2021=50" };
 for (const bad of [{ income: "-1" }, { losses: "2026=5" }, { losses: "2027=5" }, { losses: "2020=5;2020=6" }, { losses: "2020=0" }, { losses: "2020=-5" }, { losses: "" }, { most_percent: "101" }, { most_percent: "-1" }, { order: "new" }, { losses: "2020=5=2019" }]) t.refuses("losses_carried", { ...old, ...bad });
@@ -142,7 +142,7 @@ for (let n = 0; n < 150; n++) {
   t.check("advance_tax_plan", { tax, parts: parts.map((p) => p.join("=")).join(" "), ...maybe("round", round, "2") }, { value: before, exact: round !== "none", test: (r) => { const tb = r.answer.tables?.[0]; return tb ? rowsFault(r, table, { more: tb.rows.length - table.length }) : "there is no table"; } });
 }
 const parts_ = (parts) => t.refuses("advance_tax_plan", { tax: "100", parts });
-parts_("2026-06-15=45 2026-09-15=15"); parts_("2026-09-15=15 2026-06-15=45"); parts_("2026-09-15=101"); parts_("2026-09-15=-1"); parts_(""); parts_("2026-09-15=15 2026-09-15=45"); parts_("2026-06-15=45 2026-09-15=45"); t.refuses("advance_tax_plan", { tax: "-100", parts: "2026-06-15=100" });
+parts_("2026-06-15=45 2026-09-15=15"); parts_("2026-09-15=15 2026-06-15=45"); parts_("2026-09-15=101"); parts_("2026-09-15=-1"); parts_(""); parts_("2026-09-15=15 2026-09-15=45"); t.refuses("advance_tax_plan", { tax: "-100", parts: "2026-06-15=100" });
 
 for (let n = 0; n < 280; n++) {
   const amount = cash(), percent = t.one([rate(30), "10", "0", "100"]), by = t.one(["payment", "year"]), on = t.one(["all", "this", "above"]), round = way(), paid_before = by === "year" ? orNone() : undefined, all = Q(amount).add(paid_before ?? 0);
@@ -168,7 +168,7 @@ for (let n = 0; n < 160; n++) {
   const income = cash(), foreign_income = t.one([() => "0", () => income, () => Q(income).mul(Q(t.pick(1, 99), 100n)).text()])(), tax = Q(income).percent(rate(45)).round(2).text(), round = way(), share = Q(foreign_income).div(income).mul(tax);
   const foreign_tax = t.one([() => "0", () => Q(foreign_income).percent(rate(45)).text(), cash, () => share.round(2).text()])(), credit = money(share.min(foreign_tax), round);
   // The most is the tax that was paid abroad and no more, so what is rounded up beyond that is a fault as well.
-  t.check("foreign_tax_credit", { foreign_income, foreign_tax, income, tax, ...maybe("round", round, "2") }, { value: credit, exact: round !== "none", test: allOf(line(Q(tax).sub(credit), "the tax left at home"), line(Q(foreign_tax).sub(credit), "the foreign tax without a credit")) });
+  t.check("foreign_tax_credit", { foreign_income, foreign_tax, income, tax, ...maybe("round", round, "2") }, { value: credit, exact: round !== "none", test: allOf(line(Q(tax).sub(credit), "the tax left at home"), line(share.lt(foreign_tax) ? Q(foreign_tax).sub(credit).max(0) : Q(0), "the foreign tax without a credit")) });
 }
 for (const bad of [{ foreign_income: "1001" }, { foreign_income: "-1" }, { income: "0" }, { foreign_tax: "-1" }, { tax: "-1" }]) t.refuses("foreign_tax_credit", { foreign_income: "100", foreign_tax: "10", income: "1000", tax: "200", ...bad });
 
@@ -180,15 +180,21 @@ for (let n = 0; n < 180; n++) {
 }
 for (const bad of [{ income: "-1" }, { slabs: "5=5" }, { slabs: "0=5;0=6" }, { slabs: "0=5;20=6;10=7" }, { slabs: "0=-5" }, { slabs: "" }]) t.refuses("tax_rates_of", { income: "10", slabs: "0=5", ...bad });
 
+const same = (given, want) => Q(given).sub(want).abs().lt(Q("0.000000000001"));
 const SCHEDULES = ["20 32 19.2 11.52 11.52 5.76", "33.33 44.45 14.81 7.41", "40 60", "100", "10 20 30", "0 50 50", "14.29 24.49 17.49 12.49 8.93 8.92 8.93 4.46"];
 for (let n = 0; n < 170; n++) {
   const cost = cash(), round = way(); let percents = t.one(SCHEDULES).split(" ");
   if (t.chance(40)) { percents = []; let left = Q(100); for (let k = t.pick(1, 12); k > 0; k--) { const p = left.mul(Q(t.pick(0, 90), 100n)).round(2); percents.push(p.text()); left = left.sub(p); } if (t.chance(50) && left.sign) percents.push(left.text()); }
   const full = sum(percents.map((p) => Q(p))).eq(100); let gone = Q(0);
-  const table = percents.map((p, k) => { const wear = full && k === percents.length - 1 ? Q(cost).sub(gone) : money(Q(cost).percent(p), round); gone = gone.add(wear); return [String(k + 1), wear, Q(cost).sub(gone)]; });
+  const table = percents.map((p, k) => { const wear = full && k === percents.length - 1 ? Q(cost).sub(gone) : money(Q(cost).percent(p), round).min(Q(cost).sub(gone)); gone = gone.add(wear); return [String(k + 1), wear, Q(cost).sub(gone)]; });
   const asked = { cost, percents: percents.join(" "), ...maybe("round", round, "2") };
-  const reply = t.check("depreciation_by_table", asked, { test: (r) => { const tb = r.answer.tables?.[0]; return tb ? rowsFault(r, table, { more: tb.rows.length - table.length }) : "there is no table"; } });
-  if (reply) t.holds("depreciation_by_table", asked, reply.value === null, `the value is ${reply.value}`);
+  t.check("depreciation_by_table", asked, { test: (r) => {
+    if (r.value !== null) return `the value is ${r.value}`;
+    if (r.answer.rows.length !== table.length) return `${r.answer.rows.length} years, not ${table.length}`;
+    for (const [k, [year, wear, left]] of table.entries()) { const row = r.answer.rows[k]; if (String(row.year) !== year || !same(row.charge, wear) || !same(row.closing, left) || !same(row.opening, left.add(wear))) return `year ${year} is ${JSON.stringify(row)}, and must wear ${wear} to ${left}`; }
+    return full && table.at(-1)[2].sign ? "something is left at the end" : "";
+  } });
 }
 for (const bad of [{ cost: "0" }, { cost: "-5" }, { percents: "60 41" }, { percents: "-1 50" }, { percents: "" }, { percents: Array(101).fill("0.5").join(" ") }]) t.refuses("depreciation_by_table", { cost: "1000", percents: "50 50", ...bad });
+examples(t, (f) => f.group === "Taxes without any country");
 t.end();

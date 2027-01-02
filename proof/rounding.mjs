@@ -1,5 +1,5 @@
 // What the proofs of money, dates and taxes share: rounding as the inputs say it, periods of a year, and tables. No proof itself.
-import { Q, R } from "./kit.mjs";
+import { Q, R, ask, catalogue } from "./kit.mjs";
 
 /** All ways of rounding as a caller writes them. */
 export const WAYS = ["2", "2", "2", "0", "3", "2 up", "0 up", "2 down", "0 down", "2 half even", "1 half even", "2 half down", "0 half down", "none"];
@@ -55,4 +55,14 @@ export function rowsFault(reply, rows, { name, within = Q("0.000001"), more = 0 
     }
   }
   return "";
+}
+
+/** The example of every function in a group gives its value, and each short name gives the same as the main name. */
+export function examples(t, belongs) {
+  for (const f of catalogue()) {
+    if (!belongs(f)) continue;
+    const reply = ask(f.name, f.example);
+    t.holds(f.name, f.example, reply.ok && (reply.value ?? null) === (f.example_value ?? null), `the example gives ${reply.value ?? reply.error}, and the description says ${f.example_value}`);
+    for (const short of f.also ?? []) t.holds(f.name, f.example, ask(short, f.example).value === reply.value, `${short} gives something else`);
+  }
 }
