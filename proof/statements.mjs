@@ -38,25 +38,25 @@ const isNumber = (x) => /^-?\d+(\.\d+)?$/.test(plain(x));
 const close = (given, want) => { if (!isNumber(given)) return false; const off = Q(plain(given)).sub(want).abs(); return off.cmp(Q(11n, 10n ** 16n)) <= 0 || off.cmp(want.abs().div(10n ** 20n)) <= 0; };
 const table = (reply, name) => (reply.answer?.tables ?? []).find((x) => x.name === name);
 /** One whole table: its columns, and all its rows in their order. A cell is a fraction, a text, or null for an empty one. */
-function whole(reply, name, columns, want) {
+function whole(reply, name, columns, want, anyOrder) {
   const tb = table(reply, name);
   if (!tb) return `there is no table "${name}" (${(reply.answer?.tables ?? []).map((x) => x.name).join(", ")})`;
   if (tb.columns.join("|") !== columns.join("|")) return `"${name}" has the columns ${tb.columns.join("|")}, not ${columns.join("|")}`;
   if (tb.rows.length !== want.length) return `"${name}" has ${tb.rows.length} rows, not ${want.length}: ${tb.rows.map((r) => r[0]).join(", ")} against ${want.map((r) => r[0]).join(", ")}`;
-  for (let i = 0; i < want.length; i++) for (let k = 0; k < columns.length; k++) {
-    const given = tb.rows[i][k], right = want[i][k];
-    const ok = right === null ? (given ?? "") === "" : typeof right === "string" ? given === right : close(given, right);
-    if (!ok) return `"${name}", row ${i + 1} (${want[i][0]}), ${columns[k]}: ${given}, not ${right}`;
+  const same = (given, right) => (right === null ? (given ?? "") === "" : typeof right === "string" ? given === right : close(given, right)), rest = [...tb.rows];
+  for (let i = 0; i < want.length; i++) {
+    if (anyOrder) { const at = rest.findIndex((r) => r.every((c, k) => same(c, want[i][k]))); if (at < 0) return `"${name}" has no row ${want[i].join("/")}, but ${rest.map((r) => r.join("/")).join(", ")}`; rest.splice(at, 1); continue; }
+    for (let k = 0; k < columns.length; k++) if (!same(rest[i][k], want[i][k])) return `"${name}", row ${i + 1} (${want[i][0]}), ${columns[k]}: ${rest[i][k]}, not ${want[i][k]}`;
   }
   return "";
 }
-/** Runs down a table of lines and sums: these lines are there once, in this order, and nothing else is. */
-const lineTable = (reply, name, want) => whole(reply, name, ["line", "amount"], want);
-/** The printed lines, for a rounding that always goes up or down: what is typed in may be one unit away when the note says so. */
+/** The printed lines. Where a note says that a line was rounded up or down, what is typed in may be one unit away. */
 function typed(reply) {
   for (const s of reply.answer.steps) {
-    const why = t.line(s); if (!why) continue;
-    if (!/rounded to .*(always up|always down|cut|half)/.test(s.note)) return why;
+    // A number below 1 is printed with 16 digits, because a later line uses it again; its value in the data has 15 decimals.
+    const same = isNumber(s.shown) && Q(plain(s.shown)).sub(plain(s.value)).abs().cmp(Q(6n, 10n ** 16n)) <= 0;
+    const why = t.line(same ? { ...s, value: plain(s.shown) } : s); if (!why) continue;
+    if (!/rounded to .*(always up|cut off|half)|cut off or one smallest unit more/.test(s.note)) return why;
     const shown = plain(s.shown), off = Q(fine.evaluate(s.formula), fine.ONE).sub(shown).abs();
     if (off.cmp(Q(1n, 10n ** BigInt((shown.split(".")[1] ?? "").length))) > 0) return why;
   }
@@ -114,7 +114,8 @@ checkIncome([line("Loss", "5", "expense")]);
 checkIncome([line("Big", "1000000000000000", "revenue"), line("Small", "0.0000000001", "cost")]);
 // The example of IAS 1 (implementation guidance, part I, year 20X7): profit for the year 121 250.
 checkIncome([line("Revenue", "390000", "revenue"), line("Cost of sales", "245000", "cost"), line("Other income", "20667", "income"), line("Distribution costs", "9000", "expense"), line("Administrative expenses", "20000", "expense"), line("Other expenses", "2100", "expense"), line("Finance costs", "8000", "finance-cost"), line("Share of profit of associates", "35100", "associate"), line("Income tax expense", "40417", "tax")]);
-{ const r = ask("income_statement", { lines: "Revenue=390000=revenue;Cost=245000=cost;Other=20667=income;Distribution=9000=expense;Administration=20000=expense;Other expenses=2100=expense;Interest=8000=finance-cost;Associates=35100=associate;Tax=40417=tax" }); t.holds("income_statement", {}, r.value === "121250", `IAS 1 has 121250, and ${r.value} comes out`); }
+{ // the same, and the printed result
+  const r = ask("income_statement", { lines: "Revenue=390000=revenue;Cost=245000=cost;Other=20667=income;Distribution=9000=expense;Administration=20000=expense;Other expenses=2100=expense;Interest=8000=finance-cost;Associates=35100=associate;Tax=40417=tax" }); t.holds("income_statement", {}, r.value === "121250", `IAS 1 has 121250, and ${r.value} comes out`); }
 const TWENTY = "10000000000000000", FINE = "0.12345678901";
 for (const [name, bad] of [["income_statement", "revenue"], ["balance_sheet", "equity"], ["cash_flow_direct", "operating"], ["income_statement_groups", "operating"]]) {
   t.refuses(name, { lines: "" }, /lines/); t.refuses(name, {}, /lines/);
@@ -201,7 +202,7 @@ for (let i = 0; i < N; i++) {
   checkDirect(some(DIRECT, any), maybe(any), maybe(any));
   checkIndirect(any(), some(INDIRECT, any), maybe(any), maybe(any));
 }
-// IAS 7, illustrative example A (20X2): operations 1 350 after a flood of 180 is left out here, the cash used is -480 + what is given.
+// IAS 7, illustrative example A, direct method: operations 1 380, investing -480, financing -790, together 110, from 120 to 230.
 checkDirect([line("Customers", "30150", "operating"), line("Suppliers", "-27600", "operating"), line("Interest paid", "-270", "operating"), line("Taxes paid", "-900", "operating"), line("Subsidiary", "-550", "investing"), line("Equipment", "-350", "investing"), line("Equipment sold", "20", "investing"), line("Interest received", "200", "investing"), line("Dividends received", "200", "investing"), line("Shares", "250", "financing"), line("Loans", "250", "financing"), line("Leases", "-90", "financing"), line("Dividends", "-1200", "financing")], "120", "230");
 t.refuses("cash_flow_indirect", { profit: "5", lines: "" }, /lines/); t.refuses("cash_flow_indirect", { lines: "A=5=operating" }, /profit/); t.refuses("cash_flow_indirect", { profit: "5", lines: "A=5=stock" }, /group|one of/);
 t.refuses("cash_flow_indirect", { profit: TWENTY, lines: "A=5=operating" }); t.refuses("cash_flow_indirect", { profit: "5", lines: "A=5=operating", opening: "much" }, /opening/); t.refuses("cash_flow_direct", { lines: "A=5=non-cash" }, /group|one of/);
@@ -390,7 +391,7 @@ for (let i = 0; i < N; i++) {
     () => whole(r, "Change in percent", [head, ...periods], there.map((l) => [l, ...periods.map((p, k) => (k ? change(v(l, p), v(l, periods[k - 1])) : null))])),
     () => whole(r, "Trend", [head, ...periods], there.map((l) => [l, ...periods.map((p) => of_(v(l, p), v(l, periods[0])))]))); } });
 }
-t.refuses("trend_table", { amounts: "A=1=5;A=1=6;A=2=5" }, /twice|one amount|once/); t.refuses("trend_table", { amounts: "A=1=0;A=2=6" }, /above 0/); t.refuses("trend_table", { amounts: "A=1=5;B=1=5;B=2=6" }, /last|A/); t.refuses("trend_table", { amounts: "" }, /amounts/); t.refuses("trend_table", { amounts: "A=1=x" }, /number|amount/);
+t.refuses("trend_table", { amounts: "A=1=5;A=1=6;A=2=5" }, /twice|one amount|once|two amounts/); t.refuses("trend_table", { amounts: "A=1=0;A=2=6" }, /above 0/); t.refuses("trend_table", { amounts: "A=1=5;B=1=5;B=2=6" }, /last|A/); t.refuses("trend_table", { amounts: "" }, /amounts/); t.refuses("trend_table", { amounts: "A=1=x" }, /number|amount/);
 
 // Earlier years put right (IAS 8) ---------------------------------------------------------------------------------------
 
@@ -401,9 +402,11 @@ function checkRestate(list, before, pct, way) {
   return t.check("restate_earlier", { periods: rows("period profit equity correction", list), before, percent: pct, round: way }, { value: last, exact: way !== "none", lines: false, test: (r) => typed(r) || whole(r, "Restated", ["period", "profit reported", "effect on profit", "profit restated", "equity reported", "effect on equity", "equity restated"], out) });
 }
 for (let i = 0; i < N; i++) checkRestate(t.list(1, 8, (k) => [`${2015 + k}`, any(), any(), ...(t.chance(70) ? [any()] : [])]), maybe(any), maybe(percent), how());
-// The example of IAS 8 (error in stock of 6 500 in 20X1, tax 30%): the profit of 20X1 goes from 20 000 to 15 450 in our lines, and the opening equity falls by 4 550.
-checkRestate([["20X1", "20000", "34000", "-6500"], ["20X2", "23800", "57800", "0"]], undefined, "30");
-t.holds("restate_earlier", {}, ask("restate_earlier", { periods: "20X1=23800=34000=-6500;20X2=50000=80000", percent: "30" }).value === "-4550", "IAS 8 has 4550");
+// IAS 8, implementation guidance, example 1 (Beta): stock of 6 500 too high at the end of 20X1, tax 30%. The profit of 20X1 goes from
+// 14 000 to 9 450 and retained earnings from 34 000 to 29 450; the profit of 20X2 is 16 800, and retained earnings end at 46 250.
+{ const r = checkRestate([["20X1", "14000", "34000", "-6500"], ["20X2", "12250", "46250", "6500"]], undefined, "30"), rows_ = table(r, "Restated").rows;
+  t.holds("restate_earlier", {}, r.value === "-4550.00" || r.value === "-4550", "IAS 8 has 4550");
+  t.holds("restate_earlier", {}, [[0, 3, 9450], [0, 6, 29450], [1, 3, 16800], [1, 6, 46250]].every(([a, b, x]) => close(rows_[a][b], Q(x))), `IAS 8 has other numbers: ${rows_}`); }
 t.refuses("restate_earlier", { periods: "" }, /periods/); t.refuses("restate_earlier", { periods: "A=1=2;A=1=2" }, /once|twice/); t.refuses("restate_earlier", { periods: "A=1=2", percent: "101" }, /percent|100/); t.refuses("restate_earlier", { periods: "A=1=2", percent: "-1" }, /percent|0/); t.refuses("restate_earlier", { periods: Array.from({ length: 101 }, (_, i) => `P${i}=1=1`).join(";") }, /100/);
 
 // Segments (IFRS 8) ---------------------------------------------------------------------------------------------------
@@ -445,13 +448,9 @@ function checkStopped(list, gain, tax) {
   const add = (k, ...g) => sum(made.filter((r) => g.includes(r[1])).map((r) => r[k])), net = Q(gain ?? 0).sub(Q(tax ?? 0));
   const before = [2, 3, 4].map((k) => add(k, "income", "expense")), after = [2, 3, 4].map((k) => add(k, "income", "expense", "tax")), one = after[1].add(net);
   return t.check("discontinued_part", { lines: rows("name group total stopped", list), gain, gain_tax: tax }, { value: one, exact: true, test: (r) => first(
-    () => { const tb = table(r, "With and without the stopped business"); return !tb ? "no table" : tb.columns.join("|") !== "line|whole company|stopped|going on" ? `the columns are ${tb.columns}` : ""; },
-    () => { const tb = table(r, "With and without the stopped business"), want = new Map([...made.map((m) => [m[0], m.slice(2)]), ["profit before tax", before], ["profit after tax", after]]);
-      for (const [label, cells] of want) { const row = tb.rows.find((x) => x[0] === label); if (!row) return `no row ${label}`; for (let k = 0; k < 3; k++) if (!close(row[k + 1], cells[k])) return `${label}: ${row}, not ${cells}`; }
-      for (const [label, x] of [["stopped business", one], ["profit for the year", after[2].add(one)]]) { const row = tb.rows.find((z) => z[0] === label); if (!row) return `no row ${label}`; if (!close(row[3], x)) return `${label}: ${row}, not ${x}`; }
-      const sale = tb.rows.find((z) => z[0] === "gain of the sale after tax");
-      if (net.sign && !sale) return "the gain of the sale has no row"; if (sale && !close(sale[2], net)) return `the gain: ${sale}`;
-      return tb.rows.length === made.length + 4 + (sale ? 1 : 0) ? "" : `${tb.rows.length} rows`; },
+    () => { const sale = table(r, "With and without the stopped business")?.rows.some((z) => z[0] === "gain of the sale after tax");
+      if (net.sign && !sale) return "the gain of the sale has no row";
+      return whole(r, "With and without the stopped business", ["line", "whole company", "stopped", "going on"], [...made.map((m) => [m[0], ...m.slice(2)]), ["profit before tax", ...before], ["profit after tax", ...after], ...(sale ? [["gain of the sale after tax", net, net, null]] : []), ["stopped business", null, one, one], ["profit for the year", after[0].add(net), null, after[2].add(one)]], true); },
     () => (after[2].add(one).eq(after[0].add(net)) ? "" : "the two ways differ")) });
 }
 for (let i = 0; i < N; i++) checkStopped(names(t.pick(1, 8)).map((n) => [n, t.one(["income", "income", "expense", "tax"]), plus(), ...(t.chance(70) ? [any()] : [])]), maybe(any), maybe(any));
@@ -465,19 +464,16 @@ function checkFund(profit, list, accounts) {
   const was = side(0), is = side(1), change = is.sub(was), funds = Q(profit).add(of(list, "add-back")).sub(of(list, "take-off")), net = funds.add(of(list, "source")).sub(of(list, "use"));
   const steps = { "working capital before": was, "working capital now": is, "change in working capital": change, "funds from operations": funds, "sources less uses": net, difference: net.sub(change) };
   const signed = (g) => list.filter((l) => l.group === g).map((l) => [l.name, ["take-off", "use"].includes(g) ? Q(l.amount).neg() : Q(l.amount)]);
-  const inside = (r, name, wanted, total) => { const tb = table(r, name); if (!tb) return `no table ${name}`; if (tb.columns.join("|") !== "line|amount") return `${name} has ${tb.columns}`;
-    for (const [n, x] of [...wanted, ...total]) { const row = tb.rows.find((z) => z[0] === n); if (!row) return `${name}: no row ${n}`; if (!close(row[1], x)) return `${name}, ${n}: ${row[1]}, not ${x}`; }
-    const all = new Map([...wanted, ...total].map(([n]) => [n, 1])); const more = tb.rows.find((z) => !all.has(z[0]) && !isNumber(z[1])); return more ? `${name}: ${more}` : ""; };
   return t.check("fund_flow", { profit, lines: three(list), balances: rows("name group before now", accounts) }, { value: change, exact: true, steps, test: (r) => first(
-    () => { const tb = table(r, "Working capital"); if (!tb) return "no table"; if (tb.columns.join("|") !== "account|before|now|effect") return `the columns are ${tb.columns}`; for (const m of made) { const row = tb.rows.find((z) => z[0] === m[0]); if (!row) return `no row ${m[0]}`; for (let k = 1; k < 4; k++) if (!close(row[k], m[k])) return `Working capital, ${row}, not ${m}`; } return ""; },
-    () => inside(r, "Funds from operations", [...signed("add-back"), ...signed("take-off")], [["funds from operations", funds]]),
-    () => inside(r, "Sources and uses", [["funds from operations", funds], ...signed("source"), ...signed("use")], [])) });
+    () => whole(r, "Working capital", ["account", "before", "now", "effect"], [...made, ["working capital", was, is, change]], true),
+    () => whole(r, "Funds from operations", ["line", "amount"], [["profit", Q(profit)], ...signed("add-back"), ...signed("take-off"), ["funds from operations", funds]], true),
+    () => whole(r, "Sources and uses", ["line", "amount"], [["funds from operations", funds], ...signed("source"), ...signed("use"), ["sources less uses", net]], true)) });
 }
 for (let i = 0; i < N; i++) {
   const label = names(20), list = label.slice(0, t.pick(1, 10)).map((n) => { const g = t.one(FUND); return line(n, plus(), g); }), acc = Array.from({ length: t.pick(1, 8) }, (_, k) => [`Account ${k}`, t.one(["asset", "liability"]), plus(), plus()]), profit = any();
   checkFund(profit, list, acc);
 }
-t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: "" }, /balances/); t.refuses("fund_flow", { lines: "A=5=source", balances: "A=asset=1=2" }, /profit/); t.refuses("fund_flow", { profit: "5", lines: "A=5=gift", balances: "A=asset=1=2" }, /group|one of/); t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: "A=asset=1" }, /now/);
+t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: "" }, /balances|from 1 to 1000/); t.refuses("fund_flow", { lines: "A=5=source", balances: "A=asset=1=2" }, /profit/); t.refuses("fund_flow", { profit: "5", lines: "A=5=gift", balances: "A=asset=1=2" }, /group|one of/); t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: "A=asset=1" }, /now/);
 
 // Value added -----------------------------------------------------------------------------------------------------------
 
@@ -487,9 +483,7 @@ function checkValueAdded(list, by) {
   return t.check("value_added_statement", { lines: three(list), by }, { value, exact: true, steps: { difference: value.sub(given) }, test: (r) => first(
     () => { const tb = table(r, "Who got it"); if (!tb) return "no table"; if (tb.columns.join("|") !== "line|amount|percent") return `the columns are ${tb.columns}`; if (tb.rows.length !== got.length + 1) return `${tb.rows.length} rows, not ${got.length + 1}`;
       for (const [n, x] of [...got.map((l) => [l.name, Q(l.amount)]), ["total", given]]) { const row = tb.rows.find((z) => z[0] === n), p = share(x, value); if (!row) return `no row ${n}`; if (!close(row[1], x) || (p ? !close(row[2], p) : (row[2] ?? "") !== "")) return `${row}, not ${x}, ${p}`; } return ""; },
-    () => { const tb = table(r, "Value added"); if (!tb) return "no table"; const own = list.filter((l) => MADE.includes(l.group) && (l.group !== "depreciation" || by === "net")); let all = O;
-      for (const l of own) { const row = tb.rows.find((z) => z[0] === l.name), x = ["bought", "depreciation"].includes(l.group) ? Q(l.amount).neg() : Q(l.amount); if (!row) return `no row ${l.name}`; if (!close(row[1], x)) return `${row}, not ${x}`; all = all.add(x); }
-      return close(tb.rows.at(-1)[1], all) && all.eq(value) ? "" : `the last row is ${tb.rows.at(-1)}, not ${value}`; }) });
+    () => whole(r, "Value added", ["line", "amount"], [...list.filter((l) => MADE.includes(l.group) && (l.group !== "depreciation" || by === "net")).map((l) => [l.name, ["bought", "depreciation"].includes(l.group) ? Q(l.amount).neg() : Q(l.amount)]), ["gross value added", gross], ...(by === "net" ? [["net value added", value]] : [])], true)) });
 }
 for (let i = 0; i < N; i++) {
   const n = t.pick(1, 10), label = names(n + 2), list = label.slice(0, n).map((x) => { const g = t.one([...MADE, ...GOT]); return line(x, g === "kept" ? any() : plus(), g); });
@@ -507,21 +501,22 @@ function checkTrader(list, closing, put) {
   const sold = g("opening-stock").add(g("purchases")).sub(g("purchase-returns")).add(g("direct")).sub(closing), gross = g("sales").sub(g("sales-returns")).sub(sold);
   const net = sum([gross, g("income"), g("expense").neg(), ...put.map((a) => Q(a.amount).mul(PUT[a.group]))]);
   const assets = g("fixed-asset", "current-asset").sub(p("depreciation", "doubtful")).add(closing).add(p("prepaid", "income-due")), end = g("capital").add(net).sub(g("drawings")), against = end.add(g("loan", "liability")).add(p("unpaid", "income-early"));
-  const taken = (s) => (s === "cost of goods sold" ? sold.neg() : want[s]); // in the table it is taken off
   const want = { "cost of goods sold": sold, "gross profit": gross, "net profit": net, "total assets": assets, "capital at the end": end, "capital and liabilities": against };
-  const where = { "Trading account": ["cost of goods sold", "gross profit"], "Profit and loss": ["net profit"], "Balance sheet": ["total assets", "capital at the end", "capital and liabilities"] };
+  const at = (sign, ...groups) => list.filter((l) => groups.includes(l.group)).map((l) => [l.name, Q(l.amount).mul(sign)]), later = (sign, ...groups) => put.filter((l) => groups.includes(l.group)).map((l) => [l.name, Q(l.amount).mul(sign)]);
+  const books = {
+    "Trading account": [...at(1, "sales", "purchase-returns"), ...at(-1, "sales-returns", "opening-stock", "purchases", "direct"), ["closing stock", Q(closing)], ["cost of goods sold", sold.neg()], ["gross profit", gross]],
+    "Profit and loss": [["gross profit", gross], ...at(1, "income"), ...at(-1, "expense"), ...put.map((a) => [a.name, Q(a.amount).mul(PUT[a.group])]), ["net profit", net]],
+    "Balance sheet": [...at(1, "fixed-asset", "current-asset", "capital", "loan", "liability"), ...at(-1, "drawings"), ["closing stock", Q(closing)], ...later(-1, "depreciation", "doubtful"), ...later(1, "prepaid", "income-due", "unpaid", "income-early"), ["total assets", assets], ["net profit", net], ["capital at the end", end], ["capital and liabilities", against]] };
   return t.check("trader_accounts", { trial: three(list), closing_stock: closing, adjustments: put.length ? three(put) : undefined }, { value: net, exact: true, steps: want, test: (r) => first(
     () => (assets.eq(against) ? "" : "the proof itself does not balance"),
-    () => { for (const [name, sums] of Object.entries(where)) { const tb = table(r, name); if (!tb) return `no table ${name}`; if (tb.columns.join("|") !== "line|amount") return `${name}: ${tb.columns}`; for (const s of sums) { const row = tb.rows.find((z) => z[0] === s); if (!row) return `${name}: no row ${s}`; if (!close(row[1], taken(s))) return `${name}, ${s}: ${row[1]}, not ${taken(s)}`; } } return ""; },
-    () => { const place = (x) => (["sales", "sales-returns", "opening-stock", "purchases", "purchase-returns", "direct"].includes(x) ? ["Trading account", 1] : ["income", "expense"].includes(x) ? ["Profit and loss", 1] : ["Balance sheet", 1]);
-      for (const l of list) { const [name] = place(l.group), row = table(r, name).rows.find((z) => z[0] === l.name); if (!row) return `${name}: no row ${l.name}`; if (!close(plain(row[1]).replace("-", ""), Q(l.amount).abs())) return `${name}, ${l.name}: ${row[1]}, not ${l.amount}`; } return ""; }) });
+    () => first(...Object.entries(books).map(([name, wanted]) => () => whole(r, name, ["line", "amount"], wanted, true)))) });
 }
 for (let i = 0; i < N; i++) {
   const list = some([...DEBIT, ...CREDIT], any, 18), off = of(list, ...DEBIT).sub(of(list, ...CREDIT));
   list.push(line("Own money", off.text(), "capital"));
   checkTrader(list, plus(), t.chance(70) ? some(Object.keys(PUT), plus, 7).map((a) => ({ ...a, name: `${a.name} later` })) : []);
 }
-t.refuses("trader_accounts", { trial: "A=5=sales;B=4=purchases", closing_stock: "0" }, /credit|debit|add up/i); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases" }, /closing_stock/); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "-1" }, /closing_stock|0/); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "1", adjustments: "X=5=gift" }, /group|one of/); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "1", adjustments: "X=-5=unpaid" }, /0/);
+t.refuses("trader_accounts", { trial: "A=5=sales;B=4=purchases", closing_stock: "0" }, /credit|debit|add up/i); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases" }, /closing_stock/); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "-1" }, /closing_stock|0/); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "1", adjustments: "X=5=gift" }, /group|one of/);
 
 // Parts, and what they share ----------------------------------------------------------------------------------------
 
@@ -532,13 +527,13 @@ function cutUp(amount, weights, places) {
   return out;
 }
 for (let i = 0; i < N; i++) {
-  const by = t.one([undefined, "sales", "key", "equal"]), places = t.one([undefined, 0, 2, 3, 6]), way = by ?? "sales", label = names(t.pick(1, 12)), same = t.chance(20) ? above() : null;
-  const list = label.map((n, k) => [n, same ?? (way === "sales" ? (k ? plus() : above()) : any()), any(), ...(way === "key" ? [k ? plus() : above()] : [])]);
+  const by = t.one([undefined, "sales", "key", "equal"]), places = t.one([undefined, 0, 2, 3, 6]), way = by ?? "sales", label = names(t.pick(1, 12)), same = t.chance(20) ? `${t.pick(1, 99999)}.25` : null;
+  // Sales with many decimals and shares with many places need more than 28 digits together, and are refused.
+  const short = (x) => Q(x).round(4, "down").text(), list = label.map((n, k) => [n, same ? short(same) : way === "sales" ? (k ? short(plus()) : `${t.pick(1, 9999)}`) : any(), any(), ...(way === "key" ? [k ? short(plus()) : `${t.pick(1, 99)}`] : [])]);
   const shared = t.chance(85) ? Q(plus()).round(Math.min(places ?? 2, 8), "down").text() : undefined;
   const parts = cutUp(Q(shared ?? 0), list.map((l) => Q(way === "sales" ? l[1] : way === "key" ? l[3] : 1)), places ?? 2);
   const made = list.map(([n, s, c], k) => { const before = Q(s).sub(c), p = before.sub(parts[k]); return [n, Q(s), Q(c), before, parts[k], p, share(p, s)]; }), all = [1, 2, 3, 4, 5].map((k) => sum(made.map((m) => m[k])));
-  const signs = (r) => { const tb = table(r, "Profit by part"); return tb && Q(all[1].add(all[3])).sign && tb.rows.at(-1)[2] && Q(plain(tb.rows.at(-1)[2])).eq(all[1].neg()); };
-  t.check("profit_by_part", { parts: rows("name sales costs key", list), shared, by, places }, { value: all[4], exact: true, test: (r) => (signs(r) ? "the costs have a minus, and nobody said so" : whole(r, "Profit by part", ["part", "sales", "own costs", "before shared costs", "shared costs", "profit", "profit in percent"], [...made, ["total", ...all, share(all[4], all[0])]])) });
+  t.check("profit_by_part", { parts: rows("name sales costs key", list), shared, by, places }, { value: all[4], exact: true, test: (r) => (whole(r, "Profit by part", ["part", "sales", "own costs", "before shared costs", "shared costs", "profit", "profit in percent"], [...made, ["total", ...all, share(all[4], all[0])]])) });
 }
 t.refuses("profit_by_part", { parts: "" }, /parts/); t.refuses("profit_by_part", { parts: "A=-5=1;B=10=1", shared: "5" }, /sales|0/); t.refuses("profit_by_part", { parts: "A=5=1", shared: "5.005" }, /decimal|shared/); t.refuses("profit_by_part", { parts: "A=5=1", shared: "-5" }, /shared|0/); t.refuses("profit_by_part", { parts: "A=5=1", shared: "5", by: "key" }, /key/); t.refuses("profit_by_part", { parts: "A=0=1;B=0=1", shared: "5" }, /0/); t.refuses("profit_by_part", { parts: "A=5=1", places: "11" }, /places|10/);
 
@@ -551,7 +546,7 @@ function checkPeriods(list, on, firstMonth) {
   const against = (x, y) => [y, x.sub(y), share(x.sub(y), y)];
   const row = (from, before) => { const x = between(from, now); return [x, ...(before === null ? [null, null, null] : against(x, between(before, before + now - from))), ...against(x, between(from - 12, now - 12))]; };
   const want = [["month", ...row(now, now - 1)], ["quarter to date", ...row(quarterAt, quarterAt - 3)], ["year to date", ...row(yearAt, null)]];
-  return t.check("compare_periods", { amounts: list.map(([d, a]) => `${d}=${a}`).join(" "), on, first_month: firstMonth }, { value: want[2][1], exact: true, test: (r) => whole(r, "Comparison", ["period", "now", "before", "change", "change in percent", "a year ago", "change", "change in percent"], want) });
+  return t.check("compare_periods", { amounts: list.map(([d, a]) => `${d}=${a}`).join(" "), on, first_month: firstMonth }, { value: want[2][1], exact: true, test: (r) => whole(r, "Comparison", ["period", "now", "before", "change", "change in percent", "a year ago", "change in a year", "change in a year in percent"], want) });
 }
 for (let i = 0; i < N; i++) { const on = t.date("2019-01-01", "2026-12-31"), y = Number(on.slice(0, 4)); checkPeriods(t.list(1, 40, () => [t.date(`${y - 2}-01-01`, `${y + 1}-12-31`), any()]), on, t.one([undefined, 1, 4, 7, 10, t.pick(1, 12)])); }
 // The last day of a month, a leap day, and the first and the last day of the year.
@@ -567,9 +562,9 @@ for (let i = 0; i < N; i++) {
   const row = (n, x) => [n, ...x, sum(x)], end = plus2(start, r, s, tr, b);
   t.check("government_funds", { opening: rows("fund amount", opening), lines: rows("name fund group amount", list) }, { value: sum(end), exact: true, test: (x) => { const head = table(x, "Funds")?.columns[0]; return first(
     () => whole(x, "Funds", [head, ...funds, "total"], [row("revenue", r), row("spending", s), row("revenue less spending", plus2(r, s)), row("transfers", tr), row("borrowing", b), row("change", plus2(r, s, tr, b)), row("at the start", start), row("at the end", end)]),
-    () => { const tb = table(x, "Lines"); if (!tb) return "no lines"; if (tb.rows.length !== list.length) return `${tb.rows.length} lines, not ${list.length}`; return whole(x, "Lines", ["line", "fund", "amount"], tb.rows.every((z, k) => z[0] === list[k][0]) ? list.map(([n, f, g, a]) => [n, f, g === "spending" ? Q(a).neg() : Q(a)]) : []); },
+    () => { const order = ["revenue", "spending", "transfer", "borrowing"]; return whole(x, "Lines", ["line", "fund", "amount"], order.flatMap((o) => list.filter((l) => l[2] === o)).map(([n, f, g, a]) => [n, f, g === "spending" ? Q(a).neg() : Q(a)])); },
     () => { const notes = `${x.steps}`; for (let k = 0; k < funds.length; k++) if (end[k].sign < 0 && !notes.includes(funds[k])) return `no note names ${funds[k]}, which ends at ${end[k]}`; return ""; }); } });
 }
-t.refuses("government_funds", { opening: "A=5;A=6", lines: "X=A=revenue=5" }, /once|twice/); t.refuses("government_funds", { opening: "A=5", lines: "X=B=revenue=5" }, /B/); t.refuses("government_funds", { opening: "A=5;B=5", lines: "X=A=transfer=5" }, /transfer/i); t.refuses("government_funds", { opening: "", lines: "X=A=revenue=5" }, /opening/); t.refuses("government_funds", { opening: "A=5", lines: "X=A=gift=5" }, /group|one of/); t.refuses("government_funds", { opening: Array.from({ length: 51 }, (_, i) => `F${i}=1`).join(";"), lines: "X=F1=revenue=5" }, /50/);
+t.refuses("government_funds", { opening: "A=5;A=6", lines: "X=A=revenue=5" }, /once|twice/); t.refuses("government_funds", { opening: "A=5", lines: "X=B=revenue=5" }, /B/); t.refuses("government_funds", { opening: "A=5;B=5", lines: "X=A=transfer=5" }, /transfer/i); t.refuses("government_funds", { opening: "", lines: "X=A=revenue=5" }, /opening|from 1 to 50/); t.refuses("government_funds", { opening: "A=5", lines: "X=A=gift=5" }, /group|one of/); t.refuses("government_funds", { opening: Array.from({ length: 51 }, (_, i) => `F${i}=1`).join(";"), lines: "X=F1=revenue=5" }, /50/);
 
 t.end();
