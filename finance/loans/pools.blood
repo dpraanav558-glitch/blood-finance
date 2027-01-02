@@ -1,0 +1,92 @@
+/// Many loans together: what fails and what is paid early, the cash that is expected, loans that are late, and pools that are
+/// sold in tranches.
+namespace finance
+
+/// Loans that are alike, seen as one.
+@derive(Copy)
+pub struct LoanPool {
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub count: u32
+    pub every: Every
+}
+
+/// How much is paid early.
+pub enum PoolPace {
+    /// The yearly rates, in percent; the last one goes on.
+    Yearly { percents: Vec<decimal.Decimal> }
+    /// The ramp of the Public Securities Association, in percent of it, for loans of this age in months.
+    Psa { percent: decimal.Decimal, age: u32 }
+}
+
+/// What fails in a pool.
+pub struct PoolFails {
+    /// The part that fails in a year, in percent, for year 1, 2, ...; the last one goes on. Empty is 0.
+    pub percents: Vec<decimal.Decimal>
+    /// The part of a failed loan that is lost, in percent.
+    pub loss_percent: decimal.Decimal
+}
+
+/// A loan among many.
+pub struct ManyLoan {
+    pub name: str
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub count: u32
+    pub fails_percent: decimal.Decimal
+    pub loss_percent: decimal.Decimal
+}
+
+/// A loan with the days for which it is late.
+pub struct LateLoan {
+    pub name: str
+    pub loan: decimal.Decimal
+    pub days: u32
+    /// Its terms were changed because the borrower could not pay.
+    pub renewed: bool
+}
+
+/// A part of a pool that investors buy. The first one stands highest.
+pub struct PoolTranche {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// How the money of a pool is paid out.
+pub struct PoolDeal {
+    pub fails: PoolFails
+    pub early: Vec<decimal.Decimal>
+    /// What the one who collects the money gets, in percent a year of the pool.
+    pub fee_percent: decimal.Decimal
+    pub reserve: decimal.Decimal
+    /// Principal goes to all tranches together. Otherwise to one after the other.
+    pub together: bool
+}
+
+/// A tranche with its tests.
+pub struct TestedTranche {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    /// The least cover by loans, and by interest, in percent.
+    pub loans_limit: Option<decimal.Decimal>
+    pub interest_limit: Option<decimal.Decimal>
+}
+
+/// What stands behind the tranches.
+pub struct TestedPool {
+    pub loans: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub cash: decimal.Decimal
+    /// Fees for a period, paid before all interest.
+    pub fees: decimal.Decimal
+    pub every: Every
+}
+
+pub fn pool_losses(x: LoanPool, fails: PoolFails, early: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn pool_prepayment(x: LoanPool, pace: PoolPace, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn portfolio_cash_flow(loans: [ManyLoan], early_percent: decimal.Decimal, percent: Option<decimal.Decimal>, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn portfolio_at_risk(loans: [LateLoan], days: u32, bands: [u32], losses: [decimal.Decimal], set_aside: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn securitisation(x: LoanPool, tranches: [PoolTranche], deal: PoolDeal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn coverage_tests(x: TestedPool, tranches: [TestedTranche], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
