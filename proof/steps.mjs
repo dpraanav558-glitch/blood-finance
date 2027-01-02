@@ -153,7 +153,7 @@ for (const [kind, make] of Object.entries(requests)) {
 }
 
 for (const [request, printed, right] of wrong.slice(0, 5)) {
-  console.log(`${request}\n  printed: ${printed}\n  right:   ${right}`);
+  console.log(`WRONG   ${request}\n  printed: ${printed}\n  right:   ${right}`);
 }
 console.log(`${Object.keys(requests).length} kinds of requests, ${lineCount} printed lines calculated again`);
 console.log(`not calculated, only words: ${Object.entries(words).map(([name, n]) => `${name} ${n}`).join(", ")}`);

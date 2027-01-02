@@ -7,8 +7,8 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Claim | Proof | Last result |
 |---|---|---|
 | The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | 963 numbers, 434 of them from documents, 0 wrong |
-| Each printed step gives what stands behind it | [`steps.mjs`](steps.mjs) types the printed formulas into a calculator of its own, with the printed digits only | 10,999 results with 45,487 lines, 0 wrong |
-| The list of rates of return is right and complete, or the answer is "not certain" | [`rates.mjs`](rates.mjs) counts the rates with Sturm's theorem on whole numbers | 4,252 lists of amounts, 0 wrong; 548 more, most of them absurd on purpose, were "not certain". 855,867 more with 201 other sets, 0 wrong |
+| Each printed step gives what stands behind it | [`steps.mjs`](steps.mjs) types the printed formulas into a calculator of its own, with the printed digits only | 10,999 results with 45,487 lines, 0 wrong; 1,330,890 more results with 121 other sets, 0 wrong |
+| The list of rates of return is right and complete, or the answer is "not certain" | [`rates.mjs`](rates.mjs) counts the rates with Sturm's theorem on whole numbers | 4,252 lists of amounts, 0 wrong; 548 more, most of them absurd on purpose, were "not certain". 1,371,151 more with 322 other sets, 0 wrong |
 | Payments are rounded right, plans end at 0, an early payment never costs more | [`loans.mjs`](loans.mjs) works with exact fractions and whole paise | 9,394 loans and plans, 0 wrong |
 | Days are counted by the rule that you name | [`days.mjs`](days.mjs) has the seven rules written a second time | 101,520 cases, 0 wrong |
 | Depreciation ends at the residual value, and a sum is judged as XBRL Calculations 1.1 does | [`sums.mjs`](sums.mjs) | 52,000 schedules and sums, 0 wrong |
@@ -85,7 +85,7 @@ Both scripts also type every printed formula into [`calculator.mjs`](calculator.
 
 **What they found.** Both scripts were again written from the specification alone. No result for ordinary numbers was wrong, and these faults far outside of them are repaired: a fund that went from 144 to 127 and back to 144 showed a loss in the 26th decimal and not 0; a beta of exactly 0 was printed as 0.0000000000000002; a loss of 99.99999999999999% was called -100%; and the line "saved by spreading" had too few digits when almost nothing was saved.
 
-**An older fault in the rates of return** came out on the way. A rate such as 5.123456783% was shown as 5.12345678% and still called exact. And when a rate lies between two roundings by less than its 20th digit, eight decimals cannot say on which side it is. Both get a ninth decimal now, and [`rates.mjs`](rates.mjs) builds 400 such cases on purpose in every run.
+**An older fault in the rates of return** came out on the way. A rate such as 5.123456783% was shown as 5.12345678% and still called exact. And when a rate lies between two roundings by less than its 20th digit, eight decimals cannot say on which side it is. Both get a ninth decimal now, and [`rates.mjs`](rates.mjs) builds 400 such cases on purpose in every run. For a loss of 99.999999998% a year the printed check line gave 0.26 on a calculator and not 0.00. It now grows the amounts to the last day, and comes out.
 
 ## Why "exactly one rate" is a proof and not a guess
 
