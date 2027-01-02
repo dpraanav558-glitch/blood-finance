@@ -1,0 +1,89 @@
+namespace finance
+
+priv fn months_of(r: Runway) -> u32 { match r.months { .Some(m) => m, .None => 9999 } }
+
+priv fn pays_of(r: Runway) -> u32 { match r.pays_for_itself { .Some(m) => m, .None => 9999 } }
+
+test "runway with no growth" {
+    let r: Runway = runway(d("1200000")?, d("0")?, d("200000")?, d("0")?, d("0")?, paise())?
+    assert months_of(r) == 6 && pays_of(r) == 9999 && r.missing.is_none()
+    assert r.rows.len() == 7 && r.rows[5].cash.is_zero() && r.lowest.to_str() == "-200000.00" && r.lowest_month == 7
+    assert r.text(.Plain).contains("1200000 / (200000 - 0)") && r.table(.Plain, 0).contains("month")
+    let _ = std.json.format_pretty(r.json())?
+}
+
+test "runway of a business that never runs out" {
+    let r: Runway = runway(d("100")?, d("10")?, d("5")?, d("0")?, d("0")?, whole())?
+    assert r.months.is_none() && pays_of(r) == 1 && r.rows.len() == 1 && r.lowest.to_str() == "100" && r.lowest_month == 0
+    assert r.worked.value.is_zero() && r.text(.Plain).contains("never runs out")
+    // 100 at 10% a month passes 121 in month 3, and there is money enough to get there.
+    let g: Runway = runway(d("50")?, d("100")?, d("121")?, d("10")?, d("0")?, whole())?
+    assert g.months.is_none() && pays_of(g) == 3 && g.lowest.to_str() == "18"
+}
+
+test "runway that runs out before the business pays for itself" {
+    // Lost: 21 and 11, and then nothing. With 20 at the start, 12 more would just be enough.
+    let r: Runway = runway(d("20")?, d("100")?, d("121")?, d("10")?, d("0")?, paise())?
+    assert months_of(r) == 0 && pays_of(r) == 3
+    let .Some(more) = r.missing else { fail Trouble.Input("no missing") }
+    assert more.to_str() == "12.00" && r.lowest.to_str() == "-1.00" && r.rows.len() == 1
+    assert r.worked.find("missing").is_some()
+}
+
+test "runway that is refused" {
+    assert why_not(try runway(d("1000000")?, d("0")?, d("1")?, d("0")?, d("0")?, paise())).contains("more than 600 months")
+    assert why_not(try runway(d("1000")?, d("0")?, d("100")?, d("0")?, d("-50")?, paise())).contains("more than 600 months")
+    assert why_not(try runway(d("1")?, d("0")?, d("0")?, d("0")?, d("0")?, paise())).contains("nothing happens")
+    assert why_not(try runway(d("-1")?, d("1")?, d("1")?, d("0")?, d("0")?, paise())).contains("below 0")
+    assert why_not(try runway(d("1")?, d("1")?, d("1")?, d("-100")?, d("0")?, paise())).contains("growth")
+    assert why_not(try runway(d("1")?, d("1")?, d("1")?, d("0")?, d("1001")?, paise())).contains("growth")
+}
+
+test "what a customer costs and brings" {
+    assert burn_multiple(d("200")?, d("100")?)?.value.to_str() == "2"
+    assert acquisition_cost(d("100")?, d("3")?, paise())?.value.to_str() == "33.33"
+    let v: Worked = lifetime_value(d("2000")?, d("70")?, d("4")?, paise())?
+    assert v.value.to_str() == "35000.00" && v.text(.Plain).contains("1400 x 25")
+    assert value_to_cost(d("35000")?, d("12000")?)?.text(.Plain).contains("2.916667")
+    assert is_about(cost_back(d("12000")?, d("2000")?, d("70")?)?.value, "8.571429")?
+    assert revenue_kept(d("100")?, d("20")?, d("5")?, d("5")?)?.value.to_str() == "110"
+    assert monthly_growth(d("100")?, d("121")?, 2)?.value.to_str() == "10"
+    assert monthly_growth(d("121")?, d("100")?, 2)?.value.is_negative()
+    assert monthly_growth(d("5")?, d("5")?, 600)?.value.is_zero()
+    assert rule_of_40(d("30")?, d("15")?)?.value.to_str() == "45"
+    assert why_not(try burn_multiple(d("0")?, d("1")?)).contains("above 0")
+    assert why_not(try lifetime_value(d("1")?, d("50")?, d("0")?, paise())).contains("churn")
+    assert why_not(try cost_back(d("1")?, d("1")?, d("101")?)).contains("margin")
+    assert why_not(try revenue_kept(d("100")?, d("0")?, d("60")?, d("50")?)).contains("more cannot be cut")
+    assert why_not(try monthly_growth(d("1")?, d("2")?, 0)).contains("months")
+    assert why_not(try rule_of_40(d("-100")?, d("0")?)).contains("above -100%")
+}
+
+test "odd input to runway and customers gives a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = [decimal.Decimal.MAX, decimal.Decimal.MIN, decimal.Decimal.ZERO, one_at(28), int(1), int(-1), int(99), int(1000), int(1_000_000_000_000_000), d("33.33333333333333333333333333")?, d("-99.99999999999999")?]
+    let rounds: Vec<Rounded> = [paise(), whole(), unrounded(), Rounded { places: 28, how: .HalfEven }, Rounded { places: 200, how: .Floor }]
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..60 {
+        let n: u64 = (seed * 60 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 11]
+        let b: decimal.Decimal = odd[n / 11 % 11]
+        let c: decimal.Decimal = odd[n / 121 % 11]
+        let round: Rounded = rounds[n % 5]
+        let months: u32 = ([0u32, 1, 2, 600, std.u32.MAX])[n / 7 % 5]
+        let answers: Vec<bool> = [
+            (try runway(a, b, c, a, b, round)) is .Ok(_),
+            (try runway(a, b, c, int(0), int(0), round)) is .Ok(_),
+            (try burn_multiple(a, b)) is .Ok(_),
+            (try acquisition_cost(a, b, round)) is .Ok(_),
+            (try lifetime_value(a, b, c, round)) is .Ok(_),
+            (try value_to_cost(a, b)) is .Ok(_),
+            (try cost_back(a, b, c)) is .Ok(_),
+            (try revenue_kept(a, b, c, b)) is .Ok(_),
+            (try monthly_growth(a, b, months)) is .Ok(_),
+            (try rule_of_40(a, b)) is .Ok(_),
+        ]
+        for fine in answers { if fine { results += 1 } else { reasons += 1 } }
+    }
+    assert results > 0 && reasons > 0
+}

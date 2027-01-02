@@ -1,7 +1,92 @@
 /// The requests of 0.6 about startups.
 namespace proof
 
+/// `Founder=8000000;Team=2000000`
+priv fn owners(text: str) -> Vec<finance.Holder> fails { finance.Trouble } {
+    let out: Vec<finance.Holder> = []
+    if text == "" { return out }
+    for part in text.split(";") {
+        let two: Vec<str> = part.split("=")
+        out.push(finance.Holder { name: w(two, 0), shares: n(two, 1)? })
+    }
+    out
+}
+
+/// `name=amount=cap=discount=basis;...` with basis `post` or `pre`, and an empty cap when there is none.
+/// An empty discount is 0.
+priv fn convertibles(text: str) -> Vec<finance.Convertible> fails { finance.Trouble } {
+    let out: Vec<finance.Convertible> = []
+    if text == "" { return out }
+    for part in text.split(";") {
+        let five: Vec<str> = part.split("=")
+        let cap: Option<decimal.Decimal> = .None
+        if w(five, 2) != "" { cap = .Some(n(five, 2)?) }
+        out.push(finance.Convertible { name: w(five, 0), amount: n(five, 1)?, cap, discount: if w(five, 3) == "" { decimal.Decimal.ZERO } else { n(five, 3)? }, basis: basis_of(w(five, 4))? })
+    }
+    out
+}
+
+priv fn basis_of(text: str) -> finance.Basis fails { finance.Trouble } {
+    if text == "post" { return .PostMoney }
+    if text == "pre" { return .PreMoney }
+    fail unknown(text, "post, pre")
+}
+
+/// `name=percent`, or nothing.
+priv fn pool_of(text: str) -> Option<finance.Pool> fails { finance.Trouble } {
+    if text == "" { return .None }
+    let two: Vec<str> = text.split("=")
+    .Some(finance.Pool { name: w(two, 0), percent: n(two, 1)? })
+}
+
+/// `name=shares=invested=times=kind` with kind `plain`, `participating` or `capped:3`.
+priv fn classes(text: str) -> Vec<finance.Preferred> fails { finance.Trouble } {
+    let out: Vec<finance.Preferred> = []
+    if text == "" { return out }
+    for part in text.split(";") {
+        let five: Vec<str> = part.split("=")
+        out.push(finance.Preferred { name: w(five, 0), shares: n(five, 1)?, invested: n(five, 2)?, times: n(five, 3)?, kind: preference_of(w(five, 4))? })
+    }
+    out
+}
+
+priv fn preference_of(text: str) -> finance.Preference fails { finance.Trouble } {
+    if text == "plain" { return .Plain }
+    if text == "participating" { return .Participating }
+    let two: Vec<str> = text.split(":")
+    if w(two, 0) != "capped" { fail unknown(text, "plain, participating, capped:3") }
+    .Capped(n(two, 1)?)
+}
+
+/// A reply with a table or a list as `text` and the steps as `worked`.
+priv fn with_steps(json: str, table: str, steps: str) -> str { "{\"json\":$json,\"text\":${std.json.encode(table)},\"worked\":${std.json.encode(steps)}}" }
+
 /// The reply to a request about startups, or nothing when the request is about something else.
 priv fn startups_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
+    if kind == "cap_table" {
+        let c: finance.CapTable = finance.cap_table(owners(w(a, 0))?)?
+        return .Some(with_steps(c.json(), c.text(style), c.steps_text(style)))
+    }
+    if kind == "funding_round" {
+        let r: finance.Round = finance.funding_round(owners(w(a, 0))?, convertibles(w(a, 1))?, n(a, 2)?, n(a, 3)?, w(a, 4), pool_of(w(a, 5))?, rounded(w(a, 6))?)?
+        return .Some(with_steps(r.json(), r.text(style), r.steps_text(style)))
+    }
+    if kind == "diluted_share" { return .Some(worked(finance.diluted_share(n(a, 0)?, list(w(a, 1))?)?, style)) }
+    if kind == "exit_payout" {
+        let e: finance.Exit = finance.exit_payout(n(a, 0)?, owners(w(a, 1))?, classes(w(a, 2))?, rounded(w(a, 3))?)?
+        return .Some(with_steps(e.json(), e.text(style), e.steps_text(style)))
+    }
+    if kind == "runway" {
+        let r: finance.Runway = finance.runway(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?, rounded(w(a, 5))?)?
+        return .Some("{\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))},\"table\":${std.json.encode(r.table(style, 2))}}")
+    }
+    if kind == "burn_multiple" { return .Some(worked(finance.burn_multiple(n(a, 0)?, n(a, 1)?)?, style)) }
+    if kind == "acquisition_cost" { return .Some(worked(finance.acquisition_cost(n(a, 0)?, n(a, 1)?, rounded(w(a, 2))?)?, style)) }
+    if kind == "lifetime_value" { return .Some(worked(finance.lifetime_value(n(a, 0)?, n(a, 1)?, n(a, 2)?, rounded(w(a, 3))?)?, style)) }
+    if kind == "value_to_cost" { return .Some(worked(finance.value_to_cost(n(a, 0)?, n(a, 1)?)?, style)) }
+    if kind == "cost_back" { return .Some(worked(finance.cost_back(n(a, 0)?, n(a, 1)?, n(a, 2)?)?, style)) }
+    if kind == "revenue_kept" { return .Some(worked(finance.revenue_kept(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?)?, style)) }
+    if kind == "monthly_growth" { return .Some(worked(finance.monthly_growth(n(a, 0)?, n(a, 1)?, u(a, 2)?)?, style)) }
+    if kind == "rule_of_40" { return .Some(worked(finance.rule_of_40(n(a, 0)?, n(a, 1)?)?, style)) }
     .None
 }

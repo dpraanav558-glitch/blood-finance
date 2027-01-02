@@ -1,0 +1,838 @@
+/// Who owns a young company: the table of owners, what a round of funding does to it, and who gets what when the company
+/// is sold.
+///
+/// A SAFE (simple agreement for future equity) and a convertible note are money paid in early that turns into shares at
+/// the next round of funding. A pool is a set of shares kept aside for employees.
+namespace finance
+
+priv const MOST_OWNERS: u64 = 100
+priv const MOST_CONVERTIBLES: u64 = 30
+priv const MOST_CLASSES: u64 = 30
+priv const MOST_ROUNDS: u64 = 50
+
+// Who owns what ----------------------------------------------------------------------------------------------------
+
+/// One owner and their shares.
+pub struct Holder {
+    pub name: str
+    pub shares: decimal.Decimal
+}
+
+/// The owners of a company and what part each one has.
+pub struct CapTable {
+    pub holders: Vec<Holder>
+    /// In percent, in the order of the holders.
+    pub percents: Vec<decimal.Decimal>
+    /// Its value is all shares together.
+    pub worked: Worked
+}
+
+/// The owners as a table.
+pub fn CapTable.text(c: CapTable, style: Style) -> str { startup_table(c.holders, c.percents, style) }
+
+/// The workings as text.
+pub fn CapTable.steps_text(c: CapTable, style: Style) -> str { c.worked.text(style) }
+
+/// The owners and the workings as JSON. Numbers are strings.
+pub fn CapTable.json(c: CapTable) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"holders\":")
+    startup_push_holders(mut out, c.holders, c.percents)
+    out.push_str(",\"steps\":")
+    push_steps(mut out, c.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// Who owns how much of the company.
+pub fn cap_table(holders: [Holder]) -> CapTable fails { Trouble } {
+    let all: decimal.Decimal = startup_check_holders(holders)?
+    let w: Worked = start("Cap table of ${count_of(holders.len(), "owner")}")
+    let shares: Vec<decimal.Decimal> = []
+    for h in holders { shares.push(h.shares) }
+    put(mut w, "all shares", startup_sum_text(shares), all, plain(all))
+    let percents: Vec<decimal.Decimal> = []
+    let owners: Vec<Holder> = []
+    for h in holders {
+        let part: decimal.Decimal = startup_mul_div(h.shares, decimal.Decimal.ONE_HUNDRED, all)?
+        put(mut w, h.name, "${plain(h.shares)} / ${plain(all)} x 100", kept(part), "${never_0(kept(part), 6)}%")
+        percents.push(kept(part))
+        owners.push(Holder { name: h.name.clone(), shares: h.shares })
+    }
+    w.value = all
+    CapTable { holders: owners, percents, worked: w }
+}
+
+// A round of funding ------------------------------------------------------------------------------------------------
+
+/// Is the value cap of a SAFE or note about the company after the new money, or before it?
+@derive(Copy)
+pub enum Basis {
+    PostMoney
+    PreMoney
+}
+
+/// A SAFE or a convertible note. For a note, the amount has its interest in it already.
+pub struct Convertible {
+    pub name: str
+    pub amount: decimal.Decimal
+    /// The highest company value at which the money turns into shares.
+    pub cap: Option<decimal.Decimal>
+    /// In percent, off the price of the round.
+    pub discount: decimal.Decimal
+    pub basis: Basis
+}
+
+/// Shares set aside for employees: this percentage of all shares after the round.
+pub struct Pool {
+    pub name: str
+    pub percent: decimal.Decimal
+}
+
+/// What one SAFE or note turned into.
+pub struct Converted {
+    pub name: str
+    /// The price of one share for this money.
+    pub price: decimal.Decimal
+    /// `cap`, `discount` or `round price`.
+    pub by: str
+    pub shares: decimal.Decimal
+}
+
+/// A round of funding.
+pub struct Round {
+    /// The price of one new share, not rounded.
+    pub price: decimal.Decimal
+    pub new_shares: decimal.Decimal
+    /// The shares that are added to the pool.
+    pub pool_shares: decimal.Decimal
+    pub post_money: decimal.Decimal
+    pub converted: Vec<Converted>
+    /// Everybody after the round.
+    pub holders: Vec<Holder>
+    pub percents: Vec<decimal.Decimal>
+    /// Its value is the price of one share.
+    pub worked: Worked
+}
+
+/// The owners after the round, as a table.
+pub fn Round.text(r: Round, style: Style) -> str { startup_table(r.holders, r.percents, style) }
+
+/// The workings as text.
+pub fn Round.steps_text(r: Round, style: Style) -> str { r.worked.text(style) }
+
+/// The round and the workings as JSON. Numbers are strings.
+pub fn Round.json(r: Round) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"price\":\"${r.price.to_str()}\",\"post_money\":\"${r.post_money.to_str()}\",\"new_shares\":\"${r.new_shares.to_str()}\",\"pool_shares\":\"${r.pool_shares.to_str()}\",\"converted\":[")
+    for i in 0..r.converted.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, r.converted[i].name)
+        out.push_str(",\"price\":\"${r.converted[i].price.to_str()}\",\"by\":")
+        quote(mut out, r.converted[i].by)
+        out.push_str(",\"shares\":\"${r.converted[i].shares.to_str()}\"}")
+    }
+    out.push_str("],\"holders\":")
+    startup_push_holders(mut out, r.holders, r.percents)
+    out.push_str(",\"steps\":")
+    push_steps(mut out, r.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// Which price a SAFE or note gets.
+@derive(Copy)
+priv enum StartupPrice {
+    Cap
+    Discount
+    AtRound
+}
+
+/// The numbers of a round that do not change while the shares are looked for.
+@derive(Copy)
+priv struct StartupBase {
+    /// The old shares without the pool.
+    old: decimal.Decimal
+    /// What the pool has already.
+    pool: decimal.Decimal
+    pre: decimal.Decimal
+    /// A pool that is filled up is this part of all shares before the new money.
+    part: decimal.Decimal
+}
+
+/// All shares right before the new money, when `x` shares come from the SAFEs and notes. `true`: the pool is filled up.
+priv fn startup_before(b: StartupBase, x: decimal.Decimal) -> (decimal.Decimal, bool) fails { Trouble } {
+    let as_it_is: decimal.Decimal = add(add(b.old, x)?, b.pool)?
+    let filled: decimal.Decimal = div(add(b.old, x)?, sub(decimal.Decimal.ONE, b.part)?)?
+    if tidy(filled).gt(tidy(as_it_is)) { (filled, true) } else { (as_it_is, false) }
+}
+
+/// The amount, made larger by the discount: at the price of the round it buys what the amount buys with the discount.
+priv fn startup_with_discount(c: Convertible) -> decimal.Decimal fails { Trouble } {
+    startup_mul_div(c.amount, decimal.Decimal.ONE_HUNDRED, sub(decimal.Decimal.ONE_HUNDRED, c.discount)?)?
+}
+
+/// The shares of one SAFE or note at one of its prices, when `x` shares come from all of them and `before` shares are
+/// there before the new money.
+priv fn startup_shares_at(c: Convertible, which: StartupPrice, b: StartupBase, x: decimal.Decimal, before: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    match which {
+        .Cap => {
+            let .Some(cap) = c.cap else { return decimal.Decimal.ZERO }
+            let counted: decimal.Decimal = if c.basis is .PostMoney { add(add(b.old, b.pool)?, x)? } else { add(b.old, b.pool)? }
+            startup_mul_div(c.amount, counted, cap)?
+        },
+        .Discount => startup_mul_div(startup_with_discount(c)?, before, b.pre)?,
+        .AtRound => startup_mul_div(c.amount, before, b.pre)?,
+    }
+}
+
+/// The lowest price of one SAFE or note, which gives the most shares. Equal prices count in the order cap, discount,
+/// round price.
+priv fn startup_best(c: Convertible, b: StartupBase, x: decimal.Decimal, before: decimal.Decimal) -> (StartupPrice, decimal.Decimal) fails { Trouble } {
+    let best: StartupPrice = .AtRound
+    let most: decimal.Decimal = startup_shares_at(c, .AtRound, b, x, before)?
+    if c.discount.is_positive() {
+        let shares: decimal.Decimal = startup_shares_at(c, .Discount, b, x, before)?
+        if !tidy(shares).lt(tidy(most)) {
+            best = .Discount
+            most = shares
+        }
+    }
+    if c.cap.is_some() {
+        let shares: decimal.Decimal = startup_shares_at(c, .Cap, b, x, before)?
+        if !tidy(shares).lt(tidy(most)) {
+            best = .Cap
+            most = shares
+        }
+    }
+    (best, most)
+}
+
+priv fn startup_no_price() -> Trouble { Trouble.Input("the convertibles and the pool take more than everything, so there is no price") }
+
+/// How many shares all SAFEs and notes get together. Every choice of prices gives one linear equation. Its answer is
+/// never above the true one, and with it a price may turn out to give more shares. So it goes up until no price changes.
+priv fn startup_solve(convertibles: [Convertible], b: StartupBase) -> decimal.Decimal fails { Trouble } {
+    if convertibles.len() == 0 { return decimal.Decimal.ZERO }
+    let chosen: Vec<StartupPrice> = []
+    for _ in convertibles { chosen.push(.AtRound) }
+    let filled: bool = false
+    let x: decimal.Decimal = decimal.Decimal.ZERO
+    for _ in 0..200 {
+        // x = fixed + slope x x
+        let fixed_part: decimal.Decimal = decimal.Decimal.ZERO
+        let slope: decimal.Decimal = decimal.Decimal.ZERO
+        let money_at_round: decimal.Decimal = decimal.Decimal.ZERO
+        let old: decimal.Decimal = add(b.old, b.pool)?
+        for i in 0..convertibles.len() {
+            match chosen[i] {
+                .Cap => {
+                    let .Some(cap) = convertibles[i].cap else { continue }
+                    fixed_part = add(fixed_part, startup_mul_div(convertibles[i].amount, old, cap)?)?
+                    if convertibles[i].basis is .PostMoney { slope = add(slope, div(convertibles[i].amount, cap)?)? }
+                },
+                .Discount => money_at_round = add(money_at_round, startup_with_discount(convertibles[i])?)?,
+                .AtRound => money_at_round = add(money_at_round, convertibles[i].amount)?,
+            }
+        }
+        if !money_at_round.is_zero() {
+            let rest: decimal.Decimal = sub(decimal.Decimal.ONE, b.part)?
+            let there: decimal.Decimal = if filled { div(b.old, rest)? } else { old }
+            let grows: decimal.Decimal = div(money_at_round, b.pre)?
+            fixed_part = add(fixed_part, startup_mul_div(money_at_round, there, b.pre)?)?
+            slope = add(slope, if filled { div(grows, rest)? } else { grows })?
+        }
+        let left: decimal.Decimal = sub(decimal.Decimal.ONE, slope)?
+        if !left.gt(one_at(15)) { fail startup_no_price() }
+        x = div(fixed_part, left)?
+        let (before, full): (decimal.Decimal, bool) = startup_before(b, x)?
+        let changed: bool = false
+        if full && !filled {
+            filled = true
+            changed = true
+        }
+        for i in 0..convertibles.len() {
+            let (best, shares): (StartupPrice, decimal.Decimal) = startup_best(convertibles[i], b, x, before)?
+            if tidy(shares).gt(tidy(startup_shares_at(convertibles[i], chosen[i], b, x, before)?)) {
+                chosen[i] = best
+                changed = true
+            }
+        }
+        if !changed { break }
+    }
+    x
+}
+
+priv fn startup_check_convertibles(holders: [Holder], convertibles: [Convertible]) fails { Trouble } {
+    if convertibles.len() > MOST_CONVERTIBLES { fail Trouble.Input("there can be $MOST_CONVERTIBLES convertibles at most") }
+    let names: Vec<str> = []
+    for h in holders { names.push(h.name.clone()) }
+    for c in convertibles {
+        if !c.amount.is_positive() { fail Trouble.Input("the amount of a SAFE or note must be above 0") }
+        if c.cap is .Some(cap) && !cap.is_positive() { fail Trouble.Input("a cap must be above 0") }
+        if c.discount.is_negative() || !c.discount.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("a discount must be from 0% to below 100%") }
+        names.push(c.name.clone())
+    }
+    startup_check_names(names)?
+}
+
+/// A round of funding. SAFEs and notes turn into shares, the pool is filled up before the new money, and then the new
+/// investor buys. `round_shares` says how a number of shares is rounded.
+pub fn funding_round(
+    holders: [Holder],
+    convertibles: [Convertible],
+    pre_money: decimal.Decimal,
+    investment: decimal.Decimal,
+    investor: str,
+    pool: Option<Pool>,
+    round_shares: Rounded,
+) -> Round fails { Trouble } {
+    let _ = startup_check_holders(holders)?
+    startup_check_convertibles(holders, convertibles)?
+    if !pre_money.is_positive() { fail Trouble.Input("the value before the new money must be above 0") }
+    if !investment.is_positive() { fail Trouble.Input("the investment must be above 0") }
+    let pool_name: str = ""
+    let pool_percent: decimal.Decimal = decimal.Decimal.ZERO
+    let has_pool: bool = false
+    if pool is .Some(p) {
+        if p.percent.is_negative() || !p.percent.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("a pool must be from 0% to below 100%") }
+        if p.name.len() == 0 { fail Trouble.Input("a name must not be empty") }
+        pool_name = p.name.clone()
+        pool_percent = p.percent
+        has_pool = true
+    }
+    if investor.len() == 0 { fail Trouble.Input("a name must not be empty") }
+    let taken: Vec<str> = []
+    for h in holders { taken.push(h.name.clone()) }
+    for c in convertibles { taken.push(c.name.clone()) }
+    for name in taken { if name == investor { fail Trouble.Input("every name must be there only once") } }
+    if has_pool {
+        if investor == pool_name { fail Trouble.Input("every name must be there only once") }
+        for c in convertibles { if c.name == pool_name { fail Trouble.Input("every name must be there only once") } }
+    }
+
+    let all_old: Vec<decimal.Decimal> = []
+    let old: decimal.Decimal = decimal.Decimal.ZERO
+    let in_pool: decimal.Decimal = decimal.Decimal.ZERO
+    let pool_there: bool = false
+    for h in holders {
+        all_old.push(h.shares)
+        if has_pool && h.name == pool_name {
+            in_pool = h.shares
+            pool_there = true
+        } else {
+            old = add(old, h.shares)?
+        }
+    }
+    let before_round: decimal.Decimal = add(old, in_pool)?
+    let post: decimal.Decimal = add(pre_money, investment)?
+    // The pool is this part of all shares after the round, and so a larger part of the shares before the new money.
+    let part: decimal.Decimal = startup_mul_div(pool_percent, post, mul(pre_money, decimal.Decimal.ONE_HUNDRED)?)?
+    if !sub(decimal.Decimal.ONE, part)?.gt(one_at(15)) { fail startup_no_price() }
+    let b: StartupBase = StartupBase { old, pool: in_pool, pre: pre_money, part }
+    let x: decimal.Decimal = startup_solve(convertibles, b)?
+    let (before, full): (decimal.Decimal, bool) = startup_before(b, x)?
+    let price: decimal.Decimal = div(pre_money, before)?
+    if price.is_zero() { fail Trouble.TooLarge }
+    let pool_all: decimal.Decimal = if full { startup_mul_div(before, startup_mul_div(pool_percent, post, decimal.Decimal.ONE_HUNDRED)?, pre_money)? } else { in_pool }
+    let after_all: decimal.Decimal = startup_mul_div(before, post, pre_money)?
+    // A price far below 1 has few digits left in 28 places. Then the lines could not give the shares again.
+    if price.lt(one_at(15)) { fail Trouble.TooLarge }
+    let digits: u8 = startup_digits(after_all)
+
+    let w: Worked = start("Funding round: ${plain(investment)} from $investor on a value of ${plain(pre_money)} before the money")
+    put(mut w, "shares before the round", startup_sum_text(all_old), before_round, plain(before_round))
+    put(mut w, "post-money", "${plain(pre_money)} + ${plain(investment)}", post, plain(post))
+    remark(mut w, "what the company is worth with the new money in it")
+    let gets: decimal.Decimal = startup_mul_div(investment, decimal.Decimal.ONE_HUNDRED, post)?
+    put(mut w, "the investor gets", "${plain(investment)} / ${plain(post)} x 100", kept(gets), "${never_0(kept(gets), 6)}%")
+    let before_text: str = saving_text(before, digits)
+    put(mut w, "shares before the new money", "found so that every line below fits", before, before_text)
+    let price_text: str = saving_text(price, digits)
+    put(mut w, "price per share", "${plain(pre_money)} / $before_text", price, price_text)
+
+    let post_cap: bool = false
+    for c in convertibles { if c.cap.is_some() && c.basis is .PostMoney { post_cap = true } }
+    let counted: decimal.Decimal = add(before_round, x)?
+    let counted_text: str = saving_text(counted, digits)
+    if post_cap {
+        let formula: str = plain(old)
+        if !in_pool.is_zero() { formula.push(" + ${plain(in_pool)}") }
+        formula.push(" + ${saving_text(x, digits)}")
+        put(mut w, "shares that count for the caps", formula, counted, counted_text)
+        remark(mut w, "the old shares, the pool as it was, and what the SAFEs and notes get")
+    }
+
+    let converted: Vec<Converted> = []
+    for c in convertibles {
+        let (best, shares): (StartupPrice, decimal.Decimal) = startup_best(c, b, x, before)?
+        let cap_price: decimal.Decimal = decimal.Decimal.ZERO
+        let discount_price: decimal.Decimal = decimal.Decimal.ZERO
+        if c.cap is .Some(cap) {
+            let on: decimal.Decimal = if c.basis is .PostMoney { counted } else { before_round }
+            let formula: str = if c.basis is .PostMoney { "${plain(cap)} / $counted_text" } else { "${plain(cap)} / ${plain(before_round)}" }
+            cap_price = div(cap, on)?
+            put(mut w, "${c.name}, cap price", formula, cap_price, saving_text(cap_price, digits))
+        }
+        if c.discount.is_positive() {
+            discount_price = startup_mul_div(price, sub(decimal.Decimal.ONE_HUNDRED, c.discount)?, decimal.Decimal.ONE_HUNDRED)?
+            put(mut w, "${c.name}, discount price", "$price_text x (1 - ${plain(c.discount)} / 100)", discount_price, saving_text(discount_price, digits))
+        }
+        let (own, by, why): (decimal.Decimal, str, str) = match best {
+            .Cap => (cap_price, "cap", "the cap price counts"),
+            .Discount => (discount_price, "discount", "the discount price counts"),
+            .AtRound => (price, "round price", "the price of the round counts"),
+        }
+        if own.is_zero() { fail Trouble.TooLarge }
+        let rounded: decimal.Decimal = settle(shares, round_shares)?
+        put(mut w, c.name, "${plain(c.amount)} / ${saving_text(own, digits)}", shares, saving_text(shares, digits))
+        remark(mut w, "$why; ${startup_shares_words(rounded, round_shares)}")
+        converted.push(Converted { name: c.name.clone(), price: kept(own), by: by.clone(), shares: rounded })
+    }
+
+    let pool_new: decimal.Decimal = decimal.Decimal.ZERO
+    if has_pool {
+        if full { pool_new = settle(sub(pool_all, in_pool)?, round_shares)? }
+        let formula: str = if full { "${plain(pool_percent)} / 100 x $before_text x ${plain(post)} / ${plain(pre_money)}" } else { "large enough already" }
+        put(mut w, pool_name, formula, pool_all, saving_text(pool_all, digits))
+        remark(mut w, if full { "the whole pool; ${startup_new_words(pool_new, round_shares)}" } else { "no new shares for the pool" })
+    }
+
+    let bought: decimal.Decimal = startup_mul_div(investment, before, pre_money)?
+    let new_shares: decimal.Decimal = settle(bought, round_shares)?
+    put(mut w, investor, "${plain(investment)} / $price_text", bought, saving_text(bought, digits))
+    remark(mut w, startup_shares_words(new_shares, round_shares))
+
+    let after: Vec<Holder> = []
+    for h in holders {
+        let shares: decimal.Decimal = if has_pool && h.name == pool_name { add(h.shares, pool_new)? } else { h.shares }
+        after.push(Holder { name: h.name.clone(), shares })
+    }
+    for c in converted { after.push(Holder { name: c.name.clone(), shares: c.shares }) }
+    if has_pool && !pool_there { after.push(Holder { name: pool_name.clone(), shares: pool_new }) }
+    after.push(Holder { name: investor.clone(), shares: new_shares })
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for h in after { total = add(total, h.shares)? }
+    if !total.is_positive() { fail Trouble.Input("with this rounding nobody has a share") }
+    let percents: Vec<decimal.Decimal> = []
+    for h in after {
+        let own: decimal.Decimal = startup_mul_div(h.shares, decimal.Decimal.ONE_HUNDRED, total)?
+        put(mut w, "${h.name} after", "${plain(h.shares)} / ${plain(total)} x 100", kept(own), "${never_0(kept(own), 6)}%")
+        percents.push(kept(own))
+    }
+    w.value = kept(price)
+    Round { price: kept(price), new_shares, pool_shares: pool_new, post_money: post, converted, holders: after, percents, worked: w }
+}
+
+/// What is left of a share of `percent` after several rounds. Each one sells `sold` percent of the company.
+pub fn diluted_share(percent: decimal.Decimal, sold: [decimal.Decimal]) -> Worked fails { Trouble } {
+    if !percent.is_positive() || percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("a share must be above 0% and 100% at most") }
+    let n: u64 = sold.len()
+    if n == 0 || n > MOST_ROUNDS { fail Trouble.Input("there must be 1 to $MOST_ROUNDS rounds") }
+    for s in sold { if s.is_negative() || !s.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("a round must sell from 0% to below 100%") } }
+    let w: Worked = start("Share of ${plain(percent)}% after ${count_of(n, "round")}")
+    let left: decimal.Decimal = percent
+    let before: str = plain(percent)
+    for k in 0..n {
+        left = startup_mul_div(left, sub(decimal.Decimal.ONE_HUNDRED, sold[k])?, decimal.Decimal.ONE_HUNDRED)?
+        // Below this, 28 places leave too few digits that count.
+        if left.lt(one_at(14)) { fail Trouble.TooLarge }
+        let formula: str = "$before x (1 - ${plain(sold[k])} / 100)"
+        let last: bool = k + 1 == n
+        let value: decimal.Decimal = if last { kept(left) } else { left }
+        before = saving_text(left, 20)
+        put(mut w, "after round ${k + 1}", formula, value, "${if last { never_0(value, 6) } else { before.clone() }}%")
+    }
+    w
+}
+
+// Who gets what in a sale -------------------------------------------------------------------------------------------
+
+/// What a class of preferred shares may do besides taking its money back first.
+@derive(Copy)
+pub enum Preference {
+    /// It keeps its preference, or it turns into common shares. It takes what is more.
+    Plain
+    /// It takes its preference, and then shares the rest with the common shares.
+    Participating
+    /// As `Participating`, but not more than `times` what was invested, unless common shares give more.
+    Capped { times: decimal.Decimal }
+}
+
+/// A class of preferred shares. `times` says how many times the money invested comes first.
+pub struct Preferred {
+    pub name: str
+    pub shares: decimal.Decimal
+    pub invested: decimal.Decimal
+    pub times: decimal.Decimal
+    pub kind: Preference
+}
+
+/// What one owner gets.
+pub struct Payout {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    /// `preference`, `shares`, `both` or `cap`.
+    pub how: str
+}
+
+/// Who gets what when a company is sold.
+pub struct Exit {
+    /// The common owners first, then the preferred classes.
+    pub payouts: Vec<Payout>
+    /// What one common share gets.
+    pub per_share: decimal.Decimal
+    /// Its value is `per_share`.
+    pub worked: Worked
+}
+
+/// The payouts as a table.
+pub fn Exit.text(e: Exit, style: Style) -> str {
+    let cells: Vec<Vec<str>> = []
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    let percent: decimal.Decimal = decimal.Decimal.ZERO
+    for p in e.payouts {
+        cells.push([p.name.clone(), group_text(p.amount.to_str(), style), fixed(p.percent, 2)])
+        all = all.saturating_add(p.amount)
+        percent = percent.saturating_add(p.percent)
+    }
+    cells.push(["all", group_text(all.to_str(), style), fixed(percent, 2)])
+    table_text(["name", "gets", "percent"], cells)
+}
+
+/// The workings as text.
+pub fn Exit.steps_text(e: Exit, style: Style) -> str { e.worked.text(style) }
+
+/// The payouts and the workings as JSON. Numbers are strings.
+pub fn Exit.json(e: Exit) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"per_share\":\"${e.per_share.to_str()}\",\"payouts\":[")
+    for i in 0..e.payouts.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, e.payouts[i].name)
+        out.push_str(",\"amount\":\"${e.payouts[i].amount.to_str()}\",\"percent\":\"${e.payouts[i].percent.to_str()}\",\"how\":")
+        quote(mut out, e.payouts[i].how)
+        out.push_str("}")
+    }
+    out.push_str("],\"steps\":")
+    push_steps(mut out, e.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// How one preferred class is served when one common share gets a certain amount.
+@derive(Copy)
+priv enum StartupWay {
+    Preference
+    Shares
+    Both
+    Cap
+}
+
+/// What is invested, times the cap.
+priv fn startup_most(p: Preferred) -> decimal.Decimal fails { Trouble } {
+    match p.kind {
+        .Capped(times) => mul(p.invested, times)?,
+        _ => decimal.Decimal.ZERO,
+    }
+}
+
+/// The way of a class just above `x`. At a corner it is the way that holds from there on.
+priv fn startup_way(p: Preferred, x: decimal.Decimal) -> StartupWay fails { Trouble } {
+    let own: decimal.Decimal = mul(p.invested, p.times)?
+    match p.kind {
+        .Plain => if x.lt(div(own, p.shares)?) { .Preference } else { .Shares },
+        .Participating => .Both,
+        .Capped(_) => {
+            let most: decimal.Decimal = startup_most(p)?
+            if !x.lt(div(most, p.shares)?) { .Shares } else if !x.lt(div(sub(most, own)?, p.shares)?) { .Cap } else { .Both }
+        },
+    }
+}
+
+/// The corners of all classes, from small to large: the amounts for one share where a class changes its way.
+priv fn startup_corners(preferred: [Preferred]) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for p in preferred {
+        let own: decimal.Decimal = mul(p.invested, p.times)?
+        match p.kind {
+            .Plain => startup_insert(mut out, div(own, p.shares)?),
+            .Participating => {},
+            .Capped(_) => {
+                let most: decimal.Decimal = startup_most(p)?
+                startup_insert(mut out, div(sub(most, own)?, p.shares)?)
+                startup_insert(mut out, div(most, p.shares)?)
+            },
+        }
+    }
+    out
+}
+
+priv fn startup_insert(mut xs: Vec<decimal.Decimal>, x: decimal.Decimal) {
+    xs.push(x)
+    let at: u64 = xs.len() - 1
+    while at > 0 && xs[at - 1].gt(x) {
+        xs[at] = xs[at - 1]
+        at -= 1
+    }
+    xs[at] = x
+}
+
+/// What all owners get together when one common share gets `x`.
+priv fn startup_all_get(common: decimal.Decimal, preferred: [Preferred], x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let total: decimal.Decimal = mul(common, x)?
+    for p in preferred {
+        let own: decimal.Decimal = mul(p.invested, p.times)?
+        let turned: decimal.Decimal = mul(p.shares, x)?
+        let gets: decimal.Decimal = match p.kind {
+            .Plain => std.num.max(own, turned),
+            .Participating => add(own, turned)?,
+            .Capped(_) => std.num.max(std.num.min(add(own, turned)?, startup_most(p)?), turned),
+        }
+        total = add(total, gets)?
+    }
+    total
+}
+
+priv fn startup_check_exit(amount: decimal.Decimal, common: [Holder], preferred: [Preferred]) -> decimal.Decimal fails { Trouble } {
+    if !amount.is_positive() { fail Trouble.Input("the amount must be above 0") }
+    if common.len() > MOST_OWNERS { fail Trouble.Input("there can be $MOST_OWNERS common owners at most") }
+    if preferred.len() > MOST_CLASSES { fail Trouble.Input("there can be $MOST_CLASSES preferred classes at most") }
+    let names: Vec<str> = []
+    let shares: decimal.Decimal = decimal.Decimal.ZERO
+    for h in common {
+        if h.shares.is_negative() { fail Trouble.Input("shares must not be below 0") }
+        shares = add(shares, h.shares)?
+        names.push(h.name.clone())
+    }
+    if !shares.is_positive() { fail Trouble.Input("there must be a common owner with more than 0 shares") }
+    for p in preferred {
+        if !p.shares.is_positive() { fail Trouble.Input("a preferred class needs more than 0 shares") }
+        if !p.invested.is_positive() { fail Trouble.Input("the money invested must be above 0") }
+        if p.times.is_negative() { fail Trouble.Input("the times of a preference must not be below 0") }
+        if p.kind is .Capped(times) && times.lt(p.times) { fail Trouble.Input("a cap must not be below the preference") }
+        names.push(p.name.clone())
+    }
+    startup_check_names(names)?
+    shares
+}
+
+/// Who gets what when the company is sold for `amount`. All preferred classes rank equally. Each payout is rounded with
+/// `round`, and what the rounding leaves goes to the largest one.
+pub fn exit_payout(amount: decimal.Decimal, common: [Holder], preferred: [Preferred], round: Rounded) -> Exit fails { Trouble } {
+    let common_shares: decimal.Decimal = startup_check_exit(amount, common, preferred)?
+    let owns: Vec<decimal.Decimal> = []
+    let preferences: decimal.Decimal = decimal.Decimal.ZERO
+    for p in preferred {
+        let own: decimal.Decimal = mul(p.invested, p.times)?
+        owns.push(own)
+        preferences = add(preferences, own)?
+    }
+    let enough: bool = amount.gt(preferences)
+
+    // From corner to corner: find the stretch that holds the amount. Between two corners everything is linear.
+    let low: decimal.Decimal = decimal.Decimal.ZERO
+    if enough {
+        for corner in startup_corners(preferred)? {
+            if !startup_all_get(common_shares, preferred, corner)?.lt(amount) { break }
+            low = corner
+        }
+    }
+    let ways: Vec<StartupWay> = []
+    let fixed_amounts: Vec<decimal.Decimal> = []
+    let sharing: Vec<decimal.Decimal> = []
+    for h in common { sharing.push(h.shares) }
+    for i in 0..preferred.len() {
+        let way: StartupWay = if enough { startup_way(preferred[i], low)? } else { .Preference }
+        ways.push(way)
+        match way {
+            .Preference => fixed_amounts.push(owns[i]),
+            .Shares => sharing.push(preferred[i].shares),
+            .Both => {
+                fixed_amounts.push(owns[i])
+                sharing.push(preferred[i].shares)
+            },
+            .Cap => fixed_amounts.push(startup_most(preferred[i])?),
+        }
+    }
+    let held: decimal.Decimal = sum_of(fixed_amounts)?
+    let shared: decimal.Decimal = sum_of(sharing)?
+    let rest: decimal.Decimal = if enough { sub(amount, held)? } else { decimal.Decimal.ZERO }
+    let x: decimal.Decimal = div(rest, shared)?
+    // What one share gets has 28 places at most. With very many shares it has too few digits left to give the money again.
+    let need: u64 = std.num.clamp(saving_whole(amount) + std.num.min(round.places, 6u8).to_u64() + 2, 13, 27)
+    if !rest.is_zero() && x.lt(one_at((28 - need).to_u8())) { fail Trouble.TooLarge }
+
+    // The payouts, unrounded. A share of the rest is multiplied before it is divided, so no digit of `x` is lost.
+    let exact: Vec<decimal.Decimal> = []
+    for h in common { exact.push(startup_mul_div(h.shares, rest, shared)?) }
+    for i in 0..preferred.len() {
+        let turned: decimal.Decimal = startup_mul_div(preferred[i].shares, rest, shared)?
+        let gets: decimal.Decimal = if !enough {
+            startup_mul_div(amount, owns[i], preferences)?
+        } else {
+            match ways[i] {
+                .Preference => owns[i],
+                .Shares => turned,
+                .Both => add(owns[i], turned)?,
+                .Cap => startup_most(preferred[i])?,
+            }
+        }
+        exact.push(gets)
+    }
+    let amounts: Vec<decimal.Decimal> = []
+    for e in exact { amounts.push(settle(e, round)?) }
+    let largest: u64 = 0
+    for i in 1..amounts.len() { if amounts[i].gt(amounts[largest]) { largest = i } }
+    let left: decimal.Decimal = sub(amount, sum_of(amounts)?)?
+    if !left.is_zero() { amounts[largest] = add(amounts[largest], left)? }
+    if amounts[largest].is_negative() { fail Trouble.Input("there is too little money to share it out with this rounding") }
+
+    let digits: u8 = startup_digits(amount)
+    let w: Worked = start("Sale of the company for ${plain(amount)}")
+    put(mut w, "preferences together", startup_sum_text(owns), preferences, plain(preferences))
+    remark(mut w, "what the preferred classes take before the common shares")
+    let x_text: str = "0"
+    if enough {
+        put(mut w, "fixed amounts", startup_sum_text(fixed_amounts), held, plain(held))
+        remark(mut w, "what does not depend on the amount for one share")
+        put(mut w, "shares that share", startup_sum_text(sharing), shared, plain(shared))
+        x_text = saving_text(x, std.num.max(digits, 24u8))
+        put(mut w, "for each share", "(${plain(amount)} - ${plain(held)}) / ${plain(shared)}", x, x_text)
+        remark(mut w, "what one common share gets")
+    }
+
+    let payouts: Vec<Payout> = []
+    let count: u64 = common.len() + preferred.len()
+    for i in 0..count {
+        let name: str = ""
+        let formula: str = ""
+        let how: str = "shares"
+        let words: str = ""
+        if i < common.len() {
+            name = common[i].name.clone()
+            formula = "${plain(common[i].shares)} x $x_text"
+            words = if enough { "common shares" } else { "nothing is left for common shares" }
+        } else {
+            let j: u64 = i - common.len()
+            let p_shares: str = plain(preferred[j].shares)
+            let times: str = if preferred[j].kind is .Capped(cap) { plain(cap) } else { "" }
+            name = preferred[j].name.clone()
+            if !enough {
+                how = if owns[j].is_zero() { "shares" } else { "preference" }
+                formula = "${plain(amount)} x ${plain(owns[j])} / ${plain(preferences)}"
+                words = "not enough for all preferences, so a part in proportion"
+            } else {
+                match ways[j] {
+                    .Preference => {
+                        how = "preference"
+                        formula = "${plain(preferred[j].invested)} x ${plain(preferred[j].times)}"
+                        words = "its money back first"
+                    },
+                    .Shares => {
+                        formula = "$p_shares x $x_text"
+                        words = "turned into common shares, which gives more"
+                    },
+                    .Both => {
+                        how = if owns[j].is_zero() { "shares" } else { "both" }
+                        formula = "${plain(owns[j])} + $p_shares x $x_text"
+                        words = "its money back first, and a share of the rest"
+                    },
+                    .Cap => {
+                        how = "cap"
+                        formula = "${plain(preferred[j].invested)} x $times"
+                        words = "the most that its cap allows"
+                    },
+                }
+            }
+        }
+        if i == largest && !left.is_zero() {
+            // What the others leave, so that the line comes out.
+            formula = plain(amount)
+            for k in 0..count { if k != i { formula.push(" - ${money(amounts[k], round)}") } }
+            words = "$words; it takes what rounding leaves"
+        } else {
+            words = "$words; ${round.words()}"
+        }
+        put(mut w, name, formula, amounts[i], money(amounts[i], round))
+        remark(mut w, words)
+        let percent: decimal.Decimal = startup_mul_div(amounts[i], decimal.Decimal.ONE_HUNDRED, amount)?
+        payouts.push(Payout { name: name.clone(), amount: amounts[i], percent: kept(percent), how: how.clone() })
+    }
+    w.value = kept(x)
+    Exit { payouts, per_share: kept(x), worked: w }
+}
+
+// What they share ---------------------------------------------------------------------------------------------------
+
+/// `a x b / c`. The product comes first, and only a product that does not fit is divided first.
+priv fn startup_mul_div(a: decimal.Decimal, b: decimal.Decimal, c: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    match (try mul(a, b)).ok() {
+        .Some(top) => div(top, c)?,
+        .None => mul(div(a, c)?, b)?,
+    }
+}
+
+/// How many digits that count a number of the workings needs, so that lines that use it still come out.
+priv fn startup_digits(largest: decimal.Decimal) -> u8 { std.num.clamp(saving_whole(largest) + 10, 18, 26).to_u8() }
+
+/// `1 + 2 + 3`, and `0` for nothing.
+priv fn startup_sum_text(xs: [decimal.Decimal]) -> str {
+    if xs.len() == 0 { return "0" }
+    let out: str = plain(xs[0])
+    for i in 1..xs.len() { out.push(" + ${plain(xs[i])}") }
+    out
+}
+
+priv fn startup_check_names(names: [str]) fails { Trouble } {
+    for i in 0..names.len() {
+        if names[i].len() == 0 { fail Trouble.Input("a name must not be empty") }
+        for j in 0..i { if names[i] == names[j] { fail Trouble.Input("every name must be there only once") } }
+    }
+}
+
+/// All shares together, after the owners are looked at.
+priv fn startup_check_holders(holders: [Holder]) -> decimal.Decimal fails { Trouble } {
+    if holders.len() == 0 || holders.len() > MOST_OWNERS { fail Trouble.Input("there must be 1 to $MOST_OWNERS owners") }
+    let names: Vec<str> = []
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    for h in holders {
+        if h.shares.is_negative() { fail Trouble.Input("shares must not be below 0") }
+        all = add(all, h.shares)?
+        names.push(h.name.clone())
+    }
+    startup_check_names(names)?
+    if !all.is_positive() { fail Trouble.Input("there must be more than 0 shares") }
+    all
+}
+
+priv fn startup_shares_words(shares: decimal.Decimal, round: Rounded) -> str { "${money(shares, round)} shares, ${round.words()}" }
+
+priv fn startup_new_words(shares: decimal.Decimal, round: Rounded) -> str { "${money(shares, round)} new shares, ${round.words()}" }
+
+priv fn startup_table(holders: [Holder], percents: [decimal.Decimal], style: Style) -> str {
+    let cells: Vec<Vec<str>> = []
+    let shares: decimal.Decimal = decimal.Decimal.ZERO
+    let percent: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..holders.len() {
+        cells.push([holders[i].name.clone(), group_text(holders[i].shares.to_str(), style), fixed(percents[i], 2)])
+        shares = shares.saturating_add(holders[i].shares)
+        percent = percent.saturating_add(percents[i])
+    }
+    cells.push(["all", group_text(shares.to_str(), style), fixed(percent, 2)])
+    table_text(["name", "shares", "percent"], cells)
+}
+
+priv fn startup_push_holders(mut out: std.bytes.Bytes, holders: [Holder], percents: [decimal.Decimal]) {
+    out.push_str("[")
+    for i in 0..holders.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, holders[i].name)
+        out.push_str(",\"shares\":\"${holders[i].shares.to_str()}\",\"percent\":\"${percents[i].to_str()}\"}")
+    }
+    out.push_str("]")
+}
