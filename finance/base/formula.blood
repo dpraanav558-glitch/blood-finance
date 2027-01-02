@@ -194,7 +194,7 @@ priv fn formula_power(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal
     }
     if a.is_zero() && b.is_positive() { return a }
     if !a.is_positive() { fail Trouble.Input("${plain(a)} ^ ${plain(b)}: only a number above 0 has a power that is no whole number from -1000 to 1000") }
-    exp(mul(b, ln(a)?)?)?
+    tidy(exp(mul(b, ln(a)?)?)?)
 }
 
 /// The formula as text, with each name as `show` gives it.

@@ -97,7 +97,8 @@ pub fn amount_in_words(amount: decimal.Decimal, system: WordSystem, names: Money
         if large > 0 { out.push(" and ") }
         out.push("${words_of(small, system, with_and)} ${words_name(names.small, small == 1)?}")
     }
-    // The first letter is a plain one, because every number begins with a word of this file.
-    let first: str = std.text.ascii_upper_str(out[0..1])
-    "$first${out[1..out.len()]}"
+    // Every number begins with a word of this file, so its first letter is one byte.
+    let first: str = out[0..1].clone()
+    let rest: str = out[1..out.len()].clone()
+    "${std.text.ascii_upper_str(first)}$rest"
 }

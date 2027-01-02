@@ -1,0 +1,74 @@
+namespace finance
+
+test "trends" {
+    // Periods 1 to 5: products 19, squares 10, so 1.9 a period from 8.3.
+    let s: Statement = trend(list("10 12 15 15 18")?, 2)?
+    assert s.worked.value.to_str() == "21.6" && cell_is(s, "Forecast", "6", "forecast", "19.7")?
+    let g: Statement = growth_trend(list("100 110 121 133.1")?, 1)?
+    assert g.worked.value.to_str() == "146.41" && stat_line(g.worked, "growth") == "10%"
+    assert stat_no(try growth_trend(list("1 0")?, 1), "above 0") && stat_no(try trend(list("1 2")?, 101), "100 periods ahead")
+}
+
+test "averages that move" {
+    assert moving_average(list("10 12 14 16 18")?, 3, .Trailing, [])?.worked.value.to_str() == "16"
+    // (14 + 2 x 16 + 3 x 18) / 6.
+    assert is_about(moving_average(list("10 12 14 16 18")?, 3, .Trailing, list("1 2 3")?)?.worked.value, "16.666667")?
+    // Centred over 4: (1/2 + 2 + 3 + 4 + 5/2) / 4 = 3 at period 3.
+    let s: Statement = moving_average(list("1 2 3 4 5 6")?, 4, .Centred, [])?
+    assert cell_is(s, "Averages", "3", "average", "3")? && cell_is(s, "Averages", "4", "average", "4")? && s.number("Averages", "2", "average") is .None
+    assert stat_no(try moving_average(list("1 2")?, 3, .Trailing, []), "from 1 to 2") && stat_no(try moving_average(list("1 2")?, 2, .Trailing, list("1")?), "a weight for each")
+}
+
+priv fn smoother(alpha: str, beta: str, gamma: str, season: u32) -> SmoothingTerms fails { Trouble } {
+    SmoothingTerms { alpha: d(alpha)?, beta: d(beta)?, gamma: d(gamma)?, season, first: .None }
+}
+
+test "smoothing in all four kinds" {
+    // 50, 50.6, 49.52, 49.964, 49.6748.
+    let s: Statement = smoothing(list("50 52 47 51 49")?, .Simple, smoother("0.3", "0", "0", 0)?, 3)?
+    assert s.worked.value.to_str() == "49.6748" && cell_is(s, "Past", "3", "forecast", "50.6")? && cell_is(s, "Past", "3", "error", "-3.6")?
+    // With a first forecast of 40: 0.3 x 50 + 0.7 x 40.
+    assert smoothing(list("50")?, .Simple, SmoothingTerms { first: .Some(int(40)), ..smoother("0.3", "0", "0", 0)? }, 1)?.worked.value.to_str() == "43"
+    // Level 10 and trend 2; then 13 comes for 12. Level 0.5 x 13 + 0.5 x 14 and so on.
+    let h: Statement = smoothing(list("10 12 13")?, .Trend, smoother("0.5", "0.5", "0", 0)?, 2)?
+    assert cell_is(h, "Past", "3", "level", "13.5")? && cell_is(h, "Past", "3", "trend", "1.75")? && h.worked.value.to_str() == "17"
+    // Numbers that follow the rule exactly go on exactly: 10 a round, and seasons -3 and 3; or 0.8 and 1.2 times.
+    assert smoothing(list("7 18 17 28")?, .Additive, smoother("0.2", "0.3", "0.4", 2)?, 1)?.tables[1].rows.len() == 1
+    let m: Statement = smoothing(list("80 120 80 120 80 120")?, .Multiplicative, smoother("0.2", "0.3", "0.4", 2)?, 2)?
+    assert m.worked.value.to_str() == "120" && cell_is(m, "Forecast", "7", "forecast", "80")?
+    let a: Statement = smoothing(list("80 120 80 120 80 120")?, .Additive, smoother("0.2", "0.3", "0.4", 2)?, 1)?
+    assert a.worked.value.to_str() == "80"
+    assert stat_no(try smoothing(list("1 2 3")?, .Additive, smoother("0.2", "0.3", "0.4", 2)?, 1), "two full rounds") && stat_no(try smoothing(list("1 2")?, .Trend, smoother("2", "0", "0", 0)?, 1), "alpha must be from 0 to 1")
+}
+
+test "seasons" {
+    // The averages 11, 21, 31.5 and 42.5 together are 106.
+    let s: Statement = seasonal_index(list("10 20 30 40 12 22 33 45")?, 4, .Simple)?
+    assert cell_is(s, "Index", "1", "index", "41.509434")? && cell_is(s, "Index", "4", "index", "160.377358")?
+    // Numbers of 100 with seasons of 80% and 120%.
+    let r: Statement = seasonal_index(list("80 120 80 120 80 120")?, 2, .Ratio)?
+    assert cell_is(r, "Index", "1", "index", "80")? && cell_is(r, "Index", "2", "index", "120")?
+    let f: Statement = seasonal_forecast(list("80 120 80 120 80 120")?, 2, .Ratio, 2)?
+    assert f.worked.value.to_str() == "120" && cell_is(f, "Forecast", "7", "forecast", "80")? && cell_is(f, "Forecast", "7", "season", "1")?
+    assert stat_no(try seasonal_index(list("1 2 3")?, 2, .Simple), "two full rounds") && stat_no(try seasonal_index(list("1 2 0 2")?, 2, .Ratio), "above 0")
+}
+
+test "a forecast from the own past" {
+    // y = 1 + 2 x the one before: 1, 3, 7, 15, 31, then 63 and 127.
+    let s: Statement = autoregression(list("1 3 7 15 31")?, 1, 2)?
+    assert s.worked.value.to_str() == "127" && cell_is(s, "Equation", "lag 1", "coefficient", "2")? && cell_is(s, "Equation", "constant", "coefficient", "1")?
+    // Fibonacci: the sum of the two before.
+    assert autoregression(list("1 1 2 3 5 8 13")?, 2, 1)?.worked.value.to_str() == "21"
+    assert stat_no(try autoregression(list("5 5 5 5")?, 1, 1), "never change") && stat_no(try autoregression(list("1 2 3 4")?, 2, 1), "at least 5 numbers")
+}
+
+test "errors of forecasts" {
+    // Errors 2, -2, 1, -5: sum -4, sizes 10, squares 34.
+    let s: Statement = forecast_errors(list("100 110 120 130")?, list("98 112 119 135")?)?
+    assert is_about(s.worked.value, "2.915476")? && cell_is(s, "Errors", "ME", "value", "-1")? && cell_is(s, "Errors", "MAE", "value", "2.5")? && cell_is(s, "Errors", "MSE", "value", "8.5")?
+    assert cell_is(s, "Errors", "tracking signal", "value", "-1.6")? && cell_is(s, "Errors", "MAPE", "value", "2.124417")?
+    // Saying that nothing changes has U2 = 1.
+    assert cell_is(forecast_errors(list("10 12 15 11")?, list("9 10 12 15")?)?, "Errors", "U2", "value", "1")?
+    let none: Statement = forecast_errors(list("0 5")?, list("0 5")?)?
+    assert none.worked.value.is_zero() && none.number("Errors", "MAPE", "value") is .None && none.number("Errors", "tracking signal", "value") is .None
+}

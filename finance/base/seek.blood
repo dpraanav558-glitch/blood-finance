@@ -183,7 +183,10 @@ pub fn series_sum(first: decimal.Decimal, rule: SeriesRule, by: decimal.Decimal,
         put_ratio(mut w, "sum", "$n / 2 x (2 x $a + ($n - 1) x $r)", div(mul(many, add(first, last)?)?, decimal.Decimal.TWO)?)
         return w
     }
-    let last: decimal.Decimal = mul(first, raised(by, n - 1)?)?
+    // A power that gets close to 0 loses its digits, and one that grows does not. So it is divided by the other way round.
+    let last: decimal.Decimal = if by.abs().lt(one) && !by.is_zero() {
+        match (try raised(div(one, by)?, n - 1)) { .Ok(up) => div(first, up)?, .Err(_) => decimal.Decimal.ZERO }
+    } else { mul(first, raised(by, n - 1)?)? }
     put_ratio(mut w, "last number", "$a x $r^${n - 1}", last)
     if last.is_zero() && !first.is_zero() && !by.is_zero() { remark(mut w, "not quite 0, but less than 28 places can show") }
     if same(by, one) {

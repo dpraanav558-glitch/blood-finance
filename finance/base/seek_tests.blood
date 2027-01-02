@@ -1,0 +1,27 @@
+namespace finance
+
+test "a goal is found, and only when it is there once" {
+    assert goal_seek("price x units - 20000", int(0), "units", int(0), int(10_000), [Named { name: "price", value: int(50) }])?.value.to_str() == "400"
+    assert goal_seek("a ^ 2", int(2), "a", int(0), int(10), [])?.value.to_str() == "1.414213562373095"
+    // The rate of a loan of 100000 with 12 payments of 8884.88 is 1% a month.
+    let w: Worked = goal_seek("loan x r / (1 - (1 + r)^-12)", d("8884.878867834")?, "r", d("0.001")?, int(1), [Named { name: "loan", value: int(100_000) }])?
+    assert is_about(w.value, "0.010000000")?
+    assert stat_no(try goal_seek("a ^ 2", int(2), "a", int(-10), int(10), []), "more than one place")
+    assert stat_no(try goal_seek("1 / (a - 3.01)", int(0), "a", int(0), int(10), []), "does not go through 0")
+    assert stat_no(try goal_seek("a + b", int(0), "a", int(0), int(10), []), "no number for it") && stat_no(try goal_seek("b", int(0), "a", int(0), int(10), [Named { name: "b", value: int(1) }]), "no name")
+}
+
+test "between two points" {
+    assert interpolate(list("5 1 2")?, list("7.1 6 6.5")?, int(3), .Line)?.value.to_str() == "6.7"
+    assert interpolate(list("1 2")?, list("6 6.5")?, int(2), .Line)?.value.to_str() == "6.5"
+    // Halfway between 4 and 9 on the line of the logarithms is 6.
+    assert interpolate(list("0 2")?, list("4 9")?, int(1), .Log)?.value.to_str() == "6"
+    assert stat_no(try interpolate(list("1 2")?, list("6 6.5")?, int(3), .Line), "outside") && stat_no(try interpolate(list("1 1")?, list("6 6.5")?, int(1), .Line), "twice")
+}
+
+test "sums of a series" {
+    assert series_sum(int(1), .Add, int(1), .Some(100))?.value.to_str() == "5050" && series_sum(int(100), .Multiply, d("1.1")?, .Some(3))?.value.to_str() == "331"
+    assert series_sum(int(5), .Multiply, int(1), .Some(4))?.value.to_str() == "20" && series_sum(int(100), .Multiply, d("0.5")?, .None)?.value.to_str() == "200"
+    assert stat_line(series_sum(int(3), .Multiply, int(-2), .Some(4))?, "last number") == "-24"
+    assert stat_no(try series_sum(int(1), .Add, int(1), .None), "without end") && stat_no(try series_sum(int(1), .Multiply, int(2), .None), "between -1 and 1")
+}

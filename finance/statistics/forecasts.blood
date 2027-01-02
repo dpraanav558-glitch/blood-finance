@@ -59,7 +59,7 @@ pub fn trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { Trouble
     cast_check(values, 2, ahead)?
     let n: u64 = values.len()
     let w: Worked = start("Straight trend through $n periods")
-    let l: LineSums = line_put(mut w, cast_periods(n), values, ["period", "value"])?
+    let l: LineSums = line_put(mut w, cast_periods(n), values, ["period", "value"], 0)?
     let t: Table = new_table("Forecast", ["period", "forecast"])
     for m in 1..ahead.to_u64() + 1 {
         let value: decimal.Decimal = line_at(l.fit, [int((n + m).to_i64())])?
@@ -75,7 +75,10 @@ pub fn growth_trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { 
     cast_check_positive(values, "for a growing trend")?
     let n: u64 = values.len()
     let w: Worked = start("Growing trend through $n periods")
-    let l: LineSums = line_put(mut w, cast_periods(n), line_logs(values, true, "a value")?, ["period", "ln(value)"])?
+    let logs: Vec<decimal.Decimal> = line_logs(values, true, "a value")?
+    // A large forecast needs more digits of its logarithm.
+    let largest: decimal.Decimal = exp(line_at(line_fit([cast_periods(n)], logs, "period")?, [int((n + ahead.to_u64()).to_i64())])?)?
+    let l: LineSums = line_put(mut w, cast_periods(n), logs, ["period", "ln(value)"], digits_for(largest) + 2)?
     let begin: decimal.Decimal = exp(l.fit.constant)?
     put(mut w, "start", "e^(${l.constant})", begin, used(begin, 18))
     let growth: decimal.Decimal = mul(sub(exp(l.fit.slopes[0])?, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
@@ -345,7 +348,7 @@ pub fn seasonal_forecast(values: [decimal.Decimal], season: u32, rule: SeasonRul
     cast_put_seasons(mut w, c)?
     let bare: Vec<decimal.Decimal> = []
     for i in 0..n { bare.push(cut(div(mul(values[i], decimal.Decimal.ONE_HUNDRED)?, c.indices[i % s])?, 20)) }
-    let l: LineSums = line_put(mut w, cast_periods(n), bare, ["period", "value without its season"])?
+    let l: LineSums = line_put(mut w, cast_periods(n), bare, ["period", "value without its season"], 0)?
     let t: Table = new_table("Forecast", ["period", "season", "trend", "index", "forecast"])
     for m in 1..ahead.to_u64() + 1 {
         let at: u64 = (n + m - 1) % s
