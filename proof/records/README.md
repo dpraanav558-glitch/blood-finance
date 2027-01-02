@@ -2,7 +2,7 @@
 
 Every change and every day, GitHub runs the [proofs](../README.md). It deletes its logs after some time, so the results are written down here, good or bad. [`record.mjs`](../record.mjs) makes this page, and nobody writes it by hand.
 
-**42 runs, 52,574,178 cases, 4 wrong.** The fixed cases are the same in every run and count each time. 12 runs failed. In 3 of them a proof found something wrong; in the others something else stopped, and the table says which part.
+**44 runs, 52,574,178 cases, 4 wrong.** The fixed cases are the same in every run and count each time. 13 runs failed. In 3 of them a proof found something wrong; in the others something else stopped, and the table says which part.
 
 | File | What is in it |
 |---|---|
@@ -26,6 +26,8 @@ The last line runs one proof with the seeds 1000 to 1019. It prints the cases, a
 
 | Run | Day (UTC) | Version | Commit | Why | Result | Parts | Cases | Wrong |
 |---|---|---|---|---|---|---|---|---|
+| [44](https://github.com/dpraanav558-glitch/blood-finance/actions/runs/53291665240) | 2027-01-02 11:34 | 1.1.0 | [`4b980eb`](https://github.com/dpraanav558-glitch/blood-finance/commit/4b980eb) | by hand | good | 22 of 22 | 0 | 0 |
+| [43](https://github.com/dpraanav558-glitch/blood-finance/actions/runs/53290452606) | 2027-01-02 11:23 | 1.1.0 | [`e11cbcd`](https://github.com/dpraanav558-glitch/blood-finance/commit/e11cbcd) | a change | failure: javascript (macos-latest, 18) | 17 of 18 | 0 | 0 |
 | [42](https://github.com/dpraanav558-glitch/blood-finance/actions/runs/53283244445) | 2027-01-02 10:14 | 1.1.0 | [`8b50ae0`](https://github.com/dpraanav558-glitch/blood-finance/commit/8b50ae0) | a change | good | 18 of 18 | 363,152 | 0 |
 | [41](https://github.com/dpraanav558-glitch/blood-finance/actions/runs/53282033347) | 2027-01-02 10:03 | 1.1.0 | [`0dcdcac`](https://github.com/dpraanav558-glitch/blood-finance/commit/0dcdcac) | by hand | good | 22 of 22 | 7,441,315 | 0 |
 | [40](https://github.com/dpraanav558-glitch/blood-finance/actions/runs/53281874065) | 2027-01-02 10:01 | 1.1.0 | [`0dcdcac`](https://github.com/dpraanav558-glitch/blood-finance/commit/0dcdcac) | a change | good | 18 of 18 | 363,152 | 0 |
