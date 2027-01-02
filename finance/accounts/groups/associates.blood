@@ -106,9 +106,12 @@ pub fn joint_operation(percent: decimal.Decimal, lines: [JointLine], round: Roun
         rules_percent(share, "the share in ${l.name}")?
         let part: decimal.Decimal = associate_part(l.joint, share, round)?
         let all: decimal.Decimal = add(l.own, part)?
-        if lines.len() <= 50 { put(mut w, l.name, "${plain(l.own)} + ${typed(l.joint)} x ${plain(share)} / 100", all, plain(all)) }
+        if lines.len() <= 50 {
+            put(mut w, "part of ${l.name}", "${typed(l.joint)} x ${plain(share)} / 100", part, money(part, round))
+            put(mut w, l.name, "${plain(l.own)} + ${typed(part)}", all, plain(all))
+        }
         sums[match l.kind { .Asset => 0u64, .Liability => 1, .Equity => 2, .Income => 3, .Expense => 4 }].push(all)
-        t.rows.push([words_cell(l.name), words_cell(book_kind_words(l.kind)), number_cell(l.own), number_cell(l.joint), number_cell(share), money_cell(part, round), money_cell(all, round)])
+        t.rows.push([words_cell(l.name), words_cell(book_kind_words(l.kind)), number_cell(l.own), number_cell(l.joint), number_cell(share), money_cell(part, round), number_cell(all)])
     }
     accounts_once(names, "line")?
     let words: [str; 5] = ["assets", "liabilities", "equity", "income", "expenses"]

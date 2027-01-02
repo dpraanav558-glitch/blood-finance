@@ -53,6 +53,11 @@ test "names are used once, and required inputs stand first" {
                 assert !inputs.contains(i.name)
                 inputs.push(i.name.clone())
                 assert i.about != ""
+                // These four belong to the web address and to the switches of every call.
+                for word in ["show", "as", "link", "style"] {
+                    if i.name == word { dbg(f.name.clone()) }
+                    assert i.name != word
+                }
                 if !i.required { optional = true }
                 if i.required && optional { dbg(f.name.clone()) }
                 assert !(i.required && optional)

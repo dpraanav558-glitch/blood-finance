@@ -42,6 +42,7 @@ test "cash that comes in later, and a loan for the gap" {
     let t: Statement = cash_budget(all, terms, paise())?
     // 4000 are missing, so 6000 are borrowed: 52000. Then 52000 + 18000 - 60, and all 6000 go back.
     assert has_step(t, "period 2", "52000")? && is_value(t, "63940")? && has_cell(t, "Cash", "loan owed", "period 2", "6000")? && has_cell(t, "Cash", "interest", "period 3", "-60")?
+    assert is_value(cash_budget([CashLine { name: "A", comes_in: true, amounts: list("10.126")?, shares: [] }], CashTerms { opening: int(0), minimum: .None, loan: int(0), percent_period: int(0), step: int(0) }, paise())?, "10.13")?
     // Three parts of 100 that are rounded to whole numbers still add up.
     assert is_value(cash_budget([CashLine { name: "A", comes_in: true, amounts: list("100 0 0")?, shares: list("33.33 33.33 33.34")? }], CashTerms { opening: int(0), minimum: .None, loan: int(0), percent_period: int(0), step: int(0) }, whole())?, "100")?
 }

@@ -39,7 +39,7 @@ Rules that are easy to forget:
 - Every refusal says what is wrong and what would be right. There are limits for very large inputs, so that nothing runs for ever.
 - No country in `finance/`. Where a method belongs to a standard, name it (IAS 2, IFRS 15). Where laws differ, it is an input.
 - Results that only differ by the noise of the last digits must not look different: 0 is 0.
-- Before you hand over: `blood check`, `blood lint` with 0 findings, `blood test --release finance`, `blood test --release tool`.
+- Before you hand over: `blood check`, `blood lint` with 0 findings, `blood test finance`, `blood test tool`.
 
 ## The tester
 
@@ -50,7 +50,7 @@ Rules that are easy to forget:
 3. Write `proof/NAME.mjs` with [`proof/kit.mjs`](../../proof/kit.mjs). At its top stands what it claims and how the right values are worked out. Use another way than the obvious one where there is one: count day by day, add up row by row, solve by halving.
 4. For each function: at least 100 random cases over the whole range that makes sense, among them small, large, equal and zero values; the edges; the refusals; and something that must hold between two results (what goes in comes out, parts add up to the whole, a special case is another function).
 5. Numbers printed in a book, a standard or an official page, as cases of their own, with the source in a comment. Only those that you are sure of.
-6. It must find faults: `node proof/NAME.mjs --spoil` changes some replies on purpose. And try 20 other seeds: `node proof/again.mjs NAME 1 20`.
+6. It must find faults: `node proof/NAME.mjs --spoil` changes some replies on purpose. And try other seeds: `node proof/again.mjs NAME 2 4` while you work, and up to 20 before a release.
 7. Add its name to `proof/names.txt`.
 8. For each difference find out who is right, from the source and not from the code. Report the faults of the library with an example, what comes out, what is right and why. Don't change the library.
 

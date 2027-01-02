@@ -82,7 +82,7 @@ priv fn process_row(mut t: Table, name: str, units: Option<decimal.Decimal>, amo
 /// A row of the table of equivalent units. In the first process nothing comes from before.
 priv fn process_units(mut t: Table, name: str, xs: [decimal.Decimal], first: bool, places: Option<u8>) {
     let row: Vec<Cell> = [words_cell(name)]
-    for k in 0..3 { row.push(if first && k == 0 { .Empty } else { .Number { value: kept(xs[k]), places } }) }
+    for k in 0..3 { row.push(if first && k == 0 { .Empty } else { .Number { value: costing_kept(xs[k]), places } }) }
     t.rows.push(row)
 }
 

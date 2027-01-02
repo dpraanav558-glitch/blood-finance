@@ -124,8 +124,8 @@ pub fn staff_turnover(start_count: decimal.Decimal, joined: decimal.Decimal, lef
     let t: Table = new_table("Turnover", ["method", "people", "percent", "percent a year"])
     let value: decimal.Decimal = decimal.Decimal.ZERO
     for m in [(TurnoverBy.Separation, "separation", left), (TurnoverBy.Replacement, "replacement", replaced), (TurnoverBy.Joining, "joining", joined), (TurnoverBy.Flux, "flux", add(left, replaced)?), (TurnoverBy.FluxAll, "flux-all", add(left, joined)?)] {
-        let rate: decimal.Decimal = kept(div(mul(m.2, decimal.Decimal.ONE_HUNDRED)?, mean)?)
-        let yearly: decimal.Decimal = kept(div(mul(mul(m.2, int(1200))?, decimal.Decimal.ONE)?, mul(mean, months)?)?)
+        let rate: decimal.Decimal = costing_kept(div(mul(m.2, decimal.Decimal.ONE_HUNDRED)?, mean)?)
+        let yearly: decimal.Decimal = costing_kept(div(mul(mul(m.2, int(1200))?, decimal.Decimal.ONE)?, mul(mean, months)?)?)
         t.rows.push([words_cell(m.1), number_cell(m.2.normalize()), .Number { value: rate, places: .Some(2) }, .Number { value: yearly, places: .Some(2) }])
         if m.0 == by {
             value = rate

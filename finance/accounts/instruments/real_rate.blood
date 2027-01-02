@@ -44,6 +44,9 @@ priv fn real_growth(amount: decimal.Decimal, payments: [decimal.Decimal]) -> dec
     fail Trouble.TooLarge
 }
 
+/// A rate as it is printed and kept: twenty places, or sixteen digits that count when it is very small.
+priv fn real_digits(rate: decimal.Decimal) -> decimal.Decimal { if cut(rate, 20).is_zero() { cut(rate, places_for(rate, 16)).normalize() } else { cut(rate, 20).normalize() } }
+
 priv fn real_start(amount: decimal.Decimal, payment: decimal.Decimal, after: u64) -> decimal.Decimal fails { Trouble } {
     // A little more, so that rounding does not bring it below.
     mul(root(div(amount, payment)?, after.to_u32())?, decimal.Decimal.from_i64_scale(1_000_000_001, 9) catch { decimal.InvalidScale { .. } => decimal.Decimal.ONE })?
@@ -61,7 +64,7 @@ priv fn real_table(mut w: Worked, amount: decimal.Decimal, payments: [decimal.De
     real_check(amount, payments)?
     let growth: decimal.Decimal = real_growth(amount, payments)?
     let rate: decimal.Decimal = sub(growth, decimal.Decimal.ONE)?
-    put(mut w, "real rate for a ${every.words()}", "the rate at which all ${payments.len()} payments are worth ${plain(amount)} on the first day", kept(rate), never_0(rate, 20))
+    put(mut w, "real rate for a ${every.words()}", "the rate at which all ${payments.len()} payments are worth ${plain(amount)} on the first day", real_digits(rate), plain(real_digits(rate)))
     let t: Table = new_table("Periods", ["period", "at the start", "interest", "paid", "at the end"])
     let owed: decimal.Decimal = amount
     let all: decimal.Decimal = decimal.Decimal.ZERO
@@ -88,7 +91,7 @@ pub fn effective_interest(amount: decimal.Decimal, payments: [decimal.Decimal], 
     let t: Table = real_table(mut w, amount, payments, every, round)?
     let growth: decimal.Decimal = real_growth(amount, payments)?
     let year: decimal.Decimal = mul(sub(raised(growth, every.a_year())?, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
-    put(mut w, "real rate for a year", "((1 + ${never_0(sub(growth, decimal.Decimal.ONE)?, 20)})^${every.a_year()} - 1) x 100", kept(year), "${never_0(year, 12)}%")
+    put(mut w, "real rate for a year", "((1 + ${in_brackets(plain(real_digits(sub(growth, decimal.Decimal.ONE)?)))})^${every.a_year()} - 1) x 100", kept(year), "${plain(kept(year))}%")
     remark(mut w, "with interest on interest")
     Statement { title: w.title.clone(), tables: [t], worked: w }
 }
@@ -112,7 +115,7 @@ pub fn spread_fees(face: decimal.Decimal, percent: decimal.Decimal, count: u32, 
         let payments: Vec<decimal.Decimal> = Vec.filled(n, coupon)
         payments[n - 1] = add(coupon, face)?
         rate = sub(real_growth(first, payments)?, decimal.Decimal.ONE)?
-        put(mut w, "real rate for a ${every.words()}", "the rate at which $n x ${plain(coupon)} and ${plain(face)} at the end are worth ${plain(first)} on the first day", kept(rate), never_0(rate, 20))
+        put(mut w, "real rate for a ${every.words()}", "the rate at which $n x ${plain(coupon)} and ${plain(face)} at the end are worth ${plain(first)} on the first day", real_digits(rate), plain(real_digits(rate)))
     } else {
         let _ = posted(mut w, "part of one period", "${typed(spread)} / $n", div(spread, int(n.to_i64()))?, round)?
     }

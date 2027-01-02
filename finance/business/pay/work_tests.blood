@@ -15,6 +15,8 @@ test "commission in steps" {
     assert same(w.value, int(22500)) && budget_step(w, "rate on all sales", "3")?
     assert same(commission(int(750000), steps, .All, .None, .None, paise())?.value, int(37500)) && same(commission(int(600000), steps, .All, .None, .None, paise())?.value, int(30000))
     assert same(commission(int(750000), steps, .All, .None, .Some(int(25000)), paise())?.value, int(25000)) && same(commission(int(0), steps, .Parts, .Some(int(500)), .None, paise())?.value, int(500))
+    // Rounded first, and then the highest as it is given.
+    assert same(commission(int(750000), steps, .All, .None, .Some(d("99.999")?), paise())?.value, d("99.999")?)
     assert why_not(try commission(int(1), some_steps("10=2 10=3")?, .All, .None, .None, paise())).contains("above the one before")
 }
 

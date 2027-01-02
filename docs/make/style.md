@@ -45,6 +45,7 @@ For everybody who adds something. How the work goes: [working.md](working.md). T
 | `amounts` | a list of money, in order |
 | `round` | how the result is rounded |
 
+- No input is called `show`, `as`, `link` or `style`: the ways in need these words.
 - The order is: the money, the rate, the time, everything else, the rounding.
 
 ## Results

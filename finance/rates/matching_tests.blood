@@ -29,6 +29,13 @@ test "protected against moves of rates" {
     assert why_not(try immunise(two, timed_of("9=100")?, int(7), .Times(1))).contains("must lie between")
 }
 
+test "the convexities are compared, and not what they are multiplied with" {
+    let dear: Statement = immunise([MatchAsset { years: d("9.4")?, amount: .Some(d("2785.19")?) }], timed_of("10=193.11")?, d("6.995")?, .Times(12))?
+    assert answer_of(dear, "convexity is larger") == "no"
+    let cheap: Statement = immunise([MatchAsset { years: int(8), amount: .Some(d("2784.98")?) }], timed_of("3.3=2087.03;7.9=7236.92;1.1=286.02")?, d("7.834")?, .Continuous)?
+    assert answer_of(cheap, "convexity is larger") == "yes" && answer_of(cheap, "Redington") == "no"
+}
+
 test "gaps and a shock" {
     let s: Statement = maturity_gap([GapTime { name: "up to 1 year", assets: int(700), debts: int(1000) }, GapTime { name: "later", assets: int(900), debts: int(400) }])?
     assert same(s.worked.value, int(200)) && s.worked.find("lowest gap so far") is .Some(x) && same(x.value, int(-300))

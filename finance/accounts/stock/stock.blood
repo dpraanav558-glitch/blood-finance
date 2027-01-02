@@ -47,7 +47,7 @@ priv fn stock_round(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails
 priv fn stock_put(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
     let rounded: decimal.Decimal = stock_round(exact, round)?
     put(mut w, name, formula, rounded, money(rounded, round))
-    if !same(rounded, tidy(exact)) { remark(mut w, "rounded ${round.words()}; before that it is ${show(tidy(exact), telling_places(tidy(exact), rounded, round))}") }
+    if round.places < 15 && !same(rounded, tidy(exact)) { remark(mut w, "rounded ${round.words()}; before that it is ${show(tidy(exact), telling_places(tidy(exact), rounded, round))}") }
     rounded
 }
 

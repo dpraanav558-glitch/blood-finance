@@ -2093,14 +2093,12 @@ export interface AccruedInterestInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2152,14 +2150,12 @@ export interface BondPriceInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2206,14 +2202,12 @@ export interface BondYieldInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2260,14 +2254,12 @@ export interface BondRiskInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2454,14 +2446,12 @@ export interface OddFirstPriceInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2512,14 +2502,12 @@ export interface OddFirstYieldInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2573,14 +2561,12 @@ export interface OddLastPriceInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2629,14 +2615,12 @@ export interface OddLastYieldInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2815,14 +2799,12 @@ export interface YieldToCallInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2875,14 +2857,12 @@ export interface YieldToWorstInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -2940,14 +2920,12 @@ export interface CallablePriceInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -3082,14 +3060,12 @@ export interface InflationBondInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -3233,14 +3209,12 @@ export interface BondHoldingReturnInputs {
   part_period?: "compound" | "end" | "simple";
   /**
    * only for own: how often the coupon is paid
-   * - `week`: 52 times a year
-   * - `fortnight`: 26 times a year
    * - `month`: 12 times a year
    * - `quarter`: 4 times a year
    * - `half-year`: twice a year
    * - `year`: once a year
    */
-  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  every?: "month" | "quarter" | "half-year" | "year";
   /**
    * only for own: how days in a coupon period are counted
    * - `euro`: months of 30 days, 30E/360
@@ -3398,7 +3372,7 @@ export interface RateCurveInputs {
   /**
    * the market, from 1 to 100 quotes, each with other years
    * - column `kind`: what it is
-   * - column `years`: the years until the end, above 0 and 50 at most; for a bond a whole number of coupons
+   * - column `years`: the years until the end, above 0 and 50 at most; for a bond a whole number of coupons. Years within 0.00001 of one count as it, so 0.08333 is one month, and the bond ends exactly then
    * - column `percent`: the rate of the deposit, the coupon of the bond, or the spot rate, in percent a year
    * - column `price`: for a deposit or a bond: its price for 100, above 0. A bond at 100 is a par bond
    */
@@ -3468,7 +3442,7 @@ export interface ParRateInputs {
    * - column `percent`: the spot rate in percent a year, with interest added as compounding says
    */
   curve: ReadonlyArray<{ years: Num; percent: Num } | ReadonlyArray<Num | boolean>> | string;
-  /** the years of the bond; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years */
+  /** the years of the bond; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month */
   years: Num;
   /**
    * how often interest is paid
@@ -3613,7 +3587,7 @@ export interface InterestSwapInputs {
    * - `gets_fixed`: gets the fixed rate and pays the floating one
    */
   side: "pays_fixed" | "gets_fixed";
-  /** the years that are left; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years */
+  /** the years that are left; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month */
   years: Num;
   /**
    * the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point
@@ -3690,7 +3664,7 @@ export interface RateCapInputs {
   strike: Num;
   /** how strongly the forward rates move, in percent a year, above 0; the same one for all periods */
   volatility: Num;
-  /** how long it lasts; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years */
+  /** how long it lasts, 2 payments at least; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month */
   years: Num;
   /**
    * the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point
@@ -3738,7 +3712,7 @@ export interface RateFloorInputs {
   strike: Num;
   /** how strongly the forward rates move, in percent a year, above 0; the same one for all periods */
   volatility: Num;
-  /** how long it lasts; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years */
+  /** how long it lasts, 2 payments at least; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month */
   years: Num;
   /**
    * the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point
@@ -8859,7 +8833,7 @@ export interface OverheadRateInputs {
    * - `each`: an amount for each hour or unit
    * - `percent`: a percentage, when the base is money
    */
-  as: "each" | "percent";
+  written: "each" | "percent";
   /** how much of the base one job took, 0 or more, for what it is charged */
   used?: Num;
   /**
@@ -9320,7 +9294,7 @@ export interface TotalLeverageInputs {
 }
 
 export interface ContributionInputs {
-  /** what one unit brings, above 0 */
+  /** what one unit brings, above 0 and 10000000000 at most, with 10 decimals at most */
   price: Num;
   /** the costs that each unit adds (variable costs), 0 or more */
   variable: Num;
@@ -9336,7 +9310,7 @@ export interface ContributionInputs {
 export interface TargetProfitInputs {
   /** the costs that stay the same however much is sold, 0 or more */
   fixed: Num;
-  /** what one unit brings, above 0 */
+  /** what one unit brings, above 0 and 10000000000 at most, with 10 decimals at most */
   price: Num;
   /** the variable costs of one unit, 0 or more and below the price */
   variable: Num;
@@ -9456,7 +9430,7 @@ export interface ShutdownPointInputs {
   fixed: Num;
   /** the fixed costs that stay when it is closed, such as rent, from 0 to fixed */
   stays: Num;
-  /** what one unit brings, above 0 */
+  /** what one unit brings, above 0 and 10000000000 at most, with 10 decimals at most */
   price: Num;
   /** the variable costs of one unit, 0 or more and below the price */
   variable: Num;
@@ -9861,6 +9835,934 @@ export interface LearningCurveInputs {
   hour_rate?: Num;
 }
 
+export interface MarketShareInputs {
+  /** my own sales, 0 or more, with 10 decimals at most and not above 1000000000000000 */
+  sales: Num;
+  /** the sales of the whole market, mine included, above 0 */
+  market?: Num;
+  /** how many customers there are, above 0, with 10 decimals at most and not above 10000000000 */
+  customers?: Num;
+  /** how many pieces one customer buys in the time that is looked at, above 0, with 10 decimals at most and not above 10000000000 */
+  each?: Num;
+  /** the price of one piece, above 0, with 10 decimals at most and not above 10000000000 */
+  price?: Num;
+  /** the sales of the largest rival, above 0 */
+  rival?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface MarketConcentrationInputs {
+  /**
+   * the firms, 1000 at most
+   * - column `name`: each name once; no blanks when it stands in merging
+   * - column `sales`: its sales, or its share in any unit, 0 or more, with 10 decimals at most and not above 1000000000000000. Not all 0
+   */
+  firms: ReadonlyArray<{ name: string; sales: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the sales of all firms that are not in the list, 0 or more, with 10 decimals at most and not above 1000000000000000
+   * Left out: `0`.
+   */
+  others?: Num;
+  /** the names of two or more firms that want to become one, with blanks between them, such as B C */
+  merging?: string;
+}
+
+export interface PriceElasticityInputs {
+  /** the price before, above 0, with 10 decimals at most and not above 10000000000 */
+  price_before: Num;
+  /** the price after, above 0 and not the same as before */
+  price_after: Num;
+  /** how many were bought before, 0 or more, and above 0 with point */
+  quantity_before: Num;
+  /** how many were bought after, 0 or more; before and after must not both be 0 */
+  quantity_after: Num;
+  /**
+   * what a change is measured against; the two ways give different results
+   * - `arc`: the average of before and after (midpoint), so that the way back gives the same
+   * - `point`: the value before
+   */
+  by: "arc" | "point";
+}
+
+export interface IncomeElasticityInputs {
+  /** the income of the buyers before, above 0, with 10 decimals at most and not above 10000000000 */
+  income_before: Num;
+  /** the income of the buyers after, above 0 and not the same as before */
+  income_after: Num;
+  /** how many were bought before, 0 or more, and above 0 with point */
+  quantity_before: Num;
+  /** how many were bought after, 0 or more; before and after must not both be 0 */
+  quantity_after: Num;
+  /**
+   * what a change is measured against; the two ways give different results
+   * - `arc`: the average of before and after (midpoint), so that the way back gives the same
+   * - `point`: the value before
+   */
+  by: "arc" | "point";
+}
+
+export interface CrossElasticityInputs {
+  /** the price of the other product before, above 0, with 10 decimals at most and not above 10000000000 */
+  price_before: Num;
+  /** the price of the other product after, above 0 and not the same as before */
+  price_after: Num;
+  /** how many of my product were bought before, 0 or more, and above 0 with point */
+  quantity_before: Num;
+  /** how many of my product were bought after, 0 or more; before and after must not both be 0 */
+  quantity_after: Num;
+  /**
+   * what a change is measured against; the two ways give different results
+   * - `arc`: the average of before and after (midpoint), so that the way back gives the same
+   * - `point`: the value before
+   */
+  by: "arc" | "point";
+}
+
+export interface SupplyElasticityInputs {
+  /** the price before, above 0, with 10 decimals at most and not above 10000000000 */
+  price_before: Num;
+  /** the price after, above 0 and not the same as before */
+  price_after: Num;
+  /** how many were offered before, 0 or more, and above 0 with point */
+  quantity_before: Num;
+  /** how many were offered after, 0 or more; before and after must not both be 0 */
+  quantity_after: Num;
+  /**
+   * what a change is measured against; the two ways give different results
+   * - `arc`: the average of before and after (midpoint), so that the way back gives the same
+   * - `point`: the value before
+   */
+  by: "arc" | "point";
+}
+
+export interface PriceChangeBreakEvenInputs {
+  /** the price of one now, above 0, with 10 decimals at most and not above 10000000000 */
+  price: Num;
+  /** the variable cost of one, 0 or more, with 10 decimals at most and not above 10000000000 */
+  cost: Num;
+  /** the change of the price in percent, above -100 and 1000 at most, not 0: -10 is 10% cheaper */
+  change: Num;
+  /** how many are sold now, above 0, with 10 decimals at most and not above 10000000000; needed with extra */
+  units?: Num;
+  /**
+   * how much more the fixed costs are after the change, such as for advertising; below 0 when they are less
+   * Left out: `0`.
+   */
+  extra?: Num;
+}
+
+export interface MarketPriceInputs {
+  /** how much would be bought if the price were 0, above 0, with 10 decimals at most and not above 10000000000 */
+  wanted: Num;
+  /** how much less is bought for each 1 that the price is higher, above 0, with 10 decimals at most and not above 10000000000 */
+  falls: Num;
+  /** how much would be offered if the price were 0; usually 0 or below 0, and not below -10000000000 */
+  offered: Num;
+  /** how much more is offered for each 1 that the price is higher, 0 or more */
+  rises: Num;
+  /**
+   * a tax on each piece, which sellers pay out of the price; below 0 it is a subsidy
+   * Left out: `0`.
+   */
+  tax?: Num;
+  /** a price that is set by law, 0 or more, to see what is missing or left over */
+  fixed_price?: Num;
+}
+
+export interface MarginalCostInputs {
+  /**
+   * from 2 to 1000 rows, in rising order of used
+   * - column `used`: how much goes in, such as workers or hours, 0 or more, with 10 decimals at most and not above 10000000000, and more than in the row before
+   * - column `made`: how many units come out, 0 or more, with 10 decimals at most and not above 10000000000; at least one row must have more than the one before
+   */
+  levels: ReadonlyArray<{ used: Num; made: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** what one more of used costs, such as the pay of a worker, above 0, with 10 decimals at most and not above 10000000000 */
+  cost: Num;
+  /**
+   * the costs that are there in any case, 0 or more, with 10 decimals at most and not above 10000000000
+   * Left out: `0`.
+   */
+  fixed?: Num;
+  /** the price of one unit, above 0, with 10 decimals at most and not above 10000000000 */
+  price?: Num;
+}
+
+export interface MarketOutputInputs {
+  /** the price at which nobody buys any more, above cost, with 10 decimals at most and not above 10000000000 */
+  highest: Num;
+  /** how much the price falls for each piece more that is sold, above 0, with 10 decimals at most and not above 10000000000 */
+  falls: Num;
+  /** what one more piece costs, 0 or more, with 10 decimals at most and not above 10000000000 */
+  cost: Num;
+  /**
+   * the fixed costs of each seller, 0 or more, with 10 decimals at most and not above 10000000000
+   * Left out: `0`.
+   */
+  fixed?: Num;
+  /** how many sellers there are in the market of few, from 2 to 1000 */
+  sellers?: Num;
+}
+
+export interface CustomerProfitInputs {
+  /**
+   * what customers need besides the goods; 50 at most
+   * - column `name`: what is done, such as a visit; each name once
+   * - column `amount`: what it costs once, 0 or more, with 10 decimals at most and not above 1000000000000000
+   */
+  activities: ReadonlyArray<{ name: string; amount: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the customers; 1000 at most
+   * - column `name`: each name once
+   * - column `sales`: the sales after discounts, 0 or more, with 10 decimals at most and not above 1000000000000000
+   * - column `goods`: what the goods cost, 0 or more, with 10 decimals at most and not above 1000000000000000
+   * - column `uses`: how often each activity was needed, in the order of the activities, with blanks between them: 12 3. 0 or more, with 10 decimals at most and not above 10000000000
+   */
+  customers: ReadonlyArray<{ name: string; sales: Num; goods: Num; uses: ReadonlyArray<Num> | string } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CapacityInputs {
+  /** how many machines or people work side by side, above 0, with 10 decimals at most and not above 10000000000 */
+  machines: Num;
+  /** the hours of one shift, above 0 and 24 at most */
+  hours: Num;
+  /** the minutes that one machine needs for one piece, above 0, with 10 decimals at most and not above 10000000000 */
+  minutes: Num;
+  /**
+   * how many shifts a day has, above 0; shifts x hours must not be above 24
+   * Left out: `1`.
+   */
+  shifts?: Num;
+  /**
+   * how many days are worked, above 0, with 10 decimals at most and not above 10000000000
+   * Left out: `1`.
+   */
+  days?: Num;
+  /**
+   * the part of the time in which the machines run, without cleaning, changes and repairs, above 0 and 100 at most
+   * Left out: `100`.
+   */
+  running?: Num;
+  /**
+   * how fast the work really goes, in percent of minutes, above 0 and 200 at most
+   * Left out: `100`.
+   */
+  speed?: Num;
+  /** how many pieces are needed, 0 or more */
+  need?: Num;
+  /** how many pieces were really made, 0 or more */
+  made?: Num;
+}
+
+export interface ProductionPlanInputs {
+  /** how many pieces are needed in each month, 0 or more, with 10 decimals at most and not above 10000000000; 120 months at most */
+  demand: ReadonlyArray<Num> | string;
+  /** how many people there are before the first month, 0 or more */
+  people: Num;
+  /** how many pieces one person makes in a month, above 0, with 10 decimals at most and not above 10000000000 */
+  each: Num;
+  /**
+   * how the people are chosen
+   * - `chase`: as many as each month needs
+   * - `level`: the same all the time, and customers may wait in between
+   * - `never-short`: the same all the time, and nobody waits
+   * - `own`: the list staff
+   */
+  by: "chase" | "level" | "never-short" | "own";
+  /** what one person costs in a month, 0 or more, with 10 decimals at most and not above 10000000000 */
+  wage: Num;
+  /**
+   * what it costs to hire one person, 0 or more
+   * Left out: `0`.
+   */
+  hire?: Num;
+  /**
+   * what it costs to let one person go, 0 or more
+   * Left out: `0`.
+   */
+  let_go?: Num;
+  /**
+   * what it costs to keep one piece for a month, 0 or more
+   * Left out: `0`.
+   */
+  hold?: Num;
+  /**
+   * what it costs when one piece is a month late, 0 or more
+   * Left out: `0`.
+   */
+  late?: Num;
+  /**
+   * the stock before the first month, 0 or more
+   * Left out: `0`.
+   */
+  stock?: Num;
+  /**
+   * the stock that must be left, 0 or more
+   * Left out: `0`.
+   */
+  reserve?: Num;
+  /** only for own: the people in each month, 0 or more, as many numbers as demand */
+  staff?: ReadonlyArray<Num> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface MaterialPlanInputs {
+  /**
+   * all products and parts; 200 at most
+   * - column `name`: each name once
+   * - column `stock`: what is there before period 1, 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `lead`: how many periods pass between the order, or the start of the work, and the goods; 100 at most
+   * - column `lot`: orders are a multiple of this; 0 for exactly what is needed
+   * - column `least`: the smallest order, 0 or more
+   * - column `reserve`: the stock that must be left at the end of every period, 0 or more
+   */
+  parts: ReadonlyArray<{ name: string; stock?: Num; lead?: Num; lot?: Num; least?: Num; reserve?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what customers want, or parts that are sold by themselves; 2000 at most. Several rows for the same part and period are added
+   * - column `part`: a name of parts
+   * - column `period`: in which period, from 1 to periods
+   * - column `quantity`: how many, 0 or more, with 10 decimals at most and not above 10000000000
+   */
+  needs: ReadonlyArray<{ part: string; period: Num; quantity: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** how many periods the plan has, from 1 to 104 */
+  periods: Num;
+  /**
+   * what goes into what, one level at a time; 1000 at most, each pair once
+   * - column `into`: the larger thing, a name of parts
+   * - column `part`: what goes into it, a name of parts
+   * - column `quantity`: how many go into one, above 0, with 10 decimals at most and not above 10000000000
+   * - column `extra`: what is used up on top, in percent, because some of it is lost, from 0 to 1000
+   */
+  uses?: ReadonlyArray<{ into: string; part: string; quantity: Num; extra?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * orders that are on their way already; 2000 at most
+   * - column `part`: a name of parts
+   * - column `period`: when they arrive, from 1 to periods
+   * - column `quantity`: how many, 0 or more
+   */
+  coming?: ReadonlyArray<{ part: string; period: Num; quantity: Num } | ReadonlyArray<Num | boolean>> | string;
+}
+
+export interface LineBalanceInputs {
+  /**
+   * the pieces of work; 500 at most
+   * - column `name`: each name once, and no blanks in it
+   * - column `time`: how long it takes, above 0, and not above cycle
+   * - column `after`: the names of the tasks that must be done before it, with blanks between them, such as Cut Sew
+   */
+  tasks: ReadonlyArray<{ name: string; time: Num; after?: string } | ReadonlyArray<Num | boolean>> | string;
+  /** the time that each station has for one piece, in the same unit, above 0, with 10 decimals at most and not above 10000000000: the working time / the pieces that are needed in it */
+  cycle: Num;
+  /**
+   * which task goes first
+   * - `longest`: the one that takes longest
+   * - `followers`: the one with the most tasks after it, directly or through others
+   * - `weight`: the one with the highest time of its own and of all tasks after it, directly or through others (ranked positional weight)
+   */
+  by: "longest" | "followers" | "weight";
+}
+
+export interface ProductivityInputs {
+  /** what came out: pieces, or their value, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000 */
+  output: Num;
+  /**
+   * what went in; 100 at most
+   * - column `name`: what it is, such as hours or steel; each name once
+   * - column `quantity`: how much, above 0, with 10 decimals at most and not above 10000000000
+   * - column `price`: what one of it costs, 0 or more, with 10 decimals at most and not above 10000000000; not all 0
+   * - column `before`: how much in the time before, above 0; for all rows or for none
+   */
+  inputs: ReadonlyArray<{ name: string; quantity: Num; price: Num; before?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** what came out in the time before, above 0, in the same unit; when it is a value, at the prices of now. Needed with before, and only then */
+  output_before?: Num;
+}
+
+export interface ControlChartInputs {
+  /**
+   * what is watched
+   * - `mean`: the averages of samples (X-bar)
+   * - `range`: the ranges of samples (R)
+   * - `single`: single values
+   * - `part`: the faulty part of a lot (p)
+   * - `number`: how many are faulty in lots of the same size (np)
+   * - `faults`: how many faults a piece has (c)
+   * - `faults-each`: the faults for one unit, when the sizes differ (u)
+   */
+  of: "mean" | "range" | "single" | "part" | "number" | "faults" | "faults-each";
+  /** the numbers in the order of time, from 2 points to 10000 values. For mean, range and single any number; for part and number whole numbers from 0 to size; for faults and faults-each whole numbers from 0 on */
+  values: ReadonlyArray<Num> | string;
+  /** for mean and range: one whole number from 2 to 10, the values of a sample. For number: one whole number above 0, the size of each lot. For part (whole numbers) and faults-each: the sizes above 0, one for all or one for each value. Not for single and faults */
+  size?: ReadonlyArray<Num> | string;
+}
+
+export interface MaintenancePlanInputs {
+  /** how many machines or lamps there are, above 0, with 10 decimals at most and not above 10000000000 */
+  machines: Num;
+  /** how many percent of new ones fail in their first, second, third ... period. 0 or more, exactly 100 together; 60 at most */
+  chances: ReadonlyArray<Num> | string;
+  /** what it costs to service or replace one machine when all are done together, above 0, with 10 decimals at most and not above 10000000000 */
+  service: Num;
+  /** what it costs when one machine fails: repair and loss, above 0, with 10 decimals at most and not above 10000000000 */
+  failure: Num;
+}
+
+export interface SparePartsInputs {
+  /** how many of these parts are at work in all machines, above 0, with 10 decimals at most and not above 10000000000 */
+  parts: Num;
+  /** how often one of them fails in a year, on average, above 0 */
+  failures: Num;
+  /** how many days pass until new ones arrive, above 0 */
+  days: Num;
+  /** how sure it must be that the parts are enough, above 0 and below 100, and 99.9999 at most */
+  percent: Num;
+  /**
+   * how many days a year has, above 0
+   * Left out: `365`.
+   */
+  a_year?: Num;
+  /** what one spare part costs, 0 or more */
+  price?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface BestLocationInputs {
+  /**
+   * the places that are served; 1000 at most
+   * - column `name`: each name once
+   * - column `x`: where it is on a map, from -10000000000 to 10000000000
+   * - column `y`: where it is on the map
+   * - column `load`: how much goes there, above 0, with 10 decimals at most and not above 10000000000: tonnes, trips, or tonnes x the cost for a kilometre
+   */
+  places: ReadonlyArray<{ name: string; x: Num; y: Num; load: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * how a way is measured
+   * - `straight`: in a straight line
+   * - `streets`: along streets that cross at right angles
+   */
+  way: "straight" | "streets";
+  /**
+   * places where the warehouse could really stand; 100 at most
+   * - column `name`: each name once
+   * - column `x`: where it is on the map
+   * - column `y`: where it is on the map
+   */
+  choices?: ReadonlyArray<{ name: string; x: Num; y: Num } | ReadonlyArray<Num | boolean>> | string;
+}
+
+export interface EfficiencyFrontierInputs {
+  /**
+   * shops, teams or machines that do the same kind of work, from 2 to 40; there should be three times as many of them as inputs and outputs together, otherwise almost all get 100
+   * - column `name`: each name once
+   * - column `uses`: what it uses, such as staff and floor space, above 0, with 10 decimals at most and not above 10000000000, with blanks between them; as many numbers in every row, 5 at most
+   * - column `gives`: what it gives, such as sales and customers, 0 or more and not all 0, with 10 decimals at most and not above 10000000000, with blanks between them; as many numbers in every row, 5 at most
+   */
+  shops: ReadonlyArray<{ name: string; uses: ReadonlyArray<Num> | string; gives: ReadonlyArray<Num> | string } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * does the size of a shop matter?
+   * - `same`: a small and a large shop can reach the same for each unit
+   * - `any`: each shop is compared with shops of its size
+   */
+  size: "same" | "any";
+}
+
+export interface WorkTogetherInputs {
+  /** how long each one needs for the whole job alone, in any unit of time, not 0, from -10000000000 to 10000000000; 100 at most */
+  times: ReadonlyArray<Num> | string;
+  /**
+   * how much of the job is done already, in percent, from 0 to below 100
+   * Left out: `0`.
+   */
+  done?: Num;
+}
+
+export interface PartsListCostInputs {
+  /** the name of the product, one of parts */
+  product: string;
+  /**
+   * the product and all parts; 500 at most
+   * - column `name`: each name once
+   * - column `amount`: its own cost for one, 0 or more, with 10 decimals at most and not above 1000000000000000: the price of a part that is bought, or the work for putting it together
+   */
+  parts: ReadonlyArray<{ name: string; amount: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what goes into what, one level at a time; 2000 at most, each pair once
+   * - column `into`: the larger thing, a name of parts
+   * - column `part`: what goes into it, a name of parts
+   * - column `quantity`: how many go into one, above 0, with 10 decimals at most and not above 10000000000
+   * - column `extra`: what is used up on top, in percent, because some of it is lost, from 0 to 1000
+   */
+  uses: ReadonlyArray<{ into: string; part: string; quantity: Num; extra?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * how many products, above 0, with 10 decimals at most and not above 10000000000
+   * Left out: `1`.
+   */
+  units?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface WorkOrderCostInputs {
+  /**
+   * material, work, machines and all other costs; 1000 at most
+   * - column `name`: each name once
+   * - column `planned`: the planned quantity for all units, such as kilograms or hours, 0 or more, with 10 decimals at most and not above 10000000000; 0 for a line that was not planned
+   * - column `planned_price`: the planned price of one, 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `used`: the quantity that was really used, 0 or more
+   * - column `price`: what one of it really cost, 0 or more
+   */
+  lines: ReadonlyArray<{ name: string; planned: Num; planned_price: Num; used: Num; price: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** how many pieces were planned, above 0, with 10 decimals at most and not above 10000000000 */
+  units: Num;
+  /** how many good pieces came out, 0 or more; left out, it is units */
+  made?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface DowntimeCostInputs {
+  /**
+   * the causes; 1000 at most
+   * - column `name`: each name once
+   * - column `times`: how often it happened, 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `hours`: how many hours each time, 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `repair`: what the repair cost each time, 0 or more, with 10 decimals at most and not above 10000000000
+   */
+  stops: ReadonlyArray<{ name: string; times: Num; hours: Num; repair?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** how many pieces are made in an hour, 0 or more, with 10 decimals at most and not above 10000000000 */
+  pieces: Num;
+  /**
+   * what is lost with each piece: price less variable cost, 0 or more; 0 when the pieces can be made later
+   * Left out: `0`.
+   */
+  margin?: Num;
+  /**
+   * what runs on in an hour without work: wages, rent of a machine, 0 or more
+   * Left out: `0`.
+   */
+  idle?: Num;
+  /** the hours in which the machine should have worked, above 0, and not below the hours lost */
+  planned_hours?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface PriceRuleInputs {
+  /** how many are bought, above 0, with 10 decimals at most and not above 10000000000 */
+  quantity: Num;
+  /** the price of one in the list, 0 or more, with 10 decimals at most and not above 10000000000 */
+  price: Num;
+  /**
+   * the steps of the price list, in rising order; 100 at most
+   * - column `from`: the quantity from which it holds, 0 or more
+   * - column `value`: what holds then: see step_has
+   */
+  steps?: ReadonlyArray<{ from: Num; value: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what the value of a step is
+   * - `percent`: a discount on the price in percent, from 0 to 100
+   * - `price`: a new price for one, 0 or more
+   * - `off`: an amount off the price of one, from 0 to the price
+   * Left out: `percent`.
+   */
+  step_has?: "percent" | "price" | "off";
+  /**
+   * which pieces a step is for
+   * - `all`: all pieces, once the quantity is reached
+   * - `parts`: only the pieces above from
+   * Left out: `all`.
+   */
+  apply?: "all" | "parts";
+  /** discounts in percent on the whole amount, one after the other, each from 0 to 100, such as 10 5; 20 at most */
+  discounts?: ReadonlyArray<Num> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface FreeGoodsInputs {
+  /** how many, above 0 */
+  quantity: Num;
+  /** the price of one, above 0, with 10 decimals at most and not above 10000000000 */
+  price: Num;
+  /** how many must be paid, above 0 */
+  buy: Num;
+  /** how many are free then, above 0 */
+  free: Num;
+  /**
+   * where the free pieces are
+   * - `inside`: among the quantity, as in a shop where you take 3 and pay 2
+   * - `on-top`: besides the quantity, as in an order of 100 with 10 extra
+   */
+  way: "inside" | "on-top";
+  /** the highest number of free pieces */
+  most?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CompareOffersInputs {
+  /** how many are needed, above 0, with 10 decimals at most and not above 10000000000 */
+  quantity: Num;
+  /**
+   * the offers, from 1 to 200
+   * - column `name`: the supplier; each name once
+   * - column `price`: the price of one, above 0, with 10 decimals at most and not above 10000000000
+   * - column `discount`: a discount in percent, from 0 to below 100
+   * - column `costs`: freight, customs, packing and all other costs for the whole quantity, 0 or more, with 10 decimals at most and not above 1000000000000000
+   * - column `tax`: the tax in percent that you do not get back, from 0 to 100; a tax that you get back is no cost, so leave it out
+   * - column `days`: after how many days it must be paid, 0 or more, and 3650 at most
+   * - column `faulty`: how many pieces cannot be used, in percent, from 0 to below 100
+   */
+  offers: ReadonlyArray<{ name: string; price: Num; discount?: Num; costs?: Num; tax?: Num; days?: Num; faulty?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what money costs you, in percent a year, from 0 to 100; 0 when the time of the payment does not count
+   * Left out: `0`.
+   */
+  percent?: Num;
+  /**
+   * how many days a year has, above 0
+   * Left out: `365`.
+   */
+  a_year?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface PaymentTermsInputs {
+  /** the amount of the bill, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000, with no more decimals than round has */
+  amount: Num;
+  /** the date of the bill, or of the delivery, whatever the contract counts from */
+  date: string;
+  /**
+   * the parts of the payment; 120 at most
+   * - column `percent`: how much of the amount, above 0; all parts together are exactly 100
+   * - column `days`: after how many days, 0 or more, 3650 at most
+   * - column `after`: what the days are counted from
+   */
+  parts: ReadonlyArray<{ percent: Num; days: Num; after?: "bill" | "month-end" } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the discount in percent for paying all at once and early, from 0 to below 100
+   * Left out: `0`.
+   */
+  early_percent?: Num;
+  /**
+   * within how many days after the date of the bill, for the discount, 3650 at most
+   * Left out: `0`.
+   */
+  early_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CreditLimitInputs {
+  /** what the customer buys from you in a year, with tax, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000 */
+  sales: Num;
+  /** how many days the customer may wait with the payment, above 0 and 3650 at most */
+  days: Num;
+  /**
+   * how many days a year has, above 0
+   * Left out: `365`.
+   */
+  a_year?: Num;
+  /** the customer's own capital (net worth), 0 or more */
+  equity?: Num;
+  /**
+   * how much of it you lend at most, in percent, above 0 and 100 at most; often 10
+   * Left out: `10`.
+   */
+  equity_percent?: Num;
+  /** the highest limit that you give to anybody, above 0 */
+  most?: Num;
+  /**
+   * how much of the limit you give for how the customer paid until now: 100 for a good one, less for a weak one, from 0 to 200
+   * Left out: `100`.
+   */
+  trust?: Num;
+  /**
+   * what the customer owes you now, 0 or more
+   * Left out: `0`.
+   */
+  open?: Num;
+  /**
+   * a new order, 0 or more
+   * Left out: `0`.
+   */
+  order?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface SalesTargetInputs {
+  /** what was sold, 0 or more, with 10 decimals at most and not above 1000000000000000 */
+  sales: Num;
+  /** what should have been sold, above 0 */
+  target: Num;
+  /** the commission for exactly 100 percent, 0 or more, with 10 decimals at most and not above 1000000000000000 */
+  pay: Num;
+  /**
+   * the plan, in rising order of reached; 50 at most. 80=50;100=100;120=150 means: nothing below 80% of the target, half of the commission at 80%, and one and a half times at 120%
+   * - column `reached`: the part of the target in percent, from 0 to 10000
+   * - column `paid`: the part of pay that is paid then, in percent, from 0 to 10000
+   */
+  steps: ReadonlyArray<{ reached: Num; paid: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what happens between two steps
+   * - `step`: the lower one holds until the next one is reached
+   * - `line`: it rises in a straight line
+   */
+  between: "step" | "line";
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface FreightChargeInputs {
+  /**
+   * what the freight is counted on
+   * - `weight`: the weight
+   * - `value`: the worth of the goods
+   * - `higher`: the higher one of the two
+   * - `both`: the two added
+   */
+  by: "weight" | "value" | "higher" | "both";
+  /**
+   * the weight, 0 or more, with 10 decimals at most and not above 10000000000
+   * Left out: `0`.
+   */
+  weight?: Num;
+  /**
+   * needed for all but value: the price for one unit of weight, in steps with rising from; 100 at most. All of the weight gets the rate of its step
+   * - column `from`: the weight from which it holds, 0 or more
+   * - column `value`: the price for one unit of weight, 0 or more, with 10 decimals at most and not above 10000000000
+   */
+  rates?: ReadonlyArray<{ from: Num; value: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * may the carrier's next step be used when that is cheaper, as is usual for freight by air?
+   * - `no`: only the step that the weight reaches
+   * - `yes`: the cheapest one
+   * Left out: `no`.
+   */
+  next_step?: "no" | "yes";
+  /**
+   * the room that the goods take, 0 or more, such as cubic centimetres
+   * Left out: `0`.
+   */
+  volume?: Num;
+  /** how much room counts as one unit of weight, above 0; the contract says it, such as 5000 or 6000 cubic centimetres for a kilogram. Needed with volume */
+  divisor?: Num;
+  /**
+   * the weight is raised to a multiple of this, such as 0.5; 0 for no rounding
+   * Left out: `0`.
+   */
+  unit?: Num;
+  /**
+   * what the goods are worth, 0 or more, with 10 decimals at most and not above 1000000000000000; needed for value, higher and both
+   * Left out: `0`.
+   */
+  goods?: Num;
+  /**
+   * the freight in percent of the worth, from 0 to 100
+   * Left out: `0`.
+   */
+  value_percent?: Num;
+  /**
+   * the lowest freight, 0 or more
+   * Left out: `0`.
+   */
+  least?: Num;
+  /**
+   * what comes on top in percent, such as for fuel, from 0 to 1000
+   * Left out: `0`.
+   */
+  on_top?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ProgressBillInputs {
+  /**
+   * the stages of the project; 500 at most
+   * - column `name`: each name once
+   * - column `amount`: its price without tax, 0 or more, with 10 decimals at most and not above 1000000000000000
+   * - column `done`: how much of it is done, in percent, from 0 to 100
+   * - column `billed`: what was billed for it before, without tax, from 0 to amount
+   */
+  stages: ReadonlyArray<{ name: string; amount: Num; done: Num; billed?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * when a stage can be billed
+   * - `done`: as far as it is done
+   * - `finished`: only when all of it is done
+   */
+  bill: "done" | "finished";
+  /**
+   * what the customer keeps back as security, in percent of the bill, from 0 to 100
+   * Left out: `0`.
+   */
+  kept?: Num;
+  /**
+   * how much of each bill is paid out of the advance, in percent, from 0 to 100; kept and this one are 100 at most together
+   * Left out: `0`.
+   */
+  advance_percent?: Num;
+  /**
+   * what is left of the advance, without tax, 0 or more, with 10 decimals at most and not above 1000000000000000
+   * Left out: `0`.
+   */
+  advance_left?: Num;
+  /**
+   * the tax in percent, from 0 to 100
+   * Left out: `0`.
+   */
+  tax?: Num;
+  /**
+   * what the tax is counted on; the law of the country says it
+   * - `bill`: the whole bill
+   * - `rest`: the bill less what is kept back and less the advance
+   * Left out: `bill`.
+   */
+  tax_on?: "bill" | "rest";
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface TimeBillInputs {
+  /**
+   * the time sheet; 1000 at most
+   * - column `name`: who or what; a name can come several times
+   * - column `hours`: how many hours, 0 or more, with 10 decimals at most and not above 10000000000; 1.5 is an hour and a half
+   * - column `rate`: the price of an hour, 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `billed`: is the time billed?
+   */
+  lines: ReadonlyArray<{ name: string; hours: Num; rate: Num; billed?: "yes" | "no" } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the smallest time that is billed, such as 15 or 6 minutes; each line is raised to a multiple of it. From 0 to 1440, and 0 for no raising
+   * Left out: `0`.
+   */
+  minutes?: Num;
+  /**
+   * a discount on the time in percent, from 0 to 100
+   * Left out: `0`.
+   */
+  discount?: Num;
+  /** the highest amount for the time that was agreed, without expenses and tax, 0 or more */
+  most?: Num;
+  /**
+   * travel and other costs that the customer pays, with tax on them, 0 or more, with 10 decimals at most and not above 1000000000000000
+   * Left out: `0`.
+   */
+  expenses?: Num;
+  /**
+   * the tax in percent, from 0 to 100
+   * Left out: `0`.
+   */
+  tax?: Num;
+  /**
+   * where money is rounded first
+   * - `lines`: each line
+   * - `sum`: only the sum of all lines
+   * Left out: `lines`.
+   */
+  round_what?: "lines" | "sum";
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface LoyaltyValueInputs {
+  /** what is bought, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000 */
+  spend: Num;
+  /**
+   * how much money gives points once, above 0, such as 100
+   * Left out: `1`.
+   */
+  every?: Num;
+  /**
+   * how many points that gives, 0 or more, with 10 decimals at most and not above 10000000000
+   * Left out: `0`.
+   */
+  points?: Num;
+  /**
+   * what one point is worth when it is used, 0 or more, with 10 decimals at most and not above 10000000000
+   * Left out: `0`.
+   */
+  point_value?: Num;
+  /**
+   * how many of the points are really used before they end, in percent, from 0 to 100
+   * Left out: `100`.
+   */
+  used?: Num;
+  /** an amount off, above 0; not together with coupon_percent */
+  coupon_off?: Num;
+  /** a percentage off, above 0 and 100 at most */
+  coupon_percent?: Num;
+  /** the highest amount off, only with coupon_percent, 0 or more */
+  coupon_most?: Num;
+  /**
+   * how much must be bought before the coupon holds, 0 or more
+   * Left out: `0`.
+   */
+  coupon_from?: Num;
+  /**
+   * what the card or the membership costs for this time, 0 or more
+   * Left out: `0`.
+   */
+  fee?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
 export interface GrossMarginInputs {
   /** the sales of the year */
   revenue: Num;
@@ -10200,6 +11102,1805 @@ export interface DupontFiveInputs {
   assets: ReadonlyArray<Num> | string;
   /** what belongs to the owners: one number as it stands at the end of the year, or two numbers, start and end, for the middle of both */
   equity: ReadonlyArray<Num> | string;
+}
+
+export interface MaterialVarianceInputs {
+  /**
+   * the materials, each name once; 200 at most. All quantities are 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `name`: the material
+   * - column `standard`: how much the real output should have taken (not the planned output)
+   * - column `standard_price`: the planned price of one unit, 0 or more
+   * - column `used`: how much was used
+   * - column `price`: the real price of one unit, 0 or more
+   * - column `bought`: how much was bought, needed with at=purchase
+   */
+  materials: ReadonlyArray<{ name: string; standard: Num; standard_price: Num; used: Num; price: Num; bought?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * for which quantity the price variance is found
+   * - `use`: for what was used, so that all parts add up to the whole difference in cost
+   * - `purchase`: for what was bought, so that the stock stands at the standard price
+   * Left out: `use`.
+   */
+  at?: "use" | "purchase";
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface LabourVarianceInputs {
+  /**
+   * the groups of workers, each name once; 200 at most. All hours are 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `name`: the group
+   * - column `standard`: the hours that the real output should have taken
+   * - column `standard_rate`: the planned wage for an hour, 0 or more
+   * - column `hours`: the hours that were paid, with idle time
+   * - column `rate`: the real wage for an hour, 0 or more
+   * - column `idle`: the hours that were paid and in which nobody could work, from 0 to hours
+   */
+  workers: ReadonlyArray<{ name: string; standard: Num; standard_rate: Num; hours: Num; rate: Num; idle?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface VariableOverheadVarianceInputs {
+  /** the hours that the real output should have taken, 0 or more, with 10 decimals at most and not above 10000000000 */
+  standard_hours: Num;
+  /** the planned variable overhead for an hour, 0 or more */
+  rate: Num;
+  /** the hours really worked, 0 or more */
+  hours: Num;
+  /** the variable overhead that was really paid, 0 or more */
+  overhead: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface FixedOverheadVarianceInputs {
+  /** the planned fixed overhead of the period, 0 or more */
+  budget: Num;
+  /** the planned hours of the period, above 0 */
+  budget_hours: Num;
+  /** the hours that the real output should have taken, 0 or more; for planning by units, give units in all three */
+  standard_hours: Num;
+  /** the hours really worked, 0 or more */
+  hours: Num;
+  /** the fixed overhead that was really paid, 0 or more */
+  overhead: Num;
+  /** the planned working days, above 0; together with days */
+  budget_days?: Num;
+  /** the real working days, 0 or more */
+  days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface SalesVarianceInputs {
+  /**
+   * the products, each name once; 200 at most. All quantities are 0 or more, with 10 decimals at most and not above 10000000000, and the planned ones are not all 0
+   * - column `name`: the product
+   * - column `budget_quantity`: how many were planned
+   * - column `budget_price`: the planned price, 0 or more
+   * - column `quantity`: how many were sold
+   * - column `price`: the real price, 0 or more
+   * - column `cost`: the standard cost of one, needed with on=margin; may be above the price
+   */
+  products: ReadonlyArray<{ name: string; budget_quantity: Num; budget_price: Num; quantity: Num; price: Num; cost?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what is measured
+   * - `revenue`: the sales
+   * - `margin`: the profit at standard cost
+   */
+  on: "revenue" | "margin";
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface PlanningVarianceInputs {
+  /** what the real output should have taken by the old standard, 0 or more, with 10 decimals at most and not above 10000000000 */
+  quantity: Num;
+  /** the old standard price, 0 or more */
+  price: Num;
+  /** what it should have taken by a standard that knows what is known now, 0 or more */
+  right_quantity: Num;
+  /** the price that would have been right, 0 or more */
+  right_price: Num;
+  /** how much was really used, 0 or more */
+  used: Num;
+  /** the real price of one unit, 0 or more */
+  paid: Num;
+  /**
+   * against which standard the running part is measured; books differ
+   * - `right`: everything of it against the right standard
+   * - `first`: the usage at the old price, so that the usual variances are split
+   */
+  by: "right" | "first";
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ProfitBridgeInputs {
+  /** the planned profit, below 0 for a loss. Money has 10 decimals at most and is not above 1000000000000000 */
+  budget: Num;
+  /**
+   * the variances, each name once; 1000 at most
+   * - column `name`: what it is
+   * - column `amount`: the variance, above 0 when it is good for the profit
+   */
+  steps: ReadonlyArray<{ name: string; amount: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the real profit of the books, to compare with */
+  real?: Num;
+}
+
+export interface VarianceControlInputs {
+  /**
+   * what is watched, each name once; 1000 at most
+   * - column `name`: what it is
+   * - column `standard`: the planned amount. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `real`: the real amount
+   * - column `deviation`: the standard deviation of this amount when all is well, above 0
+   * - column `chance`: the chance that something is wrong, in percent, from 0 to 100
+   * - column `loss`: what it costs when something is wrong and nobody looks, 0 or more
+   */
+  costs: ReadonlyArray<{ name: string; standard: Num; real: Num; deviation?: Num; chance?: Num; loss?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the smallest difference that matters, 0 or more */
+  amount?: Num;
+  /** the smallest difference that matters, in percent of the standard, 0 or more */
+  percent?: Num;
+  /** how many standard deviations matter, such as 2 or 3; above 0 */
+  times?: Num;
+  /** what a closer look costs, 0 or more */
+  look_cost?: Num;
+  /**
+   * what it costs to put a fault right, 0 or more
+   * Left out: `0`.
+   */
+  correct_cost?: Num;
+  /**
+   * how many tests must pass
+   * - `any`: one of them
+   * - `all`: all that can be made
+   * Left out: `any`.
+   */
+  need?: "any" | "all";
+}
+
+export interface FlexibleBudgetInputs {
+  /**
+   * the lines of the budget, each name once; 500 at most
+   * - column `name`: the line
+   * - column `kind`: what it is
+   * - column `fixed`: the part that does not change with the activity, 0 or more
+   * - column `for_one`: the part for each unit of activity, 0 or more
+   * - column `real`: what it really was, for the last level; for all lines or for none
+   */
+  lines: ReadonlyArray<{ name: string; kind: "income" | "cost"; fixed?: Num; for_one?: Num; real?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the levels of activity, such as units, hours or percent, each one once and none below 0; 12 at most. The first one is the budget, and the last one is the real level */
+  levels: ReadonlyArray<Num> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface FunctionalBudgetsInputs {
+  /**
+   * the products, each name once; 100 at most. Quantities are 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `name`: the product
+   * - column `quantity`: how many are to be sold
+   * - column `price`: the price of one
+   * - column `opening`: the stock at the start
+   * - column `closing`: the stock that is wanted at the end
+   * - column `hours`: the hours of work for one piece
+   * - column `rate`: the wage for an hour
+   */
+  products: ReadonlyArray<{ name: string; quantity: Num; price: Num; opening?: Num; closing?: Num; hours?: Num; rate?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the materials, each name once; 100 at most
+   * - column `name`: the material
+   * - column `price`: the price of one unit
+   * - column `opening`: the stock at the start
+   * - column `closing`: the stock that is wanted at the end
+   */
+  materials?: ReadonlyArray<{ name: string; price: Num; opening?: Num; closing?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * which product takes how much of which material; each pair once
+   * - column `product`: the name of the product
+   * - column `material`: the name of the material
+   * - column `quantity`: how much of it one piece takes, above 0
+   */
+  uses?: ReadonlyArray<{ product: string; material: string; quantity: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CashBudgetInputs {
+  /**
+   * what comes in and goes out, each name once; 200 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `name`: the line
+   * - column `kind`: which way the money goes
+   * - column `amounts`: one amount for each period, in order, with blanks between them; none below 0; the same number for all lines, 60 at most
+   * - column `shares`: the part that moves in the same period, in the next one, and so on, in percent, such as 20 50 30; 24 at most, together 100 at most
+   */
+  lines: ReadonlyArray<{ name: string; kind: "in" | "out"; amounts: ReadonlyArray<Num> | string; shares?: ReadonlyArray<Num> | string } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the cash at the start; may be below 0
+   * Left out: `0`.
+   */
+  opening?: Num;
+  /** the cash that must always be there, 0 or more; leave it out for no new loans */
+  minimum?: Num;
+  /**
+   * the loan for the gap that is owed at the start, 0 or more
+   * Left out: `0`.
+   */
+  loan?: Num;
+  /**
+   * the interest on that loan for one period (not for a year), in percent, from 0 to 100
+   * Left out: `0`.
+   */
+  percent_period?: Num;
+  /**
+   * new loans are whole multiples of this, 0 for any amount
+   * Left out: `0`.
+   */
+  step?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface MasterBudgetInputs {
+  /**
+   * the products, each name once; 30 at most
+   * - column `name`: the product
+   * - column `price`: the price of one
+   * - column `sales`: how many are sold in each period, in order, with blanks between; the same number of periods for all, from 1 to 24
+   * - column `hours`: the hours of work for one piece
+   * - column `rate`: the wage for an hour
+   * - column `opening`: the stock at the start, in pieces
+   * - column `opening_cost`: what one piece of that stock cost
+   * - column `stock_percent`: the stock at the end of a period, in percent of the sales of the next period, from 0 to 1000
+   * - column `closing`: the stock at the end of the last period, in pieces
+   */
+  products: ReadonlyArray<{ name: string; price: Num; sales: ReadonlyArray<Num> | string; hours?: Num; rate?: Num; opening?: Num; opening_cost?: Num; stock_percent?: Num; closing?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the materials, each name once; 50 at most
+   * - column `name`: the material
+   * - column `price`: the price of one unit, also for the stock at the start
+   * - column `opening`: the stock at the start
+   * - column `stock_percent`: the stock at the end of a period, in percent of the need of the next period, from 0 to 1000
+   * - column `closing`: the stock at the end of the last period
+   */
+  materials?: ReadonlyArray<{ name: string; price: Num; opening?: Num; stock_percent?: Num; closing?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * which product takes how much of which material; each pair once
+   * - column `product`: the name of the product
+   * - column `material`: the name of the material
+   * - column `quantity`: how much of it one piece takes, above 0
+   */
+  uses?: ReadonlyArray<{ product: string; material: string; quantity: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the overheads, each name once; 100 at most
+   * - column `name`: the overhead
+   * - column `kind`: where it belongs
+   * - column `fixed`: the amount for each period
+   * - column `for_one`: the amount for each piece
+   * - column `for_hour`: the amount for each hour of work
+   * - column `depreciation`: depreciation for each period
+   */
+  overheads?: ReadonlyArray<{ name: string; kind: "making" | "selling"; fixed?: Num; for_one?: Num; for_hour?: Num; depreciation?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * other money that moves, each name once; 50 at most
+   * - column `name`: what it is
+   * - column `kind`: what it is for
+   * - column `amounts`: one amount for each period; above 0 comes in, below 0 goes out
+   */
+  others?: ReadonlyArray<{ name: string; kind: "asset" | "loan" | "capital" | "dividend" | "tax"; amounts: ReadonlyArray<Num> | string } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the part of the sales that is paid in the same period, in the next one, and so on, in percent, together 100
+   * Left out: `100`.
+   */
+  collected?: ReadonlyArray<Num> | string;
+  /**
+   * the same for purchases of materials
+   * Left out: `100`.
+   */
+  paid?: ReadonlyArray<Num> | string;
+  /** what customers owe at the start: what comes in of it in period 1, 2, ... */
+  receivables?: ReadonlyArray<Num> | string;
+  /** what is owed to suppliers at the start: what is paid of it in period 1, 2, ... */
+  payables?: ReadonlyArray<Num> | string;
+  /**
+   * the fixed assets at the start
+   * Left out: `0`.
+   */
+  fixed_assets?: Num;
+  /**
+   * the tax that is owed at the start
+   * Left out: `0`.
+   */
+  tax_owed?: Num;
+  /**
+   * the capital of the owners at the start, without profits kept
+   * Left out: `0`.
+   */
+  capital?: Num;
+  /**
+   * the tax on the profit, from 0 to 100
+   * Left out: `0`.
+   */
+  tax_percent?: Num;
+  /**
+   * the cash at the start; may be below 0
+   * Left out: `0`.
+   */
+  opening?: Num;
+  /** the cash that must always be there, 0 or more; leave it out for no new loans */
+  minimum?: Num;
+  /**
+   * the loan for the gap that is owed at the start, 0 or more
+   * Left out: `0`.
+   */
+  loan?: Num;
+  /**
+   * the interest on that loan for one period (not for a year), in percent, from 0 to 100
+   * Left out: `0`.
+   */
+  percent_period?: Num;
+  /**
+   * new loans are whole multiples of this, 0 for any amount
+   * Left out: `0`.
+   */
+  step?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface RollingBudgetInputs {
+  /**
+   * the lines, each name once; 500 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `name`: the line
+   * - column `kind`: what it is
+   * - column `amounts`: the budget: one amount for each period, with blanks between; the same number for all lines, from 1 to 60
+   * - column `real`: what it really was in the periods that are over, one for each of them
+   * - column `percent`: by how much the amount grows from one round to the next, in percent, from -100 to 1000
+   * - column `next`: the amounts of the new periods, one for each, argued for from zero
+   */
+  lines: ReadonlyArray<{ name: string; kind: "income" | "cost"; amounts: ReadonlyArray<Num> | string; real?: ReadonlyArray<Num> | string; percent?: Num; next?: ReadonlyArray<Num> | string } | ReadonlyArray<Num | boolean>> | string;
+  /** how many periods are over, from 1 to the number of periods */
+  done: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ActivityRatiosInputs {
+  /** the hours that the real output should have taken, 0 or more */
+  standard_hours: Num;
+  /** the hours really worked, above 0 */
+  hours: Num;
+  /** the planned hours, above 0 */
+  budget_hours: Num;
+  /** the real working days, 0 or more; together with budget_days */
+  days?: Num;
+  /** the planned working days, above 0 */
+  budget_days?: Num;
+  /** the hours that could be worked at most, above 0 */
+  most_hours?: Num;
+}
+
+export interface SpreadBudgetInputs {
+  /**
+   * the lines, each name once; 200 at most
+   * - column `name`: the line
+   * - column `amount`: the amount of the year, with no more decimals than places; below 0 for money that goes out
+   * - column `weights`: weights for this line alone, as many as in weights
+   */
+  lines: ReadonlyArray<{ name: string; amount: Num; weights?: ReadonlyArray<Num> | string } | ReadonlyArray<Num | boolean>> | string;
+  /** how strong each period is: last year's numbers, percents, or 1 1 1 for equal parts; none below 0 and not all 0; from 1 to 60 */
+  weights: ReadonlyArray<Num> | string;
+  /** the month in which the year begins: 1 for January to 12 for December */
+  first_month?: Num;
+  /**
+   * the number of decimals of each part, from 0 to 10
+   * Left out: `2`.
+   */
+  places?: Num;
+}
+
+export interface CashProjectionInputs {
+  /**
+   * the open bills and orders; 2000 at most
+   * - column `name`: what it is
+   * - column `kind`: which way the money goes
+   * - column `due`: the day on which it is due
+   * - column `amount`: the amount, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `late`: how many days after the due date it usually moves, 3650 at most
+   * - column `chance`: how sure it is, in percent, from 0 to 100
+   */
+  items: ReadonlyArray<{ name: string; kind: "in" | "out"; due: string; amount: Num; late?: Num; chance?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the cash on the morning of from; may be below 0 */
+  opening: Num;
+  /** the first day */
+  from: string;
+  /**
+   * how long a period is
+   * - `week`: 7 days
+   * - `fortnight`: 14 days
+   * - `month`: 1 month
+   * - `quarter`: 3 months
+   * - `half-year`: 6 months
+   * - `year`: 12 months
+   * Left out: `week`.
+   */
+  every?: "week" | "fortnight" | "month" | "quarter" | "half-year" | "year";
+  /**
+   * how many periods, from 1 to 120
+   * Left out: `13`.
+   */
+  count?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface DivisionReturnInputs {
+  /**
+   * the divisions, each name once; 200 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `name`: the division
+   * - column `profit`: its operating profit for a year; below 0 for a loss
+   * - column `assets`: the money that it works with, above 0: assets less short debts, or what the company's rule says; for an average, give the average
+   * - column `sales`: its sales of the year, 0 or more
+   */
+  divisions: ReadonlyArray<{ name: string; profit: Num; assets: Num; sales?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the return that is wanted, in percent */
+  target?: Num;
+}
+
+export interface ResidualIncomeDivisionInputs {
+  /**
+   * the divisions, each name once; 200 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `name`: the division
+   * - column `profit`: its operating profit for a year; below 0 for a loss
+   * - column `assets`: the money that it works with, above 0: assets less short debts, or what the company's rule says; for an average, give the average
+   * - column `percent`: its own rate, when its risk is different; from 0 to 1000
+   */
+  divisions: ReadonlyArray<{ name: string; profit: Num; assets: Num; percent?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** what the money costs, in percent a year, from 0 to 1000 */
+  percent: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface EconomicValueAddedInputs {
+  /** the operating profit before interest and tax. Money has 10 decimals at most and is not above 1000000000000000 */
+  operating_profit: Num;
+  /** the money in the business at the start of the year or on average: equity and loans; above 0 after the corrections */
+  capital: Num;
+  /** the tax on the profit, from 0 to 100 */
+  tax_percent: Num;
+  /** what the capital costs, in percent a year (WACC), from 0 to 1000 */
+  percent: Num;
+  /**
+   * changes of the books, such as research that is taken as an asset; 100 at most
+   * - column `name`: what it is
+   * - column `before_tax`: added to the profit before tax; below 0 to take off
+   * - column `after_tax`: added to the profit after tax
+   * - column `capital`: added to the capital
+   */
+  corrections?: ReadonlyArray<{ name: string; before_tax?: Num; after_tax?: Num; capital?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface MarketValueAddedInputs {
+  /** the number of shares, above 0 */
+  shares: Num;
+  /** the price of one share, 0 or more */
+  price: Num;
+  /** what was put in, by the books: equity, and loans when other_value has them; above 0 */
+  capital: Num;
+  /**
+   * the market value of loans and preference shares, when capital has them; 0 or more
+   * Left out: `0`.
+   */
+  other_value?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ScorecardInputs {
+  /**
+   * the measures, each name once; 200 at most
+   * - column `name`: the measure
+   * - column `weight`: how much it counts, 0 or more, and not 0 for all
+   * - column `target`: the number that gives 100
+   * - column `real`: what was reached
+   * - column `from`: the number that gives 0; it must differ from target
+   * - column `group`: the group, such as customers
+   */
+  measures: ReadonlyArray<{ name: string; weight: Num; target: Num; real: Num; from?: Num; group?: string } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the highest score that one measure can have, such as 100 or 120; from 1 to 1000
+   * Left out: `100`.
+   */
+  most?: Num;
+}
+
+export interface ResponsibilityReportInputs {
+  /**
+   * the lines; 1000 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `centre`: the centre, or its manager
+   * - column `name`: the line
+   * - column `kind`: what it is
+   * - column `budget`: the plan
+   * - column `real`: what it was
+   * - column `controlled`: can the manager change it?
+   */
+  lines: ReadonlyArray<{ centre: string; name: string; kind: "income" | "cost"; budget: Num; real: Num; controlled?: boolean | "yes" | "no" } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * who stands above whom; each centre once, and no circle
+   * - column `centre`: the centre
+   * - column `above`: the centre above it
+   */
+  above?: ReadonlyArray<{ centre: string; above: string } | ReadonlyArray<Num | boolean>> | string;
+}
+
+export interface OrderQuantityInputs {
+  /** how many are needed in a year, above 0 */
+  demand: Num;
+  /** what one order costs, whatever its size, above 0 */
+  order_cost: Num;
+  /**
+   * what it costs to keep one piece for a year, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  holding?: Num;
+  /**
+   * what it costs to keep one piece for a year, in percent of price; it is added to holding, and the two together must be above 0
+   * Left out: `0`.
+   */
+  holding_percent?: Num;
+  /**
+   * the price of one piece, 0 or more; for holding_percent and for the cost of the goods
+   * Left out: `0`.
+   */
+  price?: Num;
+  /** the quantity that is ordered today, above 0, to compare with */
+  now?: Num;
+  /**
+   * the days of a year that are counted, from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface OrderQuantityDiscountInputs {
+  /** how many are needed in a year, above 0 */
+  demand: Num;
+  /** what one order costs, whatever its size, above 0 */
+  order_cost: Num;
+  /**
+   * the prices, from the smallest quantity to the largest; 30 at most. Each from is larger than the one before, and each price is lower
+   * - column `from`: the smallest order that gets this price; 0 or 1 in the first row
+   * - column `price`: the price of one piece, above 0
+   */
+  prices: ReadonlyArray<{ from: Num; price: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what it costs to keep one piece for a year, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  holding?: Num;
+  /**
+   * what it costs to keep one piece for a year, in percent of the price that is paid; it is added to holding, and the two together must be above 0
+   * Left out: `0`.
+   */
+  holding_percent?: Num;
+  /**
+   * the days of a year that are counted, from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface OrderQuantityShortageInputs {
+  /** how many are needed in a year, above 0 */
+  demand: Num;
+  /** what one order costs, whatever its size, above 0 */
+  order_cost: Num;
+  /** what it costs when one piece is missing for a year, above 0 */
+  shortage_cost: Num;
+  /**
+   * what it costs to keep one piece for a year, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  holding?: Num;
+  /**
+   * what it costs to keep one piece for a year, in percent of price; it is added to holding, and the two together must be above 0
+   * Left out: `0`.
+   */
+  holding_percent?: Num;
+  /**
+   * the price of one piece, 0 or more; for holding_percent and for the cost of the goods
+   * Left out: `0`.
+   */
+  price?: Num;
+  /**
+   * the days of a year that are counted, from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ProductionQuantityInputs {
+  /** how many are needed in a year, above 0 */
+  demand: Num;
+  /** what it costs to start one run, above 0 */
+  setup_cost: Num;
+  /** how many could be made in a year without a break, above demand; for numbers of a day take both times the days of a year */
+  production: Num;
+  /**
+   * what it costs to keep one piece for a year, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  holding?: Num;
+  /**
+   * what it costs to keep one piece for a year, in percent of price; it is added to holding, and the two together must be above 0
+   * Left out: `0`.
+   */
+  holding_percent?: Num;
+  /**
+   * the price of one piece, 0 or more; for holding_percent and for the cost of the goods
+   * Left out: `0`.
+   */
+  price?: Num;
+  /**
+   * the days of a year that are counted, from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ReorderLevelInputs {
+  /** how many are used in a day on average, 0 or more */
+  use_a_day: Num;
+  /** how many days a delivery takes, 0 or more */
+  days: Num;
+  /**
+   * the safety stock, 0 or more
+   * Left out: `0`.
+   */
+  safety?: Num;
+  /** how many are there now, 0 or more */
+  there?: Num;
+  /**
+   * how many are ordered and not here yet, 0 or more
+   * Left out: `0`.
+   */
+  ordered?: Num;
+}
+
+export interface SafetyStockInputs {
+  /**
+   * how it is found
+   * - `limits`: from the highest and lowest numbers that occur
+   * - `chance`: from the spread of the numbers, for a wanted chance of having enough
+   */
+  by: "limits" | "chance";
+  /** how many are used in a day (or a week) on average, 0 or more */
+  use_normal: Num;
+  /** how many days (or weeks) a delivery takes on average, 0 or more */
+  days_normal: Num;
+  /** limits: the most that is used in a day, not below use_normal */
+  use_most?: Num;
+  /** limits: the longest delivery, not below days_normal */
+  days_most?: Num;
+  /** limits: the least that is used in a day, not above use_normal; needed with order */
+  use_least?: Num;
+  /** limits: the shortest delivery, not above days_normal; needed with order */
+  days_least?: Num;
+  /** limits: the quantity of one order, for the highest stock */
+  order?: Num;
+  /**
+   * chance: the standard deviation of the use in a day, 0 or more
+   * Left out: `0`.
+   */
+  use_deviation?: Num;
+  /**
+   * chance: the standard deviation of the delivery time, 0 or more
+   * Left out: `0`.
+   */
+  days_deviation?: Num;
+  /** chance: how often there is enough during a delivery, in percent, from 50 to 99.9999 */
+  percent?: Num;
+}
+
+export interface AbcClassesInputs {
+  /**
+   * the goods, each name once; 2000 at most
+   * - column `name`: the item
+   * - column `quantity`: how many are used in a year, 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `cost`: the cost of one, 0 or more, with 10 decimals at most and not above 10000000000
+   * - column `need`: how much it is needed
+   */
+  items: ReadonlyArray<{ name: string; quantity: Num; cost: Num; need?: "vital" | "essential" | "desirable" } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what counts
+   * - `value`: quantity x cost
+   * - `quantity`: the quantity alone, for goods that move fast or slowly
+   * Left out: `value`.
+   */
+  by?: "value" | "quantity";
+  /**
+   * the share of class A, above 0 and below 100
+   * Left out: `70`.
+   */
+  a_percent?: Num;
+  /**
+   * the share of class B, above 0; together with a_percent not above 100
+   * Left out: `20`.
+   */
+  b_percent?: Num;
+}
+
+export interface StockRatiosInputs {
+  /** the stock at the start of the year, at cost, 0 or more */
+  opening: Num;
+  /** the stock at its end, at cost, 0 or more; the two are not both 0 */
+  closing: Num;
+  /** what the goods sold cost, or the material used, above 0 */
+  cost_of_sales: Num;
+  /** the sales, above 0 */
+  sales?: Num;
+  /** how many pieces or orders customers wanted, above 0; together with delivered */
+  ordered?: Num;
+  /** how many of them were delivered at once, from 0 to ordered */
+  delivered?: Num;
+  /** the stock at the end that hardly moves, from 0 to closing */
+  slow?: Num;
+  /**
+   * the days of a year that are counted, from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+}
+
+export interface WorkingCapitalNeedInputs {
+  /** the material used in a year at cost, 0 or more. Money has 10 decimals at most and is not above 1000000000000000 */
+  materials: Num;
+  /** the wages of a year, 0 or more */
+  wages: Num;
+  /** the other costs of a year that cost cash, without depreciation, 0 or more */
+  overheads: Num;
+  /** how long material lies in store, 0 or more */
+  material_days: Num;
+  /** how long it takes to make the goods */
+  process_days: Num;
+  /** how long finished goods lie in store */
+  finished_days: Num;
+  /** how long customers take to pay */
+  customer_days: Num;
+  /** how long suppliers wait for their money */
+  supplier_days: Num;
+  /**
+   * how long wages are owed
+   * Left out: `0`.
+   */
+  wage_days?: Num;
+  /**
+   * how long overheads are owed
+   * Left out: `0`.
+   */
+  overhead_days?: Num;
+  /**
+   * how far wages and overheads are spent in work in process, from 0 to 100
+   * Left out: `50`.
+   */
+  done_percent?: Num;
+  /**
+   * how the bills of customers are counted
+   * - `cost`: at what the goods cost, because only that is tied up
+   * - `sales`: at the sale price
+   * Left out: `cost`.
+   */
+  customers_at?: "cost" | "sales";
+  /** the credit sales of a year, needed with customers_at=sales */
+  sales?: Num;
+  /**
+   * the cash that must be there, 0 or more
+   * Left out: `0`.
+   */
+  cash?: Num;
+  /**
+   * an addition for what is not foreseen, from 0 to 100
+   * Left out: `0`.
+   */
+  safety_percent?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface DrawingPowerInputs {
+  /**
+   * what the bank takes as security, each name once; 100 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `name`: such as stock, or bills of customers
+   * - column `amount`: what it is worth, 0 or more
+   * - column `margin_percent`: the part that the bank does not lend, from 0 to 100
+   * - column `not_counted`: what the bank leaves out, such as old stock or bills older than 90 days; from 0 to amount
+   * - column `owed`: what is not yet paid for it, such as the suppliers of the stock; 0 or more
+   */
+  security: ReadonlyArray<{ name: string; amount: Num; margin_percent: Num; not_counted?: Num; owed?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the limit that the bank has agreed to, 0 or more */
+  limit?: Num;
+  /** what is drawn already, 0 or more */
+  used?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface BankFinanceLimitInputs {
+  /** the current assets that are planned, 0 or more. Money has 10 decimals at most and is not above 1000000000000000 */
+  current_assets: Num;
+  /** the current liabilities without the money of the bank, 0 or more */
+  liabilities: Num;
+  /**
+   * the method
+   * - `first`: own money is a part of the gap
+   * - `second`: own money is a part of all current assets
+   * - `third`: as the second, after taking off what is always there
+   * - `turnover`: a part of the yearly sales
+   */
+  by: "first" | "second" | "third" | "turnover";
+  /**
+   * the current assets that are always there, for the third method; from 0 to current_assets
+   * Left out: `0`.
+   */
+  core_assets?: Num;
+  /** the sales planned for a year, needed for turnover; 0 or more */
+  sales?: Num;
+  /**
+   * the part that the owner must bring, from 0 to 100
+   * Left out: `25`.
+   */
+  margin_percent?: Num;
+  /**
+   * turnover: the working capital as a part of the sales, from 0 to 100
+   * Left out: `25`.
+   */
+  need_percent?: Num;
+  /**
+   * turnover: the part of the sales that the owner must bring, not above need_percent
+   * Left out: `5`.
+   */
+  own_percent?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ReceivablesAgeInputs {
+  /**
+   * the open bills; 5000 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `customer`: the customer
+   * - column `due`: the day on which it is due; give the day of the bill to count from there
+   * - column `amount`: what is open of it; below 0 for a credit note
+   */
+  bills: ReadonlyArray<{ customer: string; due: string; amount: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the day on which the age is counted */
+  on: string;
+  /**
+   * the last day of each band, rising, such as 30 60 90; whole numbers from 1 to 10000, 12 at most
+   * Left out: `30 60 90`.
+   */
+  bands?: ReadonlyArray<Num> | string;
+  /** the part that is never paid, in percent: for not due, and for each band, from 0 to 100 */
+  losses?: ReadonlyArray<Num> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CreditPolicyInputs {
+  /**
+   * the terms to compare, today's first, each name once; 20 at most
+   * - column `name`: the terms, such as 30 days
+   * - column `sales`: the credit sales of a year with these terms, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `days`: how long customers take to pay on average, from 0 to 3650; when some take a discount, the average over all
+   * - column `bad_percent`: the part of the sales that is never paid, from 0 to 100
+   * - column `collection`: what it costs in a year to collect the money, 0 or more
+   * - column `discount_percent`: the discount for early payment, from 0 to 100
+   * - column `discount_share`: the part of the sales for which it is taken, from 0 to 100
+   */
+  terms: ReadonlyArray<{ name: string; sales: Num; days: Num; bad_percent?: Num; collection?: Num; discount_percent?: Num; discount_share?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the variable costs in percent of the sales, from 0 to 1000 */
+  variable_percent: Num;
+  /** what money costs, or must earn, in percent a year before tax; from 0 to 1000 */
+  percent: Num;
+  /**
+   * the fixed costs of a year, the same for all terms, 0 or more
+   * Left out: `0`.
+   */
+  fixed?: Num;
+  /**
+   * what is tied up in the bills of customers; books differ
+   * - `cost`: all costs, fixed ones too
+   * - `variable`: the variable costs
+   * - `sales`: the sales
+   * Left out: `cost`.
+   */
+  at?: "cost" | "variable" | "sales";
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CashDiscountCostInputs {
+  /** the discount, above 0 and below 100 */
+  percent: Num;
+  /** the last day on which it can be taken, counted from the bill, 0 or more */
+  discount_days: Num;
+  /** the day on which all must be paid, or is really paid; later than discount_days, 3650 at most */
+  days: Num;
+  /**
+   * how the cost of a short time becomes the cost of a year
+   * - `simple`: as many times as the time fits into a year
+   * - `compound`: with interest on interest
+   */
+  by: "simple" | "compound";
+  /** what borrowed money costs in percent a year, 0 or more */
+  loan_percent?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+}
+
+export interface BillDiscountingInputs {
+  /** the amount of the bill, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  amount: Num;
+  /** the rate of the bank in percent a year, from 0 to 1000 */
+  percent: Num;
+  /** the days until the bill is paid, with days of grace, from 1 to 3650 */
+  days: Num;
+  /**
+   * what the interest is counted on
+   * - `bank`: on the amount that is financed, as banks do
+   * - `true`: on the money that is paid out
+   * Left out: `bank`.
+   */
+  discount?: "bank" | "true";
+  /**
+   * the part that the bank holds back until the bill is paid, from 0 to below 100
+   * Left out: `0`.
+   */
+  margin_percent?: Num;
+  /**
+   * the commission, in percent of the amount, once and not for a year; from 0 to 100
+   * Left out: `0`.
+   */
+  fee_percent?: Num;
+  /**
+   * other charges, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  fee?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface FactoringInputs {
+  /** the credit sales of a year, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  sales: Num;
+  /** how long customers take to pay now, from 0 to 3650 */
+  days_now: Num;
+  /** how long they take with the factor */
+  days_then: Num;
+  /** the commission of the factor, in percent of the sales, from 0 to 100 */
+  commission_percent: Num;
+  /** what the factor takes for the advance, in percent a year, from 0 to 1000 */
+  interest_percent: Num;
+  /** what other money costs, in percent a year, from 0 to 1000 */
+  own_percent: Num;
+  /** must I pay when a customer does not? yes: with recourse, the risk stays with me; no: without recourse, the factor bears it */
+  recourse: boolean | "yes" | "no";
+  /**
+   * the part of the bills that the factor pays at once, from 0 to 100
+   * Left out: `80`.
+   */
+  advance_percent?: Num;
+  /**
+   * the part of the sales that is never paid, from 0 to 100
+   * Left out: `0`.
+   */
+  bad_percent?: Num;
+  /**
+   * what my own work with the bills costs in a year and would not be needed, 0 or more
+   * Left out: `0`.
+   */
+  saved?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ForfaitingInputs {
+  /**
+   * the bills; 100 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `amount`: the amount, above 0
+   * - column `days`: the days until it is due, from 1 to 7300
+   */
+  bills: ReadonlyArray<{ amount: Num; days: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the discount rate in percent a year, from 0 to 1000 */
+  percent: Num;
+  /**
+   * how the rate is used
+   * - `straight`: on the amount of the bill
+   * - `yield`: on the money that is paid out, with simple interest
+   */
+  by: "straight" | "yield";
+  /**
+   * days that are added for a late payment, from 0 to 365
+   * Left out: `0`.
+   */
+  grace_days?: Num;
+  /**
+   * the fee for keeping the offer open, in percent a year, from 0 to 100
+   * Left out: `0`.
+   */
+  commitment_percent?: Num;
+  /**
+   * for how many days the offer is kept open, from 0 to 3650
+   * Left out: `0`.
+   */
+  commitment_days?: Num;
+  /**
+   * other fees in the currency of the bills, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  fee?: Num;
+  /**
+   * how much one unit of the currency of the bills is worth, above 0
+   * Left out: `1`.
+   */
+  exchange_rate?: Num;
+  /**
+   * the days of a year that are counted, from 1 to 366
+   * Left out: `360`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CashBalanceBaumolInputs {
+  /** the cash that is needed in a year, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  need: Num;
+  /** what one sale of investments costs, above 0 */
+  trade_cost: Num;
+  /** what investments bring in percent a year, above 0 and not above 1000; when need is not for a year, for that time */
+  percent: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CashBalanceMillerOrrInputs {
+  /** what one sale or purchase of investments costs, above 0 */
+  trade_cost: Num;
+  /** the standard deviation of the change of the cash in a day, above 0; when you have the variance, its square root */
+  deviation: Num;
+  /** what investments bring in percent a year, above 0 and not above 1000 */
+  percent: Num;
+  /**
+   * the cash that must always be there, 0 or more
+   * Left out: `0`.
+   */
+  lowest?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CommercialPaperInputs {
+  /** the amount that is paid back, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  amount: Num;
+  /** the rate in percent a year, from 0 to 1000 */
+  percent: Num;
+  /** for how many days, from 1 to 3650 */
+  days: Num;
+  /**
+   * what the rate is counted on
+   * - `price`: on the money that lenders pay (a yield)
+   * - `face`: on the amount that is paid back (a discount)
+   */
+  on: "price" | "face";
+  /**
+   * fees such as rating, agent and stamp duty, in percent of the amount, once and not for a year; from 0 to 100
+   * Left out: `0`.
+   */
+  fee_percent?: Num;
+  /**
+   * other fees, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  fee?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CreditLetterCostInputs {
+  /** the amount that the bank promises, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  amount: Num;
+  /** the commission in percent a year, from 0 to 100 */
+  percent: Num;
+  /** for how many days, from 1 to 36500 */
+  days: Num;
+  /**
+   * the commission is charged for whole periods of so many days: 1 for real days, 90 for quarters of a year of 360 days; from 1 to 366
+   * Left out: `1`.
+   */
+  period_days?: Num;
+  /**
+   * the lowest commission, 0 or more
+   * Left out: `0`.
+   */
+  least?: Num;
+  /**
+   * other fees, such as for messages and papers, as an amount, 0 or more
+   * Left out: `0`.
+   */
+  fee?: Num;
+  /**
+   * the tax on commission and fees, from 0 to 100
+   * Left out: `0`.
+   */
+  tax_percent?: Num;
+  /**
+   * the part of the amount that must lie at the bank, from 0 to 100
+   * Left out: `0`.
+   */
+  margin_percent?: Num;
+  /**
+   * what money costs me, in percent a year, from 0 to 1000
+   * Left out: `0`.
+   */
+  own_percent?: Num;
+  /**
+   * what the bank pays on the margin, in percent a year, from 0 to 1000
+   * Left out: `0`.
+   */
+  deposit_percent?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface SupplyChainFinanceInputs {
+  /** the bills, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  amount: Num;
+  /** on which day after the bill the customer pays the bank, from 1 to 3650 */
+  days: Num;
+  /** on which day the supplier gets the money, before days */
+  early_day: Num;
+  /** the rate of the programme in percent a year, from 0 to 1000 */
+  percent: Num;
+  /** what the supplier pays for its own loans, in percent a year, from 0 to 1000 */
+  supplier_percent: Num;
+  /**
+   * a fee of the programme, in percent of the amount, once and not for a year; from 0 to 100
+   * Left out: `0`.
+   */
+  fee_percent?: Num;
+  /** on which day the customer paid before there was the programme, 3650 at most */
+  days_before?: Num;
+  /** what money costs the customer, in percent a year, from 0 to 1000; needed with days_before */
+  customer_percent?: Num;
+  /**
+   * the days of a year that are counted, such as 365 or 360; from 1 to 366
+   * Left out: `365`.
+   */
+  year_days?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface SalarySlipInputs {
+  /**
+   * the lines, each name once and none named gross; 60 at most
+   * - column `name`: the line; no + in it
+   * - column `kind`: what it is
+   * - column `amount`: a fixed amount, 0 or more
+   * - column `percent`: a part of the base, from 0 to 1000
+   * - column `of`: the lines that make the base, with + between them, such as Basic + Allowance; or gross
+   * - column `base_most`: the base counts up to this, 0 or more
+   * - column `most`: the line is at most this, 0 or more
+   * - column `from`: the line only holds for a base from this on
+   * - column `to`: and up to this
+   * - column `by_days`: for earnings: is it less when days are not paid?
+   */
+  lines: ReadonlyArray<{ name: string; kind: "earning" | "rest" | "deduction" | "employer"; amount?: Num; percent?: Num; of?: string; base_most?: Num; most?: Num; from?: Num; to?: Num; by_days?: boolean | "yes" | "no" } | ReadonlyArray<Num | boolean>> | string;
+  /** the full pay of a month, needed with a line rest */
+  gross?: Num;
+  /**
+   * the days of the month that count, above 0 and not above 31
+   * Left out: `30`.
+   */
+  days?: Num;
+  /** the days that are paid, from 0 to days; without it all of them */
+  paid_days?: Num;
+  /** the net pay that is wanted, above 0 */
+  net?: Num;
+  /** with net: the line whose amount is searched, or gross */
+  find?: string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+  /**
+   * how the net pay is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round_net?: string;
+}
+
+export interface SalaryBreakupInputs {
+  /** the whole cost of a year for the employer, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  cost: Num;
+  /**
+   * the parts, each name once and none named cost; 50 at most
+   * - column `name`: the part; no + in it
+   * - column `kind`: how it reaches the employee
+   * - column `amount`: a fixed amount for the year, 0 or more
+   * - column `percent`: a part of the base, from 0 to 1000
+   * - column `of`: cost, or the parts that make the base, with + between them
+   * - column `most`: the part is at most this in a year, 0 or more
+   */
+  parts: ReadonlyArray<{ name: string; kind: "monthly" | "yearly" | "employer"; amount?: Num; percent?: Num; of?: string; most?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the name of the part that takes the rest
+   * Left out: `Special allowance`.
+   */
+  rest?: string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface EmployeeCostInputs {
+  /** the gross pay of a year, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  pay: Num;
+  /**
+   * what comes on top, such as funds, insurance, a desk, training; each name once; 100 at most
+   * - column `name`: what it is
+   * - column `amount`: an amount for the year, 0 or more
+   * - column `percent`: a part of the pay, from 0 to 1000
+   * - column `most`: at most this in a year, 0 or more
+   */
+  extras?: ReadonlyArray<{ name: string; amount?: Num; percent?: Num; most?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the days of a year that are paid and would be worked, above 0 and not above 366
+   * Left out: `260`.
+   */
+  days?: Num;
+  /**
+   * of these: holidays, leave and sick days; below days
+   * Left out: `0`.
+   */
+  days_off?: Num;
+  /**
+   * the hours of a day, above 0 and not above 24
+   * Left out: `8`.
+   */
+  hours?: Num;
+  /**
+   * the part of the time in which work is done that somebody pays for, above 0 and not above 100
+   * Left out: `100`.
+   */
+  useful_percent?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface HiringPlanInputs {
+  /**
+   * the jobs, each name once; 200 at most
+   * - column `name`: the job
+   * - column `count`: how many people, above 0 and not above 1000000; 0.5 is a half job
+   * - column `pay`: the pay of one of them in a month, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `from`: the first month, where 1 is the first month of the plan
+   * - column `to`: the last month; without it to the end of the plan
+   */
+  jobs: ReadonlyArray<{ name: string; count: Num; pay: Num; from: Num; to?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** how long the plan is, from 1 to 120 */
+  months: Num;
+  /**
+   * what the employer pays on top of the pay, in percent of it, from 0 to 1000
+   * Left out: `0`.
+   */
+  extra_percent?: Num;
+  /**
+   * what it costs once to hire one person, 0 or more
+   * Left out: `0`.
+   */
+  start_cost?: Num;
+  /**
+   * the rise of the pay after every 12 months, from 0 to 1000
+   * Left out: `0`.
+   */
+  rise_percent?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface CommissionInputs {
+  /** the sales that count, 0 or more. Money has 10 decimals at most and is not above 1000000000000000 */
+  sales: Num;
+  /**
+   * the steps, rising; 50 at most
+   * - column `from`: the sales from which the rate holds, 0 or more
+   * - column `percent`: the rate, from 0 to 100
+   */
+  steps: ReadonlyArray<{ from: Num; percent: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * what a step means
+   * - `parts`: its rate holds for the sales above its from
+   * - `all`: its rate holds for all sales once from is reached
+   */
+  by: "parts" | "all";
+  /** the lowest commission that is paid in any case, 0 or more */
+  least?: Num;
+  /** the highest one, not below least */
+  most?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface PieceRateInputs {
+  /** how many good pieces were made, 0 or more */
+  pieces: Num;
+  /** the normal rate for a piece, above 0 */
+  rate: Num;
+  /**
+   * the plan
+   * - `straight`: the same for every piece
+   * - `taylor`: a low and a high rate
+   * - `merrick`: three rates
+   * - `steps`: own steps
+   */
+  by: "straight" | "taylor" | "merrick" | "steps";
+  /** how many are expected in the same time, above 0; needed for all but straight */
+  standard?: Num;
+  /**
+   * taylor: the low rate in percent of the normal one, from 0 to 1000
+   * Left out: `80`.
+   */
+  low_percent?: Num;
+  /**
+   * taylor: the high rate, not below low_percent
+   * Left out: `120`.
+   */
+  high_percent?: Num;
+  /**
+   * steps: the steps, rising; 50 at most
+   * - column `from`: E from which it holds, in percent, 0 or more
+   * - column `percent`: the rate in percent of the normal one, from 0 to 1000
+   */
+  steps?: ReadonlyArray<{ from: Num; percent: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the pay that is paid in any case, such as the wage for the time, 0 or more
+   * Left out: `0`.
+   */
+  least?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface PayByHoursInputs {
+  /**
+   * the days, each date once, in the order of time; 400 at most
+   * - column `date`: the day
+   * - column `hours`: the hours worked without breaks, from 0 to 24
+   * - column `kind`: what day it is
+   */
+  days: ReadonlyArray<{ date: string; hours: Num; kind?: "work" | "free" } | ReadonlyArray<Num | boolean>> | string;
+  /** the pay for a normal hour, above 0 */
+  rate: Num;
+  /**
+   * the normal hours of a day, from 0 to 24
+   * Left out: `8`.
+   */
+  day_hours?: Num;
+  /**
+   * the normal hours of a week, from 0 to 168
+   * Left out: `48`.
+   */
+  week_hours?: Num;
+  /**
+   * what an hour of overtime is paid, in percent of a normal hour: 200 is double; from 0 to 1000
+   * Left out: `200`.
+   */
+  overtime_percent?: Num;
+  /**
+   * the same for an hour on a free day
+   * Left out: `200`.
+   */
+  free_percent?: Num;
+  /**
+   * the first day of a week: 1 for Monday to 7 for Sunday
+   * Left out: `1`.
+   */
+  week_start?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface PayDeductionsInputs {
+  /** the pay of a month before these deductions, 0 or more. Money has 10 decimals at most and is not above 1000000000000000 */
+  pay: Num;
+  /**
+   * the loans and advances, the most important one first, each name once; 30 at most
+   * - column `name`: the loan
+   * - column `left`: what is owed now, above 0
+   * - column `instalment`: what is taken each month, above 0
+   * - column `percent`: the interest in percent a year, from 0 to 1000
+   */
+  loans: ReadonlyArray<{ name: string; left: Num; instalment: Num; percent?: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the part of the pay that may be taken at most, from 0 to 100
+   * Left out: `50`.
+   */
+  most_percent?: Num;
+  /**
+   * for how many months the table goes, from 1 to 600
+   * Left out: `12`.
+   */
+  months?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface PayArrearsInputs {
+  /**
+   * the parts of the pay of a month, each name once; 30 at most
+   * - column `name`: the part
+   * - column `before`: what was paid, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `after`: what should have been paid, 0 or more; when it is lower, the arrears are below 0
+   */
+  parts: ReadonlyArray<{ name: string; before: Num; after: Num } | ReadonlyArray<Num | boolean>> | string;
+  /** the first day of the new pay */
+  from: string;
+  /** the last day for which the old pay was paid; 120 months at most */
+  to: string;
+  /**
+   * what is taken from the arrears, such as for a fund, from 0 to 100
+   * Left out: `0`.
+   */
+  deduction_percent?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface RetentionBonusInputs {
+  /** the bonus, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  amount: Num;
+  /** for how many months one must stay, from 1 to 600 */
+  months: Num;
+  /** how many full months one stayed */
+  stayed: Num;
+  /**
+   * how it is earned
+   * - `whole`: all or nothing at the end
+   * - `monthly`: a part for each full month
+   * - `steps`: in steps
+   */
+  by: "whole" | "monthly" | "steps";
+  /**
+   * steps: what is earned after how many months, rising in both; 50 at most
+   * - column `from`: full months, from 0 to months
+   * - column `percent`: the part of the bonus that is earned by then, from 0 to 100
+   */
+  steps?: ReadonlyArray<{ from: Num; percent: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * was the bonus paid at the start?
+   * Left out: `no`.
+   */
+  paid_ahead?: boolean | "yes" | "no";
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface ExpenseClaimInputs {
+  /**
+   * the expenses; 1000 at most. Money has 10 decimals at most and is not above 1000000000000000
+   * - column `name`: what it was
+   * - column `amount`: the amount, or kilometres or days, 0 or more
+   * - column `rate`: the exchange rate, or the rate for a kilometre or a day, above 0
+   * - column `most`: the limit of the company for it, in the own currency, 0 or more
+   * - column `receipt`: is there a receipt?
+   */
+  expenses: ReadonlyArray<{ name: string; amount: Num; rate?: Num; most?: Num; receipt?: boolean | "yes" | "no" } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * the money that was given ahead, 0 or more
+   * Left out: `0`.
+   */
+  advance?: Num;
+  /**
+   * up to this amount an expense needs no receipt, 0 or more
+   * Left out: `0`.
+   */
+  no_receipt?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface LeaveBalanceInputs {
+  /** how many days are earned in a month, 0 or more */
+  earned: Num;
+  /** how many months, from 1 to 600 */
+  months: Num;
+  /** the days that were taken in month 1, 2, ..., 0 or more; months that are not in the list have 0 */
+  used?: ReadonlyArray<Num> | string;
+  /**
+   * the days at the start, 0 or more
+   * Left out: `0`.
+   */
+  opening?: Num;
+  /**
+   * when the days of a month are earned
+   * - `start`: on its first day
+   * - `end`: on its last day
+   * Left out: `end`.
+   */
+  when?: "start" | "end";
+  /** the most days that can be kept, 0 or more, and not below opening */
+  most?: Num;
+}
+
+export interface LeaveEncashmentInputs {
+  /** the days of leave that are left, 0 or more */
+  days: Num;
+  /** the pay of a month that counts, such as basic pay, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  pay: Num;
+  /**
+   * the days by which the pay of a month is divided: 30, 26, or what the rule says; above 0
+   * Left out: `30`.
+   */
+  month_days?: Num;
+  /** the most days that are paid out, 0 or more */
+  most_days?: Num;
+  /** the highest amount, 0 or more */
+  most?: Num;
+  /**
+   * the part that is free of tax, 0 or more
+   * Left out: `0`.
+   */
+  free?: Num;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
+}
+
+export interface FinalSettlementInputs {
+  /** the pay of a month that counts for pay, leave and notice, above 0. Money has 10 decimals at most and is not above 1000000000000000 */
+  pay: Num;
+  /** the days of the last month that were worked and are not yet paid, 0 or more */
+  days: Num;
+  /**
+   * the days by which the pay of a month is divided, above 0
+   * Left out: `30`.
+   */
+  month_days?: Num;
+  /**
+   * the days of leave that are paid out, 0 or more
+   * Left out: `0`.
+   */
+  leave_days?: Num;
+  /**
+   * the divisor for leave, above 0
+   * Left out: `30`.
+   */
+  leave_month_days?: Num;
+  /**
+   * the days of notice that were missing, 0 or more
+   * Left out: `0`.
+   */
+  notice_days?: Num;
+  /**
+   * who ended the work too early
+   * - `employer`: then the days are paid to the employee
+   * - `employee`: then they are taken off
+   * Left out: `employee`.
+   */
+  notice_by?: "employer" | "employee";
+  /**
+   * the years that count for gratuity, 0 or more
+   * Left out: `0`.
+   */
+  years?: Num;
+  /** the pay of a month for gratuity; without it pay */
+  gratuity_pay?: Num;
+  /**
+   * the days of pay for each year, 0 or more
+   * Left out: `15`.
+   */
+  gratuity_days?: Num;
+  /**
+   * the days by which the pay of a month is divided for gratuity, above 0
+   * Left out: `26`.
+   */
+  gratuity_month_days?: Num;
+  /** the highest gratuity, 0 or more */
+  gratuity_most?: Num;
+  /**
+   * other amounts, such as a bonus or a loan; each name once; 100 at most
+   * - column `name`: what it is
+   * - column `amount`: above 0 is paid to the employee, below 0 is taken off
+   */
+  others?: ReadonlyArray<{ name: string; amount: Num } | ReadonlyArray<Num | boolean>> | string;
+  /**
+   * how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none
+   * Left out: `2`.
+   */
+  round?: string;
 }
 
 export interface CostOfEquityInputs {
@@ -13364,7 +16065,7 @@ export interface Finance {
 
   /**
    * What is a bond worth whose first coupon period is shorter or longer than the others?
-   * More about bonds. Gives the quoted price for a face value of 100, without accrued interest. The dates of normal coupon periods are counted back from the maturity, also before first_coupon. Inside each normal period, days are counted from its first day by the day rule of the bond (30E/360, 30/360 or real days), and divided by the whole period (180 for a half-year, or its real days). A longer first period is cut into normal periods, and the parts are added. So the first coupon is coupon / coupons a year x (the periods from issued to first_coupon), and the accrued interest the same from issued to settle. All payments are discounted to settle: with g = 1 + percent / 100 / coupons a year, a payment that comes n whole periods and a part p of a period later is divided by g^(n + p), or with part_period=simple by g^n x (1 + (g - 1) x p). The bond kind indian and part_period=end give interest on interest here, because more than one payment is left. As ODDFPRICE in Excel. The working has "first coupon", "accrued interest" and "with interest".
+   * More about bonds. Gives the quoted price for a face value of 100, without accrued interest. The dates of normal coupon periods are counted back from the maturity, also before first_coupon. Inside each normal period, days are counted from its first day by the day rule of the bond (30E/360, 30/360 or real days), and divided by the whole period (180 for a half-year, or its real days). A longer first period is cut into normal periods, and the parts are added. So the first coupon is coupon / coupons a year x (the periods from issued to first_coupon), and the accrued interest the same from issued to settle. When accrued rounds to 10 decimals or fewer, a line "accrued rounded" has the accrued interest that is used. All payments are discounted to settle: with g = 1 + percent / 100 / coupons a year, a payment that comes n whole periods and a part p of a period later is divided by g^(n + p), or with part_period=simple by g^n x (1 + (g - 1) x p). The bond kind indian and part_period=end give interest on interest here, because more than one payment is left. As ODDFPRICE in Excel. The working has "first coupon", "accrued interest" and "with interest".
    * Example: `finance.odd_first_price({ bond: "own", every: "half-year", days: "actual", part_period: "compound", maturity: "2021-03-01", coupon: "7.85", settle: "2008-11-11", issued: "2008-10-15", first_coupon: "2009-03-01", percent: "6.25" })` gives the value "113.60".
    */
   odd_first_price<S extends Show = "answer">(inputs: OddFirstPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -13378,7 +16079,7 @@ export interface Finance {
 
   /**
    * What is a bond worth whose last coupon period is shorter or longer than the others?
-   * More about bonds. Gives the quoted price for a face value of 100, without accrued interest. Normal coupon periods are counted on from last_coupon. Inside each of them, days are counted from its first day by the day rule of the bond, and divided by the whole period (180 for a half-year, or its real days). The parts are added. So the last payment is 100 + coupon / coupons a year x (the periods from last_coupon to maturity), and the accrued interest is the same from last_coupon to settle. With p = the periods from settle to maturity, which are the periods from last_coupon to maturity less those from last_coupon to settle, and i = percent / 100 / coupons a year, the last payment is divided by 1 + i x p, because only one payment is left. Spreadsheets do it like this (ODDLPRICE). Only with part_period=compound it is divided by (1 + i)^p. The working has "last payment", "accrued interest" and "with interest".
+   * More about bonds. Gives the quoted price for a face value of 100, without accrued interest. Normal coupon periods are counted on from last_coupon. Inside each of them, days are counted from its first day by the day rule of the bond, and divided by the whole period (180 for a half-year, or its real days). The parts are added. So the last payment is 100 + coupon / coupons a year x (the periods from last_coupon to maturity), and the accrued interest is the same from last_coupon to settle. When accrued rounds to 10 decimals or fewer, a line "accrued rounded" has the accrued interest that is used. With p = the periods from settle to maturity, which are the periods from last_coupon to maturity less those from last_coupon to settle, and i = percent / 100 / coupons a year, the last payment is divided by 1 + i x p, because only one payment is left. Spreadsheets do it like this (ODDLPRICE). Only with part_period=compound it is divided by (1 + i)^p. The working has "last payment", "accrued interest" and "with interest".
    * Example: `finance.odd_last_price({ bond: "own", every: "half-year", days: "bond", part_period: "end", maturity: "2008-06-15", coupon: "3.75", settle: "2008-02-07", last_coupon: "2007-10-15", percent: "4.05" })` gives the value "99.88".
    */
   odd_last_price<S extends Show = "answer">(inputs: OddLastPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -13483,7 +16184,7 @@ export interface Finance {
 
   /**
    * What do I pay for a bond that is linked to prices (inflation-linked bond)?
-   * More about bonds. Gives what the buyer pays for a first face value of 100, with accrued interest, rounded: (real price + accrued interest) x index ratio. The real price is that of bond_price at the real yield, without rounding. The index ratio is index_now / index_begin, rounded by ratio_round. The working has "index ratio", "real price", "accrued interest" (real), "quoted price with inflation" (real price x index ratio), "face value now" (100 x index ratio) and "next coupon now" (coupon / coupons a year x index ratio, at the index of today). Many of these bonds pay back at least 100 when prices have fallen; that right is not in the price.
+   * More about bonds. Gives what the buyer pays for a first face value of 100, with accrued interest, rounded: (real price + accrued interest) x index ratio. The real price is that of bond_price at the real yield, without rounding. The index ratio is index_now / index_begin, rounded by ratio_round. The working has "index ratio" (not rounded, and "index ratio rounded" when ratio_round has 10 decimals or fewer), "real price", "accrued interest" (real), "quoted price with inflation" (real price x index ratio), "face value now" (100 x index ratio) and "next coupon now" (coupon / coupons a year x index ratio, at the index of today). Many of these bonds pay back at least 100 when prices have fallen; that right is not in the price.
    * Example: `finance.inflation_bond({ bond: "own", every: "half-year", days: "actual", part_period: "compound", maturity: "2036-01-15", coupon: "2", settle: "2026-04-15", percent: "1.8", index_begin: "300", index_now: "330" })` gives the value "112.51".
    */
   inflation_bond<S extends Show = "answer">(inputs: InflationBondInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -13525,7 +16226,7 @@ export interface Finance {
 
   /**
    * What does a bond earn a year when the coupons are put away at another rate (total return)?
-   * More about bonds. Gives the return in percent a year, compounded as often as the coupon is paid: ((money at the end / price)^(1 / count) - 1) x m x 100, where m is how many coupons a year has. The money at the end is sold and all coupons, each one grown at reinvest_percent / 100 / m a period from its day to the last day. Bought and sold on coupon days. The working has "coupons at the end", "money at the end", "return" and "once a year" (the same return compounded once a year).
+   * More about bonds. Gives the return in percent a year, compounded as often as the coupon is paid: ((money at the end / price)^(1 / count) - 1) x m x 100, where m is how many coupons a year has. The money at the end is sold and all coupons, each one grown at reinvest_percent / 100 / m a period from its day to the last day. Bought and sold on coupon days. The working has "coupons at the end", "money at the end", "return" and "once a year" (the same return compounded once a year; this line is not there with every=year).
    * Example: `finance.bond_total_return({ price: "95", coupon: "8", reinvest_percent: "6", sold: "100", count: "10" })` gives the value "8.761265714588335".
    */
   bond_total_return<S extends Show = "answer">(inputs: BondTotalReturnInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -13539,7 +16240,7 @@ export interface Finance {
 
   /**
    * Is it worth it to call back our bond and to borrow again at a lower rate (refunding)?
-   * More about bonds. Gives what the company gains today, rounded; above 0 it is worth it. With t = tax_percent / 100. Paid now: amount x premium_percent / 100 x (1 - t), new_costs, and the interest of both bonds for the months in which both run, amount x old_percent / 1200 x overlap_months x (1 - t); less the tax saved on old costs, old_costs x t, which can be taken off at once. Saved each year for years: amount x (old_percent - new_percent) / 100 x (1 - t), and the tax on new_costs / years, less the tax on old_costs / years, which is lost. The yearly saving comes at the end of each year and is discounted with new_percent x (1 - t), the cost of the new bond after tax. Both bonds have the same amount and end on the same day. The working has "paid now", "saved each year", "worth of the savings" and "gain". Nothing but the gain is rounded.
+   * More about bonds. Gives what the company gains today, rounded; above 0 it is worth it. With t = tax_percent / 100. Paid now: amount x premium_percent / 100 x (1 - t), new_costs, and the interest of the old bond for the months in which both bonds run, amount x old_percent / 1200 x overlap_months x (1 - t); less the tax saved on old costs, old_costs x t, which can be taken off at once. Saved each year for years: amount x (old_percent - new_percent) / 100 x (1 - t), and the tax on new_costs / years, less the tax on old_costs / years, which is lost. The yearly saving comes at the end of each year and is discounted with new_percent x (1 - t), the cost of the new bond after tax. Both bonds have the same amount and end on the same day. The working has "paid now", "saved each year", "worth of the savings" and "gain". Nothing but the gain is rounded.
    * Example: `finance.refunding({ amount: "60000000", old_percent: "15", new_percent: "12", years: "20", premium_percent: "10", new_costs: "2650000", old_costs: "2400000", tax_percent: "40", overlap_months: "1" })` gives the value "5577973.95".
    */
   refunding<S extends Show = "answer">(inputs: RefundingInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -13560,7 +16261,7 @@ export interface Finance {
 
   /**
    * Which rates for every length of time are hidden in market prices (spot rates, bootstrapping)?
-   * Rates over time. Gives the spot rate of the last quote in percent. The quotes are worked through in the order of their years, and each one gives the spot rate at its years that makes its price right with the rates before it. deposit: simple interest, factor = price / (100 x (1 + percent / 100 x years)). spot: a rate that is known already, in the same compounding. bond: pays percent / m with every coupon and 100 at the end, where m is how many coupons a year has, and its price is the sum of all payments x their factors; coupons between the last known point and the end of the bond use the curve that goes to the new point. The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous. The table "Curve" has the columns years, factor, spot, forward and par. forward is the rate from the point before (or from today) to this one, in the same compounding: with n = how often interest is added, ((factor before / factor)^(1 / (n x years between)) - 1) x n x 100. par is the coupon at which a bond of these years costs 100, as par_rate gives it; it is empty when the years are no whole number of coupons. Nothing is rounded.
+   * Rates over time. Gives the spot rate of the last quote in percent. The quotes are worked through in the order of their years, and each one gives the spot rate at its years that makes its price right with the rates before it. deposit: simple interest, factor = price / (100 x (1 + percent / 100 x years)). spot: a rate that is known already, in the same compounding. bond: pays percent / m with every coupon and 100 at the end, where m is how many coupons a year has, and its price is the sum of all payments x their factors; coupons between the last known point and the end of the bond use the curve that goes to the new point. The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous. The table "Curve" has the columns years, factor, spot, forward and par. forward is the rate from the point before (or from today) to this one, in the same compounding: with n = how often interest is added, ((factor before / factor)^(1 / (n x years between)) - 1) x n x 100. par is the coupon at which a bond of these years costs 100, as par_rate gives it; it is empty when the years are no whole number of coupons (within 0.00001). Nothing is rounded.
    * Example: `finance.rate_curve({ quotes: "deposit=0.5=5;bond=1=5.4;bond=1.5=5.6;bond=2=6=100.3" })` gives the value "5.943238849703556".
    */
   rate_curve<S extends Show = "answer">(inputs: RateCurveInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -14992,14 +17693,14 @@ export interface Finance {
 
   /**
    * What did my goods cost, step by step (cost sheet)?
-   * Cost of a product. Gives the cost of sales, rounded. The table "Cost sheet" has the columns line and amount: all lines, and under them these sums, which are also in the working. "material used" = material-start + material - material-end. "prime cost" = material used + wages + direct. "works cost" = prime cost + works + work-start - work-end - scrap. "cost of production" = works cost + admin. "cost of goods sold" = cost of production + finished-start - finished-end. "cost of sales" = cost of goods sold + office + selling. Only with sales: "profit" = sales - cost of sales, and "profit in percent of sales" (15 decimals). Only with units: "cost of one unit made" = cost of production / units, rounded. Nothing else is rounded. What is taken off stands in the table with a minus.
+   * Cost of a product. Gives the cost of sales, rounded. The table "Cost sheet" has the columns line and amount: all lines, and under them these sums, which are also in the working. "material used" = material-start + material - material-end. "prime cost" = material used + wages + direct. "works cost" = prime cost + works + work-start - work-end - scrap. "cost of production" = works cost + admin. "cost of goods sold" = cost of production + finished-start - finished-end. "cost of sales" = cost of goods sold + office + selling. Only with sales: "profit" = sales - cost of sales, and "profit in percent of sales" (15 decimals). Only with units: "cost of one unit made" = cost of production / units, rounded. When the rounding changes the cost of sales, the line "cost of sales, rounded" has the value. Nothing else is rounded. What is taken off stands in the table with a minus. It is refused when material used is below 0, so that more material is left than there ever was; a works cost below 0 is not refused, and a note says so.
    * Example: `finance.cost_sheet({ lines: "Stock of material=material-start=20000;Material bought=ma...", sales: "420000", units: "1000" })` gives the value "360000.00".
    */
   cost_sheet<S extends Show = "answer">(inputs: CostSheetInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does usable material cost when some of it is lost?
-   * Cost of a product. Gives the cost of one good unit, not rounded (15 decimals). Normal loss is what cannot be avoided: its cost is borne by the good units. What is lost beyond it (abnormal loss) is a loss of its own, and less loss than normal is an abnormal gain. Steps: "cost" = quantity x price + extra; "normal loss" = quantity x loss / 100; "normal scrap" = normal loss x scrap_price; "expected units" = quantity - normal loss; "cost of one" = (cost - normal scrap) / expected units; "good units" = quantity - lost; "cost of the good units" = good units x cost of one, rounded; "abnormal loss" = lost - normal loss (units; below 0 it is a gain); "cost of the abnormal loss" = abnormal loss x cost of one, rounded; "into the profit" = abnormal loss x scrap_price - cost of the abnormal loss, the product rounded first (below 0: a loss). The table "Material" has the rows bought, normal loss, abnormal loss (or abnormal gain) and good units with the columns what, units and amount; for a gain the units and the amount are below 0, and normal loss has its scrap value.
+   * Cost of a product. Gives the cost of one good unit, not rounded (15 decimals, or 16 digits that count below 1). Normal loss is what cannot be avoided: its cost is borne by the good units. What is lost beyond it (abnormal loss) is a loss of its own, and less loss than normal is an abnormal gain. Steps: "cost" = quantity x price + extra; "normal loss" = quantity x loss / 100; "normal scrap" = normal loss x scrap_price; "expected units" = quantity - normal loss; "cost of one" = (cost - normal scrap) / expected units; "good units" = quantity - lost; "cost of the good units" = good units x cost of one, rounded; "abnormal loss" = lost - normal loss (units; below 0 it is a gain); "cost of the abnormal loss" = abnormal loss x cost of one, rounded; "scrap of the abnormal loss" = abnormal loss x scrap_price, rounded; "into the profit" = scrap of the abnormal loss - cost of the abnormal loss (below 0: a loss). The table "Material" has the rows bought, normal loss, abnormal loss (or abnormal gain) and good units with the columns what, units and amount; for a gain the units and the amount are below 0, and normal loss has its scrap value. It is refused when the normal scrap brings in more than the cost.
    * Example: `finance.material_loss({ quantity: "1000", price: "50", extra: "4000", loss: "10", lost: "130", scrap_price: "5" })` gives the value "59.444444444444444".
    */
   material_loss<S extends Show = "answer">(inputs: MaterialLossInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15041,15 +17742,15 @@ export interface Finance {
 
   /**
    * How does the cost of departments that serve each other reach the production departments?
-   * Cost of a product. Gives the overheads of all departments together, which is also what the production departments have at the end. Four methods. direct: each service department gives its cost to the production departments only, in the ratio of their shares. step: the service departments are closed one after the other, in the order in which they are given; each one gives its own cost and what it got to the production departments and to the service departments after it. repeated: as step, but to all departments, also to those before it, again and again in the same order, until no service department has more than a hundredth of the smallest unit (by places); more than 2000 turns are refused. equations: the whole cost of each service department is its own cost + its share of the whole cost of the others; these equations are solved exactly, and the whole cost is shared out once. repeated and equations give the same but for rounding. Inside nothing is rounded. The table "Result" has the columns department, own overhead, from service departments and total, a row for each production department, and a last row total: the totals are rounded half up, the last production department takes the rest so that they add up, and from service departments = total - own overhead. The table "Distribution" has the columns step and one for each department: the row own overhead, then a row for each department that was closed (what it gave away stands in its own column with a minus), then the row total; its cells are rounded each by itself. For equations the steps have the whole cost of each service department as "whole cost of NAME".
+   * Cost of a product. Gives the overheads of all departments together, which is also what the production departments have at the end. Four methods. direct: each service department gives its cost to the production departments only, in the ratio of their shares. step: the service departments are closed one after the other, in the order in which they are given; each one gives its own cost and what it got to the production departments and to the service departments after it. repeated: as step, but to all departments, also to those before it, again and again in the same order, until no service department has more than a hundredth of the smallest unit (by places). One turn closes one department; a department that has no more than this hundredth when its turn comes is skipped, and that is no turn and no row. More than 2000 turns are refused. The step "turns" has their number. equations: the whole cost of each service department is its own cost + its share of the whole cost of the others; these equations are solved exactly, and the whole cost is shared out once. repeated and equations give the same but for rounding. Inside nothing is rounded. The table "Result" has the columns department, own overhead, from service departments and total, a row for each production department, and a last row total: the totals are rounded half up, the last production department takes the rest so that they add up, and from service departments = total - own overhead. The table "Distribution" has the columns step and one for each department: the row own overhead, then a row for each department that was closed (what it gave away stands in its own column with a minus), then the row total; its cells are rounded each by itself. For equations the steps have the whole cost of each service department as "whole cost of NAME".
    * Example: `finance.service_departments({ production: "Machines=60000;Assembly=40000", services: "Power=20000=50 30 0 20;Repairs=10000=40 50 10 0", method: "equations" })` gives the value "130000.00".
    */
   service_departments<S extends Show = "answer">(inputs: ServiceDepartmentsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * At what rate are overheads charged to the work?
-   * Cost of a product. Gives the rate, with 15 decimals and not rounded: overhead / base, or overhead / base x 100 as percent. With used, the step "charged" = overhead x used / base, rounded; the value stays the rate.
-   * Example: `finance.overhead_rate({ overhead: "450000", base: "30000", as: "each", used: "12" })` gives the value "15".
+   * Cost of a product. Gives the rate, with 15 decimals, or 16 digits that count below 1 and not rounded: overhead / base, or overhead / base x 100 as percent. With used, the step "charged" = overhead x used / base, rounded; the value stays the rate.
+   * Example: `finance.overhead_rate({ overhead: "450000", base: "30000", written: "each", used: "12" })` gives the value "15".
    */
   overhead_rate<S extends Show = "answer">(inputs: OverheadRateInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
@@ -15069,14 +17770,14 @@ export interface Finance {
 
   /**
    * What does a job cost, and what should it be sold for?
-   * Cost of a product. Gives the whole cost of the job, rounded. The table "Job" has the columns line and amount: all lines, and these sums and additions, which are also in the working. "prime cost" = all lines. "overhead on wages" = all wages x wages_percent / 100. "overhead by the hour" = hours x hour_rate. "works cost" = prime cost + both. "office overhead" = works cost x office_percent / 100. "total cost" = works cost + office overhead. "profit" = total cost x profit / 100 when it is on cost, or total cost x profit / (100 - profit) when it is on price. "price" = total cost + profit. "cost of one" = total cost / units and "price of one" = price / units, not rounded. Each overhead and the profit are rounded when they are found, the others are their sums. An addition that is 0 is left out.
+   * Cost of a product. Gives the whole cost of the job, rounded. The table "Job" has the columns line and amount: all lines, and these sums and additions, which are also in the working. "prime cost" = all lines. "overhead on wages" = all wages x wages_percent / 100. "overhead by the hour" = hours x hour_rate. "works cost" = prime cost + both. "office overhead" = works cost x office_percent / 100. "total cost" = works cost + office overhead. "profit" = total cost x profit / 100 when it is on cost, or total cost x profit / (100 - profit) when it is on price. "price" = total cost + profit. "cost of one" = total cost / units and "price of one" = price / units, not rounded. Each overhead and the profit are rounded when they are found, the others are their sums. When the rounding changes the total cost, the line "total cost, rounded" has the value. An addition that is 0 is left out.
    * Example: `finance.job_cost({ lines: "Steel=material=40000;Cutting=wages=15000;Welding=wages=10...", wages_percent: "60", hours: "50", hour_rate: "100", office_percent: "10", profit: "20", profit_on: "price", units: "100" })` gives the value "99000.00".
    */
   job_cost<S extends Show = "answer">(inputs: JobCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many should I make in one batch?
-   * Cost of a product. Gives the batch with the lowest cost, exactly (15 decimals), which can be a part of a unit: the square root of 2 x demand x setup / holding. With makes, holding is first multiplied by (1 - demand / makes), because goods leave while others are made. The step "whole units" has the whole number with the lower cost of the two around it (the lower one when they cost the same, and at least 1). The table "Costs" has the columns batch (the words best, whole units and, with size, yours), units, batches a year (demand / units), setting up (batches x setup), holding (units / 2 x holding, with the factor above) and both. Nothing is rounded.
+   * Cost of a product. Gives the batch with the lowest cost, exactly (15 decimals, or 16 digits that count below 1), which can be a part of a unit: the square root of 2 x demand x setup / holding. With makes, holding is first multiplied by (1 - demand / makes), because goods leave while others are made. The step "whole units" has the whole number with the lower cost of the two around it (the lower one when they cost the same, and at least 1). The table "Costs" has the columns batch (the words best, whole units and, with size, yours), units, batches a year (demand / units), setting up (batches x setup), holding (units / 2 x holding, with the factor above) and both. Nothing is rounded.
    * Example: `finance.batch_size({ demand: "24000", setup: "300", holding: "4", size: "1500" })` gives the value "1897.366596101027599".
    */
   batch_size<S extends Show = "answer">(inputs: BatchSizeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15090,7 +17791,7 @@ export interface Finance {
 
   /**
    * What do goods cost that go through several processes, with losses and half-finished units?
-   * Cost of a product. Gives the cost of the good units of the last process. The good units of a process go to the next one with their rounded cost. Three kinds of cost are kept apart: from before (units of the process before, always fully done), material, and conversion (wages and overheads). For each process: units that came in = units from before + units put in. Normal loss = loss percent of them (or of opening + came in - closing, see loss_of); it bears no cost, and its scrap value (normal loss x scrap) is taken off the cost of this period: off from before when units came from the process before, otherwise off material. Abnormal loss = opening + came in - done - closing - normal loss; below 0 it is an abnormal gain. It counts as fully done in all three kinds. Equivalent units with average: done + closing x its degree + abnormal loss; the cost is that of the opening units + this period. With fifo: done - opening x its degree + closing x its degree + abnormal loss; the cost is that of this period only, and opening units are finished first, so done must not be less than opening. Cost of one = cost / equivalent units, for each kind, not rounded. Closing units, abnormal loss and scrap value are rounded half up to places, and the good units take the rest, so that everything adds up. For each process there is a table "Cost of NAME" with the columns line, units and amount: the rows opening units, from before, units put in (with the material), conversion, abnormal gain, to account for; then normal loss (with its scrap value), abnormal loss, good units, closing units, accounted for. Rows that are 0 in units and amount are left out. A table "Units of NAME" has the columns what, from before, material and conversion, and the rows good units, abnormal loss (below 0 for a gain), closing units, less opening units (only with fifo; below 0), equivalent units, cost, and cost of one; the column from before is empty in the first process. Steps for each process: "NAME: good units" (their cost), "NAME: cost of one good unit" = that / done, not rounded, and when there is one "NAME: abnormal loss" or "NAME: abnormal gain" = what it does to the profit: abnormal units x scrap, rounded, less their cost (above 0 for a gain).
+   * Cost of a product. Gives the cost of the good units of the last process. The good units of a process go to the next one with their rounded cost. Three kinds of cost are kept apart: from before (units of the process before, always fully done), material, and conversion (wages and overheads). For each process: units that came in = units from before + units put in. Normal loss = loss percent of them (or of opening + came in - closing, see loss_of); it bears no cost, and its scrap value (normal loss x scrap) is taken off the cost of this period: off from before when units came from the process before, otherwise off material. Abnormal loss = opening + came in - done - closing - normal loss; below 0 it is an abnormal gain. It counts as fully done in all three kinds. Equivalent units with average: done + closing x its degree + abnormal loss; the cost is that of the opening units + this period. With fifo: done - opening x its degree + closing x its degree + abnormal loss; the cost is that of this period only, and opening units are finished first, so done must not be less than opening. Cost of one = cost / equivalent units, for each kind, not rounded. Closing units, abnormal loss and scrap value are rounded half up to places, and the good units take the rest, so that everything adds up. For each process there is a table "Cost of NAME" with the columns line, units and amount: the rows opening units, from before, units put in (with the material), conversion, abnormal gain, to account for; then normal loss (with its scrap value), abnormal loss, good units, closing units, accounted for. Rows that are 0 in units and amount are left out. A table "Units of NAME" has the columns what, from before, material and conversion, and the rows good units, abnormal loss (below 0 for a gain), closing units, less opening units (only with fifo; below 0), equivalent units, cost, and cost of one; the column from before is empty in the first process. Steps for each process: "NAME: good units" (their cost), "NAME: cost of one good unit" = that / done, not rounded, and when there is one "NAME: abnormal loss" or "NAME: abnormal gain" = what it does to the profit: abnormal units x scrap less their cost, each of the two rounded by itself (above 0 for a gain). It is refused when done + closing is more than opening + came in; when the scrap of the normal loss brings in more than the units that bear it cost; and when there is a cost of one kind and no equivalent units for it.
    * Example: `finance.process_cost({ processes: "Mixing=900=1000=50000=32000=5=10;Baking=870=0=6000=17000=4=0", closing: "Mixing=40=50", by: "average" })` gives the value "101562.91".
    */
   process_cost<S extends Show = "answer">(inputs: ProcessCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15104,7 +17805,7 @@ export interface Finance {
 
   /**
    * How is one cost shared out over several products of the same process?
-   * Cost of a product. Gives the cost of all products together: the common cost + all further costs. units: in the ratio of the quantities. sales: in the ratio of quantity x split_price. net: in the ratio of quantity x price - further (net realisable value), which must not be below 0 for any of them. For these three, each share is cut off at places, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up exactly. margin: so that every product has the same gross margin: the margin of all = (all sales - all further costs - cost) / all sales, and the share of a product = its sales x (1 - margin) - its further costs, rounded half up to places, and the last product takes the rest; a share can be below 0, and a note says so. The table "Products" has the columns product, quantity, share of the common cost, further costs, cost, for one (cost / quantity, not rounded), sales (quantity x price, or quantity x split_price when there is no price; empty without both), profit (sales - cost) and margin in percent of sales, and a last row total.
+   * Cost of a product. Gives the cost of all products together: the common cost + all further costs. units: in the ratio of the quantities. sales: in the ratio of quantity x split_price. net: in the ratio of quantity x price - further (net realisable value), which must not be below 0 for any of them. For these three, each share is cut off at places, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up exactly. margin: so that every product has the same gross margin: the margin of all = (all sales - all further costs - cost) / all sales, and the share of a product = its sales x (1 - margin) - its further costs, rounded half up to places, and the last product takes the rest; a share can be below 0, and a note says so. The table "Products" has the columns product, quantity, share of the common cost, further costs, cost, for one (cost / quantity, not rounded), sales (quantity x price, or quantity x split_price when there is no price; empty without both), profit (sales - cost) and margin in percent (of the sales), and a last row total.
    * Example: `finance.joint_products({ cost: "120000", products: "Petrol=2000=40=55=20000;Diesel=3000=30=38=24000", by: "net" })` gives the value "164000.00".
    */
   joint_products<S extends Show = "answer">(inputs: JointProductsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15118,7 +17819,7 @@ export interface Finance {
 
   /**
    * What does one unit of a service cost, such as a tonne carried for one kilometre?
-   * Cost of a product. Gives the cost of one unit of service, not rounded (15 decimals): all costs / units of service. absolute: units = load x distance x times of every row, added. commercial: units = average load x all distance, where the average load = all (load x times) / all times, and all distance = all (distance x times). Steps: "fixed costs", "upkeep", "running costs" (the sums of their lines), "all costs", "units of service", "profit" = all costs x profit / 100 when it is on cost, or all costs x profit / (100 - profit) when it is on price, rounded; "to charge" = all costs + profit; "price of one" = to charge / units, not rounded; "cost of one" comes last. The table "Service" has the columns line, amount and for one (not rounded): all lines, the three sums, all costs, and with a profit also profit and to charge.
+   * Cost of a product. Gives the cost of one unit of service, not rounded (15 decimals, or 16 digits that count below 1): all costs / units of service. absolute: units = load x distance x times of every row, added. commercial: units = average load x all distance, where the average load = all (load x times) / all times, and all distance = all (distance x times). Steps: "fixed costs", "upkeep", "running costs" (the sums of their lines), "all costs", "units of service", "profit" = all costs x profit / 100 when it is on cost, or all costs x profit / (100 - profit) when it is on price, rounded; "to charge" = all costs + profit; "price of one" = to charge / units, not rounded; "cost of one" comes last. The table "Service" has the columns line, amount and for one (not rounded): all lines, the three sums, all costs, and with a profit also profit and to charge.
    * Example: `finance.service_cost({ costs: "Driver=fixed=30000;Insurance=fixed=6000;Repairs=upkeep=90...", trips: "8=120=25;6=120=25", units: "absolute", profit: "25", profit_on: "price" })` gives the value "2.142857142857143".
    */
   service_cost<S extends Show = "answer">(inputs: ServiceCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15146,14 +17847,14 @@ export interface Finance {
 
   /**
    * By how much does the profit of the owners move when the operating profit moves by 1%?
-   * Costs and profit. Gives the financial leverage, with 15 decimals: ebit / (ebit - interest - preferred / (1 - percent / 100)). The part below the line is the step "left for the owners before tax"; when it is not above 0, it is refused.
+   * Costs and profit. Gives the financial leverage, with 15 decimals, or 16 digits that count below 1: ebit / (ebit - interest - preferred / (1 - percent / 100)). The part below the line is the step "left for the owners before tax"; when it is not above 0, it is refused.
    * Example: `finance.financial_leverage({ ebit: "500000", interest: "100000", preferred: "75000", percent: "25" })` gives the value "1.666666666666667".
    */
   financial_leverage<S extends Show = "answer">(inputs: FinancialLeverageInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * By how much does the profit of the owners move when the sales move by 1%?
-   * Costs and profit. Gives the total leverage, with 15 decimals: contribution / (contribution - fixed - interest - preferred / (1 - percent / 100)). Steps: "operating profit" = contribution - fixed, "operating leverage" = contribution / operating profit, "left for the owners before tax", "financial leverage" = operating profit / that, and "total leverage", which is the one times the other. When the operating profit or what is left for the owners is not above 0, it is refused.
+   * Costs and profit. Gives the total leverage, with 15 decimals, or 16 digits that count below 1: contribution / (contribution - fixed - interest - preferred / (1 - percent / 100)). Steps: "operating profit" = contribution - fixed, "operating leverage" = contribution / operating profit, "left for the owners before tax", "financial leverage" = operating profit / that, and "total leverage", which is the one times the other. When the operating profit or what is left for the owners is not above 0, it is refused.
    * Example: `finance.total_leverage({ contribution: "800000", fixed: "300000", interest: "100000" })` gives the value "2".
    */
   total_leverage<S extends Show = "answer">(inputs: TotalLeverageInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15174,21 +17875,21 @@ export interface Finance {
 
   /**
    * What is my profit when fixed costs are a part of the stock (absorption costing)?
-   * Costs and profit. Gives the profit, rounded: sales - cost of what was sold (its variable and its fixed costs of making) - fixed costs that were not charged - selling costs. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales; stock at the start, variable costs of making, fixed costs charged (made x rate), stock at the end (taken off), cost of sales; fixed costs not charged = fixed - made x rate (below 0 when too much was charged); gross profit = sales - cost of sales - fixed costs not charged; variable selling costs; other fixed costs; profit. Every line is rounded, and the sums are made of the rounded lines.
+   * Costs and profit. Gives the profit, rounded: sales - cost of what was sold (its variable and its fixed costs of making) - fixed costs that were not charged - selling costs. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales; stock at the start, variable costs of making, fixed costs charged (made x rate), stock at the end (taken off), cost of sales; fixed costs not charged = fixed - made x rate (below 0 when too much was charged); gross profit = sales - cost of sales - fixed costs not charged; variable selling costs; other fixed costs; profit. Every line is rounded once from its exact number, and the sums are made of the rounded lines.
    * Example: `finance.absorption_profit({ opening: "0", made: "10000", sold: "8000", price: "50", variable: "20", fixed: "100000", selling: "3", other_fixed: "40000" })` gives the value "96000.00".
    */
   absorption_profit<S extends Show = "answer">(inputs: AbsorptionProfitInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is my profit when fixed costs are never a part of the stock (marginal or variable costing)?
-   * Costs and profit. Gives the profit, rounded: sold x (price - variable - selling) - fixed - other_fixed. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales, variable costs of what was sold, variable selling costs, contribution, fixed costs of making, other fixed costs, profit. Every line is rounded, and the sums are made of the rounded lines.
+   * Costs and profit. Gives the profit, rounded: sold x (price - variable - selling) - fixed - other_fixed. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales, variable costs of what was sold, variable selling costs, contribution, fixed costs of making, other fixed costs, profit. Every line is rounded once from its exact number, and the sums are made of the rounded lines.
    * Example: `finance.marginal_profit({ opening: "0", made: "10000", sold: "8000", price: "50", variable: "20", fixed: "100000", selling: "3", other_fixed: "40000" })` gives the value "76000.00".
    */
   marginal_profit<S extends Show = "answer">(inputs: MarginalProfitInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which part of a cost is fixed, and which part moves with the units?
-   * Costs and profit. Gives the variable cost of one unit, with 15 decimals. high-low: (cost at the most units - cost at the fewest units) / (most units - fewest units); when several rows have the same number of units, the first one counts. line: the slope of the straight line through all rows (least squares). Steps: "variable cost of one", "fixed cost" = with high-low, cost at the most units - most units x variable cost of one; with line, average cost - average units x variable cost of one. It can be below 0, and a note says what that means. Only with units: "cost of N units" = fixed cost + units x variable cost of one, with a note when this is outside of the rows. With line also "explained in percent" (R squared x 100). Nothing is rounded but to 15 decimals. The value stays the variable cost of one.
+   * Costs and profit. Gives the variable cost of one unit, with 15 decimals, or 16 digits that count below 1. high-low: (cost at the most units - cost at the fewest units) / (most units - fewest units); when several rows have the same number of units, the first one counts. line: the slope of the straight line through all rows (least squares). Steps: "variable cost of one", "fixed cost" = with high-low, cost at the most units - most units x variable cost of one; with line, (all costs - all units x variable cost of one) / the number of rows; these two sums are the steps "all units" and "all costs". It can be below 0, and a note says what that means. Only with units: "cost of N units" = fixed cost + units x variable cost of one, with a note when this is outside of the rows. With line also "explained in percent" (R squared x 100), left out when all costs are equal. Nothing is rounded but to 15 decimals, or 16 digits that count below 1. The value stays the variable cost of one.
    * Example: `finance.cost_behaviour({ levels: "1000=52000;1500=61000;1200=55000;2000=72000", by: "high-low", units: "1800" })` gives the value "20".
    */
   cost_behaviour<S extends Show = "answer">(inputs: CostBehaviourInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15202,7 +17903,7 @@ export interface Finance {
 
   /**
    * From which sales on is it better to keep a factory running than to close it for some time?
-   * Costs and profit. Gives the units at which both are equally good, with 15 decimals: (fixed - stays - closing) / (price - variable); 0 when that is below 0, and then running is always better. Steps: "saved by closing" = fixed - stays - closing; "from each unit" = price - variable, which must be above 0; "sales" = units x price; only with units: "result when running" = units x from each unit - fixed, "result when closed" = -(stays + closing), "running is better by" = the one less the other. The value stays the units of the shutdown point.
+   * Costs and profit. Gives the units at which both are equally good, with 15 decimals, or 16 digits that count below 1: (fixed - stays - closing) / (price - variable); 0 when that is below 0, and then running is always better. Steps: "saved by closing" = fixed - stays - closing; "from each unit" = price - variable, which must be above 0; "sales" = units x price; only with units: "result when running" = units x from each unit - fixed, "result when closed" = -(stays + closing), "running is better by" = the one less the other. The value stays the units of the shutdown point.
    * Example: `finance.shutdown_point({ fixed: "600000", stays: "250000", price: "100", variable: "60", closing: "50000", units: "6000" })` gives the value "7500".
    */
   shutdown_point<S extends Show = "answer">(inputs: ShutdownPointInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15216,14 +17917,14 @@ export interface Finance {
 
   /**
    * Should I make a part myself or buy it?
-   * Decisions. Gives the cost of buying less the cost of making: above 0 making is cheaper by this, below 0 buying is. The cost of making = units x variable + fixed_saved + other_use; the cost of buying = units x price + buy_extra. Only what changes is counted. Nothing is rounded. The table "Make or buy" has the columns line, make and buy, with the rows each unit (the amounts for all units), fixed costs that end, lost by making (other_use), further costs of buying, and total. The table "Not counted" has the row fixed costs that stay. Steps: "cost of making", "cost of buying", "buying less making", and, when price is not variable, "equally good at" = (fixed_saved + other_use - buy_extra) / (price - variable) units, with 15 decimals, only when that is above 0; the value stays buying less making.
+   * Decisions. Gives the cost of buying less the cost of making: above 0 making is cheaper by this, below 0 buying is. The cost of making = units x variable + fixed_saved + other_use; the cost of buying = units x price + buy_extra. Only what changes is counted. Nothing is rounded. The table "Make or buy" has the columns line, make and buy, with the rows each unit (the amounts for all units), fixed costs that end, lost by making (other_use), further costs of buying, and total. The table "Not counted" has the row fixed costs that stay. Steps: "cost of making", "cost of buying", "buying less making", and, when price is not variable, "equally good at" = (fixed_saved + other_use - buy_extra) / (price - variable) units, with 15 decimals, or 16 digits that count below 1, only when that is above 0; the value stays buying less making.
    * Example: `finance.make_or_buy({ units: "10000", price: "52", variable: "40", fixed_saved: "60000", other_use: "25000", buy_extra: "5000", fixed_stays: "80000" })` gives the value "40000".
    */
   make_or_buy<S extends Show = "answer">(inputs: MakeOrBuyInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Should I take an order at a lower price?
-   * Decisions. Gives what the order adds to the profit; below 0 it takes something away. = units x price - units x variable - extra - displaced units x (normal_price - normal_variable). Displaced units = units - free, or 0; without free there is enough room. Only what changes is counted. Nothing is rounded. The table "Order" has the columns line and amount with the rows sales of the order, variable costs, further costs, lost on usual sales, change of the profit (costs with a minus). The table "Not counted" has the row fixed costs that stay. Steps: "displaced units", "lost on usual sales", "lowest price" = variable + (extra + lost on usual sales) / units, with 15 decimals, and "change of the profit" at the end.
+   * Decisions. Gives what the order adds to the profit; below 0 it takes something away. = units x price - units x variable - extra - displaced units x (normal_price - normal_variable). Displaced units = units - free, or 0; without free there is enough room. Only what changes is counted. Nothing is rounded. The table "Order" has the columns line and amount with the rows sales of the order, variable costs, further costs, lost on usual sales, change of the profit (costs with a minus). The table "Not counted" has the row fixed costs that stay. Steps: "displaced units", "lost on usual sales", "lowest price" = variable + (extra + lost on usual sales) / units, with 15 decimals, or 16 digits that count below 1, and "change of the profit" at the end.
    * Example: `finance.special_order({ units: "3000", price: "70", variable: "50", extra: "10000", free: "2500", normal_price: "100", normal_variable: "55", fixed_stays: "200000" })` gives the value "27500".
    */
   special_order<S extends Show = "answer">(inputs: SpecialOrderInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15237,7 +17938,7 @@ export interface Finance {
 
   /**
    * What should I make when there is not enough of something, such as machine hours?
-   * Decisions. Gives the highest contribution that is possible, exactly. First the least units of every product are made. Then the products follow by their contribution for each unit of what is short (contribution / need), the highest first, and the order of the list when they are equal; each one is made up to most, or as far as it reaches. The last one can be a part of a unit. Products with a contribution of 0 or below are not made beyond least. Steps: "contribution" and, only when fixed is above 0, "profit" = contribution - fixed; "left over" (what is not used), and "worth of one more" (contribution / need of the product that would be made next; 0 when nothing more can be sold). The value is the contribution. The table "Plan" has the columns rank, product, contribution of one, need, for one unit of what is short (15 decimals), units, used and contribution, in the order of the ranks, and a last row total. Refused when the least units need more than there is.
+   * Decisions. Gives the highest contribution that is possible, exactly. First the least units of every product are made. Then the products follow by their contribution for each unit of what is short (contribution / need), the highest first, and the order of the list when they are equal; each one is made up to most, or as far as it reaches. The last one can be a part of a unit. Products with a contribution of 0 or below are not made beyond least. Steps: "contribution" and, only when fixed is above 0, "profit" = contribution - fixed; "left over" (what is not used), and "worth of one more" (contribution / need of the product that would be made next; 0 when nothing more can be sold). The value is the contribution. The table "Plan" has the columns rank, product, contribution of one, need, for one unit of what is short (15 decimals, or 16 digits that count below 1), units, used and contribution, in the order of the ranks, and a last row total. Refused when the least units need more than there is.
    * Example: `finance.scarce_resource({ available: "10000", products: "A=60=3=2000=0;B=50=2=1800=0;C=40=4=1500=200" })` gives the value "210000".
    */
   scarce_resource<S extends Show = "answer">(inputs: ScarceResourceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15251,42 +17952,42 @@ export interface Finance {
 
   /**
    * Should I replace a machine now or keep it?
-   * Decisions. Gives what replacing gains over keeping, in money of today, rounded; above 0 replacing is better. = (all costs of keeping - all costs of replacing) at today's value. Costs of keeping: old_costs of each year less old_end at the end of the last year. Costs of replacing: price - old_value today, new_costs of each year, less new_end at the end of the last year. Yearly costs come at the end of each year and are divided by (1 + percent / 100)^year. The table "Years" has the columns year, keep, replace, saved (keep - replace), factor (15 decimals) and saved today (rounded each by itself); year 0 is today, and a last row total. Steps: "keeping today", "replacing today" and "replacing is better by", each rounded from the exact numbers. The value in the books is not counted, because it is spent. Taxes are not in it.
+   * Decisions. Gives what replacing gains over keeping, in money of today, rounded; above 0 replacing is better. = (all costs of keeping - all costs of replacing) at today's value. Costs of keeping: old_costs of each year less old_end at the end of the last year. Costs of replacing: price - old_value today, new_costs of each year, less new_end at the end of the last year. Yearly costs come at the end of each year and are divided by (1 + percent / 100)^year. The table "Years" has the columns year, keep, replace, saved (keep - replace), factor (15 decimals, or 16 digits that count below 1) and saved today (rounded each by itself); year 0 is today, and a last row total. Steps: "keeping today", "replacing today" and "replacing is better by", each rounded from the exact numbers. The value in the books is not counted, because it is spent. Taxes are not in it.
    * Example: `finance.replace_or_keep({ price: "200000", old_value: "40000", old_costs: "90000 95000 100000", new_costs: "40000 40000 45000", old_end: "0", new_end: "60000", percent: "10", book_value: "80000" })` gives the value "17310.29".
    */
   replace_or_keep<S extends Show = "answer">(inputs: ReplaceOrKeepInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What price covers my cost and a profit?
-   * Decisions. Gives the price of one unit, rounded. "cost of one" = variable + fixed / units. cost: price = cost of one x (1 + percent / 100) (markup). price: price = cost of one / (1 - percent / 100) (margin). capital: price = cost of one + capital x percent / 100 / units (return on the money in the business). Steps: "cost of one", "profit in one" (both not rounded), "price", and "rounded".
+   * Decisions. Gives the price of one unit, rounded. "cost of one" = variable + fixed / units. cost: price = cost of one x (1 + percent / 100) (markup). price: price = cost of one / (1 - percent / 100) (margin). capital: price = cost of one + capital x percent / 100 / units (return on the money in the business). Steps: "cost of one", "profit in one" (both not rounded), "price", and "rounded", which is left out with round none.
    * Example: `finance.cost_plus_price({ variable: "300", fixed: "100000", units: "1000", percent: "20", on: "price" })` gives the value "500.00".
    */
   cost_plus_price<S extends Show = "answer">(inputs: CostPlusPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What may a product cost, when the market sets the price?
-   * Decisions. Gives the cost that is allowed, rounded: price x (1 - percent / 100) when the profit is on the price, and price / (1 + percent / 100) when it is on the cost. Only when the cost of today is known (cost, or the sum of the parts): "cost today", "to save" = cost today - allowed cost (below 0: it is already cheap enough) and "to save in percent" = to save / cost today x 100. The value stays the allowed cost. With parts, the table "Parts" has the columns part, cost today, allowed cost (the allowed cost x weight / all weights, rounded half up to the same places, and the last part takes the rest), to save (cost today - allowed cost), and value index (share of the weights / share of the cost today: below 1 the part costs more than it matters; 15 decimals; empty when the part costs 0), and a last row total. The table "Target" has these lines with the columns line and amount.
+   * Decisions. Gives the cost that is allowed, rounded: price x (1 - percent / 100) when the profit is on the price, and price / (1 + percent / 100) when it is on the cost. Only when the cost of today is known (cost, or the sum of the parts): "cost today", "to save" = cost today - allowed cost (below 0: it is already cheap enough) and "to save in percent" = to save / cost today x 100. The value stays the allowed cost. With parts, the table "Parts" has the columns part, cost today, allowed cost (the allowed cost shared out in the ratio of the weights, with the decimals of round: each share is cut off, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up; with round none they are not rounded), to save (cost today - allowed cost), and value index (share of the weights / share of the cost today: below 1 the part costs more than it matters; 15 decimals, or 16 digits that count below 1; empty when the part costs 0), and a last row total. The table "Target" has these lines with the columns line and amount.
    * Example: `finance.target_cost({ price: "1000", percent: "20", profit_on: "price", parts: "Motor=450=40;Case=250=20;Battery=200=40" })` gives the value "800.00".
    */
   target_cost<S extends Show = "answer">(inputs: TargetCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which price brings the most profit?
-   * Decisions. Gives the price with the highest profit, rounded. line: a straight line through the points, quantity = a - b x price (least squares; exact with two points). The best price is (a / b + variable) / 2, and when more than most would be sold at it, the price at which just most is sold, (a - most) / b. Steps: "lost for each step of the price" (b), "sold at a price of 0" (a), "price at which nothing is sold" = a / b, "best price", "rounded", "quantity" = a - b x the rounded price (at most most), "profit" = quantity x (rounded price - variable) - fixed. Refused when more is sold at higher prices, or when nothing is sold at a price above the variable cost. points: the point with the highest profit; the quantity of a point is at most most; the first one when several are equal. Steps: one line for each point, named "profit at a price of P", and then "best price", "rounded". The value is the rounded price.
+   * Decisions. Gives the price with the highest profit, rounded. line: a straight line through the points, quantity = a - b x price (least squares; exact with two points). The best price is (a / b + variable) / 2, and when more than most would be sold at it, the price at which just most is sold, (a - most) / b. Steps: "lost for each step of the price" (b), "sold at a price of 0" (a), "price at which nothing is sold" = a / b, "best price", "rounded", "quantity" = a - b x the rounded price (at most most), "profit" = quantity x (rounded price - variable) - fixed. Refused when more is sold at higher prices, or when nothing is sold at a price above the variable cost. points: the point with the highest profit; the quantity of a point is at most most; the first one when several are equal. Steps: one line for each point, named "profit at a price of P", and then "best price", "rounded". The value is the rounded price. With round none there is no line "rounded".
    * Example: `finance.best_price({ points: "100=5000;120=4000", variable: "60", fixed: "50000", by: "line" })` gives the value "130.00".
    */
   best_price<S extends Show = "answer">(inputs: BestPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * At what price should one division sell to another division of the same company?
-   * Decisions. Gives the lowest price that the selling division can take, with 15 decimals: variable + lost outside / units. Lost outside = displaced units x (outside_price - outside_variable); displaced units = units - free, or 0, when there is an outside price; it is never below 0. The highest price for the buying division is the lower one of buy_price and final_price - final_costs, of those that are given. Steps: "displaced units", "lost outside", "highest price" (only when it is known), "gain of the company" = (highest - lowest) x units (only when it is known; below 0 the divisions should not trade), and "lowest price" at the end. Nothing is rounded but to 15 decimals.
+   * Decisions. Gives the lowest price that the selling division can take, with 15 decimals, or 16 digits that count below 1: variable + lost outside / units. Lost outside = displaced units x (outside_price - outside_variable); displaced units = units - free, or 0, when there is an outside price; it is never below 0. The highest price for the buying division is the lower one of buy_price and final_price - final_costs, of those that are given. Steps: "displaced units", "lost outside", "highest price" (only when it is known), "gain of the company" = (highest - lowest) x units (only when it is known; below 0 the divisions should not trade), and "lowest price" at the end. Nothing is rounded but to 15 decimals, or 16 digits that count below 1.
    * Example: `finance.transfer_price({ units: "5000", variable: "40", free: "2000", outside_price: "70", outside_variable: "45", buy_price: "65", final_price: "130", final_costs: "60" })` gives the value "55".
    */
   transfer_price<S extends Show = "answer">(inputs: TransferPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does something cost over its whole life?
-   * Decisions. Gives all costs in money of today, rounded from the exact sum. Each cost comes at the end of every year from `from` to `to`; year 0 is today. In the year y it is amount x (1 + growth / 100)^(y - from), and it is divided by (1 + percent / 100)^y. Steps: "all costs" (without interest, rounded), "cost for a year" = the cost of today spread evenly over the years 1 to the last year with interest (annuity: cost x i / (1 - (1 + i)^-n), or cost / n at 0 percent), rounded, only when the last year is 1 or later; with units "cost of one" = cost of today / units, not rounded; and "cost of today" at the end. The table "Years" has the columns year, cost, factor (15 decimals) and today; the table "Costs" has the columns cost, all years, today and percent (of the cost of today; empty when that is not above 0). Both have a last row total, which is rounded from the exact sum; the cells are rounded each by itself.
+   * Decisions. Gives all costs in money of today, rounded from the exact sum. Each cost comes at the end of every year from `from` to `to`; year 0 is today. In the year y it is amount x (1 + growth / 100)^(y - from), and it is divided by (1 + percent / 100)^y. Steps: "all costs" (without interest, rounded), "cost for a year" = the cost of today spread evenly over the years 1 to the last year with interest (annuity: cost x i / (1 - (1 + i)^-n), or cost / n at 0 percent), rounded, only when the last year is 1 or later; with units "cost of one" = cost of today / units, not rounded; and "cost of today" at the end. The table "Years" has the columns year, cost, factor (15 decimals, or 16 digits that count below 1) and today; the table "Costs" has the columns cost, all years, today and percent (of the cost of today; empty when that is not above 0). Both have a last row total, which is rounded from the exact sum; the cells are rounded each by itself.
    * Example: `finance.life_cycle_cost({ costs: "Price=500000=0;Power=60000=1=5=4;Repairs=20000=1=5;Sold a...", percent: "10", units: "100000" })` gives the value "789323.94".
    */
   life_cycle_cost<S extends Show = "answer">(inputs: LifeCycleCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -15300,24 +18001,269 @@ export interface Finance {
 
   /**
    * Which product earns most at the machine that limits everything (throughput accounting)?
-   * Decisions. Gives the throughput accounting ratio of all products together, with 15 decimals: all throughput / costs. Throughput of one = price - material. Throughput of one hour = that / time. "cost of one hour" = costs / available. Ratio of a product = throughput of one hour / cost of one hour; above 1 it earns more than the factory costs in that time. Steps: "cost of one hour", "hours used" = all units x time, "throughput" = all units x throughput of one, "profit" = throughput - costs, "ratio". The table "Products" has the columns rank (by the ratio, the highest first; equal ones in the order of the list), product, throughput of one, throughput of one hour, ratio, units, hours and throughput, in the order of the ranks, and a last row total. Refused when the units need more hours than there are.
+   * Decisions. Gives the throughput accounting ratio of all products together, with 15 decimals, or 16 digits that count below 1: all throughput / costs. Throughput of one = price - material. Throughput of one hour = that / time. "cost of one hour" = costs / available. Ratio of a product = throughput of one hour / cost of one hour; above 1 it earns more than the factory costs in that time. Steps: "cost of one hour", "hours used" = all units x time, "throughput" = all units x throughput of one, "profit" = throughput - costs, "ratio". The table "Products" has the columns rank (by the ratio, the highest first; equal ones in the order of the list), product, throughput of one, throughput of one hour, ratio, units, hours and throughput, in the order of the ranks, and a last row total. Refused when the units need more hours than there are.
    * Example: `finance.throughput({ products: "A=150=70=2=400;B=130=40=3=300", available: "2000", costs: "50000" })` gives the value "1.18".
    */
   throughput<S extends Show = "answer">(inputs: ThroughputInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do I save a year when goods come just in time?
-   * Decisions. Gives what is saved in a year, rounded; below 0 it costs more. = (stock_now - stock_later) x percent / 100, rounded, + all changes (now - later). Steps: "money set free" = stock_now - stock_later (once, not in the value), "saved on the stock", "saved on other costs" (below 0 when they rise), "saved in a year". The table "Year" has the columns cost, now, later and saved: a first row cost of the stock (stock x percent / 100, rounded; its saved cell is the step, and the cell later is now less saved), all changes, and a last row total.
+   * Decisions. Gives what is saved in a year, rounded; below 0 it costs more. = (stock_now - stock_later) x percent / 100, rounded, + all changes (now - later). Steps: "money set free" = stock_now - stock_later (once, not in the value), "saved on the stock", "saved on other costs" (below 0 when they rise), "saved in a year", and "saved in a year, rounded" when the rounding changes it. The table "Year" has the columns cost, now, later and saved: a first row cost of the stock (stock x percent / 100, rounded; its saved cell is the step, and the cell later is now less saved), all changes, and a last row total.
    * Example: `finance.just_in_time({ stock_now: "2000000", stock_later: "400000", percent: "18", changes: "Orders=50000=170000;Store room=150000=60000;Lost sales=0=..." })` gives the value "213000.00".
    */
   just_in_time<S extends Show = "answer">(inputs: JustInTimeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much time does work take when people get faster with practice (learning curve)?
-   * Decisions. Gives the time for these units together, with 15 decimals. b = ln(percent / 100) / ln 2. average (Wright): the average time of the first x units is first x x^b, so the time for all x is first x x^(b + 1). unit (Crawford): the time of unit number x alone is first x x^b, and the times are added up unit by unit. With before, these units come after those: the time for before + units less the time for before. Steps: "learning index" (b), "time of all units" (before + units), only with before "time of the units before", "time of the last unit" (average: the time for all units less the time for one fewer; unit: first x x^b), "average time" = time / units, only with hour_rate "cost" = time x hour_rate, not rounded; "time" at the end.
+   * Decisions. Gives the time for these units together, with 15 decimals, or 16 digits that count below 1. b = ln(percent / 100) / ln 2. average (Wright): the average time of the first x units is first x x^b, so the time for all x is first x x^(b + 1). unit (Crawford): the time of unit number x alone is first x x^b, and the times are added up unit by unit. With before, these units come after those: the time for before + units less the time for before. Steps: "learning index" (b), "time of all units" (before + units), only with before "time of the units before", "time of the last unit" (average: the time for all units less the time for one fewer; unit: first x x^b), "average time" = time / units, only with hour_rate "cost" = time x hour_rate, not rounded; "time" at the end.
    * Example: `finance.learning_curve({ first: "100", percent: "80", units: "4", before: "4", by: "average", hour_rate: "50" })` gives the value "153.6".
    */
   learning_curve<S extends Show = "answer">(inputs: LearningCurveInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How large is the market, and which part of it do I have?
+   * Market and industry. Gives my sales in percent of the market, not rounded (15 decimals). The market is given, or counted as customers x each x price, rounded (give one of the two ways and not both). Steps: "market" (only when it is counted), "still open" = market - sales, "against the largest rival" = sales / rival (relative market share, not rounded; only with rival), and last "market share". Sales above the market are refused, and so are sales and rival together above it.
+   * Example: `finance.market_share({ sales: "1800000", customers: "50000", each: "12", price: "20", rival: "3000000" })` gives the value "15".
+   */
+  market_share<S extends Show = "answer">(inputs: MarketShareInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Is a market in the hands of a few (HHI)?
+   * Market and industry. Gives the Herfindahl-Hirschman index, not rounded (15 decimals): each share in percent, squared, and all added, so that one firm alone gives 10000. A share is sales / all x 100, where all = the sales of all firms + others. others counts in all, but adds nothing to the index, as if those firms were very many and very small. Steps: "all sales"; "four largest in percent" (CR4, the shares of the four largest firms, or of all when there are fewer; others is no firm); "as many equal firms" = 10000 / index; "HHI". With merging, all of this is before the merger, and then come "HHI after the merger" (the firms count as one) and "change by the merger" = after - before; the value is then the HHI after the merger. The table "Firms" has the columns firm, sales, share in percent and squared, in the order that is given, with a row others when it is above 0 (squared is empty) and a last row total. Which numbers are too high is set by the law of each country, so it is not judged.
+   * Example: `finance.market_concentration({ firms: "A=40;B=30;C=20;D=10", merging: "C D" })` gives the value "3400".
+   */
+  market_concentration<S extends Show = "answer">(inputs: MarketConcentrationInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How strongly do my customers react to a price (price elasticity of demand)?
+   * Market and industry. Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of price in percent", "sales before" and "sales after" (price x quantity, exact), and last "elasticity". It is below 0 when less is bought at a higher price. A note says what it means: below -1 elastic (the quantity moves more than the price), exactly -1 in step, from above -1 to below 0 inelastic, 0 no reaction, above 0 unusual.
+   * Example: `finance.price_elasticity({ price_before: "100", price_after: "110", quantity_before: "1000", quantity_after: "850", by: "arc" })` gives the value "-1.702702702702703".
+   */
+  price_elasticity<S extends Show = "answer">(inputs: PriceElasticityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How does demand change with the income of the buyers?
+   * Market and industry. Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of income in percent", and last "elasticity". A note says what it means: below 0 an inferior good, 0 no reaction, from above 0 to 1 a necessity, above 1 a luxury.
+   * Example: `finance.income_elasticity({ income_before: "40000", income_after: "44000", quantity_before: "200", quantity_after: "230", by: "point" })` gives the value "1.5".
+   */
+  income_elasticity<S extends Show = "answer">(inputs: IncomeElasticityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Does the price of another product change my sales?
+   * Market and industry. Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of the other price in percent", and last "elasticity". A note says what it means: above 0 the two replace each other (substitutes), below 0 they are used together (complements), 0 they have nothing to do with each other.
+   * Example: `finance.cross_elasticity({ price_before: "50", price_after: "60", quantity_before: "400", quantity_after: "480", by: "point" })` gives the value "1".
+   */
+  cross_elasticity<S extends Show = "answer">(inputs: CrossElasticityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much more is offered when the price rises?
+   * Market and industry. Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of price in percent", and last "elasticity". A note says what it means: above 1 elastic, exactly 1 in step, from above 0 to below 1 inelastic, 0 no reaction, below 0 unusual.
+   * Example: `finance.supply_elasticity({ price_before: "20", price_after: "25", quantity_before: "900", quantity_after: "1200", by: "arc" })` gives the value "1.285714285714286".
+   */
+  supply_elasticity<S extends Show = "answer">(inputs: SupplyElasticityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much more must I sell after a lower price, or how much may I lose after a higher one?
+   * Market and industry. Gives the change of the units in percent at which the profit stays the same, not rounded (15 decimals): (units needed / units - 1) x 100, where units needed = (units x old margin + extra) / new margin. Without units it is (old margin / new margin - 1) x 100. Above 0: so much more must be sold; below 0: so much may be lost. Steps: "new price" = price x (1 + change / 100), "old margin" = price - cost, "new margin" = new price - cost, "units needed" (only with units, not rounded), "elasticity at which it is equal" = the value / change (customers must react more strongly than this for a lower price to pay, and less strongly for a higher one), and last "change of units in percent". Nothing is rounded. Refused when the old or the new margin is not above 0, or when units x old margin + extra is below 0.
+   * Example: `finance.price_change_break_even({ price: "200", cost: "120", change: "-10", units: "1000", extra: "6000" })` gives the value "43.333333333333333".
+   */
+  price_change_break_even<S extends Show = "answer">(inputs: PriceChangeBreakEvenInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * At which price do buyers and sellers meet (equilibrium)?
+   * Market and industry. Gives the price that buyers pay, not rounded (15 decimals): (wanted - offered + rises x tax) / (falls + rises). Demand is wanted - falls x price, and supply is offered + rises x (price - tax), both straight lines. Nothing is rounded. Steps: "quantity" = wanted - falls x price; "sellers keep" = price - tax, "tax in all" = tax x quantity and "buyers bear in percent" = rises / (falls + rises) x 100 (these three only when tax is not 0); "gain of the buyers" (consumer surplus) = quantity^2 / (2 x falls); "gain of the sellers" (producer surplus, with k = what sellers keep) = quantity^2 / (2 x rises) when offered is below 0, and otherwise (offered + quantity) / 2 x k; "price". With fixed_price there are also "wanted at the fixed price", "offered at the fixed price" (each at least 0) and "short at the fixed price" = wanted - offered (below 0: more is offered than bought). Refused when no quantity above 0 comes out, or when the price or what sellers keep would be below 0.
+   * Example: `finance.market_price({ wanted: "1000", falls: "20", offered: "-200", rises: "40", tax: "3" })` gives the value "22".
+   */
+  market_price<S extends Show = "answer">(inputs: MarketPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does one more unit cost, and from where on does it get dearer?
+   * Market and industry. Gives the lowest cost of one more unit in all rows, not rounded (15 decimals). Between a row and the one before it, more = the units that came on top, and the cost of one more = cost x (used - used before) / more. It is empty where nothing or less came on top. The table "Levels" has the columns used, made, "one more used gives" (marginal product: more / (used - used before)), "made by one" (made / used; empty when used is 0), cost in all (fixed + cost x used), cost of one (cost in all / made; empty when made is 0), "cost of one more", and, only with price, profit (price x made - cost in all). The first row has no one more. Steps: "gets dearer after" = used in the row with the lowest cost of one more (the first one when several are equal); only with price: "best used" = used in the row with the highest profit (the first one when equal) and "best profit"; last "lowest cost of one more". Nothing is rounded.
+   * Example: `finance.marginal_cost({ levels: "0=0;1=10;2=25;3=37;4=45;5=50", cost: "300", fixed: "200", price: "40" })` gives the value "20".
+   */
+  marginal_cost<S extends Show = "answer">(inputs: MarginalCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What price comes out when I sell alone, and when many sell (monopoly and competition)?
+   * Market and industry. Gives the price that gives the highest profit when one sells alone, not rounded (15 decimals): (highest + cost) / 2. The price is highest - falls x quantity of all, and one piece costs the same however many are made. With m = highest - cost: alone, quantity = m / (2 x falls) and price = highest - falls x quantity. Few (only with sellers, n of them, who each choose their quantity at the same time; Cournot): quantity of all = n x m / ((n + 1) x falls), price = (highest + n x cost) / (n + 1). Many: quantity = m / falls and price = cost. The table "Markets" has the rows alone, few and many with the columns market, quantity, price, profit (of all sellers, (price - cost) x quantity, before fixed), "gain of the buyers" (falls x quantity^2 / 2) and lost (what nobody gets, against many: falls x (quantity of many - quantity)^2 / 2). Steps: "quantity alone", "profit alone" = profit - fixed, "quantity of many", "lost when alone", with sellers "price of few" and "profit of each of the few" = profit / n - fixed, and last "price alone". Nothing is rounded.
+   * Example: `finance.market_output({ highest: "100", falls: "2", cost: "20", fixed: "300", sellers: "2" })` gives the value "60".
+   */
+  market_output<S extends Show = "answer">(inputs: MarketOutputInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Which customers earn me money, and which ones cost me money?
+   * Market and industry. Gives the profit of all customers together. For each customer: served = the sum of uses x amount over all activities, rounded once for each customer; profit = sales - goods - served. The table "Customers" has the customers from the highest profit to the lowest (in the given order when equal), with the columns customer, sales, goods, served, profit, in percent of sales (empty when there are no sales), and running (the profit of this one and all above it), and a last row total with running empty. Steps: "earned" (all profits above 0), "lost" (all below 0), "customers that cost money" (how many), and last "profit". Nothing but served is rounded.
+   * Example: `finance.customer_profit({ activities: "Order=150;Visit=800;Express delivery=300", customers: "Anand=200000=140000=20 4 2;Bose=80000=60000=90 10 25;Chan..." })` gives the value "74900.00".
+   */
+  customer_profit<S extends Show = "answer">(inputs: CustomerProfitInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much can I make (capacity)?
+   * Making and service. Gives the pieces that can be made, not rounded (15 decimals): hours that work x 60 / minutes. Steps: "hours there" = machines x hours x shifts x days; "hours that work" = hours there x running / 100 x speed / 100; "at most" (design capacity) = hours there x 60 / minutes; "whole pieces" = the value cut off to a whole number; with need: "load in percent" = need / value x 100 and "machines needed" = the smallest whole number of machines that can make the need with the same hours; with made: "used in percent" (utilisation) = made / at most x 100 and "reached in percent" (efficiency) = made / value x 100; last "capacity".
+   * Example: `finance.capacity({ machines: "4", hours: "8", minutes: "12", shifts: "2", days: "25", running: "90", speed: "95", need: "8000" })` gives the value "6840".
+   */
+  capacity<S extends Show = "answer">(inputs: CapacityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How many people do I need in each month, and what does the plan cost (aggregate planning)?
+   * Making and service. Gives the cost of the plan: wages + hiring + letting go + holding + delivering late, each of these five rounded once for all months. In each month, made = people of the month x each, always in full. Open = opening stock + all made until then - all demand until then; stock = open when it is above 0, and short = -open when it is below 0 (it is delivered later, and the customers wait). Wages = people x wage in each month. People above those of the month before (before the first month: people) are hired, and those below are let go. Holding = stock at the end of each month x hold, and delivering late = short at the end of each month x late. The people with by: chase = each month by itself, the smallest whole number (0 is possible) with which open at the end of the month is not below reserve; level = the same whole number in all months, the smallest with which open at the end of the last month is not below reserve; never-short = the same whole number in all months, the smallest with which open at the end of every month is not below reserve; own = the list staff. The table "Plan" has the columns month (1, 2, ...), demand, people, hired, let go, made, stock and short, and a last row total (sums, without people, stock and short). The table "Costs" has the columns cost and amount with the rows wages, hiring, letting go, holding, late and total.
+   * Example: `finance.production_plan({ demand: "1000 1200 1500 1900 1800 1600", people: "10", each: "100", by: "level", wage: "15000", hire: "4000", let_go: "6000", hold: "20", late: "50", stock: "200", reserve: "100" })` gives the value "1446000.00".
+   */
+  production_plan<S extends Show = "answer">(inputs: ProductionPlanInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Which parts must I order or make, how many, and when (MRP)?
+   * Making and service. Gives how many orders there are. A part is planned after everything that it goes into. For each part and each period t from 1 on: needed = its own needs in t + for each thing that it goes into, the quantity of that thing's orders that begin in t x quantity x (1 + extra / 100). An order that should begin before period 1 is late; its parts are needed in period 1. Then open = stock at the end of t - 1 + coming in t - needed in t. When open is below reserve, an order arrives in t: of reserve - open, but at least least, and then raised to the next multiple of lot when lot is above 0. It begins in t - lead, which can be 0 or below 0. Stock at the end of t = open + the order. The table "Orders" has the columns part, begins, arrives, quantity and note (late when it begins before period 1, otherwise empty), in the order of parts and then of periods. The table "Plan" has for each part the four rows needed, coming, arrives and stock, with the columns part, line and one for each period (1, 2, ...); arrives are the orders. Steps: for each part with orders "NAME ordered" (all its orders added), "late orders" (how many), and last "orders". Nothing is rounded. Goods that arrive in a period can be used in it. A list in which something goes into itself, also through other parts, is refused.
+   * Example: `finance.material_plan({ parts: "Table=20=1;Top=10=2=25;Leg=100=1=50", needs: "Table=4=80;Table=6=60", periods: "6", uses: "Table=Top=1;Table=Leg=4=5", coming: "Leg=2=50" })` gives the value "6".
+   */
+  material_plan<S extends Show = "answer">(inputs: MaterialPlanInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How do I share out the work of a line over its stations?
+   * Making and service. Gives how many stations the line has. Stations are filled one after the other: of all tasks that are not placed yet, whose tasks in after are all placed (in this station or an earlier one) and whose time still fits into the station, the one that stands first by the rule goes in; when none is left, the next station begins. When two are equal by the rule, the one that stands first in the list goes first. The rule is a good guess (heuristic), and now and then fewer stations are possible. Steps: "all work" = all times added; "stations at least" = all work / cycle, raised to a whole number; "idle time" = stations x cycle - all work; "used in percent" (efficiency) = all work / (stations x cycle) x 100; last "stations". The table "Stations" has the columns station (1, 2, ...), tasks (the names with blanks between them, in the order in which they were placed), time and idle. Nothing is rounded.
+   * Example: `finance.line_balance({ tasks: "Cut=6;Drill=4=Cut;Bend=5=Cut;Weld=7=Drill Bend;Paint=3=We...", cycle: "10", by: "weight" })` gives the value "4".
+   */
+  line_balance<S extends Show = "answer">(inputs: LineBalanceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much do I get out of what I put in: people, material, all together?
+   * Making and service. Gives the output for each 1 of cost of all inputs (total productivity), not rounded (15 decimals): output / the sum of quantity x price. The table "Inputs" has the columns input, quantity, cost (quantity x price), "output for one" (output / quantity), and, with output_before, before (output_before / the quantity before) and "change in percent" ((now / before - 1) x 100), and a last row all with the same for all inputs (quantity is empty there, and its "output for one" is the value). Before is counted with the same prices as now, so that only the work counts and not the prices. Steps: "cost of all inputs", with output_before "cost of all inputs before", "productivity before" and "change in percent", and last "productivity". Nothing is rounded.
+   * Example: `finance.productivity({ output: "12000", inputs: "Hours=800=250=820;Steel=3000=60=2900;Power=5000=8=5200", output_before: "11000" })` gives the value "0.02857142857142857".
+   */
+  productivity<S extends Show = "answer">(inputs: ProductivityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Is my process steady, or did something change (control chart)?
+   * Making and service. Gives how many points lie outside their limits: above the upper or below the lower one; a point on a limit is inside. Limits are three standard deviations away from the middle. mean: the values are cut into samples of size (the first ones are sample 1); M = the average of all sample averages, R = the average of all ranges (highest - lowest of a sample); limits M - A2 x R and M + A2 x R. range: the points are the ranges; middle R, limits D3 x R and D4 x R. A2, D3 and D4 for a size of 2: 1.880 0 3.267; 3: 1.023 0 2.574; 4: 0.729 0 2.282; 5: 0.577 0 2.114; 6: 0.483 0 2.004; 7: 0.419 0.076 1.924; 8: 0.373 0.136 1.864; 9: 0.337 0.184 1.816; 10: 0.308 0.223 1.777. single: each value is a point; M = their average, R = the average of the differences between neighbours without their sign; limits M - 3 x R / 1.128 and M + 3 x R / 1.128. part (p chart): value / size is the faulty part; p = all values / all sizes; limits p - 3 x (p x (1 - p) / size)^(1/2), at least 0, and with + at most 1, for each point with its own size. number (np): middle m = the average of the values, p = m / size; limits m - 3 x (m x (1 - p))^(1/2), at least 0, and with + at most size. faults (c): middle c = the average; limits c - 3 x c^(1/2), at least 0, and c + 3 x c^(1/2). faults-each (u): value / size; u = all values / all sizes; limits u - 3 x (u / size)^(1/2), at least 0, and with +. The table "Points" has the columns point (1, 2, ...), value, lower, middle, upper and outside (yes or empty); each number has 15 decimals, and the comparison is made with these. Steps: "middle"; for mean and range "average range", for single "average difference"; "lower limit" and "upper limit" when they are the same for all points; last "points outside".
+   * Example: `finance.control_chart({ of: "mean", values: "10.2 9.9 10.1 10.0 9.8 10.3 10.1 10.2 9.9 11.0 10.9 11.2", size: "3" })` gives the value "1".
+   */
+  control_chart<S extends Show = "answer">(inputs: ControlChartInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How often should I service machines before they fail?
+   * Making and service. Gives after how many periods all machines are serviced together, at the lowest cost of one period; 0 when it is cheapest to wait for every failure. All machines are new or serviced at the start. A machine that fails is repaired at once, for failure, and is as good as new; when all are serviced after n periods, every one of them costs service, also those that failed a short time ago. With p1, p2, ... = chances / 100 and F0 = machines, the failures in period t are Ft = F0 x pt + F1 x p(t-1) + ... + F(t-1) x p1. Cost of one period with n = (machines x service + (F1 + ... + Fn) x failure) / n. Waiting for every failure costs machines / average life x failure in one period, where average life = 1 x p1 + 2 x p2 + ...; it is chosen when it is not dearer than the best n. Of equal plans the shortest is chosen. n goes from 1 to the number of chances. The table "Plans" has the columns "service after" (n), failures (F1 + ... + Fn), service (machines x service), repairs (failures x failure) and "cost of one period", and a last row never (only the cost of one period). Steps: "average life", "cost when waiting", "lowest cost with service" (for one period), and last "service after". Nothing is rounded.
+   * Example: `finance.maintenance_plan({ machines: "100", chances: "5 10 15 20 25 25", service: "300", failure: "1500" })` gives the value "3".
+   */
+  maintenance_plan<S extends Show = "answer">(inputs: MaintenancePlanInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How many spare parts must I keep?
+   * Making and service. Gives the smallest whole number s with which the parts are enough with at least the wanted chance, until an order arrives. Failures come by chance (Poisson): expected = parts x failures x days / a_year; the chance that k or fewer parts are needed is the sum of e^(-expected) x expected^i / i! for i from 0 to k, in percent. The chances are compared with percent after a rounding to 15 decimals. The table "Spare parts" has the columns stock (0, 1, ... s), "enough in percent" and "short on average" (how many are missing on average, expected - s + the sum of (s - i) x the chance of i for i from 0 to s, 12 decimals). Steps: "expected", "enough in percent" (at s), with price "money in spare parts" = s x price, rounded, and last "spare parts".
+   * Example: `finance.spare_parts({ parts: "20", failures: "0.9", days: "73", percent: "95", price: "1200" })` gives the value "7".
+   */
+  spare_parts<S extends Show = "answer">(inputs: SparePartsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Where should a warehouse stand?
+   * Making and service. Gives load x way, added over all places, from the point that was found, not rounded (15 decimals); the smaller the better. straight: the way is the straight line, ((x - X)^2 + (y - Y)^2)^(1/2), and the point is the centre of gravity: X = the sum of load x x / all loads, and Y in the same way. This is the usual rule; it is near the best point, but not always the best one. streets: the way is |x - X| + |y - Y|, and the point is the weighted median, which is the best one: X = the lowest x at which the loads of all places with this x or a lower one are at least half of all loads, and Y in the same way. Each way has 15 decimals. Steps: "x" and "y" of the point (not rounded), with choices "best choice" (load x way of the best one, and its name in a note), and last "load x way". The table "Ways" has the columns place, load, way and "load x way" from the point that was found, and a last row total (way is empty). With choices, the table "Choices" has the columns choice, "load x way" and "more than the point in percent", in the order that is given; of equal ones the first is the best.
+   * Example: `finance.best_location({ places: "Pune=2=3=100;Nashik=5=9=60;Surat=1=14=80;Nagpur=20=10=40", way: "straight", choices: "Dhule=5=11;Aurangabad=7=7" })` gives the value "1802.8690731826242".
+   */
+  best_location<S extends Show = "answer">(inputs: BestLocationInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Which of my shops get the most out of what they use, compared with each other (DEA)?
+   * Making and service. Gives how many of them have an efficiency of 100 percent. The efficiency of one shop is the smallest percentage E for which a mix of all shops (each with a weight of 0 or more) uses no more than E percent of each of its inputs and gives at least as much of each output (data envelopment analysis, looking at the inputs). With size=same the weights can add up to anything (constant returns to scale, the model of Charnes, Cooper and Rhodes); with size=any they add up to 1, so that a shop is only compared with a mix of its own size (variable returns, Banker, Charnes and Cooper). The efficiency has 10 decimals. The table "Shops" has the columns name, "efficiency in percent" and "compared with" (the names with weights above 0 in the mix, for an efficiency below 100; empty for 100. When several mixes are equally good, one of them is shown). Steps: "lowest efficiency in percent", "average efficiency in percent", and last "shops with 100 percent". A shop with 100 can still waste some of one input when another one cannot be less; that is not shown.
+   * Example: `finance.efficiency_frontier({ shops: "North=5 14=9 4 16;South=8 15=5 7 10;West=7 12=4 9 13", size: "same" })` gives the value "2".
+   */
+  efficiency_frontier<S extends Show = "answer">(inputs: EfficiencyFrontierInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How long does a job take when several work on it together?
+   * Making and service. Gives the time for what is left of the job, not rounded (15 decimals): (1 - done / 100) / (the sum of 1 / time). Each one keeps the same speed as alone. Steps: "done in one unit of time" = the sum of 1 / time, as a part of the whole job, and "time". A time below 0 stands for something that undoes the work, such as a leak that empties the whole tank in that time; when the sum is not above 0, the job never ends, and that is refused.
+   * Example: `finance.work_together({ times: "6 3 -12" })` gives the value "2.4".
+   */
+  work_together<S extends Show = "answer">(inputs: WorkTogetherInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does a product cost that is made of parts, in several levels (bill of materials)?
+   * Making and service. Gives the cost of units of the product, rounded at the end; nothing else is rounded. The cost of one of anything = its own cost + the sum over its parts of quantity x (1 + extra / 100) x the cost of one of that part. Steps: "one NAME" for each thing that is made of parts, in an order in which every part comes before what it goes into, the product last; "bought parts in one" (the own costs of all things without parts, in one product), "own work in one" (the own costs of all things with parts), and last "cost" = units x the cost of one product. The table "Levels" is the product taken apart: a row for each part in each place where it is used, the parts of a thing right below it and in the order of uses, with the columns level (0 for the product), part, quantity (in one product, with what is used up on top), "cost of one" and cost (quantity x cost of one). The table "Parts" has the columns part, "in one product" (all places together), "own cost" (of one), "cost of one" and "own cost in one product", a row for each thing that the product needs, in the order of parts, and a last row total, whose last number is the cost of one product. Things that the product does not need are left out. A list in which something goes into itself, also through other parts, is refused, and so is a product with more than 2000 rows in "Levels".
+   * Example: `finance.parts_list_cost({ product: "Table", parts: "Table=300;Top=150;Leg=40;Board=200;Screw=2", uses: "Table=Top=1;Table=Leg=4;Table=Screw=16=5;Top=Board=2=10;T...", units: "10" })` gives the value "10916.00".
+   */
+  parts_list_cost<S extends Show = "answer">(inputs: PartsListCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What did an order cost, against its plan (work order)?
+   * Making and service. Gives the real cost of the order. planned and the planned quantity are for units pieces. For each line: plan = planned x planned_price; allowed = planned x made / units x planned_price (the plan for what was really made); real = used x price; difference = real - allowed; "by price" = used x (price - planned_price); "by quantity" = difference - by price. Above 0 is dearer. plan, allowed, real and by price are rounded, the others follow. The table "Order" has the columns line, plan, allowed, real, difference, by price and by quantity, and a last row total. Steps: "plan", "allowed", "difference", "by price" and "by quantity" (all of them the totals), "planned cost of one" = plan / units, "real cost of one" = real / made (left out when made is 0), both not rounded, and last "real cost".
+   * Example: `finance.work_order_cost({ lines: "Steel=500=60=540=62;Welding=80=250=75=260;Paint=20=150=22...", units: "100", made: "95" })` gives the value "56170.00".
+   */
+  work_order_cost<S extends Show = "answer">(inputs: WorkOrderCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What do stoppages cost me, and which cause costs most?
+   * Making and service. Gives the cost of all stoppages. For each cause: hours lost = times x hours; "lost margin" = hours lost x pieces x margin, idle = hours lost x idle, repairs = times x repair, each rounded, and cost = the three together. The table "Stoppages" has the columns cause, times, hours lost, lost margin, idle, repairs, cost and "in percent" (of all costs, empty when they are 0), from the highest cost to the lowest (in the given order when equal), and a last row total. Steps: "hours lost", "pieces not made" = hours lost x pieces, with planned_hours "running in percent" (availability) = (planned_hours - hours lost) / planned_hours x 100, "hours between two stops" (MTBF) = (planned_hours - hours lost) / all times and "hours of one stop" (MTTR) = hours lost / all times (the last two only when there was a stop), not rounded; last "cost".
+   * Example: `finance.downtime_cost({ stops: "Breakdown=3=4=2500;Change of tools=20=0.5;No material=2=6", pieces: "50", margin: "12", idle: "400", planned_hours: "400" })` gives the value "41500.00".
+   */
+  downtime_cost<S extends Show = "answer">(inputs: DowntimeCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What do I pay for a quantity, with the price list and all discounts?
+   * Selling and buying. Gives what is to pay, rounded once at the end. With apply=all, all pieces get the price of the highest step that the quantity reaches; a quantity equal to from has reached it. With apply=parts, the pieces above the from of a step, up to and with the from of the next one, get the price of that step (steps from=0 and from=100: 100 pieces are in the first step, the rest in the second). Pieces below the first step cost price. Then the discounts are taken off one after the other, each from what is left: 10 5 takes off 14.5% in all, and not 15%. Steps: "price that holds" (only for apply=all), "goods" (before the discounts), "after discount 1", "after discount 2" ..., "price of one" = to pay / quantity, "less than the list in percent" = (1 - to pay / (quantity x price)) x 100, when the price is above 0, and last "to pay". Only to pay is rounded. With apply=all a note says so when the whole quantity of the next step would cost less than this quantity.
+   * Example: `finance.price_rule({ quantity: "250", price: "80", steps: "50=5;200=10;500=15", discounts: "3 2" })` gives the value "17110.80".
+   */
+  price_rule<S extends Show = "answer">(inputs: PriceRuleInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does one piece really cost when some are free (buy some, get some)?
+   * Selling and buying. Gives the real price of one: to pay / all pieces, not rounded (15 decimals). With way=inside, quantity has the free pieces in it: of every buy + free pieces, buy are paid and the rest is free. So with quantity = k x (buy + free) + rest, the free pieces are k x free + (rest - buy, or 0 when that is below 0). With way=on-top, quantity is what is paid, and for every full buy pieces free ones come on top. most limits the free pieces; with inside the others are paid. Steps: "free pieces", "all pieces", "to pay" = paid pieces x price, rounded, "like a discount in percent" = free pieces / all pieces x 100, not rounded, and last "price of one".
+   * Example: `finance.free_goods({ quantity: "8", price: "150", buy: "2", free: "1", way: "inside" })` gives the value "112.5".
+   */
+  free_goods<S extends Show = "answer">(inputs: FreeGoodsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Which supplier is really the cheapest?
+   * Selling and buying. Gives the cost of one good piece at the cheapest offer, not rounded (15 decimals). For each offer: goods = quantity x price x (1 - discount / 100); tax = (goods + costs) x tax / 100; to pay = goods + costs + tax; waiting = to pay x percent x days / (100 x a_year), which is what the later payment is worth (simple interest); cost = to pay - waiting. goods, tax and waiting are rounded each. "good pieces" = quantity x (1 - faulty / 100), and "for one good piece" = cost / good pieces, not rounded. The table "Offers" has the columns offer, goods, costs, tax, to pay, waiting, cost, good pieces, for one good piece, and "more than the best in percent", from the cheapest to the dearest for one good piece (in the given order when equal). Steps: "cost of the best offer", "good pieces of the best offer", and last "best for one good piece" with the name of the supplier in its note.
+   * Example: `finance.compare_offers({ quantity: "1000", offers: "Mehta=98=0=4000=0=30;Rao=102=5=0=0=60=1;Shah=95=0=9000=0=0=2", percent: "12" })` gives the value "95.948030303030303".
+   */
+  compare_offers<S extends Show = "answer">(inputs: CompareOffersInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * When must a bill be paid, and how much each time?
+   * Selling and buying. Gives after how many days the money comes on average, not rounded (15 decimals): the sum of part x days until it is due / amount. Each part = amount x percent / 100, rounded, and the last part takes the rest. A part is due days after the date of the bill, or days after the last day of the month of the bill. The table "Dues" has the columns part (1, 2, ...), due (the date), days (from the bill to the due date), percent and amount, in the given order, and a last row total. With early_percent: the steps "when all is paid early" = amount - discount, where the discount = amount x early_percent / 100, rounded; the last day for it stands in its note. The last step is "days on average". Weekends and holidays are not looked at; business_day moves a date.
+   * Example: `finance.payment_terms({ amount: "100000", date: "2026-04-10", parts: "30=0;50=30;20=45=month-end", early_percent: "2", early_days: "10" })` gives the value "28".
+   */
+  payment_terms<S extends Show = "answer">(inputs: PaymentTermsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much may a customer owe me (credit limit)?
+   * Selling and buying. Gives the limit, rounded: the lowest of "what the customer needs" = sales x days / a_year, "what the customer can bear" = equity x equity_percent / 100 (only with equity) and most (only when given), times trust / 100. Steps: these two, not rounded, "lowest" (not rounded), "limit" (rounded), "still free" = limit - open, and with order "free after the order" = still free - order, whose note says whether the order fits. Below 0: more is owed than allowed. There is no rule in law or in a standard for this; which percentages are right is your own choice.
+   * Example: `finance.credit_limit({ sales: "3650000", days: "45", equity: "4000000", equity_percent: "10", trust: "80", open: "250000", order: "90000" })` gives the value "320000.00".
+   */
+  credit_limit<S extends Show = "answer">(inputs: CreditLimitInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much commission do I get when I am above or below my target?
+   * Selling and buying. Gives the commission, rounded: pay x P / 100. R = sales / target x 100 is the part of the target that was reached. Below the first step P is 0. With between=step, P is the paid of the highest step that R has reached (equal is reached). With between=line, P goes in a straight line from one step to the next. Above the last step P stays at its paid in both ways, so the last step is the cap. Steps: "reached in percent" (R), "still to sell" = target - sales, or 0, "paid in percent" (P), and last "commission". R and P are not rounded.
+   * Example: `finance.sales_target({ sales: "1100000", target: "1000000", pay: "40000", steps: "80=50;100=100;120=150", between: "line" })` gives the value "50000.00".
+   */
+  sales_target<S extends Show = "answer">(inputs: SalesTargetInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does it cost to send goods, by weight or by value?
+   * Selling and buying. Gives the freight with what comes on top. "weight of the room" = volume / divisor (only when volume is above 0). "weight that counts" = the higher one of the two weights, raised to the next multiple of unit when unit is above 0. "by weight" = weight that counts x the rate of the highest step that it reaches (equal is reached); below the first step the first rate holds. With next_step=yes it is also worked out for each higher step as if the weight were its from, and the lowest result counts. "by value" = goods x value_percent / 100. "freight" = one of them, the higher one or both together, as by says, but at least least, rounded. "on top" = freight x on_top / 100, rounded. Last "to pay" = freight + on top. by weight and by value are not rounded, and only what by needs is there.
+   * Example: `finance.freight_charge({ by: "weight", weight: "92", rates: "0=60;45=50;100=42", next_step: "yes", volume: "540000", divisor: "6000", unit: "0.5", on_top: "12" })` gives the value "4704.00".
+   */
+  freight_charge<S extends Show = "answer">(inputs: FreightChargeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What can I bill for a project now, and which work is not billed yet?
+   * Selling and buying. Gives what the customer has to pay now, rounded amounts added. For each stage: worth = amount x done / 100, rounded; this bill = worth - billed, or 0 when that is below 0; with bill=finished it is amount - billed when done is 100, and otherwise 0. Steps, each rounded when it is found: "work done" = all worth added; "this bill" = all added; "kept back" (retention) = this bill x kept / 100; "advance used" = this bill x advance_percent / 100, but not more than advance_left; "tax" = tax / 100 x this bill with tax_on=bill, or x (this bill - kept back - advance used) with tax_on=rest; "work not billed" = work done - billed before - this bill (below 0: billed ahead of the work); "to pay" = this bill - kept back - advance used + tax. The table "Stages" has the columns stage, amount, done in percent, worth, billed before, this bill and not billed (worth - billed before - this bill), and a last row total (done in percent is empty).
+   * Example: `finance.progress_bill({ stages: "Foundation=400000=100=400000;Walls=600000=70=200000;Roof=...", bill: "done", kept: "5", advance_percent: "10", advance_left: "90000", tax: "18" })` gives the value "226600.00".
+   */
+  progress_bill<S extends Show = "answer">(inputs: ProgressBillInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What do I bill for a time sheet?
+   * Selling and buying. Gives what is to pay. "billed hours" of a line = its hours, raised to the next multiple of minutes / 60 when minutes is above 0, and 0 for a line that is not billed. amount = billed hours x rate. With round_what=lines each amount is rounded and time = their sum; with round_what=sum the exact amounts are added and time is rounded once. Steps: "hours" (all lines, as given), "billed hours" (all lines, as raised), "billed in percent" = the hours as given of the lines that are billed / hours x 100, not rounded, when there are hours; "time"; "discount" = time x discount / 100, rounded (only when above 0); "limit" (only with most: how much is cut off so that time - discount is not above most); "expenses"; "tax" = (time - discount - limit + expenses) x tax / 100, rounded (only when above 0); "to pay". The table "Lines" has the columns line, hours, billed hours, rate and amount, in the given order, and a last row total (rate is empty); with round_what=sum the amounts of the lines are not rounded, and the total is time.
+   * Example: `finance.time_bill({ lines: "Design=12.25=2000;Meeting=1.1=2000;Training=3=1500=no;Cod...", minutes: "15", discount: "5", expenses: "3500", tax: "18" })` gives the value "94931.00".
+   */
+  time_bill<S extends Show = "answer">(inputs: TimeBillInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What are my points and my coupon worth?
+   * Selling and buying. Gives the worth of both less the fee, which can be below 0. "coupon" = coupon_off, but not more than spend; or spend x coupon_percent / 100, but not more than coupon_most; rounded; 0 when spend is below coupon_from. "to pay" = spend - coupon. "points" = points x to pay / every, where to pay / every is cut off to a whole number (only full amounts give points). "worth of the points" = points x point_value x used / 100, rounded. "worth" = coupon + worth of the points - fee. Steps: these, and "like a discount in percent" = worth / spend x 100, not rounded; worth comes last. In the books of a shop, loyalty_points is the other side of this.
+   * Example: `finance.loyalty_value({ spend: "5250", every: "100", points: "4", point_value: "0.25", used: "80", coupon_percent: "10", coupon_most: "400", coupon_from: "2000" })` gives the value "438.40".
+   */
+  loyalty_value<S extends Show = "answer">(inputs: LoyaltyValueInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is left of sales after the cost of the goods?
@@ -15591,6 +18537,412 @@ export interface Finance {
    * Example: `finance.dupont_five({ profit: "130", before_tax: "170", operating_profit: "200", revenue: "1200", assets: "900", equity: "500" })` gives the value "26".
    */
   dupont_five<S extends Show = "answer">(inputs: DupontFiveInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Why did the material cost more or less than planned: the price, the use, the mixture or the yield?
+   * Standards against results. Gives the price variance and the usage variance of all materials together. For each material, with SQ = standard, SP = standard_price, AQ = used, AP = price: price = AQ x SP - AQ x AP, or bought x SP - bought x AP with at=purchase; usage = SQ x SP - AQ x SP. Usage has two parts: mix = RQ x SP - AQ x SP and yield = SQ x SP - RQ x SP, where RQ = (all AQ) x SQ / (all SQ) is the quantity in the planned mixture. Mix and yield only mean something when all quantities are in one unit, such as kg. The table "Materials" has the columns material, price, usage, mix, yield, total (price + usage) and word, and a last row total. The working has "standard cost" (SQ x SP), "real cost" (AQ x AP), "price variance", "usage variance", "mix variance", "yield variance" and "total variance". With at=use the total is the standard cost less the real cost. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+   * Example: `finance.material_variance({ materials: "A=800=6=900=7;B=200=4=250=5" })` gives the value "-1950".
+   */
+  material_variance<S extends Show = "answer">(inputs: MaterialVarianceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Why did the wages cost more or less than planned: the rate, idle time, the speed or the mixture of workers?
+   * Standards against results. Gives the total variance: standard x standard_rate - hours x rate, added for all workers. For each group, with SH = standard, SR = standard_rate, H = hours (paid) and W = hours - idle (worked): rate = H x SR - H x rate; idle = W x SR - H x SR, which is never above 0; efficiency = SH x SR - W x SR. Efficiency has two parts: mix = RH x SR - W x SR and yield = SH x SR - RH x SR, where RH = (all W) x SH / (all SH). The table "Workers" has the columns workers, rate, idle, efficiency, mix, yield, total (rate + idle + efficiency) and word, and a last row total. The working has "standard cost", "real cost", "rate variance", "idle variance", "efficiency variance", "mix variance", "yield variance" and "total variance". Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+   * Example: `finance.labour_variance({ workers: "Skilled=500=20=520=21=10;Unskilled=300=12=280=11" })` gives the value "-400".
+   */
+  labour_variance<S extends Show = "answer">(inputs: LabourVarianceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Why did the variable overhead cost more or less than planned?
+   * Standards against results. Gives the total variance: standard_hours x rate - overhead. It has two parts: expenditure = hours x rate - overhead, and efficiency = standard_hours x rate - hours x rate. The table "Variances" has the rows expenditure, efficiency and total, with the columns variance, amount and word. The working has "absorbed" (standard_hours x rate), "at the standard rate" (hours x rate), "expenditure variance", "efficiency variance" and "total variance". Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+   * Example: `finance.variable_overhead_variance({ standard_hours: "4800", rate: "5", hours: "5000", overhead: "26000" })` gives the value "-2000".
+   */
+  variable_overhead_variance<S extends Show = "answer">(inputs: VariableOverheadVarianceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Why was too much or too little fixed overhead charged to the products?
+   * Standards against results. Gives the total variance: absorbed - overhead, where absorbed = budget x standard_hours / budget_hours. It has two parts: expenditure = budget - overhead, and volume = absorbed - budget. Volume has two or three parts: efficiency = absorbed - budget x hours / budget_hours; capacity = budget x hours / budget_hours - budget. With days and budget_days a part of the capacity is the calendar: calendar = budget x days / budget_days - budget, and capacity = budget x hours / budget_hours - budget x days / budget_days. The table "Variances" has the rows expenditure, efficiency, capacity, calendar (only with days), volume and total, with the columns variance, amount and word. The working has "absorbed", "for the hours worked", "for the days worked" (only with days) and a line "... variance" for each row. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+   * Example: `finance.fixed_overhead_variance({ budget: "50000", budget_hours: "10000", standard_hours: "9800", hours: "10200", overhead: "52000", budget_days: "25", days: "26" })` gives the value "-3000".
+   */
+  fixed_overhead_variance<S extends Show = "answer">(inputs: FixedOverheadVarianceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Why did sales or their profit differ from the plan: prices, quantities, or the mixture of products?
+   * Standards against results. Gives the total variance: price + volume of all products. For each product, with BQ = budget_quantity, BP = budget_price, AQ = quantity and AP = price: price = AQ x AP - AQ x BP. Volume = AQ x U - BQ x U, where U is BP with on=revenue, and BP - cost with on=margin. Volume has two parts: mix = AQ x U - RQ x U and quantity = RQ x U - BQ x U, where RQ = (all AQ) x BQ / (all BQ). The table "Products" has the columns product, price, volume, mix, quantity, total (price + volume) and word, and a last row total. The working has "price variance", "volume variance", "mix variance", "quantity variance" and "total variance". With on=revenue the total is the real sales less the planned sales; with on=margin it is the real quantity at (AP - cost) less the planned quantity at (BP - cost), so costs are taken as planned. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+   * Example: `finance.sales_variance({ products: "X=1000=50=1100=48=30;Y=500=80=450=82=60", on: "margin" })` gives the value "-300".
+   */
+  sales_variance<S extends Show = "answer">(inputs: SalesVarianceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much of a cost variance comes from a wrong plan, and how much from the work itself?
+   * Standards against results. Gives the planning part: what came from the plan alone. SQ = quantity, SP = price, RQ = right_quantity, RP = right_price, AQ = used, AP = paid. With by=right: planning price = RQ x SP - RQ x RP, planning usage = SQ x SP - RQ x SP, running price = AQ x RP - AQ x AP, running usage = RQ x RP - AQ x RP; so planning is the old standard cost less the right one, and running is the right one less the real cost. With by=first: planning price = AQ x SP - AQ x RP, planning usage = SQ x SP - RQ x SP, running price = AQ x RP - AQ x AP, running usage = RQ x SP - AQ x SP; so the two price parts add up to the usual price variance, and the two usage parts to the usual usage variance. Both ways have the same total, SQ x SP - AQ x AP. The table "Variances" has the rows planning price, planning usage, planning, running price, running usage, running and total, with the columns variance, amount and word. The working has the same names. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+   * Example: `finance.planning_variance({ quantity: "1000", price: "10", right_quantity: "1100", right_price: "12", used: "1150", paid: "11.5", by: "right" })` gives the value "-3200".
+   */
+  planning_variance<S extends Show = "answer">(inputs: PlanningVarianceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How do I get from the planned profit to the real profit, step by step?
+   * Standards against results. Gives the real profit: real when it is given, otherwise budget and all steps added. The table "Bridge" has the columns what, amount, profit so far and word: a first row budget profit, a row for each step, a row not explained when real is given and differs from the sum, and a last row real profit. The working has "favourable" (the steps above 0 added), "adverse" (those below 0 added), "explained profit" (budget + steps), "not explained" (real - explained profit, only when real is given) and "real profit". Nothing is rounded. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+   * Example: `finance.profit_bridge({ budget: "100000", steps: "Sales volume=12000;Sales price=-5000;Material price=-3500...", real: "105000" })` gives the value "105000".
+   */
+  profit_bridge<S extends Show = "answer">(inputs: ProfitBridgeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Which variances are worth a closer look?
+   * Standards against results. Gives the number of rows that are worth a look. The difference of a row is real - standard; its size counts, not its sign. Up to four tests are made, each only when its limit is given: amount: the size is not below amount; percent: the size is not below percent of the size of standard (with a standard of 0 every difference passes); times: the size is not below times x deviation, for rows with a deviation; look_cost: look_cost + chance x correct_cost is below chance x loss, for rows with a chance and a loss. With need=any one test that passes is enough; with need=all every test that can be made for the row must pass. A row without any test is not worth a look. The table "Variances" has the columns name, standard, real, difference, percent (the size of the difference in percent of the size of standard, 15 decimals in the data, empty for a standard of 0), tests passed (such as amount, percent) and look (yes or no). The working has one line for each row with its difference, and "worth a look".
+   * Example: `finance.variance_control({ costs: "Steel=50000=53500;Power=8000=8300;Wages=30000=27900", amount: "2000", percent: "5", need: "all" })` gives the value "2".
+   */
+  variance_control<S extends Show = "answer">(inputs: VarianceControlInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What should costs and profit be at another level of activity, and how far is the real result from that?
+   * Budgets. Gives the profit at the last level: all income less all costs. Each line at a level is fixed + for_one x level, rounded. The table "Budgets" has the column line and one column for each level, named at 8000, with the lines in their order and the last row profit. When every line has real, there is the table "Differences", with the columns line, budget (first level), flexible budget (last level), activity, real, spending, together and word, and the last row profit. activity = flexible budget - budget and spending = real - flexible budget for income and profit, and the other way round for costs, so that above 0 is good for the profit; together = activity + spending, and word (favourable or adverse) is about together. The working has "income", "costs" and "profit" at the last level, and with real also "real profit", "activity difference" and "spending difference".
+   * Example: `finance.flexible_budget({ lines: "Sales=income==50=445000;Material=cost==20=182000;Power=co...", levels: "10000 9000" })` gives the value "182000".
+   */
+  flexible_budget<S extends Show = "answer">(inputs: FlexibleBudgetInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What must I make, buy and pay in wages for the sales that I plan?
+   * Budgets. Gives what the purchases of all materials cost. For each product: making = quantity + closing - opening. For each material: need = making x quantity of the use, added for all products; buying = need + closing - opening. Making and buying must not be below 0; when stock is larger than what is needed, it is refused with the reason. The tables are "Sales" (product, quantity, price, sales), "Making" (product, sales, closing, opening, making), "Materials" (material, need, closing, opening, buying, price, cost), when there are materials, and "Wages" (product, making, hours, rate, wages), when a product has hours; hours = making x hours of one. Sales, costs and wages have a last row total. The working has "sales", "wages", "need of ..." for each material and "purchases". Each amount of money (quantity x price) is rounded, and the totals are sums of rounded amounts. Quantities are not rounded.
+   * Example: `finance.functional_budgets({ products: "Table=1000=900=100=150=2=50;Chair=4000=300=500=300=0.5=50", materials: "Wood=40=2000=1500;Screws=0.5=10000=12000", uses: "Table=Wood=5;Chair=Wood=2;Table=Screws=16;Chair=Screws=8" })` gives the value "518600".
+   */
+  functional_budgets<S extends Show = "answer">(inputs: FunctionalBudgetsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much cash will I have at the end of each period, and when must I borrow?
+   * Budgets. Gives the cash at the end of the last period. Each amount moves as its shares say: the first share in the period of the amount, the second one in the next period, and so on; without shares all of it moves in its own period. The parts are rounded so that they add up: each one is the rounded (amount x all shares so far / 100) less the parts before it. What would move after the last period is not in the cash. Shares may add up to less than 100; the rest never comes. The cash of a period before a loan is: cash at the start + what comes in - what goes out - interest, where interest = (the loan owed at the start of the period) x percent_period / 100, rounded, and paid in the period. With minimum: when that is below minimum, the difference is borrowed at the end of the period; when it is above minimum and a loan is owed, the loan is paid back with what is above minimum, as far as it is owed. With a step above 0, a new loan is raised to a whole multiple of step, and a payment back is cut to a whole multiple of step, unless all of the loan can be paid back. Without minimum there is no new loan and nothing is paid back, and the cash may be below 0. The table "Cash" has the column line and a column period 1, period 2, ... for each period. Its rows are at the start, each line (money that goes out with a minus), change (all lines added), interest (with a minus), new loan, paid back (with a minus), at the end, and loan owed; the four rows about the loan are there only with minimum or loan. The working has "period 1" and so on with the cash at the end of each one, "lowest cash" and, with shares, "still to come" and "still to pay" for what moves after the last period.
+   * Example: `finance.cash_budget({ lines: "Sales=in=100000 120000 90000=40 60;Old bills=in=50000 0 0...", opening: "20000", minimum: "10000", percent_period: "1", step: "1000" })` gives the value "64000".
+   */
+  cash_budget<S extends Show = "answer">(inputs: CashBudgetInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What will a whole business look like: sales, making, buying, wages, cash, profit and balance sheet in one plan?
+   * Budgets. Gives the profit after tax of all periods. Everything is worked out for each period, and every amount of money is rounded where it arises. SALES: sales x price. MAKING: sales + closing stock - opening stock, at least 0. The closing stock of a period is stock_percent of the sales of the next period, and closing in the last one; stock that is there and not needed stays. BUYING: need (making x uses) + closing stock - opening stock, at least 0, with the same rule for the stock. WAGES: making x hours x rate. OVERHEADS of a period: fixed + for_one x pieces (made, for making; sold, for selling) + for_hour x hours of work, rounded as one amount, and depreciation, which costs no cash. COST OF ONE piece made, not rounded: its materials at their price + hours x rate + its part of all making overheads of all periods, which are shared by hours of work, or by pieces when no product has hours. STOCK: materials stand at their price, goods made at the cost of one, and goods that were there at opening_cost; the oldest goods go out first, so closing stock is from the new ones as far as there are enough. COST OF SALES: opening stock of goods + materials used (opening + bought - closing, in money) + wages + making overheads - closing stock of goods. PROFIT: sales - cost of sales - selling overheads - interest; tax is tax_percent of it, rounded, and 0 for a loss. CASH: sales come in by collected and purchases are paid by paid; the opening bills move as given; wages and overheads without depreciation are paid in their period; others move as given. The parts are rounded so that they add up: each one is the rounded (amount x all shares so far / 100) less the parts before it. The cash of a period before a loan is: cash at the start + what comes in - what goes out - interest, where interest = (the loan owed at the start of the period) x percent_period / 100, rounded, and paid in the period. With minimum: when that is below minimum, the difference is borrowed at the end of the period; when it is above minimum and a loan is owed, the loan is paid back with what is above minimum, as far as it is owed. With a step above 0, a new loan is raised to a whole multiple of step, and a payment back is cut to a whole multiple of step, unless all of the loan can be paid back. Without minimum there is no new loan and nothing is paid back, and the cash may be below 0. Tax on this profit is owed at the end; only others with tax pays tax. BALANCE SHEET at the end: cash, customers (not yet paid), materials, goods, fixed assets (opening + bought - depreciation) against suppliers, loans, tax owed, capital and profits kept. Profits kept at the start are what the opening assets are above the opening debts and capital. The tables are "Sales" (product and a column for each period and total), "Making", "Buying" (quantities), "Cost of one" (product, materials, wages, overheads, cost), "Costs" (purchases, wages, making overheads, depreciation in making, selling overheads, depreciation in selling), "Cash", "Profit" (line, amount) and "Balance sheet" (line, at the start, at the end). The working has "sales", "cost of sales", "gross profit", "profit before tax", "tax", "profit after tax", "cash at the end", "all assets" and "all debts and capital".
+   * Example: `finance.master_budget({ products: "Lamp=50=1000 1200 1100 1300=0.5=12=100=28=10=120", materials: "Steel=4=500=20=600", uses: "Lamp=Steel=3", overheads: "Factory=making=4000=1==1000;Office=selling=6000=2==500", others: "Machine=asset=0 -20000 0 0", collected: "60 40", paid: "50 50", receivables: "18000", payables: "6000", fixed_assets: "90000", capital: "80000", tax_percent: "25", opening: "15000", minimum: "10000", percent_period: "1" })` gives the value "65264.61".
+   */
+  master_budget<S extends Show = "answer">(inputs: MasterBudgetInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How do I move a budget on by some periods, and build the new periods from the old ones or from zero?
+   * Budgets. Gives the profit (all income less all costs) of the new budget. The budget has n periods, and done of them are over. The new budget has the periods done + 1 to done + n: the periods that are left keep their amounts, and done new ones are added. A new amount is, in this order: the one in next, when the line has next; otherwise the amount of the period n periods earlier x (1 + percent / 100), rounded, when the line has percent; otherwise 0, as in zero-base budgeting, where nothing is carried on that nobody asks for. The amount n periods earlier is the real one when the line has real, otherwise the one of the budget. The table "New budget" has the columns line, period 3 and so on, and total, and the last row profit. The table "Done", when a line has real, has the columns line, budget, real, difference (good for the profit above 0) and word for the periods that are over, for those lines. The working has "income", "costs" and "profit".
+   * Example: `finance.rolling_budget({ lines: "Sales=income=100 110 120 130=104=5;Wages=cost=40 40 42 42...", done: "1" })` gives the value "272.97".
+   */
+  rolling_budget<S extends Show = "answer">(inputs: RollingBudgetInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How busy, how fast and how full was the work, against the plan?
+   * Budgets. Gives the activity ratio in percent: standard_hours / budget_hours x 100. The working has also "efficiency ratio" = standard_hours / hours x 100, "capacity ratio" = hours / budget_hours x 100, "calendar ratio" = days / budget_days x 100 (with both days), "planned use of capacity" = budget_hours / most_hours x 100 and "real use of capacity" = hours / most_hours x 100 (with most_hours). Activity ratio = efficiency ratio x capacity ratio / 100. Nothing is rounded; 15 decimals are kept.
+   * Example: `finance.activity_ratios({ standard_hours: "9600", hours: "9000", budget_hours: "10000", days: "24", budget_days: "25", most_hours: "12000" })` gives the value "96".
+   */
+  activity_ratios<S extends Show = "answer">(inputs: ActivityRatiosInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How do I spread the budget of a year over its months, when some months are stronger?
+   * Budgets. Gives the sum of all lines. Each amount is shared out by the weights, and the rounded parts add up to it exactly: see split_rounded, whose rule of the largest remainder this is. The table "Months" has the columns line, one for each period and total, and a last row total. The columns are period 1, period 2, ..., or the names of the months (January, ...) when first_month is given; then there must be 12 weights. The working has one line for each period with the sum of its amounts, and "total".
+   * Example: `finance.spread_budget({ lines: "Sales=1200000;Rent=240000=1 1 1 1 1 1 1 1 1 1 1 1", weights: "5 5 6 7 8 9 9 10 12 13 9 7", first_month: "4", places: "0" })` gives the value "1440000".
+   */
+  spread_budget<S extends Show = "answer">(inputs: SpreadBudgetInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much cash will I have in the next weeks or months, from the bills and orders that are open today?
+   * Budgets. Gives the cash at the end of the last period. Each item is expected on due + late days, with amount x chance / 100, rounded. Period 1 begins on from. The next ones begin every week, every two weeks, or on the same day every 1, 3, 6 or 12 months after from (the last day of a month that is too short). An item that is expected before from counts in period 1, because it is overdue. One that is expected after the last period is left out. The table "Cash" has the columns period, from, to, at the start, in, out and at the end. The table "Items" has the columns item, expected (the date), amount (rounded, with a minus for money that goes out) and period (its number, or later). The working has one line for each period with the cash at its end, "lowest cash" with its period, and "later" for what was left out (in less out).
+   * Example: `finance.cash_projection({ items: "Bill 12=in=2026-04-10=50000=7;Order 7=in=2026-05-15=80000...", opening: "25000", from: "2026-04-06", every: "month", count: "2" })` gives the value "68000".
+   */
+  cash_projection<S extends Show = "answer">(inputs: CashProjectionInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What return does each division make on the money that it works with (ROI)?
+   * Divisions and value added. Gives the return of all divisions together in percent: all profits / all assets x 100. The table "Divisions" has the columns division, profit, assets, return (profit / assets x 100), margin (profit / sales x 100), turnover (sales / assets) and, with target, above target (return - target, in points of percent), and a last row total, which takes the sums. Margin x turnover = return. Margin and turnover are empty without sales or with sales of 0; in the row total they are there only when all divisions have sales. Nothing is rounded; the data has 15 decimals, and the table shows two for percents and four for the turnover. The working has the return of each division and "return of all".
+   * Example: `finance.division_return({ divisions: "North=120000=800000=1500000;South=90000=450000=900000", target: "16" })` gives the value "16.8".
+   */
+  division_return<S extends Show = "answer">(inputs: DivisionReturnInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does each division earn above the cost of the money that it works with (residual income)?
+   * Divisions and value added. Gives the residual income of all divisions together. For each one: profit - assets x percent / 100, where the charge is rounded. The table "Divisions" has the columns division, profit, assets, percent, charge, residual income and return (profit / assets x 100, 15 decimals in the data), and a last row total without percent. The working has the residual income of each division and "residual income".
+   * Example: `finance.residual_income_division({ divisions: "North=120000=800000;South=90000=450000=14", percent: "12" })` gives the value "51000".
+   */
+  residual_income_division<S extends Show = "answer">(inputs: ResidualIncomeDivisionInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Did the company earn more than its capital costs (economic value added)?
+   * Divisions and value added. Gives profit after tax - capital charge. The working has "profit before tax" (operating_profit + all before_tax), "tax" (tax_percent of it, rounded; below 0 for a loss, because a loss saves tax elsewhere), "profit after tax" (the profit before tax - tax + all after_tax), "capital" (capital + all capital of the corrections), "capital charge" (capital x percent / 100, rounded), "economic value added" and "return on capital" (profit after tax / capital x 100, not rounded). The first and the capital line stand there only when there are corrections.
+   * Example: `finance.economic_value_added({ operating_profit: "500000", capital: "2000000", tax_percent: "25", percent: "12", corrections: "Research=80000==200000" })` gives the value "171000".
+   */
+  economic_value_added<S extends Show = "answer">(inputs: EconomicValueAddedInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much more is the company worth on the market than was put into it (market value added)?
+   * Divisions and value added. Gives market value - capital, where market value = shares x price, rounded, + other_value. The working has "value of the shares", "market value", "market value added" and "market value to capital" (market value / capital, not rounded).
+   * Example: `finance.market_value_added({ shares: "100000", price: "85", capital: "6000000", other_value: "1500000" })` gives the value "4000000".
+   */
+  market_value_added<S extends Show = "answer">(inputs: MarketValueAddedInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How well did we do over all, when many measures count with different weights?
+   * Divisions and value added. Gives the score of all measures: the sum of weight x score / the sum of the weights. The score of a measure is (real - from) / (target - from) x 100, but not below 0 and not above most. So from gives 0 and target gives 100, also where less is better: with target=2, from=10 and real=4 the score is 75. The table "Measures" has the columns measure, group, weight, target, real, score and part (weight x score / all weights, so that the parts add up to the value), and a last row total. The table "Groups", when there are groups, has the columns group, weight and score (weighted inside the group), in the order in which they first appear. A group whose weights are all 0 has no score. Nothing is rounded; the data has 15 decimals, and the table shows two.
+   * Example: `finance.scorecard({ measures: "Sales growth=30=10=8==Money;Happy customers=30=90=92=50=C..." })` gives the value "89".
+   */
+  scorecard<S extends Show = "answer">(inputs: ScorecardInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How far was each manager from the budget, for what that manager can change?
+   * Divisions and value added. Gives the difference of all controlled lines together, above 0 when it is good for the profit: real - budget for income, and budget - real for costs. The table "Lines" has the columns centre, line, budget, real, difference and word (favourable or adverse), for controlled lines. The table "Centres" has one row for each centre, in the order in which they first appear in lines and then in above, with the columns centre, own (the difference of its own controlled lines), below (that of all centres under it) and together. Lines that are not controlled stand in the table "Not controlled", with the same columns as "Lines", and count nowhere else. The working has the difference of each centre with own lines, "controlled" and, when there are any, "not controlled". Nothing is rounded.
+   * Example: `finance.responsibility_report({ lines: "Cutting=Wages=cost=50000=52000;Cutting=Rent=cost=10000=12...", above: "Cutting=Works;Sewing=Works" })` gives the value "500".
+   */
+  responsibility_report<S extends Show = "answer">(inputs: ResponsibilityReportInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much should I order each time, so that ordering and keeping stock cost least (economic order quantity)?
+   * Orders and stock levels. Gives the order quantity: the square root of (2 x demand x order_cost / H), where H = holding + price x holding_percent / 100 is the cost of keeping one piece for a year. The working has "cost of keeping one" (H), "order quantity", "orders a year" (demand / quantity), "days between orders" (year_days / orders), "cost of ordering" (orders x order_cost), "cost of keeping" (quantity / 2 x H), "both costs" (the two rounded ones added) and, with a price, "cost with the goods" (both costs + demand x price, rounded). With now it also has "both costs now" (ordering and keeping with that quantity, each rounded) and "saved" (both costs now - both costs). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+   * Example: `finance.order_quantity({ demand: "10000", order_cost: "150", holding: "3", now: "2000" })` gives the value "1000".
+   */
+  order_quantity<S extends Show = "answer">(inputs: OrderQuantityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Should I order more to get a lower price?
+   * Orders and stock levels. Gives the order quantity with the lowest cost of a year. A price holds for all pieces of an order that is at least as large as its from. For each price: the best quantity is the square root of (2 x demand x order_cost / H) with H = holding + price x holding_percent / 100; when it is below from, from is taken; when it reaches the from of the next price, this row is left out, because the next price would hold there. Cost of a year = demand x price + demand / quantity x order_cost + quantity / 2 x H, each of the three rounded. The lowest cost wins, and with equal costs the smaller quantity. The table "Prices" has the columns from, price, best quantity (before the check), order, goods, ordering, keeping and cost of a year; order and the costs are empty for a row that is left out. The working has "order quantity", "cost of a year" and "saved against the first price" (the cost of a year with the first row, when it is not left out, less the lowest). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+   * Example: `finance.order_quantity_discount({ demand: "10000", order_cost: "20", prices: "0=5;500=4.5;1000=3.9", holding_percent: "20" })` gives the value "1000".
+   */
+  order_quantity_discount<S extends Show = "answer">(inputs: OrderQuantityDiscountInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much should I order, when customers wait for goods that are out of stock?
+   * Orders and stock levels. Gives the order quantity: the square root of (2 x demand x order_cost / H x (H + B) / B), where H = holding + price x holding_percent / 100 and B = shortage_cost. All customers wait, and no sale is lost. The working has "cost of keeping one" (H), "order quantity", "largest shortage" (quantity x H / (H + B)), "largest stock" (quantity x B / (H + B), which is quantity - largest shortage), "orders a year", "days between orders" (year_days / orders), "cost of ordering" (orders x order_cost), "cost of keeping" (largest stock^2 / (2 x quantity) x H), "cost of waiting" (largest shortage^2 / (2 x quantity) x B) and "all costs" (the three rounded ones added). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+   * Example: `finance.order_quantity_shortage({ demand: "12000", order_cost: "100", shortage_cost: "20", holding: "5" })` gives the value "774.596669241483377".
+   */
+  order_quantity_shortage<S extends Show = "answer">(inputs: OrderQuantityShortageInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How many should I make in one run, when stock grows while I make them (economic production quantity)?
+   * Orders and stock levels. Gives the quantity of one run: the square root of (2 x demand x setup_cost / (H x (1 - demand / production))), where H = holding + price x holding_percent / 100. The working has "cost of keeping one" (H), "part that goes into stock" (1 - demand / production), "run quantity", "runs a year" (demand / quantity), "days of a run" (quantity / production x year_days), "days between starts" (year_days / runs), "largest stock" (quantity x part that goes into stock), "cost of starting" (runs x setup_cost), "cost of keeping" (largest stock / 2 x H) and "both costs" (the two rounded ones added). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+   * Example: `finance.production_quantity({ demand: "12000", setup_cost: "300", production: "36000", holding: "5" })` gives the value "1469.693845669906859".
+   */
+  production_quantity<S extends Show = "answer">(inputs: ProductionQuantityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * At which stock must I order again?
+   * Orders and stock levels. Gives the reorder level: use_a_day x days + safety. With there, the working also has "there and on the way" (there + ordered), "above the level" (that - reorder level; at 0 or below, order now) and, when use_a_day is above 0, "days until the order" (above the level / use_a_day, not below 0). The last line, and so the value, is "reorder level". Nothing is rounded; 15 decimals are kept.
+   * Example: `finance.reorder_level({ use_a_day: "40", days: "12", safety: "150", there: "700" })` gives the value "630".
+   */
+  reorder_level<S extends Show = "answer">(inputs: ReorderLevelInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much stock do I keep for bad days, and what are the lowest and the highest stock?
+   * Orders and stock levels. Gives the safety stock. With by=limits: reorder level = use_most x days_most; lowest stock = reorder level - use_normal x days_normal, which is the value; with order also highest stock = reorder level + order - use_least x days_least, and average stock = lowest stock + order / 2. With by=chance: z x the square root of (days_normal x use_deviation^2 + use_normal^2 x days_deviation^2), where z is the point of the normal distribution with percent of the area below it (1.644854 for 95); then reorder level = use_normal x days_normal + safety stock. The working has these names: "reorder level", "safety stock" and, with limits and order, "highest stock" and "average stock"; with chance also "deviation in the delivery time" and "z". Nothing is rounded; 15 decimals are kept.
+   * Example: `finance.safety_stock({ by: "limits", use_normal: "300", days_normal: "5", use_most: "420", days_most: "7", use_least: "240", days_least: "3", order: "3600" })` gives the value "1440".
+   */
+  safety_stock<S extends Show = "answer">(inputs: SafetyStockInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Which goods matter most, so that I watch them more closely (ABC analysis)?
+   * Orders and stock levels. Gives the number of items in class A. The items are sorted from the largest to the smallest, by quantity x cost or by quantity alone; equal ones stay in their order. An item is in class A when the items before it have less than a_percent of the whole, in class B when they have less than a_percent + b_percent, and in class C otherwise. So the item that crosses a limit belongs to the higher class. The table "Items" has the columns item, quantity, cost, value, percent (of the whole), so far (percent with all items before it) and class, and with need also watch: 1 for class A or vital, 2 for the others in class B or essential, 3 for the rest. Need is given for all items or for none. The table "Classes" has the rows A, B and C with the columns class, items, percent of items, value and percent of value; with by=quantity both value columns have quantities. Nothing is rounded; percents have 15 decimals in the data.
+   * Example: `finance.abc_classes({ items: "Motor=10=5000;Cable=500=20;Screw=20000=0.1;Pump=8=2500;Pa..." })` gives the value "2".
+   */
+  abc_classes<S extends Show = "answer">(inputs: AbcClassesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Does my stock move fast enough, and do customers get what they order?
+   * Orders and stock levels. Gives how many times a year the stock is turned over: cost_of_sales / average stock, where average stock = (opening + closing) / 2. The working has "average stock", "days in stock" (average stock x year_days / cost_of_sales), and when their inputs are given "gross profit on stock" ((sales - cost_of_sales) / average stock x 100, in percent), "stock to sales" (average stock / sales x 100, in percent), "delivered at once" (delivered / ordered x 100, in percent), "slow stock" (slow / closing x 100, in percent), and last "turned over". Nothing is rounded; 15 decimals are kept.
+   * Example: `finance.stock_ratios({ opening: "80000", closing: "120000", cost_of_sales: "600000", sales: "900000", ordered: "500", delivered: "470", slow: "15000" })` gives the value "6".
+   */
+  stock_ratios<S extends Show = "answer">(inputs: StockRatiosInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much money does my business tie up, from paying for material to being paid by customers?
+   * Working capital. Gives the working capital that is needed. One day is an amount of the year / year_days. Material in store = materials x material_days / year_days. Work in process = (materials + (wages + overheads) x done_percent / 100) x process_days / year_days. Finished goods = (materials + wages + overheads) x finished_days / year_days. Customers = (the same cost, or sales with customers_at=sales) x customer_days / year_days. Less: suppliers = materials x supplier_days / year_days, wages owed = wages x wage_days / year_days and overheads owed = overheads x overhead_days / year_days. Then cash is added, and safety = safety_percent of (all that, with cash). Each amount is rounded, and sums are made of rounded amounts. The table "Need" has the columns line, a year (the yearly amount that counts), days and amount; what is owed has a minus. The working has all lines, "tied up", "owed", "before safety", "safety", "working capital" and "days from paying to being paid" (material + process + finished + customer - supplier days), which is not the value.
+   * Example: `finance.working_capital_need({ materials: "1200000", wages: "600000", overheads: "300000", material_days: "30", process_days: "15", finished_days: "20", customer_days: "45", supplier_days: "30", wage_days: "15", cash: "50000", safety_percent: "10", year_days: "360" })` gives the value "520208.34".
+   */
+  working_capital_need<S extends Show = "answer">(inputs: WorkingCapitalNeedInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much may I draw from the bank against my stock and the bills of my customers?
+   * Working capital. Gives the drawing power: the sum of the parts of all rows, but not more than limit when it is given. The part of a row = (amount - not_counted - owed) x (100 - margin_percent) / 100, rounded, and 0 when more is owed than is there. The table "Security" has the columns what, amount, not counted, owed, counted, margin in percent and drawing power, and a last row total. The working has the part of each row, "security" (all parts added), with used also "still free" (drawing power - used; below 0 it must be paid back), and last "drawing power".
+   * Example: `finance.drawing_power({ security: "Stock=1000000=25=50000=300000;Bills=800000=40=100000", limit: "850000", used: "700000" })` gives the value "850000".
+   */
+  drawing_power<S extends Show = "answer">(inputs: DrawingPowerInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much will a bank lend for working capital, by the usual methods?
+   * Working capital. Gives the limit by the chosen method, at least 0. G = current_assets, L = liabilities, M = margin_percent. first: (G - L) x (100 - M) / 100. second: G x (100 - M) / 100 - L. third: (G - core_assets) x (100 - M) / 100 - L. turnover: sales x need_percent / 100 less the own money, which is the larger one of sales x own_percent / 100 and G - L. The first three are the methods of the Tandon committee, and the fourth is the one of the Nayak committee; the percentages are inputs, because they are rules of a bank. Each amount is rounded, and sums are made of rounded amounts. The table "Methods" has the columns method, needed (what is counted before own money and liabilities: G - L, G, G - core_assets, or the need from sales), own money, liabilities (0 in the first and the last row, where they are taken off already or not at all) and limit, with a row for first, second, third, and turnover when sales are given. The working has these parts for the chosen method, "limit", and "current ratio with it" (G / (L + limit), not rounded, when L + limit is above 0), which is not the value.
+   * Example: `finance.bank_finance_limit({ current_assets: "2000000", liabilities: "600000", by: "second", core_assets: "400000", sales: "8000000" })` gives the value "900000".
+   */
+  bank_finance_limit<S extends Show = "answer">(inputs: BankFinanceLimitInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Who owes me money for how long, and how much of it may never come?
+   * Working capital. Gives all open bills together. The age of a bill is the number of days from due to on. A bill that is due on the day on or later is not due. The others go into bands: with 30 60 90 these are 1 to 30, 31 to 60, 61 to 90 and over 90. The table "Customers" has the columns customer, not due, one for each band, and total, with the customers in the order in which they first appear, a row total and a last row percent (of the total, 15 decimals in the data). With losses there is the table "Expected loss", with the columns days, amount, percent and loss (amount x percent / 100, rounded, for the whole band) and a last row total; losses has one percent for not due and one for each band. The working has "not due", "late" (all bands), "average days late" (each late bill weighted by its amount; not rounded, and only when something is late), with losses "expected loss", and last "open bills". Bills below 0 are credit notes and are netted in their band.
+   * Example: `finance.receivables_age({ bills: "Asha=2026-06-20=40000;Asha=2026-04-10=15000;Ravi=2026-03-...", on: "2026-06-01", losses: "1 3 8 20 50" })` gives the value "115000".
+   */
+  receivables_age<S extends Show = "answer">(inputs: ReceivablesAgeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Is it worth giving customers more time to pay, or a discount for paying early?
+   * Working capital. Gives the gain of a year of the best terms less the gain with the terms of the first row; 0 when the first row is the best. For each row: variable costs = sales x variable_percent / 100; discount = sales x discount_share / 100 x discount_percent / 100; bad debts = sales x bad_percent / 100; tied up = invested x days / year_days, where invested is variable costs + fixed (at=cost), variable costs (at=variable) or sales (at=sales); cost of money = tied up before its rounding x percent / 100. Gain = sales - variable costs - fixed - discount - bad debts - collection - cost of money. Each amount is rounded, and the gain is made of rounded ones. The table "Terms" has the columns terms, sales, variable costs, fixed costs, discount, bad debts, collection, tied up, cost of money, gain and against the first. With equal gains the row that stands first is the best. The working has the gain of each row and "best against the first", with a note that names the best one.
+   * Example: `finance.credit_policy({ terms: "Now=6000000=30=1=20000;45 days=6600000=45=1.5=30000;60 da...", variable_percent: "75", percent: "18", fixed: "600000", year_days: "360" })` gives the value "52625".
+   */
+  credit_policy<S extends Show = "answer">(inputs: CreditPolicyInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does it cost a year not to take a cash discount, such as 2% in 10 days or all in 30 days?
+   * Working capital. Gives the cost in percent a year. For the time = days - discount_days it is percent / (100 - percent). simple: that x year_days / time x 100. compound: ((1 + that)^(year_days / time) - 1) x 100. The working has "cost for the time" in percent, and with loan_percent "against a loan" (cost a year - loan_percent): above 0, taking the discount with borrowed money is cheaper. The value is "cost a year". Nothing is rounded; 15 decimals are kept.
+   * Example: `finance.cash_discount_cost({ percent: "2", discount_days: "10", days: "30", by: "simple", loan_percent: "14" })` gives the value "37.244897959183673".
+   */
+  cash_discount_cost<S extends Show = "answer">(inputs: CashDiscountCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much do I get now, when a bank buys a bill or an invoice that is paid later?
+   * Money before it is due. Gives the money that comes now: financed - discount - charges. financed = amount x (100 - margin_percent) / 100; the margin comes when the bill is paid. bank discount = financed x percent x days / (100 x year_days). true discount = the same / (1 + percent x days / (100 x year_days)), so that the money now with interest gives exactly financed. charges = amount x fee_percent / 100 + fee. The working has "financed", "discount", "charges", "margin that comes later" (amount - financed), "real cost a year" ((discount + charges) / money now x year_days / days x 100, in percent, not rounded, simple interest) and last "money now". Each amount is rounded, and sums are made of rounded amounts. Money now must be above 0.
+   * Example: `finance.bill_discounting({ amount: "500000", percent: "12", days: "73", margin_percent: "10", fee_percent: "0.25", fee: "500" })` gives the value "437450".
+   */
+  bill_discounting<S extends Show = "answer">(inputs: BillDiscountingInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Is it cheaper to sell my bills to a factor, or to wait for my customers?
+   * Money before it is due. Gives what factoring saves in a year: the cost now less the cost with the factor; below 0 when factoring costs more. NOW: open bills = sales x days_now / year_days; money = open bills x own_percent / 100; bad debts = sales x bad_percent / 100; cost now = money + bad debts + saved. WITH THE FACTOR: open bills = sales x days_then / year_days; advance = open bills x advance_percent / 100; commission = sales x commission_percent / 100; interest = advance x interest_percent / 100; money for the rest = (open bills - advance) x own_percent / 100; bad debts are as now with recourse=yes and 0 with recourse=no; cost = commission + interest + money for the rest + bad debts. Each amount is rounded, and sums are made of rounded amounts. The table "Costs" has the columns what, now and with the factor, with the rows open bills, advance, cost of own money, interest to the factor, commission, bad debts, own work with the bills (saved) and cost of a year. The working has the same amounts, "cost now", "cost with the factor" and "saved by factoring".
+   * Example: `finance.factoring({ sales: "8000000", days_now: "60", days_then: "40", commission_percent: "1.5", interest_percent: "14", own_percent: "12", recourse: "no", bad_percent: "1", saved: "90000", year_days: "360" })` gives the value "89111.11".
+   */
+  factoring<S extends Show = "answer">(inputs: FactoringInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much do I get now for bills of an export that are paid in the years to come?
+   * Money before it is due. Gives the money that comes now, in the currency of exchange_rate: (all bills - all discounts - commitment fee - fee) x exchange_rate, rounded. For each bill T = (days + grace_days) / year_days. by=straight: discount = amount x percent / 100 x T. by=yield: the money for the bill is amount / (1 + percent / 100 x T), and discount = amount - that. commitment fee = all bills x commitment_percent / 100 x commitment_days / year_days. Each amount is rounded, and sums are made of rounded amounts. The table "Bills" has the columns bill (1, 2, ...), amount, days (with days of grace), discount and money now, and a last row total. The working has "bills", "discount", "commitment fee", "money in the currency of the bills", "cost in percent" (all that is taken off / bills x 100, not rounded) and last "money now". The money must be above 0. The buyer of the bills bears all risks, so nothing is paid back.
+   * Example: `finance.forfaiting({ bills: "100000=180;100000=360", percent: "8", by: "straight", grace_days: "3", commitment_percent: "1", commitment_days: "60", exchange_rate: "84.5" })` gives the value "15846566.39".
+   */
+  forfaiting<S extends Show = "answer">(inputs: ForfaitingInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much money should I take out of my investments each time, when I spend evenly (Baumol)?
+   * Money before it is due. Gives the best amount for one withdrawal: the square root of (2 x need x trade_cost / (percent / 100)), rounded. The working has "best amount", "withdrawals a year" (need / the exact amount, not rounded), "average cash" (half of the exact amount), "cost of withdrawals", "interest lost" (average cash x percent / 100) and "both costs" (the two rounded ones added). All of them are worked out with the exact amount, and money is rounded.
+   * Example: `finance.cash_balance_baumol({ need: "2400000", trade_cost: "150", percent: "8" })` gives the value "94868.33".
+   */
+  cash_balance_baumol<S extends Show = "answer">(inputs: CashBalanceBaumolInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * Between which limits should my cash move, when payments come and go by chance (Miller-Orr)?
+   * Money before it is due. Gives the return point: the cash to go back to. spread = 3 x the third root of (3 / 4 x trade_cost x deviation^2 / i), where i = percent / 100 / year_days is the interest of a day. return point = lowest + spread / 3, and upper limit = lowest + spread. At the upper limit, buy investments for upper limit - return point; at the lowest one, sell for return point - lowest. The working has "interest of a day", "variance" (deviation^2), "spread", "upper limit", "average cash" (lowest + 4 / 9 x spread) and last "return point". Each amount is worked out with the exact spread and then rounded.
+   * Example: `finance.cash_balance_miller_orr({ trade_cost: "1000", deviation: "2000", percent: "9", lowest: "10000", year_days: "360" })` gives the value "32894.28".
+   */
+  cash_balance_miller_orr<S extends Show = "answer">(inputs: CashBalanceMillerOrrInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does a commercial paper bring me now, and what does it cost a year with all fees?
+   * Money before it is due. Gives the cost in percent a year with simple interest: (amount - net money) / net money x year_days / days x 100. T = days / year_days. issue price, rounded: amount / (1 + percent / 100 x T) with on=price, and amount x (1 - percent / 100 x T) with on=face. fees = amount x fee_percent / 100, rounded, + fee. net money = issue price - fees, above 0. The working has "issue price", "fees", "net money", "cost with interest on interest" (((amount / net money)^(1 / T) - 1) x 100) and last "cost a year". The two percentages are not rounded; 15 decimals are kept.
+   * Example: `finance.commercial_paper({ amount: "10000000", percent: "9", days: "90", on: "price", fee_percent: "0.2", fee: "15000" })` gives the value "10.488468600850935".
+   */
+  commercial_paper<S extends Show = "answer">(inputs: CommercialPaperInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does a letter of credit or a bank guarantee cost me?
+   * Money before it is due. Gives the whole cost: commission + fee + tax + lost interest. charged days = days, raised to a whole multiple of period_days, because banks count each period that has begun. commission = amount x percent / 100 x charged days / year_days, but at least least. tax = (commission + fee) x tax_percent / 100. margin = amount x margin_percent / 100, which lies at the bank. lost interest = margin x (own_percent - deposit_percent) / 100 x days / year_days, with the real days; it is below 0 when the deposit brings more than the money costs. Each amount is rounded, and sums are made of rounded amounts. The working has "charged days", "commission", "tax", "margin", "lost interest", "cost in percent a year" (cost / amount x year_days / days x 100, not rounded) and last "cost".
+   * Example: `finance.credit_letter_cost({ amount: "2000000", percent: "1.8", days: "100", period_days: "90", fee: "1500", tax_percent: "18", margin_percent: "10", own_percent: "12", deposit_percent: "6", year_days: "360" })` gives the value "26343.33".
+   */
+  credit_letter_cost<S extends Show = "answer">(inputs: CreditLetterCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does a supplier gain, when a bank pays early at the good rate of the customer (supply chain finance)?
+   * Money before it is due. Gives what the supplier saves: cost of waiting - cost of the programme. cost of waiting = amount x supplier_percent / 100 x (days - early_day) / year_days, the supplier's own loan for the same time. discount = amount x percent / 100 x (days - early_day) / year_days. programme fee = amount x fee_percent / 100. cost of the programme = discount + programme fee. Each amount is rounded, and sums are made of rounded amounts. The working has these names, "money for the supplier" (amount - cost of the programme), with days_before also "gain of the customer" = amount x customer_percent / 100 x (days - days_before) / year_days (below 0 when the customer now pays earlier), and last "gain of the supplier".
+   * Example: `finance.supply_chain_finance({ amount: "1000000", days: "90", early_day: "10", percent: "7", supplier_percent: "14", fee_percent: "0.1", days_before: "45", customer_percent: "8" })` gives the value "14342.46".
+   */
+  supply_chain_finance<S extends Show = "answer">(inputs: SupplyChainFinanceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What is the salary slip of a month, by the rules that I give: earnings, deductions, net pay and the part of the employer?
+   * Pay. Gives the net pay: all earnings - all deductions, rounded by round_net. The lines are worked out from top to bottom, and a line can only use lines above it. The amount of a line = amount + base x percent / 100, where the base is the sum of the lines named in of, but at most base_most; the whole is at most most, and it is rounded. When from or to is given, the line is 0 unless the base before base_most is at least from and at most to; such a line needs of. EARNINGS are first worked out for a full month, from the full amounts of the lines above. Then the pay of the month = full amount x paid_days / days, rounded, unless by_days=no. One line can have the kind rest: its full amount is gross less the full amounts of all other earnings, and it must not be below 0; no other earning can use it as a base. DEDUCTIONS and EMPLOYER lines use the pay of the month of the earnings, not the full amounts, and are not cut by days again; in them of can also name deductions and employer lines above. gross in of means all earnings of the slip; an earning cannot use it. WANTED NET PAY: with net and find, the amount of the line find (or the input gross, with find=gross) is searched: it is the smallest amount, in steps of the last decimal of round (0.01 for none), whose net pay is not below net; when rules jump, the net pay can be a little higher, and a note says so. When a rule makes the net pay fall while the amount rises, several amounts can fit, and one of them is found. The tables are "Earnings" (line, full month, this month), "Deductions" (line, amount), "Employer" (line, amount), each with a last row total and only when it has lines, and "Totals" with the rows gross pay, deductions, net pay, part of the employer and cost of the employer (gross pay + part of the employer). The working has one line for each amount, "gross pay", "deductions", "part of the employer" and "net pay", and with find first "searched amount".
+   * Example: `finance.salary_slip({ lines: "Basic=earning=30000;House=earning==40=Basic;Other=rest;Fu...", gross: "50000", days: "30", paid_days: "28" })` gives the value "44666.67".
+   */
+  salary_slip<S extends Show = "answer">(inputs: SalarySlipInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does a yearly offer mean in a month, when it is split into its parts?
+   * Pay. Gives what is paid in a month: all parts of the kind monthly and the rest, divided by 12, rounded, before tax and deductions. The parts are worked out for the year, from top to bottom: amount + base x percent / 100, at most most, rounded. The base of a percentage is cost, or the sum of the parts above that of names, with + between them. The rest = cost - all parts; it is a monthly part, and it must not be below 0. The table "Parts" has the columns part, kind, a year, a month (the year / 12, rounded; empty for yearly parts) and percent of the cost (15 decimals in the data), and a last row total with the year and 100. The working has one line for each part, the rest, "paid in a year" (all parts that are not of the kind employer) and "paid in a month", which is made from the sum of the year and not from the rounded months.
+   * Example: `finance.salary_breakup({ cost: "1200000", parts: "Basic=monthly==40;House=monthly==50=Basic;Bonus=yearly=60..." })` gives the value "91276.00".
+   */
+  salary_breakup<S extends Show = "answer">(inputs: SalaryBreakupInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What does an employee really cost in a year and for each hour of work?
+   * Pay. Gives the cost of a year: pay + all extras, each one = amount + pay x percent / 100, at most most, rounded. The table "Cost" has the columns line, a year and percent of the pay (15 decimals in the data), with the row pay, a row for each extra and a last row total. The working has the same lines, "hours at work" ((days - days_off) x hours), "useful hours" (that x useful_percent / 100), "cost of an hour at work", "cost of a useful hour" (each: cost of a year / hours, rounded), "cost for 100 of pay" (cost / pay x 100, not rounded), and last "cost of a year".
+   * Example: `finance.employee_cost({ pay: "600000", extras: "Fund=0=12=21600;Insurance=15000;Desk and software=48000;T...", days: "260", days_off: "35", useful_percent: "80" })` gives the value "696600".
+   */
+  employee_cost<S extends Show = "answer">(inputs: EmployeeCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What will new people cost, month by month?
+   * Pay. Gives the cost of all months together. A row costs count x pay x (100 + extra_percent) / 100 in each month from from to to, rounded as one amount. With rise_percent the pay is higher by that after every 12 months of the plan: in months 13 to 24 it is pay x (1 + rise_percent / 100), then that again with the same rise, and so on, not rounded. In the month from, count x start_cost is added, rounded. The table "Months" has the columns month, people (at work in that month), pay (with extras), start costs, cost and so far, and a last row total without people and so far. The table "Jobs" has the columns job, people, months, pay, start costs and cost. The working has the cost of each job, "most people" (the highest number in one month) and last "cost of all months".
+   * Example: `finance.hiring_plan({ jobs: "Developer=2=80000=1;Seller=3=50000=4;Helper=1=20000=2=5", months: "12", extra_percent: "15", start_cost: "40000" })` gives the value "4092500".
+   */
+  hiring_plan<S extends Show = "answer">(inputs: HiringPlanInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much commission do I get for my sales, when the rate rises in steps?
+   * Pay. Gives the commission, rounded at the end. by=parts: each part of the sales gets the rate of its own step, such as income in tax slabs. by=all: all sales get the rate of the highest step that they reach; sales that are equal to a from have reached it. Sales below the first from get nothing in both ways. Then it is at least least and at most most. The working has a line "part ..." for each step that is reached (one line "commission" with by=all), and "all parts", "lowest or highest" when least or most changes it, "rate on all sales" (commission / sales x 100, in percent, not rounded, when there are sales), and last "commission".
+   * Example: `finance.commission({ sales: "750000", steps: "0=2;300000=3;600000=5", by: "parts" })` gives the value "22500.00".
+   */
+  commission<S extends Show = "answer">(inputs: CommissionInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much do I earn, when I am paid for each piece?
+   * Pay. Gives the pay: pieces x rate x P / 100, rounded, but at least least. E = pieces / standard x 100 is how much was made of what is expected. by=straight: P = 100. by=taylor: P = low_percent when E is below 100, and high_percent from 100 on. by=merrick: P = 100 when E is 83 or less, 110 when E is above 83 and not above 100, and 120 when E is above 100. by=steps: P is the percent of the highest step whose from is not above E; an E below the first from gets 0. The P holds for all pieces. The working has "made of the standard" (E, in percent, not rounded; not for straight), "rate that holds" (rate x P / 100, not rounded), "for the pieces", and last "pay".
+   * Example: `finance.piece_rate({ pieces: "110", rate: "5", by: "taylor", standard: "100" })` gives the value "660".
+   */
+  piece_rate<S extends Show = "answer">(inputs: PieceRateInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What is my pay from a time sheet, with overtime and holidays?
+   * Pay. Gives the pay of all days. On a free day all hours are free-day hours. On another day, the hours above day_hours are overtime. Then, in each week, the normal hours that are left are counted from its first day on, and those above week_hours are overtime too; free-day hours do not count there. A week begins on week_start, and the first and the last week count only the days of the list. Pay = normal hours x rate + overtime x rate x overtime_percent / 100 + free-day hours x rate x free_percent / 100; each of the three is rounded once for all days. The table "Days" has the columns date, hours, normal, overtime and free day, and a last row total. The table "Pay" has the rows normal, overtime, free days and total, with the columns what, hours, rate (not rounded) and pay. The working has the three amounts and last "pay".
+   * Example: `finance.pay_by_hours({ days: "2026-04-06=9;2026-04-07=8;2026-04-08=8;2026-04-09=10;2026...", rate: "150", week_hours: "44" })` gives the value "9900".
+   */
+  pay_by_hours<S extends Show = "answer">(inputs: PayByHoursInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How are loans and advances taken from my pay, and what is left of both?
+   * Pay. Gives what is taken in the first month. In each month the interest of a loan = what is owed x percent / 1200, rounded, is added first. Then the loans are served in their order: each takes the smallest of its instalment, what is owed with interest, and what is left of the most that may be taken, which is pay x most_percent / 100, rounded. What is not taken stays owed. The table "Months" has the columns month, loan, owed before, interest, taken and owed after, with a row for each loan that is still owed, until all is paid or months are over. The table "Pay" has the columns month, pay, taken and paid out. The working has "most that may be taken", a line for each loan in the first month, "paid out" in the first month, "owed after month ..." with the last month of the table, and last "taken in the first month". A note names a loan that never gets smaller.
+   * Example: `finance.pay_deductions({ pay: "40000", loans: "Advance=10000=5000;House loan=300000=18000=6", most_percent: "50", months: "3" })` gives the value "20000".
+   */
+  pay_deductions<S extends Show = "answer">(inputs: PayDeductionsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much pay do I still get, when a rise holds from a day in the past?
+   * Pay. Gives the arrears after deductions: all arrears - all arrears x deduction_percent / 100, rounded. For each part of the pay and each month from from to to, both days counted, the arrears are (after - before) x days of the month that count / days of the month, rounded; a whole month gives exactly after - before. The table "Months" has the columns month (such as 2026-04), days (that count), a column for each part, and total, with a last row total. The working has the arrears of each part, "arrears", "deductions" and "paid out".
+   * Example: `finance.pay_arrears({ parts: "Basic=30000=33000;House=12000=13200", from: "2026-04-16", to: "2026-07-31", deduction_percent: "12" })` gives the value "12936".
+   */
+  pay_arrears<S extends Show = "answer">(inputs: PayArrearsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much of a bonus for staying have I earned, when I leave early?
+   * Pay. Gives the part that is earned, rounded. stayed counts up to months. by=whole: nothing before months are over, and all of it then. by=monthly: amount x stayed / months. by=steps: amount x the percent of the highest step whose from is not above stayed, and nothing before the first step. The working has "months that count", "earned in percent" (not rounded), with paid_ahead=yes "to pay back" (amount - earned), with paid_ahead=no "lost" (the same), and last "earned".
+   * Example: `finance.retention_bonus({ amount: "300000", months: "24", stayed: "15", by: "monthly", paid_ahead: "yes" })` gives the value "187500.00".
+   */
+  retention_bonus<S extends Show = "answer">(inputs: RetentionBonusInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much do I get back for my expenses, or must I give back of an advance?
+   * Pay. Gives what the employee still gets: allowed expenses - advance; below 0, that much of the advance goes back. An expense in the own currency = amount x rate, rounded. Allowed is that, but at most most. Without a receipt it is 0, unless the expense in the own currency is not above no_receipt. The table "Expenses" has the columns expense, amount, rate, in own currency, allowed and not allowed, and a last row total. The working has "expenses", "not allowed", "allowed", "advance" and last "still to pay".
+   * Example: `finance.expense_claim({ expenses: "Flight=8200;Hotel=12500==10000;Own car=240=9;Taxi=450===n...", advance: "20000", no_receipt: "200" })` gives the value "3740".
+   */
+  expense_claim<S extends Show = "answer">(inputs: ExpenseClaimInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How many days of leave do I have left?
+   * Leave and the last pay. Gives the days that are left at the end of the last month. In each month: with when=start the days of the month are earned before leave is taken, with when=end after it. Leave that is taken while nothing is left is not paid and does not make the balance go below 0. After each month the balance is cut to most, and what is above is lost. The table "Months" has the columns month (1, 2, ...), at the start, earned, taken, not paid, lost and at the end, and a last row total for earned, taken, not paid and lost; taken has all days that were taken, and not paid those of them without pay. So at the start + earned - (taken - not paid) - lost = at the end. The working has "earned", "taken with pay", "taken without pay", "lost" and last "left". Nothing is rounded.
+   * Example: `finance.leave_balance({ earned: "1.5", months: "12", used: "0 0 2 0 5 0 0 0 10", opening: "6", most: "15" })` gives the value "7".
+   */
+  leave_balance<S extends Show = "answer">(inputs: LeaveBalanceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * How much money do I get for leave that I did not take?
+   * Leave and the last pay. Gives the amount that is paid: days that count x pay / month_days, rounded, and then at most most. Days that count = days, but at most most_days. The working has "days that count", "pay for a day" (not rounded), "leave pay", "taxed part" (the amount paid - free, not below 0) when free is above 0, and last "paid out".
+   * Example: `finance.leave_encashment({ days: "45", pay: "52000", month_days: "26", most_days: "30" })` gives the value "60000".
+   */
+  leave_encashment<S extends Show = "answer">(inputs: LeaveEncashmentInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /**
+   * What do I get on my last day: pay, leave, notice and gratuity?
+   * Leave and the last pay. Gives what is paid at the end; below 0, the employee owes it. Last pay = pay x days / month_days. Leave = pay x leave_days / leave_month_days. Notice = pay x notice_days / month_days; the employer pays it with notice_by=employer, and it is taken off with notice_by=employee. Gratuity = gratuity_pay x gratuity_days / gratuity_month_days x years, at most gratuity_most, and 0 without years; who has a right to it and how part years count is a matter of the law, so give the years that count. Others are added, and those below 0 taken off. Each amount is rounded, and sums are made of rounded amounts. The table "Settlement" has the columns line and amount, with the rows last pay, leave, notice, gratuity (those that are not 0), each of the others, and a last row paid at the end. The working has the same lines, "all that is paid", "all that is taken off" and last "paid at the end".
+   * Example: `finance.final_settlement({ pay: "60000", days: "18", leave_days: "12", notice_days: "10", notice_by: "employee", years: "6", gratuity_pay: "36000", others: "Bonus=25000;Loan=-15000;Tax=-8000" })` gives the value "166615.38".
+   */
+  final_settlement<S extends Show = "answer">(inputs: FinalSettlementInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What return do owners expect (CAPM)?
@@ -16172,7 +19524,7 @@ export interface Finance {
 
   /**
    * What do I win or lose with a share, a bought put and a sold call (collar)?
-   * Options. Gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of put_strike - later and 0) - (the larger one of later - call_strike and 0) - put_paid + call_got) x shares. The working has "share", "put", "call", "cost of the options" (put_paid - call_got; below 0 money was left) and "profit for one", and "worst result" ((put_strike - spot - cost of the options) x shares) and "best result" ((call_strike - spot - cost of the options) x shares). Nothing is rounded, and no interest is counted.
+   * Options. Gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of put_strike - later and 0) - (the larger one of later - call_strike and 0) - put_paid + call_got) x shares. The working has "share" (later - spot), "put" (what it is worth then, 0 or more), "call" (what it is worth to its buyer then, 0 or more, so it is taken away from the profit), "cost of the options" (put_paid - call_got; below 0 money was left) and "profit for one", and "worst result" ((put_strike - spot - cost of the options) x shares) and "best result" ((call_strike - spot - cost of the options) x shares). Nothing is rounded, and no interest is counted.
    * Example: `finance.collar({ spot: "100", put_strike: "95", put_paid: "2.5", call_strike: "110", call_got: "2", later: "120", shares: "200" })` gives the value "1900".
    */
   collar<S extends Show = "answer">(inputs: CollarInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
@@ -16795,6 +20147,18 @@ export interface Finance {
   dcl: Finance["total_leverage"];
   /** The same as `total_leverage`. */
   degree_of_total_leverage: Finance["total_leverage"];
+  /** The same as `market_concentration`. */
+  hhi: Finance["market_concentration"];
+  /** The same as `market_concentration`. */
+  herfindahl: Finance["market_concentration"];
+  /** The same as `market_output`. */
+  monopoly_price: Finance["market_output"];
+  /** The same as `production_plan`. */
+  aggregate_plan: Finance["production_plan"];
+  /** The same as `material_plan`. */
+  mrp: Finance["material_plan"];
+  /** The same as `parts_list_cost`. */
+  bom_cost: Finance["parts_list_cost"];
   /** The same as `return_on_equity`. */
   roe: Finance["return_on_equity"];
   /** The same as `return_on_assets`. */
@@ -16819,6 +20183,18 @@ export interface Finance {
   ps: Finance["price_to_sales"];
   /** The same as `enterprise_value`. */
   ev: Finance["enterprise_value"];
+  /** The same as `economic_value_added`. */
+  eva: Finance["economic_value_added"];
+  /** The same as `market_value_added`. */
+  mva: Finance["market_value_added"];
+  /** The same as `order_quantity`. */
+  eoq: Finance["order_quantity"];
+  /** The same as `production_quantity`. */
+  epq: Finance["production_quantity"];
+  /** The same as `bank_finance_limit`. */
+  mpbf: Finance["bank_finance_limit"];
+  /** The same as `salary_slip`. */
+  payslip: Finance["salary_slip"];
   /** The same as `cost_of_equity`. */
   capm: Finance["cost_of_equity"];
   /** The same as `cost_of_capital`. */

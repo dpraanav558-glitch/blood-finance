@@ -47,7 +47,7 @@ Break-even with 2 products
 
 ## financial_leverage
 
-**By how much does the profit of the owners move when the operating profit moves by 1%?** It gives the financial leverage, with 15 decimals: ebit / (ebit - interest - preferred / (1 - percent / 100)). The part below the line is the step "left for the owners before tax"; when it is not above 0, it is refused. Also known as `dfl`, `degree_of_financial_leverage`.
+**By how much does the profit of the owners move when the operating profit moves by 1%?** It gives the financial leverage, with 15 decimals, or 16 digits that count below 1: ebit / (ebit - interest - preferred / (1 - percent / 100)). The part below the line is the step "left for the owners before tax"; when it is not above 0, it is refused. Also known as `dfl`, `degree_of_financial_leverage`.
 
 | Input | |
 |---|---|
@@ -72,7 +72,7 @@ Financial leverage at an operating profit of 5,00,000
 
 ## total_leverage
 
-**By how much does the profit of the owners move when the sales move by 1%?** It gives the total leverage, with 15 decimals: contribution / (contribution - fixed - interest - preferred / (1 - percent / 100)). Steps: "operating profit" = contribution - fixed, "operating leverage" = contribution / operating profit, "left for the owners before tax", "financial leverage" = operating profit / that, and "total leverage", which is the one times the other. When the operating profit or what is left for the owners is not above 0, it is refused. Also known as `dtl`, `dcl`, `degree_of_total_leverage`.
+**By how much does the profit of the owners move when the sales move by 1%?** It gives the total leverage, with 15 decimals, or 16 digits that count below 1: contribution / (contribution - fixed - interest - preferred / (1 - percent / 100)). Steps: "operating profit" = contribution - fixed, "operating leverage" = contribution / operating profit, "left for the owners before tax", "financial leverage" = operating profit / that, and "total leverage", which is the one times the other. When the operating profit or what is left for the owners is not above 0, it is refused. Also known as `dtl`, `dcl`, `degree_of_total_leverage`.
 
 | Input | |
 |---|---|
@@ -105,7 +105,7 @@ Total leverage at a contribution of 8,00,000
 
 | Input | |
 |---|---|
-| `price` | What one unit brings, above 0 |
+| `price` | What one unit brings, above 0 and 10000000000 at most, with 10 decimals at most |
 | `variable` | The costs that each unit adds (variable costs), 0 or more |
 | `units` | How many are sold, 0 or more. Left out: `1` |
 | `fixed` | The fixed costs, 0 or more, for the profit. May be left out |
@@ -132,7 +132,7 @@ Contribution of 8,000 units at a price of 250
 | Input | |
 |---|---|
 | `fixed` | The costs that stay the same however much is sold, 0 or more |
-| `price` | What one unit brings, above 0 |
+| `price` | What one unit brings, above 0 and 10000000000 at most, with 10 decimals at most |
 | `variable` | The variable costs of one unit, 0 or more and below the price |
 | `profit` | The wanted profit as an amount, 0 or more. May be left out |
 | `margin` | The wanted profit in percent of the sales, from 0 to below 100. May be left out |
@@ -156,7 +156,7 @@ Sales for a wanted profit
 
 ## absorption_profit
 
-**What is my profit when fixed costs are a part of the stock (absorption costing)?** It gives the profit, rounded: sales - cost of what was sold (its variable and its fixed costs of making) - fixed costs that were not charged - selling costs. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales; stock at the start, variable costs of making, fixed costs charged (made x rate), stock at the end (taken off), cost of sales; fixed costs not charged = fixed - made x rate (below 0 when too much was charged); gross profit = sales - cost of sales - fixed costs not charged; variable selling costs; other fixed costs; profit. Every line is rounded, and the sums are made of the rounded lines.
+**What is my profit when fixed costs are a part of the stock (absorption costing)?** It gives the profit, rounded: sales - cost of what was sold (its variable and its fixed costs of making) - fixed costs that were not charged - selling costs. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales; stock at the start, variable costs of making, fixed costs charged (made x rate), stock at the end (taken off), cost of sales; fixed costs not charged = fixed - made x rate (below 0 when too much was charged); gross profit = sales - cost of sales - fixed costs not charged; variable selling costs; other fixed costs; profit. Every line is rounded once from its exact number, and the sums are made of the rounded lines.
 
 | Input | |
 |---|---|
@@ -213,17 +213,18 @@ Profit with fixed costs in the stock
   cost of sales                           0 + 2,00,000 + 1,00,000 - 60,000 = 2,40,000
   fixed costs not charged                 1,00,000 - 1,00,000              = 0
   gross profit                            4,00,000 - 2,40,000 + 0          = 1,60,000
+  variable selling costs                  8,000 x 3                        = 24,000.00
   profit                                  1,60,000 - 24,000 - 40,000       = 96,000
   fixed costs in the stock at the end     2,000 x 10                       = 20,000.00
   fixed costs in the stock at the start   0 x 10                           = 0.00
                                           the other way gives a profit that is lower by 20,000
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#absorption_profit?opening=0&made=10000&sold=8000&price=50&variable=20&fixed=100000&selling=3&other_fixed=40000)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#absorption_profit?made=10000&sold=8000&price=50&variable=20&fixed=100000&opening=0&selling=3&other_fixed=40000)
 
 ## marginal_profit
 
-**What is my profit when fixed costs are never a part of the stock (marginal or variable costing)?** It gives the profit, rounded: sold x (price - variable - selling) - fixed - other_fixed. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales, variable costs of what was sold, variable selling costs, contribution, fixed costs of making, other fixed costs, profit. Every line is rounded, and the sums are made of the rounded lines.
+**What is my profit when fixed costs are never a part of the stock (marginal or variable costing)?** It gives the profit, rounded: sold x (price - variable - selling) - fixed - other_fixed. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales, variable costs of what was sold, variable selling costs, contribution, fixed costs of making, other fixed costs, profit. Every line is rounded once from its exact number, and the sums are made of the rounded lines.
 
 | Input | |
 |---|---|
@@ -277,11 +278,11 @@ Profit without fixed costs in the stock
                                           the other way gives a profit that is higher by 20,000
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#marginal_profit?opening=0&made=10000&sold=8000&price=50&variable=20&fixed=100000&selling=3&other_fixed=40000)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#marginal_profit?made=10000&sold=8000&price=50&variable=20&fixed=100000&opening=0&selling=3&other_fixed=40000)
 
 ## cost_behaviour
 
-**Which part of a cost is fixed, and which part moves with the units?** It gives the variable cost of one unit, with 15 decimals. high-low: (cost at the most units - cost at the fewest units) / (most units - fewest units); when several rows have the same number of units, the first one counts. line: the slope of the straight line through all rows (least squares). Steps: "variable cost of one", "fixed cost" = with high-low, cost at the most units - most units x variable cost of one; with line, average cost - average units x variable cost of one. It can be below 0, and a note says what that means. Only with units: "cost of N units" = fixed cost + units x variable cost of one, with a note when this is outside of the rows. With line also "explained in percent" (R squared x 100). Nothing is rounded but to 15 decimals. The value stays the variable cost of one.
+**Which part of a cost is fixed, and which part moves with the units?** It gives the variable cost of one unit, with 15 decimals, or 16 digits that count below 1. high-low: (cost at the most units - cost at the fewest units) / (most units - fewest units); when several rows have the same number of units, the first one counts. line: the slope of the straight line through all rows (least squares). Steps: "variable cost of one", "fixed cost" = with high-low, cost at the most units - most units x variable cost of one; with line, (all costs - all units x variable cost of one) / the number of rows; these two sums are the steps "all units" and "all costs". It can be below 0, and a note says what that means. Only with units: "cost of N units" = fixed cost + units x variable cost of one, with a note when this is outside of the rows. With line also "explained in percent" (R squared x 100), left out when all costs are equal. Nothing is rounded but to 15 decimals, or 16 digits that count below 1. The value stays the variable cost of one.
 
 | Input | |
 |---|---|
@@ -298,9 +299,9 @@ blood-finance cost_behaviour --levels '1000=52000;1500=61000;1200=55000;2000=720
 ```
 Fixed and variable part of a cost, from the highest and the lowest units
 
-  variable cost of one   (72,000 - 52,000) / (2,000 - 1,000) = 20
-  fixed cost             72,000 - 2,000 x 20                 = 32,000
-  cost of 1800 units     32,000 + 1,800 x 20                 = 68,000
+  variable cost of one   (72,000 - 52,000) / (2,000 - 1,000)                 = 20
+  fixed cost             (2,000 x 52,000 - 1,000 x 72,000) / (2,000 - 1,000) = 32,000
+  cost of 1800 units     32,000 + 1,800 x 20                                 = 68,000
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#cost_behaviour?levels=1000%3D52000%3B1500%3D61000%3B1200%3D55000%3B2000%3D72000&by=high-low&units=1800)
@@ -340,13 +341,13 @@ Economies of scale
 
 ## shutdown_point
 
-**From which sales on is it better to keep a factory running than to close it for some time?** It gives the units at which both are equally good, with 15 decimals: (fixed - stays - closing) / (price - variable); 0 when that is below 0, and then running is always better. Steps: "saved by closing" = fixed - stays - closing; "from each unit" = price - variable, which must be above 0; "sales" = units x price; only with units: "result when running" = units x from each unit - fixed, "result when closed" = -(stays + closing), "running is better by" = the one less the other. The value stays the units of the shutdown point.
+**From which sales on is it better to keep a factory running than to close it for some time?** It gives the units at which both are equally good, with 15 decimals, or 16 digits that count below 1: (fixed - stays - closing) / (price - variable); 0 when that is below 0, and then running is always better. Steps: "saved by closing" = fixed - stays - closing; "from each unit" = price - variable, which must be above 0; "sales" = units x price; only with units: "result when running" = units x from each unit - fixed, "result when closed" = -(stays + closing), "running is better by" = the one less the other. The value stays the units of the shutdown point.
 
 | Input | |
 |---|---|
 | `fixed` | The costs that stay the same however much is sold, 0 or more |
 | `stays` | The fixed costs that stay when it is closed, such as rent, from 0 to fixed |
-| `price` | What one unit brings, above 0 |
+| `price` | What one unit brings, above 0 and 10000000000 at most, with 10 decimals at most |
 | `variable` | The variable costs of one unit, 0 or more and below the price |
 | `closing` | The extra costs of closing and opening again, 0 or more. Left out: `0` |
 | `units` | The units that you expect to sell, 0 or more. May be left out |

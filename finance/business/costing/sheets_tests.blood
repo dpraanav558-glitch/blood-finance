@@ -31,6 +31,8 @@ test "a cost sheet from material to profit" {
     let s: Statement = cost_sheet(lines, .Some(int(420000)), .Some(int(1000)), paise())?
     assert is_value(s, "360000")? && has_step(s, "material used", "170000")? && has_step(s, "prime cost", "260000")? && has_step(s, "works cost", "308000")? && has_step(s, "cost of goods sold", "300000")?
     assert has_step(s, "profit", "60000")? && has_step(s, "cost of one unit made", "308")? && has_cell(s, "Cost sheet", "Left", "amount", "-30000")?
+    let up: Statement = cost_sheet([AccountLine { name: "Wages", amount: d("100.55")?, group: CostGroup.Wages }], .None, .None, whole_up())?
+    assert is_value(up, "101")? && has_step(up, "cost of sales", "100.55")? && has_step(up, "cost of sales, rounded", "101")?
     assert why_not(try cost_sheet([a_line("Left", 5, .MaterialEnd)], .None, .None, paise())).contains("more material is left")
     assert why_not(try cost_sheet([a_line("Wages", -5, .Wages)], .None, .None, paise())).contains("must not be below 0")
 }

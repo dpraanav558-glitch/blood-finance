@@ -6,7 +6,7 @@
 
 ## cost_sheet
 
-**What did my goods cost, step by step (cost sheet)?** It gives the cost of sales, rounded. The table "Cost sheet" has the columns line and amount: all lines, and under them these sums, which are also in the working. "material used" = material-start + material - material-end. "prime cost" = material used + wages + direct. "works cost" = prime cost + works + work-start - work-end - scrap. "cost of production" = works cost + admin. "cost of goods sold" = cost of production + finished-start - finished-end. "cost of sales" = cost of goods sold + office + selling. Only with sales: "profit" = sales - cost of sales, and "profit in percent of sales" (15 decimals). Only with units: "cost of one unit made" = cost of production / units, rounded. Nothing else is rounded. What is taken off stands in the table with a minus.
+**What did my goods cost, step by step (cost sheet)?** It gives the cost of sales, rounded. The table "Cost sheet" has the columns line and amount: all lines, and under them these sums, which are also in the working. "material used" = material-start + material - material-end. "prime cost" = material used + wages + direct. "works cost" = prime cost + works + work-start - work-end - scrap. "cost of production" = works cost + admin. "cost of goods sold" = cost of production + finished-start - finished-end. "cost of sales" = cost of goods sold + office + selling. Only with sales: "profit" = sales - cost of sales, and "profit in percent of sales" (15 decimals). Only with units: "cost of one unit made" = cost of production / units, rounded. When the rounding changes the cost of sales, the line "cost of sales, rounded" has the value. Nothing else is rounded. What is taken off stands in the table with a minus. It is refused when material used is below 0, so that more material is left than there ever was; a works cost below 0 is not refused, and a note says so.
 
 | Input | |
 |---|---|
@@ -62,7 +62,7 @@ Cost sheet
 
 ## material_loss
 
-**What does usable material cost when some of it is lost?** It gives the cost of one good unit, not rounded (15 decimals). Normal loss is what cannot be avoided: its cost is borne by the good units. What is lost beyond it (abnormal loss) is a loss of its own, and less loss than normal is an abnormal gain. Steps: "cost" = quantity x price + extra; "normal loss" = quantity x loss / 100; "normal scrap" = normal loss x scrap_price; "expected units" = quantity - normal loss; "cost of one" = (cost - normal scrap) / expected units; "good units" = quantity - lost; "cost of the good units" = good units x cost of one, rounded; "abnormal loss" = lost - normal loss (units; below 0 it is a gain); "cost of the abnormal loss" = abnormal loss x cost of one, rounded; "into the profit" = abnormal loss x scrap_price - cost of the abnormal loss, the product rounded first (below 0: a loss). The table "Material" has the rows bought, normal loss, abnormal loss (or abnormal gain) and good units with the columns what, units and amount; for a gain the units and the amount are below 0, and normal loss has its scrap value.
+**What does usable material cost when some of it is lost?** It gives the cost of one good unit, not rounded (15 decimals, or 16 digits that count below 1). Normal loss is what cannot be avoided: its cost is borne by the good units. What is lost beyond it (abnormal loss) is a loss of its own, and less loss than normal is an abnormal gain. Steps: "cost" = quantity x price + extra; "normal loss" = quantity x loss / 100; "normal scrap" = normal loss x scrap_price; "expected units" = quantity - normal loss; "cost of one" = (cost - normal scrap) / expected units; "good units" = quantity - lost; "cost of the good units" = good units x cost of one, rounded; "abnormal loss" = lost - normal loss (units; below 0 it is a gain); "cost of the abnormal loss" = abnormal loss x cost of one, rounded; "scrap of the abnormal loss" = abnormal loss x scrap_price, rounded; "into the profit" = scrap of the abnormal loss - cost of the abnormal loss (below 0: a loss). The table "Material" has the rows bought, normal loss, abnormal loss (or abnormal gain) and good units with the columns what, units and amount; for a gain the units and the amount are below 0, and normal loss has its scrap value. It is refused when the normal scrap brings in more than the cost.
 
 | Input | |
 |---|---|
@@ -91,22 +91,23 @@ Material
 
 Material with a loss
 
-  cost                        1,000 x 50 + 4,000    = 54,000
-  normal loss                 1,000 x 10 / 100      = 100
-  normal scrap                100 x 5               = 500
-  expected units              1,000 - 100           = 900
-  cost of one                 (54,000 - 500) / 900  = 59.444444444444
-  good units                  1,000 - 130           = 870
-  cost of the good units      870 x 59.444444444444 = 51,716.67
-                              rounded to 2 places, half up; before that it is 51,716.6667
-  abnormal loss               130 - 100             = 30
-  cost of the abnormal loss   30 x 59.444444444444  = 1,783.33
-                              rounded to 2 places, half up; before that it is 1,783.3333
-  into the profit             30 x 5 - 1,783.33     = -1,633.33
-                              a loss of its own, which the good units do not bear
+  cost                         1,000 x 50 + 4,000    = 54,000
+  normal loss                  1,000 x 10 / 100      = 100
+  normal scrap                 100 x 5               = 500
+  expected units               1,000 - 100           = 900
+  cost of one                  (54,000 - 500) / 900  = 59.444444444444
+  good units                   1,000 - 130           = 870
+  cost of the good units       870 x 59.444444444444 = 51,716.67
+                               rounded to 2 places, half up; before that it is 51,716.6667
+  abnormal loss                130 - 100             = 30
+  cost of the abnormal loss    30 x 59.444444444444  = 1,783.33
+                               rounded to 2 places, half up; before that it is 1,783.3333
+  scrap of the abnormal loss   30 x 5                = 150.00
+  into the profit              150.00 - 1,783.33     = -1,633.33
+                               a loss of its own, which the good units do not bear
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#material_loss?quantity=1000&price=50&extra=4000&loss=10&lost=130&scrap_price=5)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#material_loss?quantity=1000&price=50&loss=10&lost=130&extra=4000&scrap_price=5)
 
 ## wage_cost
 
@@ -152,7 +153,7 @@ Wages for 56 hours
   one hour worked          6,400 / 51                     = 125.490196078431
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#wage_cost?hours=56&normal_hours=48&rate=100&premium=100&idle_normal=2&idle_abnormal=3&premium_to=overhead&idle_to=overhead)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#wage_cost?hours=56&normal_hours=48&rate=100&premium=100&premium_to=overhead&idle_to=overhead&idle_normal=2&idle_abnormal=3)
 
 ## halsey_bonus
 
@@ -245,7 +246,7 @@ Staff turnover
   separation          40 / 490 x 100  = 8.163265%
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#staff_turnover?start=480&joined=60&left=40&replaced=25&by=separation)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#staff_turnover?start=480&joined=60&left=40&by=separation&replaced=25)
 
 ## overhead_shares
 
@@ -289,7 +290,7 @@ Overheads shared out over 3 departments
 
 ## service_departments
 
-**How does the cost of departments that serve each other reach the production departments?** It gives the overheads of all departments together, which is also what the production departments have at the end. Four methods. direct: each service department gives its cost to the production departments only, in the ratio of their shares. step: the service departments are closed one after the other, in the order in which they are given; each one gives its own cost and what it got to the production departments and to the service departments after it. repeated: as step, but to all departments, also to those before it, again and again in the same order, until no service department has more than a hundredth of the smallest unit (by places); more than 2000 turns are refused. equations: the whole cost of each service department is its own cost + its share of the whole cost of the others; these equations are solved exactly, and the whole cost is shared out once. repeated and equations give the same but for rounding. Inside nothing is rounded. The table "Result" has the columns department, own overhead, from service departments and total, a row for each production department, and a last row total: the totals are rounded half up, the last production department takes the rest so that they add up, and from service departments = total - own overhead. The table "Distribution" has the columns step and one for each department: the row own overhead, then a row for each department that was closed (what it gave away stands in its own column with a minus), then the row total; its cells are rounded each by itself. For equations the steps have the whole cost of each service department as "whole cost of NAME".
+**How does the cost of departments that serve each other reach the production departments?** It gives the overheads of all departments together, which is also what the production departments have at the end. Four methods. direct: each service department gives its cost to the production departments only, in the ratio of their shares. step: the service departments are closed one after the other, in the order in which they are given; each one gives its own cost and what it got to the production departments and to the service departments after it. repeated: as step, but to all departments, also to those before it, again and again in the same order, until no service department has more than a hundredth of the smallest unit (by places). One turn closes one department; a department that has no more than this hundredth when its turn comes is skipped, and that is no turn and no row. More than 2000 turns are refused. The step "turns" has their number. equations: the whole cost of each service department is its own cost + its share of the whole cost of the others; these equations are solved exactly, and the whole cost is shared out once. repeated and equations give the same but for rounding. Inside nothing is rounded. The table "Result" has the columns department, own overhead, from service departments and total, a row for each production department, and a last row total: the totals are rounded half up, the last production department takes the rest so that they add up, and from service departments = total - own overhead. The table "Distribution" has the columns step and one for each department: the row own overhead, then a row for each department that was closed (what it gave away stands in its own column with a minus), then the row total; its cells are rounded each by itself. For equations the steps have the whole cost of each service department as "whole cost of NAME".
 
 | Input | |
 |---|---|
@@ -340,18 +341,18 @@ Service departments, with equations
 
 ## overhead_rate
 
-**At what rate are overheads charged to the work?** It gives the rate, with 15 decimals and not rounded: overhead / base, or overhead / base x 100 as percent. With used, the step "charged" = overhead x used / base, rounded; the value stays the rate.
+**At what rate are overheads charged to the work?** It gives the rate, with 15 decimals, or 16 digits that count below 1 and not rounded: overhead / base, or overhead / base x 100 as percent. With used, the step "charged" = overhead x used / base, rounded; the value stays the rate.
 
 | Input | |
 |---|---|
 | `overhead` | The overheads, usually those of the plan, 0 or more, with 10 decimals at most and not above 1000000000000000 |
 | `base` | What they are spread over, above 0: machine hours, labour hours, units, or the amount of wages or of material |
-| `as` | How the rate is written. `each` (an amount for each hour or unit), `percent` (a percentage, when the base is money) |
+| `written` | How the rate is written. `each` (an amount for each hour or unit), `percent` (a percentage, when the base is money) |
 | `used` | How much of the base one job took, 0 or more, for what it is charged. May be left out |
 | `round` | How money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `2` |
 
 ```sh
-blood-finance overhead_rate --overhead 450000 --base 30000 --as each --used 12
+blood-finance overhead_rate --overhead 450000 --base 30000 --written each --used 12
 ```
 
 ```
@@ -361,7 +362,7 @@ Overhead rate
   charged   4,50,000 x 12 / 30,000 = 180.00
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#overhead_rate?overhead=450000&base=30000&as=each&used=12)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#overhead_rate?overhead=450000&base=30000&written=each&used=12)
 
 ## overhead_difference
 
@@ -468,7 +469,7 @@ Costs by activities
 
 ## job_cost
 
-**What does a job cost, and what should it be sold for?** It gives the whole cost of the job, rounded. The table "Job" has the columns line and amount: all lines, and these sums and additions, which are also in the working. "prime cost" = all lines. "overhead on wages" = all wages x wages_percent / 100. "overhead by the hour" = hours x hour_rate. "works cost" = prime cost + both. "office overhead" = works cost x office_percent / 100. "total cost" = works cost + office overhead. "profit" = total cost x profit / 100 when it is on cost, or total cost x profit / (100 - profit) when it is on price. "price" = total cost + profit. "cost of one" = total cost / units and "price of one" = price / units, not rounded. Each overhead and the profit are rounded when they are found, the others are their sums. An addition that is 0 is left out.
+**What does a job cost, and what should it be sold for?** It gives the whole cost of the job, rounded. The table "Job" has the columns line and amount: all lines, and these sums and additions, which are also in the working. "prime cost" = all lines. "overhead on wages" = all wages x wages_percent / 100. "overhead by the hour" = hours x hour_rate. "works cost" = prime cost + both. "office overhead" = works cost x office_percent / 100. "total cost" = works cost + office overhead. "profit" = total cost x profit / 100 when it is on cost, or total cost x profit / (100 - profit) when it is on price. "price" = total cost + profit. "cost of one" = total cost / units and "price of one" = price / units, not rounded. Each overhead and the profit are rounded when they are found, the others are their sums. When the rounding changes the total cost, the line "total cost, rounded" has the value. An addition that is 0 is left out.
 
 | Input | |
 |---|---|
@@ -528,7 +529,7 @@ Cost of a job
 
 ## batch_size
 
-**How many should I make in one batch?** It gives the batch with the lowest cost, exactly (15 decimals), which can be a part of a unit: the square root of 2 x demand x setup / holding. With makes, holding is first multiplied by (1 - demand / makes), because goods leave while others are made. The step "whole units" has the whole number with the lower cost of the two around it (the lower one when they cost the same, and at least 1). The table "Costs" has the columns batch (the words best, whole units and, with size, yours), units, batches a year (demand / units), setting up (batches x setup), holding (units / 2 x holding, with the factor above) and both. Nothing is rounded. Also known as `ebq`, `economic_batch_quantity`.
+**How many should I make in one batch?** It gives the batch with the lowest cost, exactly (15 decimals, or 16 digits that count below 1), which can be a part of a unit: the square root of 2 x demand x setup / holding. With makes, holding is first multiplied by (1 - demand / makes), because goods leave while others are made. The step "whole units" has the whole number with the lower cost of the two around it (the lower one when they cost the same, and at least 1). The table "Costs" has the columns batch (the words best, whole units and, with size, yours), units, batches a year (demand / units), setting up (batches x setup), holding (units / 2 x holding, with the factor above) and both. Nothing is rounded. Also known as `ebq`, `economic_batch_quantity`.
 
 | Input | |
 |---|---|
@@ -618,11 +619,11 @@ Contract for 20,00,000
   still to get           9,08,000 - 8,00,000                                = 1,08,000
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#contract_cost_account?costs=Material%3D400000%3BWages%3D300000%3BPlant%3D200000%3BOverheads%3D50000&price=2000000&left=170000&certified=1000000&uncertified=20000&cash=800000&rule=fractions)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#contract_cost_account?costs=Material%3D400000%3BWages%3D300000%3BPlant%3D200000%3BOverheads%3D50000&price=2000000&certified=1000000&cash=800000&rule=fractions&left=170000&uncertified=20000)
 
 ## process_cost
 
-**What do goods cost that go through several processes, with losses and half-finished units?** It gives the cost of the good units of the last process. The good units of a process go to the next one with their rounded cost. Three kinds of cost are kept apart: from before (units of the process before, always fully done), material, and conversion (wages and overheads). For each process: units that came in = units from before + units put in. Normal loss = loss percent of them (or of opening + came in - closing, see loss_of); it bears no cost, and its scrap value (normal loss x scrap) is taken off the cost of this period: off from before when units came from the process before, otherwise off material. Abnormal loss = opening + came in - done - closing - normal loss; below 0 it is an abnormal gain. It counts as fully done in all three kinds. Equivalent units with average: done + closing x its degree + abnormal loss; the cost is that of the opening units + this period. With fifo: done - opening x its degree + closing x its degree + abnormal loss; the cost is that of this period only, and opening units are finished first, so done must not be less than opening. Cost of one = cost / equivalent units, for each kind, not rounded. Closing units, abnormal loss and scrap value are rounded half up to places, and the good units take the rest, so that everything adds up. For each process there is a table "Cost of NAME" with the columns line, units and amount: the rows opening units, from before, units put in (with the material), conversion, abnormal gain, to account for; then normal loss (with its scrap value), abnormal loss, good units, closing units, accounted for. Rows that are 0 in units and amount are left out. A table "Units of NAME" has the columns what, from before, material and conversion, and the rows good units, abnormal loss (below 0 for a gain), closing units, less opening units (only with fifo; below 0), equivalent units, cost, and cost of one; the column from before is empty in the first process. Steps for each process: "NAME: good units" (their cost), "NAME: cost of one good unit" = that / done, not rounded, and when there is one "NAME: abnormal loss" or "NAME: abnormal gain" = what it does to the profit: abnormal units x scrap, rounded, less their cost (above 0 for a gain).
+**What do goods cost that go through several processes, with losses and half-finished units?** It gives the cost of the good units of the last process. The good units of a process go to the next one with their rounded cost. Three kinds of cost are kept apart: from before (units of the process before, always fully done), material, and conversion (wages and overheads). For each process: units that came in = units from before + units put in. Normal loss = loss percent of them (or of opening + came in - closing, see loss_of); it bears no cost, and its scrap value (normal loss x scrap) is taken off the cost of this period: off from before when units came from the process before, otherwise off material. Abnormal loss = opening + came in - done - closing - normal loss; below 0 it is an abnormal gain. It counts as fully done in all three kinds. Equivalent units with average: done + closing x its degree + abnormal loss; the cost is that of the opening units + this period. With fifo: done - opening x its degree + closing x its degree + abnormal loss; the cost is that of this period only, and opening units are finished first, so done must not be less than opening. Cost of one = cost / equivalent units, for each kind, not rounded. Closing units, abnormal loss and scrap value are rounded half up to places, and the good units take the rest, so that everything adds up. For each process there is a table "Cost of NAME" with the columns line, units and amount: the rows opening units, from before, units put in (with the material), conversion, abnormal gain, to account for; then normal loss (with its scrap value), abnormal loss, good units, closing units, accounted for. Rows that are 0 in units and amount are left out. A table "Units of NAME" has the columns what, from before, material and conversion, and the rows good units, abnormal loss (below 0 for a gain), closing units, less opening units (only with fifo; below 0), equivalent units, cost, and cost of one; the column from before is empty in the first process. Steps for each process: "NAME: good units" (their cost), "NAME: cost of one good unit" = that / done, not rounded, and when there is one "NAME: abnormal loss" or "NAME: abnormal gain" = what it does to the profit: abnormal units x scrap less their cost, each of the two rounded by itself (above 0 for a gain). It is refused when done + closing is more than opening + came in; when the scrap of the normal loss brings in more than the units that bear it cost; and when there is a cost of one kind and no equivalent units for it.
 
 | Input | |
 |---|---|
@@ -741,11 +742,11 @@ Equivalent units, first in, first out
   cost of one                    41,000 / 820        = 50
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#equivalent_units?finished=800&closing=200&closing_done=40&opening=100&opening_done=60&by=fifo&cost=41000)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#equivalent_units?finished=800&by=fifo&closing=200&closing_done=40&opening=100&opening_done=60&cost=41000)
 
 ## joint_products
 
-**How is one cost shared out over several products of the same process?** It gives the cost of all products together: the common cost + all further costs. units: in the ratio of the quantities. sales: in the ratio of quantity x split_price. net: in the ratio of quantity x price - further (net realisable value), which must not be below 0 for any of them. For these three, each share is cut off at places, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up exactly. margin: so that every product has the same gross margin: the margin of all = (all sales - all further costs - cost) / all sales, and the share of a product = its sales x (1 - margin) - its further costs, rounded half up to places, and the last product takes the rest; a share can be below 0, and a note says so. The table "Products" has the columns product, quantity, share of the common cost, further costs, cost, for one (cost / quantity, not rounded), sales (quantity x price, or quantity x split_price when there is no price; empty without both), profit (sales - cost) and margin in percent of sales, and a last row total.
+**How is one cost shared out over several products of the same process?** It gives the cost of all products together: the common cost + all further costs. units: in the ratio of the quantities. sales: in the ratio of quantity x split_price. net: in the ratio of quantity x price - further (net realisable value), which must not be below 0 for any of them. For these three, each share is cut off at places, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up exactly. margin: so that every product has the same gross margin: the margin of all = (all sales - all further costs - cost) / all sales, and the share of a product = its sales x (1 - margin) - its further costs, rounded half up to places, and the last product takes the rest; a share can be below 0, and a note says so. The table "Products" has the columns product, quantity, share of the common cost, further costs, cost, for one (cost / quantity, not rounded), sales (quantity x price, or quantity x split_price when there is no price; empty without both), profit (sales - cost) and margin in percent (of the sales), and a last row total.
 
 | Input | |
 |---|---|
@@ -829,11 +830,11 @@ A main product and a side product
   profit                      2,00,000 - 1,52,000       = 48,000
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#by_product?cost=200000&quantity=10000&by_quantity=500&by_price=24&by_costs=2000&by=cost&sold=8000&price=25)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#by_product?cost=200000&quantity=10000&by_quantity=500&by_price=24&by=cost&by_costs=2000&sold=8000&price=25)
 
 ## service_cost
 
-**What does one unit of a service cost, such as a tonne carried for one kilometre?** It gives the cost of one unit of service, not rounded (15 decimals): all costs / units of service. absolute: units = load x distance x times of every row, added. commercial: units = average load x all distance, where the average load = all (load x times) / all times, and all distance = all (distance x times). Steps: "fixed costs", "upkeep", "running costs" (the sums of their lines), "all costs", "units of service", "profit" = all costs x profit / 100 when it is on cost, or all costs x profit / (100 - profit) when it is on price, rounded; "to charge" = all costs + profit; "price of one" = to charge / units, not rounded; "cost of one" comes last. The table "Service" has the columns line, amount and for one (not rounded): all lines, the three sums, all costs, and with a profit also profit and to charge.
+**What does one unit of a service cost, such as a tonne carried for one kilometre?** It gives the cost of one unit of service, not rounded (15 decimals, or 16 digits that count below 1): all costs / units of service. absolute: units = load x distance x times of every row, added. commercial: units = average load x all distance, where the average load = all (load x times) / all times, and all distance = all (distance x times). Steps: "fixed costs", "upkeep", "running costs" (the sums of their lines), "all costs", "units of service", "profit" = all costs x profit / 100 when it is on cost, or all costs x profit / (100 - profit) when it is on price, rounded; "to charge" = all costs + profit; "price of one" = to charge / units, not rounded; "cost of one" comes last. The table "Service" has the columns line, amount and for one (not rounded): all lines, the three sums, all costs, and with a profit also profit and to charge.
 
 | Input | |
 |---|---|

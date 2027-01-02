@@ -81,7 +81,7 @@ pub fn replace_or_keep(c: ReplaceCase, percent: decimal.Decimal, round: Rounded)
         sums[0] = add(sums[0], keep[y])?
         sums[1] = add(sums[1], change[y])?
         sums[2] = add(sums[2], saved)?
-        t.rows.push([number_cell(int(y.to_i64())), number_cell(keep[y].normalize()), number_cell(change[y].normalize()), number_cell(saved.normalize()), number_cell(kept(factor)), stock_cell(stock_round(mul(saved, factor)?, round)?, round)])
+        t.rows.push([number_cell(int(y.to_i64())), number_cell(keep[y].normalize()), number_cell(change[y].normalize()), number_cell(saved.normalize()), number_cell(costing_kept(factor)), stock_cell(stock_round(mul(saved, factor)?, round)?, round)])
     }
     let w: Worked = start("Replace or keep, over ${count_of(n, "year")}")
     let _ = stock_put(mut w, "keeping today", replace_text(keep, percent), keep_today, round)?
@@ -139,11 +139,11 @@ pub fn life_cycle_cost(costs: [LifeCost], percent: decimal.Decimal, units: Optio
     for y in 0..years.len() {
         let x: decimal.Decimal = mul(years[y], factors[y])?
         today = add(today, x)?
-        t.rows.push([number_cell(int(y.to_i64())), stock_cell(stock_round(years[y], round)?, round), number_cell(kept(factors[y])), stock_cell(stock_round(x, round)?, round)])
+        t.rows.push([number_cell(int(y.to_i64())), stock_cell(stock_round(years[y], round)?, round), number_cell(costing_kept(factors[y])), stock_cell(stock_round(x, round)?, round)])
     }
     for i in 0..costs.len() {
-        list.rows.push([words_cell(names[i]), stock_cell(stock_round(alls[i], round)?, round), stock_cell(stock_round(todays[i], round)?, round), if kept(tidy(today)).is_positive() { .Number { value: kept(div(mul(todays[i], decimal.Decimal.ONE_HUNDRED)?, today)?), places: .Some(2) } } else { .Empty }])
-        put(mut w, "${names[i]} today", cycle_text(costs[i], percent), kept(tidy(todays[i])), carried(tidy(todays[i])))
+        list.rows.push([words_cell(names[i]), stock_cell(stock_round(alls[i], round)?, round), stock_cell(stock_round(todays[i], round)?, round), if costing_kept(tidy(today)).is_positive() { .Number { value: costing_kept(div(mul(todays[i], decimal.Decimal.ONE_HUNDRED)?, today)?), places: .Some(2) } } else { .Empty }])
+        put(mut w, "${names[i]} today", cycle_text(costs[i], percent), costing_kept(tidy(todays[i])), carried(tidy(todays[i])))
     }
     let _ = stock_put(mut w, "all costs", "the costs of all years added, without interest", whole_cost, round)?
     if last_year > 0 {
@@ -237,7 +237,7 @@ pub fn just_in_time(stock_now: decimal.Decimal, stock_later: decimal.Decimal, pe
     remark(mut w, if all.is_negative() { "below 0: it costs more than now" } else { "before any cost of changing over" })
     t.rows.push([words_cell("total"), number_cell(sums[0].normalize()), number_cell(sums[1].normalize()), number_cell(all.normalize())])
     t.total = true
-    w.value = stock_round(all, round)?
+    w.value = costing_end(mut w, "saved in a year, rounded", all, round)?
     Statement { title: w.title.clone(), tables: [t], worked: w }
 }
 
@@ -259,9 +259,9 @@ pub fn learning_curve(first: decimal.Decimal, percent: decimal.Decimal, units: d
     if hour_rate is .Some(x) { stock_check(x, "the cost of an hour")? }
     let w: Worked = start("${plain(units)} units with a learning rate of ${plain(percent)}%")
     let index: decimal.Decimal = if same(percent, int(100)) { decimal.Decimal.ZERO } else { div(ln(div(percent, decimal.Decimal.ONE_HUNDRED)?)?, ln(decimal.Decimal.TWO)?)? }
-    let _ = costing_put(mut w, "learning index", "ln(${plain(percent)} / 100) / ln 2", index)
+    costing_all(mut w, "learning index", "ln(${plain(percent)} / 100) / ln 2", index)
     remark(mut w, "the power of the number of units")
-    let b: str = in_brackets(carried(index))
+    let b: str = in_brackets(plain(costing_kept(index)))
     let f: str = plain(first)
     let sum: decimal.Decimal = decimal.Decimal.ZERO
     let sum_before: decimal.Decimal = decimal.Decimal.ZERO
@@ -271,10 +271,10 @@ pub fn learning_curve(first: decimal.Decimal, percent: decimal.Decimal, units: d
         if before.is_positive() { sum_before = tidy(mul(first, mul(before, learning_part(before, index)?)?)?) }
         let fewer: decimal.Decimal = sub(all, decimal.Decimal.ONE)?
         last = if fewer.is_zero() { first } else { sub(sum, mul(first, mul(fewer, learning_part(fewer, index)?)?)?)? }
-        let _ = costing_put(mut w, "time of all units", "$f x ${plain(all)} x ${plain(all)}^$b", sum)
+        costing_all(mut w, "time of all units", "$f x ${plain(all)} x ${plain(all)}^$b", sum)
         remark(mut w, "${plain(all)} times the average time of all of them")
-        if before.is_positive() { let _ = costing_put(mut w, "time of the units before", "$f x ${plain(before)} x ${plain(before)}^$b", sum_before) }
-        let _ = costing_put(mut w, "time of the last unit", if fewer.is_zero() { f.clone() } else { "${carried(sum)} - $f x ${plain(fewer)} x ${plain(fewer)}^$b" }, tidy(last))
+        if before.is_positive() { costing_all(mut w, "time of the units before", "$f x ${plain(before)} x ${plain(before)}^$b", sum_before) }
+        costing_all(mut w, "time of the last unit", if fewer.is_zero() { f.clone() } else { "${plain(costing_kept(sum))} - $f x ${plain(fewer)} x ${plain(fewer)}^$b" }, tidy(last))
     } else {
         let count: u64 = all.to_u64_trunc() catch { std.Overflow {} => 0 }
         let done: u64 = before.to_u64_trunc() catch { std.Overflow {} => 0 }
@@ -286,14 +286,14 @@ pub fn learning_curve(first: decimal.Decimal, percent: decimal.Decimal, units: d
         sum = tidy(mul(sum, first)?)
         sum_before = tidy(mul(sum_before, first)?)
         last = mul(last, first)?
-        let _ = costing_put(mut w, "time of all units", "$f x number^$b for the units 1 to $count, added", sum)
-        if before.is_positive() { let _ = costing_put(mut w, "time of the units before", "$f x number^$b for the units 1 to $done, added", sum_before) }
-        let _ = costing_put(mut w, "time of the last unit", "$f x $count^$b", tidy(last))
+        costing_all(mut w, "time of all units", "$f x number^$b for the units 1 to $count, added", sum)
+        if before.is_positive() { costing_all(mut w, "time of the units before", "$f x number^$b for the units 1 to $done, added", sum_before) }
+        costing_all(mut w, "time of the last unit", "$f x $count^$b", tidy(last))
     }
     let time: decimal.Decimal = tidy(sub(sum, sum_before)?)
-    let _ = costing_put(mut w, "average time", "(${carried(sum)} - ${carried(sum_before)}) / ${plain(units)}", div(time, units)?)
-    if hour_rate is .Some(x) { let _ = costing_put(mut w, "cost", "(${carried(sum)} - ${carried(sum_before)}) x ${plain(x)}", mul(time, x)?) }
-    let _ = costing_put(mut w, "time", "${carried(sum)} - ${carried(sum_before)}", time)
+    let _ = costing_put(mut w, "average time", "(${plain(costing_kept(sum))} - ${plain(costing_kept(sum_before))}) / ${plain(units)}", div(time, units)?)
+    if hour_rate is .Some(x) { let _ = costing_put(mut w, "cost", "(${plain(costing_kept(sum))} - ${plain(costing_kept(sum_before))}) x ${plain(x)}", mul(time, x)?) }
+    costing_all(mut w, "time", "${plain(costing_kept(sum))} - ${plain(costing_kept(sum_before))}", time)
     remark(mut w, if by == LearningBy.Average { "the average time of all units falls to ${plain(percent)}% whenever they double (Wright)" } else { "the time of a single unit falls to ${plain(percent)}% whenever the number of the unit doubles (Crawford)" })
     w
 }
