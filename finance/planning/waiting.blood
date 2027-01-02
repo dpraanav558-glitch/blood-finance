@@ -1,0 +1,85 @@
+/// Waiting lines.
+namespace finance
+
+/// So many people are in the table at most.
+priv const WAITING_ROWS: u64 = 20
+
+/// How long do people wait in a line?
+///
+/// The formulas of Erlang (1909, 1917), in the notation of Kendall M/M/c: people come by chance, every service takes a
+/// time by chance, and there are c counters. Each number of people has a chance that follows from the one before it, so all
+/// chances are worked out from the most likely number, and none of them gets too large.
+pub fn waiting_line(arrive: decimal.Decimal, serve: decimal.Decimal, counters: u32, room: Option<u32>) -> Statement fails { Trouble } {
+    for x in [(arrive, "the number of people who come"), (serve, "the number of people who can be served")] {
+        costing_above_0(x.0, x.1)?
+        if x.0.gt(int(1_000_000)) { fail Trouble.Input("${x.1} can be 1000000 at most") }
+    }
+    if counters == 0 || counters > 200 { fail Trouble.Input("there must be from 1 to 200 counters") }
+    let c: u64 = counters.to_u64()
+    if room is .Some(k) && (k < counters || k > 1000) { fail Trouble.Input("room must be from the number of counters, which is $counters, to 1000") }
+    let can: decimal.Decimal = mul(serve, int(c.to_i64()))?
+    let spare: decimal.Decimal = sub(can, arrive)?
+    if room is .None && !spare.is_positive() { fail Trouble.Input("${plain(arrive)} come and only ${plain(can)} can be served, so the line grows without end; open more counters, or give a room") }
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let last: u64 = match room { .Some(k) => k.to_u64(), .None => c }
+    // The most likely number of people: until there, more come than go.
+    let peak: u64 = 0
+    while peak < last && !mul(serve, int(std.num.min(peak + 1, c).to_i64()))?.gt(arrive) { peak += 1 }
+    let parts: Vec<decimal.Decimal> = Vec.filled(last + 1, one)
+    for n in peak + 1..last + 1 { parts[n] = div(mul(parts[n - 1], arrive)?, mul(serve, int(std.num.min(n, c).to_i64()))?)? }
+    for back in 0..peak {
+        let n: u64 = peak - 1 - back
+        parts[n] = div(mul(parts[n + 1], mul(serve, int(std.num.min(n + 1, c).to_i64()))?)?, arrive)?
+    }
+    // Without a limit, all numbers above the counters together: a row that falls by the load each time.
+    let load: decimal.Decimal = div(arrive, can)?
+    let beyond: decimal.Decimal = if room is .None { div(mul(parts[c], arrive)?, spare)? } else { zero }
+    let all: decimal.Decimal = add(sum_of(parts)?, beyond)?
+    let chances: Vec<decimal.Decimal> = []
+    for x in parts { chances.push(div(x, all)?) }
+    let w: Worked = start("A line with ${count_of(c, "counter")}${if room is .Some(k) { " and room for $k" } else { "" }}")
+    let a: str = plain(arrive)
+    let s: str = plain(serve)
+    put_percent(mut w, "load in percent", "$a / ($c x $s) x 100", mul(load, hundred)?)
+    put_percent(mut w, "nobody there", "1 / the sum of all chances, counted from the one that nobody is there, x 100", mul(chances[0], hundred)?)
+    let waits: decimal.Decimal = zero
+    let line: decimal.Decimal = zero
+    let people: decimal.Decimal = zero
+    let come: decimal.Decimal = arrive
+    if room is .Some(_) {
+        let inside: decimal.Decimal = zero
+        for n in 0..last { inside = add(inside, chances[n])?; if n >= c { waits = add(waits, chances[n])? } }
+        for n in 1..last + 1 {
+            people = add(people, mul(chances[n], int(n.to_i64()))?)?
+            if n > c { line = add(line, mul(chances[n], int((n - c).to_i64()))?)? }
+        }
+        waits = div(waits, inside)?
+        come = mul(arrive, inside)?
+        put_percent(mut w, "has to wait", "all counters are busy, and there is still room, / there is still room, x 100", mul(waits, hundred)?)
+        put_percent(mut w, "turned away", "the chance of $last people, x 100", mul(chances[last], hundred)?)
+        let _ = costing_put(mut w, "in the line", "(people - $c) x chance, for all numbers of people above $c, added", line)
+        let _ = costing_put(mut w, "there in all", "people x chance, for all numbers of people, added", people)
+    } else {
+        waits = div(add(parts[c], beyond)?, all)?
+        line = div(mul(waits, arrive)?, spare)?
+        people = add(line, div(arrive, serve)?)?
+        put_percent(mut w, "has to wait", if c == 1 { "$a / $s x 100" } else { "the chance of $c people or more, x 100" }, mul(waits, hundred)?)
+        let _ = costing_put(mut w, "in the line", "${project_factor(waits, line)} x $a / ($c x $s - $a)", line)
+        let _ = costing_put(mut w, "there in all", "${carried(line)} + $a / $s", people)
+    }
+    let time: decimal.Decimal = div(line, come)?
+    let text: str = "${carried(line)} / ${project_factor(come, time)}"
+    let _ = costing_put(mut w, "time in all", "$text + 1 / $s", add(time, div(one, serve)?)?)
+    remark(mut w, "with the service")
+    let _ = costing_put(mut w, "time in the line", text, time)
+    remark(mut w, if room is .Some(_) { "only for those who came in" } else { "in the unit of time in which people are counted" })
+    let t: Table = new_table("People", ["people", "chance in percent"])
+    let show_to: u64 = if room is .Some(_) { std.num.min(last, WAITING_ROWS) } else { WAITING_ROWS }
+    for n in 0..show_to + 1 {
+        let chance: decimal.Decimal = if n <= last { chances[n] } else { mul(chances[c], raised(load, (n - c).to_u32())?)? }
+        t.rows.push([number_cell(int(n.to_i64())), project_number(mul(chance, hundred)?)])
+    }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

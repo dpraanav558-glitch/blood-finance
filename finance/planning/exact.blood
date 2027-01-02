@@ -1,0 +1,301 @@
+/// The simplex method with whole numbers of any length, so that nothing is ever rounded.
+///
+/// All numbers of a table have the same number under them, `den`. A step of the method multiplies crosswise and divides by
+/// the old `den`, and that division never leaves a rest (Edmonds, 1967; Bareiss, 1968). Only the columns of things that are
+/// 0 are kept, so a table has as many columns as the problem has things.
+namespace finance
+
+/// The table. The last column is the right side. The last rows are what is made as large as possible.
+priv struct ExactTable {
+    rows: Vec<Vec<std.bigint.BigInt>>
+    den: std.bigint.BigInt
+    /// Which variable each row stands for: first the things, and then what is left at each limit.
+    head: Vec<u64>
+    /// Which variable each column stands for. It is 0 now.
+    side: Vec<u64>
+    /// The column must stay 0.
+    dead: Vec<bool>
+    /// How many cells were worked out until now.
+    work: u64
+}
+
+/// One limit: numbers for all things, and the right side at the end. `equal` or at most.
+priv struct ExactLimit {
+    cells: Vec<std.bigint.BigInt>
+    equal: bool
+}
+
+priv enum ExactEnd {
+    Best { table: ExactTable }
+    /// The limits that are against each other.
+    NoPlan { limits: Vec<u64> }
+    NoLimit
+}
+
+/// The variable that is only there to find a first plan.
+priv const EXACT_HELP: u64 = 1_000_000_000
+
+priv fn exact_zero() -> std.bigint.BigInt { std.bigint.BigInt.zero() }
+
+/// x with `places` decimals as a whole number: 1.5 with 2 is 150.
+priv fn exact_int(x: decimal.Decimal, places: u8) -> std.bigint.BigInt fails { Trouble } {
+    let text: str = round_to(x, Rounded { places, how: .HalfEven })?.to_str().replace(".", "")
+    std.bigint.BigInt.parse(text) catch { std.Malformed { .. } => fail Trouble.TooLarge }
+}
+
+priv fn exact_over(a: std.bigint.BigInt, b: std.bigint.BigInt) -> std.bigint.BigInt { a.div(b) catch { std.DivByZero {} => exact_zero() } }
+
+priv fn exact_gcd(a: std.bigint.BigInt, b: std.bigint.BigInt) -> std.bigint.BigInt {
+    let x: std.bigint.BigInt = a.abs()
+    let y: std.bigint.BigInt = b.abs()
+    while !y.is_zero() {
+        let rest: std.bigint.BigInt = x.rem(y) catch { std.DivByZero {} => exact_zero() }
+        x = y
+        y = rest
+    }
+    x
+}
+
+/// A fraction as a decimal, right to 26 digits or 28 places. `under` is above 0.
+priv fn exact_decimal(top: std.bigint.BigInt, under: std.bigint.BigInt) -> decimal.Decimal fails { Trouble } {
+    if top.is_zero() { return decimal.Decimal.ZERO }
+    let size: std.bigint.BigInt = top.abs()
+    let whole: std.bigint.BigInt = exact_over(size, under)
+    let long: u64 = if whole.is_zero() { 0 } else { whole.to_str().len() }
+    if long > 26 { fail Trouble.TooLarge }
+    let places: u64 = if long == 0 { 28 } else { 26 - long }
+    let two: std.bigint.BigInt = std.bigint.BigInt.from_u64(2)
+    let ten: std.bigint.BigInt = std.bigint.BigInt.from_u64(10)
+    let digits: str = exact_over(size.mul(ten.pow(places.to_u32())).mul(two).add(under), under.mul(two)).to_str()
+    while digits.len() <= places { digits = "0$digits" }
+    let at: u64 = digits.len() - places
+    number("${if top.is_neg() { "-" } else { "" }}${digits[0..at]}${if places == 0 { "" } else { "." }}${digits[at..digits.len()]}")?.normalize()
+}
+
+/// Takes what stands in row `r` out, and what stands in column `c` in.
+priv fn exact_turn(mut t: ExactTable, r: u64, c: u64) {
+    let wide: u64 = t.rows[r].len()
+    let flip: bool = t.rows[r][c].is_neg()
+    if flip { for k in 0..wide { if !t.rows[r][k].is_zero() { t.rows[r][k] = t.rows[r][k].neg() } } }
+    let line: Vec<std.bigint.BigInt> = t.rows[r].clone()
+    let pivot: std.bigint.BigInt = line[c].clone()
+    let even: bool = pivot == t.den
+    for i in 0..t.rows.len() {
+        if i == r { continue }
+        let times: std.bigint.BigInt = t.rows[i][c].clone()
+        if times.is_zero() {
+            if even { continue }
+            for k in 0..wide { if !t.rows[i][k].is_zero() { t.rows[i][k] = exact_over(t.rows[i][k].mul(pivot), t.den); t.work += 1 } }
+            continue
+        }
+        for k in 0..wide {
+            if k == c { continue }
+            if line[k].is_zero() {
+                if even || t.rows[i][k].is_zero() { continue }
+                t.rows[i][k] = exact_over(t.rows[i][k].mul(pivot), t.den)
+            } else {
+                t.rows[i][k] = exact_over(t.rows[i][k].mul(pivot).sub(times.mul(line[k])), t.den)
+            }
+            t.work += 1
+        }
+        t.rows[i][c] = if flip { times } else { times.neg() }
+    }
+    t.rows[r][c] = if flip { t.den.neg() } else { t.den.clone() }
+    t.den = pivot
+    let out: u64 = t.head[r]
+    t.head[r] = t.side[c]
+    t.side[c] = out
+}
+
+/// Makes row `goal` as large as possible, over the first `count` rows. `only` is a row whose numbers must be 0 in every
+/// column that is used. Gives false when there is no end to it, and stops early when row `goal` rises above 0 with `first`.
+priv fn exact_rise(mut t: ExactTable, goal: u64, count: u64, only: Option<u64>, first: bool) -> bool {
+    let right: u64 = t.side.len()
+    let turns: u64 = 0
+    loop {
+        if first && t.rows[goal][right].is_pos() { return true }
+        // The steepest column first. After many steps the one with the lowest number, which can never go round in a circle.
+        let careful: bool = turns > 4 * (right + count)
+        let enter: Option<u64> = .None
+        for c in 0..right {
+            if t.dead[c] || !t.rows[goal][c].is_neg() { continue }
+            if only is .Some(o) && !t.rows[o][c].is_zero() { continue }
+            let better: bool = match enter { .None => true, .Some(e) => if careful { t.side[c] < t.side[e] } else { t.rows[goal][c] < t.rows[goal][e] } }
+            if better { enter = .Some(c) }
+        }
+        let .Some(c) = enter else { return true }
+        let leave: Option<u64> = .None
+        for r in 0..count {
+            if !t.rows[r][c].is_pos() { continue }
+            let .Some(l) = leave else { leave = .Some(r); continue }
+            let a: std.bigint.BigInt = t.rows[r][right].mul(t.rows[l][c])
+            let b: std.bigint.BigInt = t.rows[l][right].mul(t.rows[r][c])
+            if a < b || (a == b && (t.head[r] == EXACT_HELP || (t.head[l] != EXACT_HELP && t.head[r] < t.head[l]))) { leave = .Some(r) }
+        }
+        let .Some(r) = leave else { return false }
+        exact_turn(mut t, r, c)
+        turns += 1
+    }
+}
+
+/// The limits behind the numbers of a row that are not 0.
+priv fn exact_against(t: ExactTable, row: u64, things: u64, also: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let all: Vec<u64> = []
+    for c in 0..t.side.len() { if !t.rows[row][c].is_zero() { all.push(t.side[c]) } }
+    all.push(also)
+    for v in all { if v >= things && v < EXACT_HELP { out.push(v - things) } }
+    out.sort_by { a, b => a.cmp(b) }
+    out
+}
+
+/// The best plan: things that are 0 or more, under all limits, with the sum of `gives` x thing as large as possible.
+priv fn exact_best(gives: [std.bigint.BigInt], limits: [ExactLimit]) -> ExactEnd {
+    let n: u64 = gives.len()
+    let m: u64 = limits.len()
+    let t: ExactTable = ExactTable { rows: [], den: std.bigint.BigInt.one(), head: [], side: [], dead: Vec.filled(n, false), work: 0 }
+    for c in 0..n { t.side.push(c) }
+    for r in 0..m {
+        t.rows.push(limits[r].cells.clone())
+        t.head.push(n + r)
+    }
+    let goal: Vec<std.bigint.BigInt> = []
+    for g in gives { goal.push(g.neg()) }
+    goal.push(exact_zero())
+    t.rows.push(goal)
+    for r in 0..m {
+        if !limits[r].equal { continue }
+        // What is left at such a limit must be 0, so it goes out at once and never comes back.
+        let at: Option<u64> = for c in 0..n { if !t.dead[c] && !t.rows[r][c].is_zero() { break .Some(c) } } else { .None }
+        if at is .Some(c) {
+            exact_turn(mut t, r, c)
+            t.dead[c] = true
+        } else if !t.rows[r][n].is_zero() {
+            return .NoPlan(exact_against(t, r, n, t.head[r]))
+        }
+    }
+    let low: Option<u64> = .None
+    for r in 0..m {
+        if !t.rows[r][n].is_neg() { continue }
+        if match low { .None => true, .Some(l) => t.rows[r][n] < t.rows[l][n] } { low = .Some(r) }
+    }
+    if low is .Some(r) {
+        // A helper makes every limit easier that is not kept now. Then it is pressed down to 0.
+        for i in 0..m + 1 {
+            let right: std.bigint.BigInt = t.rows[i][n].clone()
+            t.rows[i][n] = if i < m && right.is_neg() { t.den.neg() } else { exact_zero() }
+            t.rows[i].push(right)
+        }
+        let press: Vec<std.bigint.BigInt> = []
+        for _ in 0..n { press.push(exact_zero()) }
+        press.push(t.den.clone())
+        press.push(exact_zero())
+        t.rows.push(press)
+        t.side.push(EXACT_HELP)
+        t.dead.push(false)
+        exact_turn(mut t, r, n)
+        let _ = exact_rise(mut t, m + 1, m, .None, false)
+        if t.rows[m + 1][n + 1].is_neg() { return .NoPlan(exact_against(t, m + 1, n, EXACT_HELP)) }
+        for i in 0..m {
+            if t.head[i] != EXACT_HELP { continue }
+            let out: Option<u64> = for c in 0..n + 1 { if !t.dead[c] && !t.rows[i][c].is_zero() { break .Some(c) } } else { .None }
+            if out is .Some(c) { exact_turn(mut t, i, c) }
+        }
+        t.rows.truncate(m + 1)
+        // Its column stays 0 from now on. When it still has a row, there is nothing but 0 in it, and it never changes anything.
+        for c in 0..n + 1 { if t.side[c] == EXACT_HELP { t.dead[c] = true } }
+    }
+    if !exact_rise(mut t, m, m, .None, false) { return .NoLimit }
+    .Best(t)
+}
+
+/// Is there another plan that is just as good? Every column that could come in without a loss is pushed up.
+priv fn exact_other(best: ExactTable) -> bool {
+    let t: ExactTable = best.clone()
+    let right: u64 = t.side.len()
+    let m: u64 = t.head.len()
+    let push: Vec<std.bigint.BigInt> = []
+    let some: bool = false
+    for c in 0..right {
+        let free: bool = !t.dead[c] && t.rows[m][c].is_zero()
+        if free { some = true }
+        push.push(if free { t.den.neg() } else { exact_zero() })
+    }
+    if !some { return false }
+    push.push(exact_zero())
+    t.rows.push(push)
+    if !exact_rise(mut t, m + 1, m, .Some(m), true) { return true }
+    t.rows[m + 1][right].is_pos()
+}
+
+/// How the best result changes when limit `i` rises by very little, or falls with `down`. Nothing when no plan is left.
+///
+/// The change gets a column of its own. Where a row is 0 now and the change would bring it below 0, something else has to
+/// come in: the dual simplex method, which does not move the plan.
+priv fn exact_price(best: ExactTable, things: u64, i: u64, equal: [bool], down: bool) -> Option<(std.bigint.BigInt, std.bigint.BigInt)> {
+    let t: ExactTable = best.clone()
+    let right: u64 = t.side.len()
+    let m: u64 = t.head.len()
+    let at: Option<u64> = for c in 0..right { if t.side[c] == things + i { break .Some(c) } } else { .None }
+    for r in 0..m + 1 {
+        let x: std.bigint.BigInt = if at is .Some(c) { t.rows[r][c].clone() } else if r < m && t.head[r] == things + i { t.den.clone() } else { exact_zero() }
+        if down { x = x.neg() }
+        t.rows[r].push(x)
+    }
+    let change: u64 = right + 1
+    loop {
+        let leave: Option<u64> = .None
+        for r in 0..m {
+            let v: u64 = t.head[r]
+            // What is left at an exact limit can only be 0, and so can the helper.
+            if (v == EXACT_HELP || (v >= things && v < EXACT_HELP && equal[v - things])) && !t.rows[r][change].is_zero() { return .None }
+            if !t.rows[r][right].is_zero() || !t.rows[r][change].is_neg() { continue }
+            if match leave { .None => true, .Some(l) => v < t.head[l] } { leave = .Some(r) }
+        }
+        let .Some(r) = leave else { break }
+        let .Some(c) = exact_dual(t, r, m) else { return .None }
+        exact_turn(mut t, r, c)
+    }
+    .Some((t.rows[m][change].clone(), t.den.clone()))
+}
+
+/// The column that comes in when row `r` must rise: the one that costs least.
+priv fn exact_dual(t: ExactTable, r: u64, goal: u64) -> Option<u64> {
+    let enter: Option<u64> = .None
+    for c in 0..t.side.len() {
+        if t.dead[c] || !t.rows[r][c].is_neg() { continue }
+        let .Some(e) = enter else { enter = .Some(c); continue }
+        // goal[c] / -row[c] against goal[e] / -row[e]
+        let a: std.bigint.BigInt = t.rows[goal][c].mul(t.rows[r][e].neg())
+        let b: std.bigint.BigInt = t.rows[goal][e].mul(t.rows[r][c].neg())
+        if a < b || (a == b && t.side[c] < t.side[e]) { enter = .Some(c) }
+    }
+    enter
+}
+
+/// A new limit for the thing in row `r`: at most `to`, or at least `to`. Gives false when no plan is left.
+priv fn exact_bound(mut t: ExactTable, r: u64, to: std.bigint.BigInt, most: bool, name: u64) -> bool {
+    let right: u64 = t.side.len()
+    let line: Vec<std.bigint.BigInt> = []
+    for c in 0..right { line.push(if most { t.rows[r][c].neg() } else { t.rows[r][c].clone() }) }
+    let gap: std.bigint.BigInt = to.mul(t.den).sub(t.rows[r][right])
+    line.push(if most { gap } else { gap.neg() })
+    let m: u64 = t.head.len()
+    // It stands before the row of the result.
+    t.rows.push(line)
+    t.rows.swap(m, m + 1)
+    t.head.push(name)
+    let turns: u64 = 0
+    loop {
+        let careful: bool = turns > 4 * (right + m)
+        let leave: Option<u64> = .None
+        for i in 0..m + 1 {
+            if !t.rows[i][right].is_neg() { continue }
+            if match leave { .None => true, .Some(l) => if careful { t.head[i] < t.head[l] } else { t.rows[i][right] < t.rows[l][right] } } { leave = .Some(i) }
+        }
+        let .Some(i) = leave else { return true }
+        let .Some(c) = exact_dual(t, i, m + 1) else { return false }
+        exact_turn(mut t, i, c)
+        turns += 1
+    }
+}

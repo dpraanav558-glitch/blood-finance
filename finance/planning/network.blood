@@ -1,0 +1,382 @@
+/// Projects made of tasks: how long they take, which tasks must not be late, and what it costs to be faster.
+namespace finance
+
+/// A task of a project with its time, and the tasks that must be done before it.
+pub struct NetworkTask {
+    pub name: str
+    pub time: decimal.Decimal
+    pub after: Vec<str>
+    /// The time if everything goes well, and if everything goes badly.
+    pub range: Option<(decimal.Decimal, decimal.Decimal)>
+}
+
+/// More critical paths than this are not listed.
+priv const NETWORK_PATHS: u64 = 20
+
+/// The places of all tasks that come before each one. Names that do not fit are refused, and so are circles.
+priv struct NetworkOrder {
+    before: Vec<Vec<u64>>
+    next: Vec<Vec<u64>>
+    /// Everything stands after what comes before it.
+    order: Vec<u64>
+}
+
+priv fn network_order(names: [str], after: [Vec<str>]) -> NetworkOrder fails { Trouble } {
+    let n: u64 = names.len()
+    for name in names { if name.contains(" ") { fail Trouble.Input("the name \"$name\" has a blank in it; write it in one word, because blanks stand between the names in after") } }
+    accounts_once(names, "task")?
+    let before: Vec<Vec<u64>> = []
+    let next: Vec<Vec<u64>> = []
+    for _ in 0..n { next.push([]) }
+    for i in 0..n {
+        let mine: Vec<u64> = []
+        for a in after[i] {
+            let .Some(k) = accounts_place(names, a) else { fail Trouble.Input("${names[i]} comes after $a, and there is no task with this name") }
+            if mine.contains(k) { continue }
+            mine.push(k)
+            next[k].push(i)
+        }
+        before.push(move mine)
+    }
+    let order: Vec<u64> = making_order(before)
+    if order.len() < n { for i in 0..n { if !order.contains(i) { fail Trouble.Input("${names[i]} waits for itself, through the tasks in after") } } }
+    NetworkOrder { before, next, order }
+}
+
+/// The earliest and the latest start of every task, and the length of all together.
+priv struct NetworkTimes {
+    early: Vec<decimal.Decimal>
+    late: Vec<decimal.Decimal>
+    length: decimal.Decimal
+}
+
+priv fn network_times(o: NetworkOrder, times: [decimal.Decimal]) -> NetworkTimes fails { Trouble } {
+    let n: u64 = times.len()
+    let early: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let length: decimal.Decimal = decimal.Decimal.ZERO
+    for i in o.order {
+        for k in o.before[i] { early[i] = early[i].max(add(early[k], times[k])?) }
+        length = length.max(add(early[i], times[i])?)
+    }
+    let late: Vec<decimal.Decimal> = Vec.filled(n, length)
+    for back in 0..n {
+        let i: u64 = o.order[n - 1 - back]
+        for k in o.next[i] { late[i] = late[i].min(late[k]) }
+        late[i] = sub(late[i], times[i])?
+    }
+    NetworkTimes { early, late, length }
+}
+
+/// How long does a project take, and which tasks must not be late?
+///
+/// The critical path method (Kelley and Walker, 1959), and with three times for a task PERT (Malcolm and others, 1959).
+/// All times are counted in sixths, so that nothing has to be rounded before the end.
+pub fn project_network(tasks: [NetworkTask], by: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    let n: u64 = tasks.len()
+    accounts_count(n, 300, "tasks")?
+    let names: Vec<str> = []
+    let after: Vec<Vec<str>> = []
+    let sixths: Vec<decimal.Decimal> = []
+    // (worst - best)^2, which is 36 times the variance.
+    let wide: Vec<decimal.Decimal> = []
+    let spread: bool = false
+    let six: decimal.Decimal = int(6)
+    for t in tasks {
+        names.push(t.name.clone())
+        after.push(t.after.clone())
+        network_check(t.time, "the time of ${t.name}")?
+        if t.range is .Some(r) {
+            network_check(r.0, "the best time of ${t.name}")?
+            network_check(r.1, "the worst time of ${t.name}")?
+            if r.0.gt(t.time) || r.1.lt(t.time) { fail Trouble.Input("the times of ${t.name} must rise from best over time to worst") }
+            sixths.push(add(add(r.0, mul(t.time, int(4))?)?, r.1)?)
+            let off: decimal.Decimal = sub(r.1, r.0)?
+            wide.push(mul(off, off)?)
+            spread = true
+        } else {
+            sixths.push(mul(t.time, six)?)
+            wide.push(decimal.Decimal.ZERO)
+        }
+    }
+    if by is .Some(x) { network_check(x, "the time in which it should be done")? }
+    let o: NetworkOrder = network_order(names, after)?
+    let times: NetworkTimes = network_times(o, sixths)?
+    let length: decimal.Decimal = div(times.length, six)?
+    let t: Table = new_table("Tasks", ["task", "time", "earliest start", "earliest finish", "latest start", "latest finish", "total float", "free float", "critical"])
+    let critical: Vec<bool> = []
+    for i in 0..n {
+        let finish: decimal.Decimal = add(times.early[i], sixths[i])?
+        let free: decimal.Decimal = times.length
+        for k in o.next[i] { free = free.min(times.early[k]) }
+        let float: decimal.Decimal = sub(times.late[i], times.early[i])?
+        critical.push(float.is_zero())
+        let row: Vec<Cell> = [words_cell(names[i])]
+        for x in [sixths[i], times.early[i], finish, times.late[i], add(times.late[i], sixths[i])?, float, sub(free, finish)?] { row.push(project_number(div(x, six)?)) }
+        row.push(words_cell(if critical[i] { "yes" } else { "no" }))
+        t.rows.push(move row)
+    }
+    // The widest critical path until each task, and the one before it on that path.
+    let most: Vec<decimal.Decimal> = wide.clone()
+    let last: u64 = n
+    let way: Vec<u64> = Vec.filled(n, n)
+    for i in o.order {
+        if !critical[i] { continue }
+        for k in o.before[i] {
+            if !critical[k] || !same(add(times.early[k], sixths[k])?, times.early[i]) { continue }
+            let all: decimal.Decimal = add(most[k], wide[i])?
+            if way[i] == n || all.gt(most[i]) { most[i] = all; way[i] = k }
+        }
+        if o.next[i].len() == 0 && (last == n || most[i].gt(most[last])) { last = i }
+    }
+    let paths: Table = new_table("Critical paths", ["path", "standard deviation"])
+    let open: Vec<Vec<u64>> = []
+    for back in 0..n { let i: u64 = n - 1 - back; if critical[i] && o.before[i].len() == 0 { open.push([i]) } }
+    while open.len() > 0 && paths.rows.len() < NETWORK_PATHS {
+        let path: Vec<u64> = open[open.len() - 1].clone()
+        open.truncate(open.len() - 1)
+        let at: u64 = path[path.len() - 1]
+        if o.next[at].len() == 0 {
+            let sum: decimal.Decimal = decimal.Decimal.ZERO
+            let words: Vec<str> = []
+            for i in path { sum = add(sum, wide[i])?; words.push(names[i].clone()) }
+            paths.rows.push([words_cell(std.text.join(words, " > ")), project_number(div(root(sum, 2)?, six)?)])
+            continue
+        }
+        for back in 0..o.next[at].len() {
+            let k: u64 = o.next[at][o.next[at].len() - 1 - back]
+            if !critical[k] || !same(add(times.early[at], sixths[at])?, times.early[k]) { continue }
+            let longer: Vec<u64> = path.clone()
+            longer.push(k)
+            open.push(move longer)
+        }
+    }
+    let w: Worked = start("A project of ${count_of(n, "task")}")
+    let on_way: Vec<u64> = []
+    let at: u64 = last
+    while at < n { on_way.push(at); at = way[at] }
+    on_way.reverse()
+    let deviation: decimal.Decimal = div(root(most[last], 2)?, six)?
+    if spread {
+        let parts: Vec<str> = []
+        for i in on_way { if tasks[i].range is .Some(r) { parts.push("((${plain(r.1)} - ${plain(r.0)}) / 6)^2") } }
+        let variance: decimal.Decimal = div(most[last], int(36))?
+        let _ = costing_put(mut w, "variance", if parts.len() == 0 { "0" } else { sum_text(parts.len(), { i => parts[i].clone() }, "((worst - best) / 6)^2 of all ${parts.len()} tasks on the path, added") }, variance)
+        remark(mut w, if paths.rows.len() > 1 { "along the critical path with the largest variance" } else { "along the critical path" })
+        let _ = costing_put(mut w, "standard deviation", "${carried(variance)}^(1/2)", deviation)
+    }
+    if by is .Some(x) {
+        let chance: decimal.Decimal = if deviation.is_zero() { if x.lt(length) { decimal.Decimal.ZERO } else { decimal.Decimal.ONE_HUNDRED } } else { mul(normal(div(sub(x, length)?, deviation)?)?, decimal.Decimal.ONE_HUNDRED)? }
+        put_percent(mut w, "chance to finish in time", if deviation.is_zero() { "nothing is uncertain on the critical path" } else { "the part of the normal distribution below (${plain(x)} - ${carried(length)}) / ${carried(deviation)}" }, chance)
+        if !deviation.is_zero() { remark(mut w, "only this path is looked at; others can be late too, so the true chance is often lower") }
+    }
+    let terms: Vec<str> = []
+    for i in on_way { if !sixths[i].is_zero() { terms.push(if tasks[i].range is .Some(r) { "(${plain(r.0)} + 4 x ${plain(tasks[i].time)} + ${plain(r.1)}) / 6" } else { plain(tasks[i].time) }) } }
+    let _ = costing_put(mut w, "length", if terms.len() == 0 { "0" } else { sum_text(terms.len(), { i => terms[i].clone() }, "the times of all ${terms.len()} tasks on the critical path, added") }, length)
+    remark(mut w, if on_way.len() > 12 { "the critical path has ${on_way.len()} tasks" } else {
+        let words: Vec<str> = []
+        for i in on_way { words.push(names[i].clone()) }
+        "critical: ${std.text.join(words, " > ")}"
+    })
+    if open.len() > 0 { remark(mut w, "there are more critical paths than the $NETWORK_PATHS in the table") }
+    Statement { title: w.title.clone(), tables: [t, paths], worked: w }
+}
+
+priv fn network_check(x: decimal.Decimal, what: str) fails { Trouble } {
+    ship_check(x, what)?
+    if x.is_negative() { fail Trouble.Input("$what must not be below 0") }
+}
+
+/// A task that can be made shorter at a cost.
+pub struct CrashTask {
+    pub name: str
+    pub time: decimal.Decimal
+    pub shortest: decimal.Decimal
+    /// For each unit of time that it gets shorter.
+    pub cost: decimal.Decimal
+    pub after: Vec<str>
+}
+
+/// The most ways that are looked for, so that it always comes to an end.
+priv const CRASH_MOST_WAYS: u64 = 1000
+
+/// A connection in the network of a project: the one behind it is at least `length` later. `room` is how much can flow.
+priv struct CrashArc {
+    from: u64
+    to: u64
+    length: decimal.Decimal
+    room: Option<decimal.Decimal>
+    flow: decimal.Decimal
+}
+
+/// The longest way from the beginning (place 0) to all places, and the arc by which each one is reached: its number, or
+/// its number after all arcs when it is used backwards.
+priv fn crash_longest(arcs: [CrashArc], places: u64) -> (Vec<Option<decimal.Decimal>>, Vec<u64>) fails { Trouble } {
+    let far: Vec<Option<decimal.Decimal>> = Vec.filled(places, Option.None)
+    let by: Vec<u64> = Vec.filled(places, 2 * arcs.len())
+    far[0] = .Some(decimal.Decimal.ZERO)
+    for _ in 0..places + 1 {
+        let moved: bool = false
+        for a in 0..arcs.len() {
+            let c: view CrashArc = arcs[a]
+            if match c.room { .Some(r) => c.flow.lt(r), .None => true } && far[c.from] is .Some(f) {
+                let x: decimal.Decimal = add(f, c.length)?
+                if match far[c.to] { .Some(old) => x.gt(old), .None => true } { far[c.to] = .Some(x); by[c.to] = a; moved = true }
+            }
+            if c.flow.is_positive() && far[c.to] is .Some(f) {
+                let x: decimal.Decimal = sub(f, c.length)?
+                if match far[c.from] { .Some(old) => x.gt(old), .None => true } { far[c.from] = .Some(x); by[c.from] = a + arcs.len(); moved = true }
+            }
+        }
+        if !moved { break }
+    }
+    (far, by)
+}
+
+/// A piece of the curve of costs: from this length down to that one, each unit of time costs `price`.
+@derive(Copy)
+priv struct CrashPiece {
+    from: decimal.Decimal
+    to: decimal.Decimal
+    price: decimal.Decimal
+}
+
+/// Sends more and more through the network, along the longest way each time, until that way is not longer than `until`.
+/// The sum that flows is the price of one unit of time less. Gives the lengths with their prices.
+priv fn crash_flow(mut arcs: Vec<CrashArc>, places: u64, now: decimal.Decimal, until: decimal.Decimal) -> Vec<CrashPiece> fails { Trouble } {
+    let out: Vec<CrashPiece> = []
+    let length: decimal.Decimal = now
+    let price: decimal.Decimal = decimal.Decimal.ZERO
+    for turn in 0..CRASH_MOST_WAYS + 1 {
+        if turn == CRASH_MOST_WAYS { fail Trouble.Input("this project has too many ways; take fewer tasks") }
+        let (far, by) = crash_longest(arcs, places)?
+        let next: decimal.Decimal = far[1] ?? decimal.Decimal.ZERO
+        if next.lt(length) { out.push(CrashPiece { from: length, to: next, price }) }
+        length = next
+        if !next.gt(until) { break }
+        let size: Option<decimal.Decimal> = .None
+        let n: u64 = arcs.len()
+        let v: u64 = 1
+        while v != 0 {
+            let a: u64 = by[v]
+            let fits: Option<decimal.Decimal> = if a >= n { .Some(arcs[a - n].flow) } else if arcs[a].room is .Some(r) { .Some(sub(r, arcs[a].flow)?) } else { .None }
+            if fits is .Some(f) { size = .Some(match size { .Some(s) => s.min(f), .None => f }) }
+            v = if a >= n { arcs[a - n].to } else { arcs[a].from }
+        }
+        // Nothing on this way can be made shorter any more.
+        let .Some(s) = size else { break }
+        v = 1
+        while v != 0 {
+            let a: u64 = by[v]
+            if a >= n { arcs[a - n].flow = sub(arcs[a - n].flow, s)?; v = arcs[a - n].to } else { arcs[a].flow = add(arcs[a].flow, s)?; v = arcs[a].from }
+        }
+        price = add(price, s)?
+    }
+    out
+}
+
+/// What does it cost to finish a project earlier?
+///
+/// Fulkerson (1961) and Kelley (1961): the cheapest way to save time is the largest flow through a network in which the
+/// price of every task is the room of its way. So the result is proven to be the lowest cost. It can even be right to give
+/// a task back some of its time while others get shorter, which rules of thumb do not see.
+pub fn crash_project(tasks: [CrashTask], length: Option<decimal.Decimal>, day_cost: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = tasks.len()
+    accounts_count(n, 60, "tasks")?
+    let names: Vec<str> = []
+    let after: Vec<Vec<str>> = []
+    let times: Vec<decimal.Decimal> = []
+    for t in tasks {
+        names.push(t.name.clone())
+        after.push(t.after.clone())
+        network_check(t.time, "the time of ${t.name}")?
+        network_check(t.shortest, "the shortest time of ${t.name}")?
+        network_check(t.cost, "the cost of ${t.name}")?
+        if t.shortest.gt(t.time) { fail Trouble.Input("the shortest time of ${t.name} must not be above its time of now") }
+        times.push(t.time)
+    }
+    if length is .Some(x) { network_check(x, "the length")? }
+    if day_cost is .Some(x) { network_check(x, "what a unit of time saves")? }
+    if length is .None && day_cost is .None { fail Trouble.Input("say how long the project may take, or what each unit of time saves") }
+    let o: NetworkOrder = network_order(names, after)?
+    let now: decimal.Decimal = network_times(o, times)?.length
+    // Place 0 is the beginning, 1 is the end, and every task has two places of its own.
+    let places: u64 = 2 * n + 2
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let arcs: Vec<CrashArc> = []
+    for i in 0..n {
+        if o.before[i].len() == 0 { arcs.push(CrashArc { from: 0, to: 2 * i + 2, length: zero, room: .None, flow: zero }) }
+        if tasks[i].time.gt(tasks[i].shortest) && tasks[i].cost.is_positive() { arcs.push(CrashArc { from: 2 * i + 2, to: 2 * i + 3, length: tasks[i].time, room: .Some(tasks[i].cost), flow: zero }) }
+        arcs.push(CrashArc { from: 2 * i + 2, to: 2 * i + 3, length: tasks[i].shortest, room: .None, flow: zero })
+        for k in o.before[i] { arcs.push(CrashArc { from: 2 * k + 3, to: 2 * i + 2, length: zero, room: .None, flow: zero }) }
+        if o.next[i].len() == 0 { arcs.push(CrashArc { from: 2 * i + 3, to: 1, length: zero, room: .None, flow: zero }) }
+    }
+    let empty: Vec<CrashArc> = arcs.clone()
+    let curve: Vec<CrashPiece> = crash_flow(mut arcs, places, now, zero)?
+    let least: decimal.Decimal = if curve.len() == 0 { now } else { curve[curve.len() - 1].to }
+    let goal: decimal.Decimal = now
+    if length is .Some(x) {
+        if x.lt(least) { fail Trouble.Input("the project cannot be shorter than ${plain(least)}, even with every task as short as possible") }
+        goal = x.min(now)
+    } else if day_cost is .Some(s) {
+        for p in curve { if p.price.lt(s) { goal = p.to } else { break } }
+    }
+    let cost: decimal.Decimal = zero
+    let prices: Table = new_table("Prices", ["from", "to", "cost of one"])
+    for p in curve {
+        prices.rows.push([number_cell(p.from.normalize()), number_cell(p.to.normalize()), number_cell(p.price.normalize())])
+        if p.from.gt(goal) { cost = add(cost, mul(p.price, sub(p.from, p.to.max(goal))?)?)? }
+    }
+    let shorter: Vec<decimal.Decimal> = crash_times(tasks, empty, places, o, now, goal)?
+    let t: Table = new_table("Tasks", ["task", "time now", "shorter by", "time then", "cost"])
+    let parts: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    for i in 0..n {
+        t.rows.push([words_cell(names[i]), number_cell(times[i].normalize()), number_cell(shorter[i].normalize()), number_cell(sub(times[i], shorter[i])?.normalize()), project_cell(mul(shorter[i], tasks[i].cost)?, round)?])
+        if shorter[i].is_positive() { parts.push((shorter[i], tasks[i].cost)) }
+    }
+    let w: Worked = start("Making a project of ${count_of(n, "task")} shorter")
+    put(mut w, "length now", "the longest way through all tasks", now.normalize(), plain(now))
+    put(mut w, "shortest possible", "the longest way when every task is as short as it can be", least.normalize(), plain(least))
+    put(mut w, "length then", if length is .Some(x) { if x.gt(now) { "it is not longer now" } else { plain(x) } } else { "as long as one unit of time less costs less than ${plain(day_cost ?? zero)}" }, goal.normalize(), plain(goal))
+    if day_cost is .Some(s) {
+        let less: decimal.Decimal = mul(sub(now, goal)?, s)?
+        let _ = stock_put(mut w, "saved by the shorter time", "(${plain(now)} - ${plain(goal)}) x ${plain(s)}", less, round)?
+        let _ = stock_put(mut w, "gained in all", "${plain(less)} - ${plain(cost)}", sub(less, cost)?, round)?
+    }
+    let value: decimal.Decimal = stock_put(mut w, "cost", if parts.len() == 0 { "0" } else { sum_text(parts.len(), { i => "${plain(parts[i].0)} x ${plain(parts[i].1)}" }, "the time that is saved x its cost of all ${parts.len()} tasks, added") }, cost, round)?
+    remark(mut w, "it cannot be done for less")
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t, prices], worked: w }
+}
+
+/// How much shorter each task gets, so that the project has the length `goal` at the lowest cost.
+///
+/// At the flow that belongs to this length, a task may only be shorter when its way is full. The places get the earliest
+/// times that fit to this.
+priv fn crash_times(tasks: [CrashTask], empty: Vec<CrashArc>, places: u64, o: NetworkOrder, now: decimal.Decimal, goal: decimal.Decimal) -> Vec<decimal.Decimal> fails { Trouble } {
+    let n: u64 = tasks.len()
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let out: Vec<decimal.Decimal> = Vec.filled(n, zero)
+    if !goal.lt(now) { return out }
+    let arcs: Vec<CrashArc> = empty.clone()
+    let _ = crash_flow(mut arcs, places, now, goal)?
+    arcs.push(CrashArc { from: 0, to: 1, length: goal, room: .None, flow: decimal.Decimal.ONE })
+    let (far, _) = crash_longest(arcs, places)?
+    let free: bool = false
+    for i in 0..n {
+        let took: decimal.Decimal = sub(far[2 * i + 3] ?? zero, far[2 * i + 2] ?? zero)?
+        out[i] = sub(tasks[i].time, took)?.max(zero)
+        if out[i].is_positive() && tasks[i].cost.is_zero() { free = true }
+    }
+    // What costs nothing is not made shorter than it has to be.
+    if free {
+        for i in 0..n {
+            if !out[i].is_positive() || !tasks[i].cost.is_zero() { continue }
+            let times: Vec<decimal.Decimal> = []
+            for k in 0..n { times.push(sub(tasks[k].time, out[k])?) }
+            let t: NetworkTimes = network_times(o, times)?
+            out[i] = sub(out[i], out[i].min(add(sub(t.late[i], t.early[i])?, sub(goal, t.length)?)?))?
+        }
+    }
+    out
+}

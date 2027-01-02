@@ -1,0 +1,141 @@
+/// Planning methods: the best plan under limits, transport, tasks, waiting lines, games and decisions.
+namespace tool
+
+priv const PLAN_DIGITS: str = "with 15 decimals, or 16 digits that count below 1"
+priv const PLAN_MONEY: str = "1000000000000 at most, without its sign, and with 10 decimals at most"
+
+priv const SHIP_LIMIT: str = "Each number is 1000000000 at most, without its sign, and has 4 decimals at most"
+
+priv fn plan_goal_in(highest: str, lowest: str, fallback: str) -> Input { pick("goal", "what is best", "highest: $highest|lowest: $lowest").or(fallback) }
+
+priv fn Args.plan_goal(a: Args) -> finance.PlanGoal fails { finance.Trouble } { if a.word("goal", "highest lowest")? == 0 { .Highest } else { .Lowest } }
+
+/// A table of numbers in which a word can stand for a pair that is not possible: `4 6 no;3 5 2`.
+priv fn Args.gaps_table(a: Args, name: str) -> Vec<Vec<Option<decimal.Decimal>>> fails { finance.Trouble } {
+    let i: u64 = a.raw_at(name)?
+    let lines: Vec<str> = []
+    match a.given[i].raw {
+        .Text(s) => { lines = pieces(s, false, ";") }
+        .Json(s) => {
+            let .Some(rows) = elements(s) else { fail a.fault(name, "$name must be a list of rows") }
+            lines = move rows
+        }
+    }
+    let out: Vec<Vec<Option<decimal.Decimal>>> = []
+    for line in lines {
+        let cells: Vec<str> = []
+        if line.starts_with("[") {
+            let .Some(all) = elements(line) else { fail a.fault(name, "$name must be a list of rows") }
+            for one in all { cells.push(if one == "null" { "no" } else { scalar(std.json.Cursor.new(one)) ?? one.clone() }) }
+        } else {
+            cells = pieces(line, true, " ")
+        }
+        let row: Vec<Option<decimal.Decimal>> = []
+        for c in cells { row.push(if c == "no" { .None } else { .Some(a.parse_plan_number(name, c)?) }) }
+        out.push(row)
+    }
+    out
+}
+
+priv fn Args.parse_plan_number(a: Args, name: str, text: str) -> decimal.Decimal fails { finance.Trouble } {
+    match (try finance.number(text.trim())) { .Ok(x) => x, .Err(t) => fail a.fault(name, "$name: ${t.words()}; a pair that is not possible has the word no") }
+}
+
+priv fn Args.plan_places(a: Args, name: str) -> Vec<finance.PlanPlace> fails { finance.Trouble } {
+    let out: Vec<finance.PlanPlace> = []
+    for r in a.rows(name, "name amount")? { out.push(finance.PlanPlace { name: r.str_of("name")?, amount: r.num("amount")? }) }
+    out
+}
+
+priv fn Args.case_choices(a: Args) -> Vec<finance.CaseChoice> fails { finance.Trouble } {
+    let out: Vec<finance.CaseChoice> = []
+    for r in a.rows("choices", "name results")? { out.push(finance.CaseChoice { name: r.str_of("name")?, results: r.numbers("results")? }) }
+    out
+}
+
+priv const CASE_RESULTS: str = "its result in case 1, 2, 3 ..., with blanks between them, as many for every choice; from 1 to 50. $SHIP_LIMIT"
+
+fn planning_funs() -> Vec<Fun> {
+    [
+        fun("linear_plan", "Which mix is the best one when there are limits (linear programming)?",
+            "the best result, $PLAN_DIGITS. All is worked out with whole fractions (the simplex method), so the plan is exactly the best one and not only close to it. No amount is below 0. Steps: \"best result\" = the sum of amount x gives, with a note that says whether there is another plan that is just as good; that is proven, but it is not looked for when something must be whole. Then the plan that is shown is only one of them. The table \"Plan\" has the columns thing, amount, gives and result (amount x gives), with a last row total of result. The table \"Limits\" has the columns limit, used (the sum of amount x uses), sign (the words at most, at least or exactly), amount, left (how far used is from amount, never below 0) and \"worth of one more\" (shadow price): how the best result changes for each unit when amount rises by very little. That cell is empty when a fall by very little changes the result in another way than a rise, or when the change leaves no plan at all, and always when something must be whole. Numbers in the tables are not rounded but to these digits. Refused: when no plan keeps all limits (\"no solution\", with the names of limits that are against each other), when the result has no limit (\"no limit\"), and when whole numbers need more work than about 5 seconds: after 4000 branches, or earlier when the plan is large (branch and bound)",
+            [rows_in("things", "what the plan has amounts of, such as products; 20 at most", [text_in("name", "each name once"), num("gives", "what one of it adds to the result, such as its profit or its cost; $PLAN_MONEY"), yes_in("whole", "its amount must be a whole number: yes or no").or("no")]),
+             rows_in("limits", "the limits; 20 at most", [text_in("name", "each name once"), list_in("uses", "how much of it one of each thing uses, in the order of things, with blanks between them; 0 for none; $PLAN_MONEY"), pick("sign", "how the sum stands to the amount", "most: at most this amount|least: at least this amount|equal: exactly this amount"), num("amount", "the amount, also below 0; $PLAN_MONEY")]),
+             plan_goal_in("the highest result, such as profit", "the lowest result, such as cost", "highest")],
+            "things=Table=70;Chair=50|limits=Wood=4 3=most=240;Hours=2 1=most=100", "4100",
+            { a => try {
+                let things: Vec<finance.PlanThing> = []
+                for r in a.rows("things", "name gives whole")? { things.push(finance.PlanThing { name: r.str_of("name")?, gives: r.num("gives")?, whole: if r.has("whole") { r.yes("whole")? } else { false } }) }
+                let limits: Vec<finance.PlanLimit> = []
+                for r in a.rows("limits", "name uses sign amount")? { limits.push(finance.PlanLimit { name: r.str_of("name")?, uses: r.numbers("uses")?, sign: match r.word("sign", "most least equal")? { 0 => .Most, 1 => .Least, _ => .Equal }, amount: r.num("amount")? }) }
+                stated(finance.linear_plan(things, limits, a.plan_goal()?)?, a)
+            } }),
+        fun("transport_plan", "What is the cheapest way to bring goods from several places to several others?",
+            "the lowest cost of all transport (with goal=highest the highest result), exactly: the sum of amount x cost. The plan is proven to be the best one. When more is there than is needed, the rest stays where it is, in rows of the plan with \"not sent\" as the place to, and when more is needed than there is, the rest is missing, in rows with \"missing\" as the place from; both cost 0. Steps: \"there\" and \"needed\" (the two sums), \"not sent\" or \"missing\" (only when above 0), and \"cost\" at the end (\"result\" with goal=highest), with a note that says whether another plan is just as good, which is proven too. The table \"Plan\" has the columns from, to, amount, cost of one and cost, for every way that is used, in the order of the rows and the places, with a last row total of amount and cost. Refused when ways with no leave no plan",
+            [rows_in("sources", "where the goods are; 80 at most", [text_in("name", "each name once"), num("amount", "how much is there, 0 or more; $SHIP_LIMIT")]), rows_in("places", "where the goods are needed; 80 at most", [text_in("name", "each name once"), num("amount", "how much is needed, 0 or more")]),
+             text_in("costs", "what it costs to bring one: a row for each source and a number for each place, such as 4 6 8;5 3 2. The word no stands for a way that does not exist. $SHIP_LIMIT"), plan_goal_in("the highest sum, when the numbers are profits", "the lowest cost", "lowest")],
+            "sources=Pune=120;Surat=80|places=Delhi=70;Goa=60;Agra=70|costs=5 2 7;4 6 3", "670",
+            { a => try { stated(finance.transport_plan(a.plan_places("sources")?, a.plan_places("places")?, a.gaps_table("costs")?, a.plan_goal()?)?, a) } }),
+        fun("assignment_plan", "Who should do which task, so that all together is best (assignment problem)?",
+            "the lowest sum (with goal=highest the highest), exactly. Each one gets one task at most, and each task goes to one at most; as many pairs are made as the shorter of both lists has names. The plan is proven to be the best one. Steps: \"pairs\" (their number) and \"sum\" at the end, with a note that says whether another plan is just as good, which is proven too. The table \"Plan\" has the columns who, task and number, in the order of people, with a last row total; who has no task is there with an empty task and number. The table \"Left over\" has the column task, and is only there when there are more tasks than people. Refused when pairs with no make it impossible that everybody of the shorter list has a partner",
+            [text_in("people", "the names of the people or machines, in one word each, with blanks between them; 80 at most"), text_in("tasks", "the names of the tasks, in one word each, with blanks between them; 80 at most"), text_in("numbers", "what each one needs for each task: a row for each of people and a number for each task, such as 9 2 7;6 4 3. The word no stands for a pair that is not possible. $SHIP_LIMIT"), plan_goal_in("the highest sum, when the numbers say how good each one is", "the lowest sum, when they are costs or times", "lowest")],
+            "people=Asha Ravi Meena|tasks=Cut Sew Pack|numbers=9 2 7;6 4 3;5 8 1", "9",
+            { a => try { stated(finance.assignment_plan(a.name_list("people")?, a.name_list("tasks")?, a.gaps_table("numbers")?, a.plan_goal()?)?, a) } }),
+        fun("project_network", "How long does a project take, and which tasks must not be late (critical path, PERT)?",
+            "the length of the whole project, $PLAN_DIGITS. Time of a task with best and worst = (best + 4 x time + worst) / 6, otherwise time. Earliest start = the latest of the earliest finishes of all tasks before it, or 0; latest finish = the earliest of the latest starts of all tasks after it, or the length of the project. Total float = latest start - earliest start; free float = the earliest of the earliest starts of the tasks after it, or the length, - its earliest finish. A task is critical when its total float is 0. All is compared exactly. The table \"Tasks\" has the columns task, time, earliest start, earliest finish, latest start, latest finish, total float, free float and critical (the words yes or no), in the order of the rows. The table \"Critical paths\" has the columns path (the names with > between them) and standard deviation, for 20 paths at most. Steps: only when a task has best and worst \"variance\" = the sum of ((worst - best) / 6)^2 along the critical path, the one with the largest sum when there are several, and \"standard deviation\", its root; only with by \"chance to finish in time\" in percent = the part of the normal distribution below (by - length) / standard deviation, or 100 or 0 when the deviation is 0 (100 when by is exactly the length); and \"length\" at the end. The chance looks at one path only, so the true one is often lower",
+            [rows_in("tasks", "the tasks in any order; 300 at most", [text_in("name", "each name once, in one word"), num("time", "how long it takes, or the most likely time; 0 or more. $SHIP_LIMIT"), text_in("after", "the tasks that must be done before it, with blanks between them; empty when there is none").opt(), num("best", "the time if all goes well, 0 or more and not above time; only together with worst").opt(), num("worst", "the time if all goes badly, not below time").opt()]), num("by", "the time in which it should be done, 0 or more; for the chance").opt()],
+            "tasks=Plan=3;Dig=5=Plan;Order=8=Plan;Build=10=Dig;Fit=4=Build Order", "22",
+            { a => try {
+                let all: Vec<finance.NetworkTask> = []
+                for r in a.rows("tasks", "name time after best worst")? {
+                    if r.has("best") != r.has("worst") { fail r.fault("tasks", "best and worst are needed together") }
+                    all.push(finance.NetworkTask { name: r.str_of("name")?, time: r.num("time")?, after: r.name_list("after")?, range: if r.has("best") { .Some((r.num("best")?, r.num("worst")?)) } else { .None } })
+                }
+                stated(finance.project_network(all, a.maybe_num("by")?)?, a)
+            } }),
+        fun("crash_project", "What does it cost to finish a project earlier?",
+            "the cost of making tasks shorter, rounded; proven to be the lowest possible (the method of Fulkerson and Kelley, and no rule of thumb). A task can take any time from shortest to time, and each unit of time less costs its cost. Give length or saved, or both. With length the project is made exactly that long, or stays as it is when it is not longer now. With saved alone it is made shorter as long as one unit of time less costs less than saved; when it costs exactly as much, it is not made shorter. With both, length decides. Steps: \"length now\", \"shortest possible\", \"length then\", with saved also \"saved by the shorter time\" = (length now - length then) x saved and \"gained in all\" = that - the cost (both rounded), and \"cost\" at the end. The table \"Tasks\" has the columns task, time now, shorter by, time then and cost; there can be other ways that cost the same, and the table shows one. The table \"Prices\" has the columns from, to and cost of one: what one unit of time less costs when the project is as long as from, until it is as long as to, from the length now down to the shortest possible. Refused when length is shorter than possible",
+            [rows_in("tasks", "the tasks in any order; 60 at most", [text_in("name", "each name once, in one word"), num("time", "how long it takes now, 0 or more. $SHIP_LIMIT"), num("shortest", "how long it takes at least, from 0 to time"), num("cost", "what each unit of time less costs, 0 or more"), text_in("after", "the tasks that must be done before it, with blanks between them; empty when there is none").opt()]), num("length", "how long the project may take, 0 or more").opt(), num("saved", "what each unit of time less saves for the whole project, such as rent or a penalty, 0 or more").opt(), money_round()],
+            "tasks=A=6=4=100;B=8=5=300=A;C=7=5=200=A;D=5=3=250=B C|length=15", "700.00",
+            { a => try {
+                if !a.has("length") && !a.has("saved") { fail a.fault("length", "length is missing; saved can take its place") }
+                let all: Vec<finance.CrashTask> = []
+                for r in a.rows("tasks", "name time shortest cost after")? { all.push(finance.CrashTask { name: r.str_of("name")?, time: r.num("time")?, shortest: r.num("shortest")?, cost: r.num("cost")?, after: r.name_list("after")? }) }
+                stated(finance.crash_project(all, a.maybe_num("length")?, a.maybe_num("saved")?, a.round("round")?)?, a)
+            } }),
+        fun("game_value", "How should two players play when one wins what the other one loses (game theory)?",
+            "the value of the game: what I win on average in one round when both play as well as possible, $PLAN_DIGITS; below 0 I lose. It is worked out exactly with whole fractions. I choose a row and the other one a column, both at the same time. Steps: \"sure with one row\" = the highest of the lowest numbers of the rows, \"the other one gives at most\" = the lowest of the highest numbers of the columns, both for always playing the same, and \"value\" at the end. When both are equal there is a saddle point, and each one plays one line all the time: the first row and the first column that reach them. Otherwise each one mixes the lines by chance. The table \"Me\" has the columns row, percent (how often it is played) and \"lowest win\" (the lowest number of the row), and the table \"The other one\" has the columns column, percent and \"highest loss\". The value is always the only one; there can be other mixes that are just as good, and one is shown",
+            [text_in("wins", "what I win in each case: a row for each thing that I can do and a number for each thing that the other one can do, such as 3 -1;-2 4; below 0 I lose. From 1 to 10 of both; $PLAN_MONEY"), text_in("mine", "names for the rows, in one word each, with blanks between them; without it row 1, row 2 ...").opt(), text_in("theirs", "names for the columns, in one word each; without it column 1, column 2 ...").opt()],
+            "wins=3 -1;-2 4", "1",
+            { a => try { stated(finance.game_value(a.table("wins")?, a.name_list("mine")?, a.name_list("theirs")?)?, a) } }),
+        fun("waiting_line", "How long do people wait in a line?",
+            "the average time in the line before the service begins, in the unit of time in which arrive and serve are counted, $PLAN_DIGITS. It is supposed that people come by chance and do not know of each other, that the time of a service is by chance too (both exponential), that there is one line for all counters, that the first one is served first, and that it has gone on like this for a long time: M/M/c, and with room M/M/c/room. Steps: \"load in percent\" = arrive / (counters x serve) x 100; \"nobody there\", \"has to wait\" (all counters are busy when somebody comes who may stay; with room only among those who can come in) and, only with room, \"turned away\", each a chance in percent; \"in the line\" (people on average, without those at the counters); \"there in all\" (with those at the counters); \"time in all\" = the time in the line + 1 / serve; \"time in the line\" = in the line / the people who come in per unit of time. Nothing is rounded. The table \"People\" has the columns people and chance in percent, for 0 to 20 people, or up to room when that is less. Without room it is refused when arrive is not below counters x serve, because the line would grow without end",
+            [num("arrive", "how many come in a unit of time on average, such as an hour, above 0 and 1000000 at most"), num("serve", "how many one counter can serve in the same unit of time on average, above 0 and 1000000 at most"), count_in("counters", "how many counters are open, from 1 to 200").or("1"), count_in("room", "how many people fit in, at the counters and in the line together; who comes then goes away. From counters to 1000; without it there is no limit").opt()],
+            "arrive=10|serve=12", "0.4166666666666667",
+            { a => try { stated(finance.waiting_line(a.num("arrive")?, a.num("serve")?, a.count("counters")?, a.maybe_count("room")?)?, a) } }),
+        fun("decide_without_chances", "What should I choose when nobody knows how likely each case is?",
+            "the number of the best choice under the rule, $PLAN_DIGITS. maximax: the best result of each choice, and of these the best one. maximin: the worst result of each choice, and of these the best one (Wald). laplace: the average of all its results. hurwicz: hope / 100 x the best result + (1 - hope / 100) x the worst one. savage: the largest regret of each choice, and of these the lowest one; regret = how far a result is from the best one of the same case, never below 0. With goal=lowest the lowest result is the best one everywhere. Of equal choices the first one is taken; the exact numbers are compared. Steps: a line for each choice with its number under the rule, named as the choice, and \"best choice\" at the end, with its name in a note. The table \"Choices\" has the columns choice, best, worst, average, hurwicz and largest regret. The table \"Rules\" has the columns rule, choose and number, for all five rules",
+            [rows_in("choices", "what can be chosen; 50 at most", [text_in("name", "each name once"), list_in("results", CASE_RESULTS)]), pick("rule", "how to decide", "maximax: hope for the best|maximin: be safe in the worst case|laplace: all cases count the same|hurwicz: between hope and care|savage: have as little as possible to regret"), pct("hope", "for hurwicz: how much the best result counts, in percent, from 0 to 100").or("50"), plan_goal_in("a high result, such as profit", "a low result, such as cost", "highest")],
+            "choices=Large=200 50 -120;Small=90 60 -20;None=0 0 0|rule=savage", "110",
+            { a => try { stated(finance.decide_without_chances(a.case_choices()?, match a.word("rule", "maximax maximin laplace hurwicz savage")? { 0 => .Maximax, 1 => .Maximin, 2 => .Laplace, 3 => .Hurwicz, _ => .Savage }, a.pct("hope")?, a.plan_goal()?)?, a) } }),
+        fun("value_of_information", "What is it worth to know in advance what will happen?",
+            "what the information is worth at most, rounded. Without signals it is the value of perfect information = the expected result when the case is known before choosing (the highest result of each case x its chance, added) - the expected result of the best choice without it. With signals it is the value of a test: for each signal the chances of the cases are worked out anew by the rule of Bayes, the best choice is taken, and its expected result is weighed with the chance of the signal; the sum - the best expected result without the test. Neither is below 0. The highest result is always the best one; write costs below 0. Of equal choices the first one is taken. Steps: \"best without information\" (its choice in a note), \"with perfect information\", \"value of perfect information\", with signals also \"with the test\" and \"value of the test\". The last one is the value; when cost is above 0, \"left after the cost\" = the value - cost stands right before it. Each line is rounded from the exact number. The table \"Choices\" has the columns choice and expected. With signals the table \"Signals\" has the columns signal, chance (in percent), choose, and expected (after this signal; choose and expected are empty when the signal never comes), and the table \"After the signal\" has the columns signal, case (1, 2, 3 ...) and chance in percent, without signals that never come",
+            [rows_in("choices", "what can be chosen; 50 at most", [text_in("name", "each name once"), list_in("results", CASE_RESULTS)]), list_in("chances", "the chance of case 1, 2, 3 ... in percent, each from 0 to 100, and exactly 100 together"), rows_in("signals", "what a test can say; 50 at most", [text_in("name", "each name once"), list_in("chances", "how likely this signal is in case 1, 2, 3 ..., in percent; the signals of one case give exactly 100 together")]).opt(), num("cost", "what the information costs, 0 or more; only for the line left after the cost").or("0"), money_round()],
+            "choices=Launch=500 -300;Stop=0 0|chances=60 40|signals=Good=80 30;Bad=20 70", "24.00",
+            { a => try {
+                let signals: Vec<finance.CaseSignal> = []
+                if a.has("signals") { for r in a.rows("signals", "name chances")? { signals.push(finance.CaseSignal { name: r.str_of("name")?, chances: r.numbers("chances")? }) } }
+                stated(finance.value_of_information(a.case_choices()?, a.numbers("chances")?, signals, a.num("cost")?, a.round("round")?)?, a)
+            } }),
+        fun("find_best_point", "For which number is the result of a formula highest or lowest?",
+            "the number for the name that is looked for. It is searched and not proven: the formula is worked out at 1001 places of equal distance from low to high, both of them included, and around every place that is not worse than its neighbours the stretch between the neighbours is made smaller and smaller (golden section; at most 20 such places, the best ones first). So a peak that is narrower than a thousandth of the stretch can be missed, and a smooth peak is found to about 10 digits. When it lies between the 1001 places it is then written with as few decimals, 12 at most, as give a result that is not worse, and otherwise with 15. Of equal results the lowest number is taken. Places where the formula cannot be worked out are left out, and a note says so, because the result can grow without end close to them. Steps: \"at the low end\" and \"at the high end\" (the results there, each only where it can be worked out), \"result there\" (at the best place), and the name that is looked for at the end. A note says when the best place is an end of the stretch, and when the result there is more than 1000 times as large as at all 1001 places (and 1), because then it seems to grow without end",
+            [formula_in(), text_in("find", "the name in the formula that is looked for"), num("low", "the lowest number that it can have"), num("high", "the highest number that it can have"), plan_goal_in("the highest result", "the lowest result", "highest"),
+             rows_in("others", "the other names in the formula and their numbers", [text_in("name", "the name as it stands in the formula"), num("value", "its number")]).opt()],
+            "formula=(price - 20) x (1000 - 8 x price)|find=price|low=20|high=125", "72.5",
+            { a => try {
+                let others: Vec<finance.Named> = []
+                if a.has("others") { for r in a.rows("others", "name value")? { others.push(finance.Named { name: r.str_of("name")?, value: r.num("value")? }) } }
+                worked(finance.find_best_point(a.str_of("formula")?, a.str_of("find")?, a.num("low")?, a.num("high")?, a.plan_goal()?, others)?, a)
+            } }),
+    ]
+}

@@ -1,0 +1,214 @@
+/// The best plan under limits: linear programming, worked out with whole fractions, so that nothing is ever rounded.
+namespace finance
+
+/// Is the highest or the lowest result the best one?
+@derive(Copy, std.Eq)
+pub enum PlanGoal { Highest, Lowest }
+
+/// Something of which a plan says how much.
+pub struct PlanThing {
+    pub name: str
+    /// What one of it adds to the result.
+    pub gives: decimal.Decimal
+    pub whole: bool
+}
+
+/// How a sum stands to its limit.
+@derive(Copy, std.Eq)
+pub enum LimitSign { Most, Least, Equal }
+
+/// A limit: so much of it for one of each thing, all together at most, at least or exactly this amount.
+pub struct PlanLimit {
+    pub name: str
+    pub uses: Vec<decimal.Decimal>
+    pub sign: LimitSign
+    pub amount: decimal.Decimal
+}
+
+/// The most things, and the most limits.
+priv const LINEAR_MOST: u64 = 20
+/// The most branches of a search for whole numbers, and the most cells that it may work out.
+priv const LINEAR_BRANCHES: u64 = 4000
+priv const LINEAR_WORK: u64 = 2_500_000
+
+priv fn linear_check(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.abs().gt(int(1_000_000_000_000)) { fail Trouble.Input("$what can be 1000000000000 at most, without its sign") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("$what has more than 10 decimals; round it first") }
+}
+
+/// How many decimals the longest number has.
+priv fn linear_places(xs: [decimal.Decimal]) -> u8 {
+    let most: u8 = 0
+    for x in xs { most = std.num.max(most, x.normalize().scale()) }
+    most
+}
+
+/// The amount of each thing in a plan.
+priv fn linear_amounts(t: ExactTable, things: u64) -> Vec<std.bigint.BigInt> {
+    let out: Vec<std.bigint.BigInt> = []
+    for _ in 0..things { out.push(exact_zero()) }
+    for r in 0..t.head.len() { if t.head[r] < things { out[t.head[r]] = t.rows[r][t.side.len()].clone() } }
+    out
+}
+
+/// The best plan in whole numbers: where a thing that must be whole is not, one half of the plans has it at most the whole
+/// number below, and the other half at least the one above (branch and bound; Land and Doig, 1960).
+///
+/// `steps` says that the result itself can only be a whole number, so a half whose best result is less than 1 better than
+/// the best plan until now can be left out.
+priv fn linear_whole(root_table: ExactTable, whole: [bool], steps: bool) -> ExactTable fails { Trouble } {
+    let n: u64 = whole.len()
+    let open: Vec<ExactTable> = [root_table.clone()]
+    let best: Option<ExactTable> = .None
+    let branches: u64 = 0
+    let work: u64 = 0
+    let fresh: u64 = EXACT_HELP + 1
+    while open.len() > 0 {
+        let t: ExactTable = open[open.len() - 1].clone()
+        open.truncate(open.len() - 1)
+        let right: u64 = t.side.len()
+        let top: std.bigint.BigInt = t.rows[t.head.len()][right].clone()
+        if best is .Some(b) {
+            let old: std.bigint.BigInt = b.rows[b.head.len()][b.side.len()].clone()
+            // Not better than the best one: top / den <= old / old den, and for whole results the part after the point goes first.
+            let less: bool = if steps { linear_floor(top, t.den) <= exact_over(old, b.den) } else { top.mul(b.den) <= old.mul(t.den) }
+            if less { continue }
+        }
+        let at: Option<u64> = .None
+        for r in 0..t.head.len() {
+            if t.head[r] < n && whole[t.head[r]] && !(t.rows[r][right].rem(t.den) catch { std.DivByZero {} => exact_zero() }).is_zero() && match at { .None => true, .Some(a) => t.head[r] < t.head[a] } { at = .Some(r) }
+        }
+        let .Some(r) = at else { best = .Some(t); continue }
+        branches += 1
+        if branches > LINEAR_BRANCHES || work > LINEAR_WORK { fail Trouble.Input("whole numbers need too long a search here; take fewer things that must be whole, or narrower limits") }
+        let low: std.bigint.BigInt = exact_over(t.rows[r][right], t.den)
+        let high: std.bigint.BigInt = low.add(std.bigint.BigInt.one())
+        // The nearer half is looked at first, so it goes on top.
+        let rest: std.bigint.BigInt = t.rows[r][right].sub(low.mul(t.den))
+        let up_first: bool = rest.add(rest) > t.den
+        for most in [up_first, !up_first] {
+            let half: ExactTable = t.clone()
+            half.work = 0
+            let there: bool = exact_bound(mut half, r, if most { low } else { high }, most, fresh)
+            work += half.work + 50
+            fresh += 1
+            if there { open.push(half) }
+        }
+    }
+    let .Some(b) = best else { fail Trouble.Input("no solution: no plan with whole numbers keeps all limits") }
+    b
+}
+
+/// The whole number at or below a fraction.
+priv fn linear_floor(top: std.bigint.BigInt, under: std.bigint.BigInt) -> std.bigint.BigInt {
+    let cut_off: std.bigint.BigInt = exact_over(top, under)
+    if top.is_neg() && cut_off.mul(under) != top { cut_off.sub(std.bigint.BigInt.one()) } else { cut_off }
+}
+
+/// Which mix is the best one when there are limits?
+///
+/// Dantzig's simplex method (1947) with exact fractions. The shadow prices are those of a very small change of one limit.
+pub fn linear_plan(things: [PlanThing], limits: [PlanLimit], goal: PlanGoal) -> Statement fails { Trouble } {
+    let n: u64 = things.len()
+    let m: u64 = limits.len()
+    accounts_count(n, LINEAR_MOST, "things")?
+    accounts_count(m, LINEAR_MOST, "limits")?
+    let names: Vec<str> = []
+    let gives: Vec<decimal.Decimal> = []
+    let whole: Vec<bool> = []
+    let some_whole: bool = false
+    // Is the result whole by itself, when what gives something is whole?
+    let steps: bool = true
+    for x in things {
+        names.push(x.name.clone())
+        linear_check(x.gives, "what ${x.name} gives")?
+        gives.push(x.gives)
+        whole.push(x.whole)
+        if x.whole { some_whole = true } else if !x.gives.is_zero() { steps = false }
+    }
+    accounts_once(names, "thing")?
+    let highest: bool = goal == PlanGoal.Highest
+    // What things give as whole numbers without a common part.
+    let places: u8 = linear_places(gives)
+    let common: std.bigint.BigInt = exact_zero()
+    let goal_row: Vec<std.bigint.BigInt> = []
+    for g in gives {
+        let x: std.bigint.BigInt = exact_int(g, places)?
+        common = exact_gcd(common, x)
+        goal_row.push(if highest { x } else { x.neg() })
+    }
+    if common.is_zero() { common = std.bigint.BigInt.one() }
+    for k in 0..n { goal_row[k] = exact_over(goal_row[k], common) }
+    let limit_names: Vec<str> = []
+    let rows: Vec<ExactLimit> = []
+    let sizes: Vec<u8> = []
+    let equal: Vec<bool> = []
+    for l in limits {
+        limit_names.push(l.name.clone())
+        if l.uses.len() != n { fail Trouble.Input("${l.name} has ${count_of(l.uses.len(), "number")} in uses, and there are ${count_of(n, "thing")}; give one for each") }
+        for k in 0..n { linear_check(l.uses[k], "what ${things[k].name} uses of ${l.name}")? }
+        linear_check(l.amount, "the amount of ${l.name}")?
+        let size: u8 = std.num.max(linear_places(l.uses), linear_places([l.amount]))
+        let cells: Vec<std.bigint.BigInt> = []
+        for x in l.uses { cells.push(exact_int(x, size)?) }
+        cells.push(exact_int(l.amount, size)?)
+        if l.sign == LimitSign.Least { for k in 0..n + 1 { cells[k] = cells[k].neg() } }
+        sizes.push(size)
+        equal.push(l.sign == LimitSign.Equal)
+        rows.push(ExactLimit { cells, equal: l.sign == LimitSign.Equal })
+    }
+    accounts_once(limit_names, "limit")?
+    let t: ExactTable = match exact_best(goal_row, rows) {
+        .NoPlan(against) => {
+            let list: Vec<str> = []
+            for i in against { list.push(limit_names[i].clone()) }
+            fail Trouble.Input("no solution: no plan keeps all limits; these are against each other, as amounts cannot be below 0: ${std.text.join(list, ", ")}")
+        },
+        .NoLimit => fail Trouble.Input("no limit: the result can get ${if highest { "higher" } else { "lower" }} without end, so a limit is missing"),
+        .Best(table) => table.clone(),
+    }
+    let other: bool = !some_whole && exact_other(t)
+    let prices: Vec<Option<decimal.Decimal>> = []
+    let ten: std.bigint.BigInt = std.bigint.BigInt.from_u64(10)
+    for i in 0..m {
+        if some_whole { prices.push(.None); continue }
+        let up: Option<(std.bigint.BigInt, std.bigint.BigInt)> = exact_price(t, n, i, equal, false)
+        let down: Option<(std.bigint.BigInt, std.bigint.BigInt)> = exact_price(t, n, i, equal, true)
+        if up is .Some(a) && down is .Some(b) && a.0.mul(b.1) == b.0.mul(a.1).neg() {
+            let turned: bool = (limits[i].sign == LimitSign.Least) != !highest
+            let top: std.bigint.BigInt = a.0.mul(common).mul(ten.pow(sizes[i].to_u32()))
+            prices.push(.Some(exact_decimal(if turned { top.neg() } else { top }, a.1.mul(ten.pow(places.to_u32())))?))
+        } else {
+            prices.push(.None)
+        }
+    }
+    if some_whole { t = linear_whole(t, whole, steps)? }
+    let tops: Vec<std.bigint.BigInt> = linear_amounts(t, n)
+    let amounts: Vec<decimal.Decimal> = []
+    let plan: Table = new_table("Plan", ["thing", "amount", "gives", "result"])
+    for k in 0..n {
+        amounts.push(exact_decimal(tops[k], t.den)?)
+        let part: std.bigint.BigInt = tops[k].mul(exact_int(gives[k], places)?)
+        plan.rows.push([words_cell(names[k]), project_number(amounts[k]), number_cell(gives[k].normalize()), project_number(exact_decimal(part, t.den.mul(ten.pow(places.to_u32())))?)])
+    }
+    let all: std.bigint.BigInt = t.rows[t.head.len()][t.side.len()].mul(common)
+    let value: decimal.Decimal = exact_decimal(if highest { all } else { all.neg() }, t.den.mul(ten.pow(places.to_u32())))?
+    plan.rows.push([words_cell("total"), .Empty, .Empty, project_number(value)])
+    plan.total = true
+    let list: Table = new_table("Limits", ["limit", "used", "sign", "amount", "left", "worth of one more"])
+    for i in 0..m {
+        let sum: std.bigint.BigInt = exact_zero()
+        for k in 0..n { sum = sum.add(tops[k].mul(exact_int(limits[i].uses[k], sizes[i])?)) }
+        let under: std.bigint.BigInt = t.den.mul(ten.pow(sizes[i].to_u32()))
+        let left: std.bigint.BigInt = exact_int(limits[i].amount, sizes[i])?.mul(t.den).sub(sum).abs()
+        let sign: str = match limits[i].sign { .Most => "at most", .Least => "at least", .Equal => "exactly" }
+        list.rows.push([words_cell(limit_names[i]), project_number(exact_decimal(sum, under)?), words_cell(sign), number_cell(limits[i].amount.normalize()), project_number(exact_decimal(left, under)?), if prices[i] is .Some(p) { project_number(p) } else { .Empty }])
+    }
+    let w: Worked = start("The best plan for ${count_of(n, "thing")} under ${count_of(m, "limit")}, where the ${if highest { "highest" } else { "lowest" }} result is best")
+    let parts: Vec<u64> = []
+    for k in 0..n { if !amounts[k].is_zero() { parts.push(k) } }
+    let formula: str = if parts.len() == 0 { "0" } else { sum_text(parts.len(), { i => "${project_factor(amounts[parts[i]], value)} x ${typed(gives[parts[i]])}" }, "amount x gives of all ${parts.len()} things in the plan, added") }
+    let _ = costing_put(mut w, "best result", formula, value)
+    remark(mut w, if some_whole { "the best one with whole numbers; whether another plan is just as good was not looked for" } else if other { "another plan is just as good; this is one of them" } else { "no other plan is as good" })
+    Statement { title: w.title.clone(), tables: [plan, list], worked: w }
+}
