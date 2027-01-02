@@ -54,7 +54,7 @@ pub fn duration_of_flows(flows: [TimedAmount], percent: decimal.Decimal, compoun
     if !total.gt(one_at(9)) { fail Trouble.Input("all payments together must be worth more than 0 today") }
     let t: Table = new_table("Payments", ["years", "amount", "worth today", "share"])
     for i in 0..flows.len() { t.rows.push([number_cell(flows[i].years), number_cell(flows[i].amount), curve_cell(worths[i], 4), .Number { value: kept(div(mul(worths[i], int(100))?, total)?), places: .Some(4) }]) }
-    t.rows.push([words_cell("total"), number_cell(tidy(amounts_of(flows)?)), curve_cell(total, 4), number_cell(int(100))])
+    t.rows.push([words_cell("total"), number_cell(tidy(moves_amounts(flows)?)), curve_cell(total, 4), number_cell(int(100))])
     t.total = true
     put(mut w, "worth today", if flows.len() == 1 { "the only payment" } else { "all ${flows.len()} payments added" }, tidy(total), show(total, 12))
     let duration: decimal.Decimal = kept(div(timed, total)?)
@@ -69,7 +69,7 @@ pub fn duration_of_flows(flows: [TimedAmount], percent: decimal.Decimal, compoun
     Statement { title: w.title.clone(), tables: [t], worked: w }
 }
 
-priv fn amounts_of(flows: [TimedAmount]) -> decimal.Decimal fails { Trouble } {
+priv fn moves_amounts(flows: [TimedAmount]) -> decimal.Decimal fails { Trouble } {
     let total: decimal.Decimal = decimal.Decimal.ZERO
     for f in flows { total = add(total, f.amount)? }
     total
