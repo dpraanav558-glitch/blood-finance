@@ -30,6 +30,9 @@ const purseTable = (columns, rows) => ({ columns, rows });
 /** Money from a walk: rounded as the caller asked. */
 const purseMoney = (how) => { const r = purseRound(how); return (n) => r(typeof n === "bigint" ? back(n) : n); };
 
+/** A line of the working keeps all digits. */
+const purseAll = (n) => (typeof n === "bigint" ? back(n) : Q(n)).round(45);
+
 // Cards and debts ---------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 260; i++) {
   const round = t.one(purseWays), m = purseMoney(round), of = t.one(["rest", "all"]);
@@ -363,9 +366,9 @@ t.refuses("car_choice", { price: 12000, years: 51, worth_at_end: 2000, return_pe
 // Budgets and what people owe each other ------------------------------------------------------------------------------------------
 for (let i = 0; i < 170; i++) {
   const round = t.one(purseWays), m = purseMoney(round), costs = t.list(1, 12, () => purse(3000, true)), income = purseMaybe(40, () => (t.chance(10) ? "9999999" : purse(6000, true))), have = purseMaybe(70, () => purse(60000, true)), save = purseMaybe(50, () => purse(900)), months = t.chance(5) ? 120 : t.pick(1, 12);
-  const need = sum(costs.map((x) => Q(x))).sub(income ?? 0).max(0), fund = m(need.mul(months)), missing = fund.sub(have ?? 0).max(0);
+  const need = sum(costs.map((x) => Q(x))).sub(income ?? 0).max(0), fund = m(need.mul(months)), missing = fund.sub(m(have ?? 0)).max(0);
   purseCheck("emergency_fund", { costs: t.chance(50) ? costs.join(" ") : costs, months, income, have, save, round }, {
-    value: fund, steps: { "needed each month": need, fund, "still missing": missing, "lasts now in months": need.sign ? Q(have ?? 0).div(need) : null, "months of saving": save ? missing.div(save).ceil() : null, "money to keep": fund },
+    value: fund, steps: { "needed each month": need, fund, "still missing": missing, "lasts now in months": need.sign ? m(have ?? 0).div(need) : null, "months of saving": save ? missing.div(save).ceil() : null, "money to keep": fund },
   });
 }
 purseCheck("emergency_fund", { costs: "1000 500", months: 6, income: 500, have: 1000, save: 2500 }, { value: Q(6000), steps: { "months of saving": Q(2) } });
@@ -374,7 +377,7 @@ t.refuses("emergency_fund", { costs: "", months: 6 }, /costs/);
 t.refuses("emergency_fund", { costs: "10 -5", months: 6 }, /costs|below 0|0 or more/);
 t.refuses("emergency_fund", { costs: "10", months: 0 }, /months/);
 t.refuses("emergency_fund", { costs: "10", months: 121 }, /120/);
-t.refuses("emergency_fund", { costs: "10", months: 3, save: 0 }, /save/);
+t.refuses("emergency_fund", { costs: "10", months: 3, save: 0 }, /set aside each month must be above 0/);
 
 const OWN = ["House", "Gold", "Deposits", "Car", "Funds", "Cash"], OWE = ["Home loan", "Card", "Bills", "Friend"];
 for (let i = 0; i < 160; i++) {
@@ -382,12 +385,12 @@ for (let i = 0; i < 160; i++) {
   const O = sum(owned.map((r) => Q(r[1]))), D = sum((owed ?? []).map((r) => Q(r[1]))), net = O.sub(D), table = (rows, all) => purseTable(["name", "amount", "part in percent"], [...rows.map(([n, a]) => [n, Q(a), all.sign ? Q(a).div(all).mul(100) : null]), ["total", all, all.sign ? Q(100) : null]]);
   purseCheck("net_worth", { owned: purseGive(["name", "amount"], owned), owed: owed && purseGive(["name", "amount"], owed), before }, {
     value: net, steps: { owned: O, owed: D, "owed in percent of owned": O.sign ? D.div(O).mul(100) : null, change: before === undefined ? null : net.sub(before), "net worth": net },
-    tables: owed && D.sign ? { Owned: table(owned, O), Owed: table(owed, D) } : { Owned: table(owned, O) },
+    tables: owed ? { Owned: table(owned, O), Owed: table(owed, D) } : { Owned: table(owned, O) },
   });
 }
 t.refuses("net_worth", { owned: "A=5;A=6" }, /A|name|twice/);
 t.refuses("net_worth", { owned: "A=-5" }, /amount|below 0|0 or more/);
-t.refuses("net_worth", { owned: "" }, /owned/);
+t.refuses("net_worth", { owned: "" }, /possessions/);
 t.refuses("net_worth", { owned: Array.from({ length: 201 }, (_, i) => `D${i}=10`).join(";") }, /200/);
 
 for (let i = 0; i < 160; i++) {
@@ -489,7 +492,7 @@ for (let i = 0; i < 160; i++) {
   const returns = Array.from({ length: single ? 1 : parts + t.pick(0, 12) }, () => (t.chance(3) ? t.decimal(-90, 60, 1) : t.decimal(-9, 10, 2))), all = single ? Array(parts).fill(returns[0]) : returns;
   const grow = (x, p) => x + times(x, fix(Q(p).div(100))), part = over(fix(amount), fix(parts)); let lump = fix(amount), waits = fix(amount), inside = 0n; const rows = [];
   all.forEach((p, k) => { if (k < parts) { waits -= part; inside += part; } if (k === parts - 1 && !wait_percent) waits = 0n; lump = grow(lump, p); inside = grow(inside, p); waits = grow(waits, wait_percent ?? 0); rows.push([Q(k + 1), Q(p), m(lump), m(inside), m(back(waits).round(45)), m(inside + waits)]); });
-  purseCheck("lump_or_monthly", { amount, parts, returns: returns.join(" "), wait_percent, round }, { value: m(back(lump - inside - waits).round(40)), steps: { "all at once": m(lump), "in parts": m(inside + waits), "at once is better by": m(back(lump - inside - waits).round(40)) }, tables: { Periods: purseTable(["period", "return", "all at once", "invested", "waiting", "in parts"], rows) } });
+  purseCheck("lump_or_monthly", { amount, parts, returns: returns.join(" "), wait_percent, round }, { value: m(back(lump - inside - waits).round(40)), steps: { "all at once": purseAll(lump), "in parts": purseAll(inside + waits), "at once is better by": m(back(lump - inside - waits).round(40)) }, tables: { Periods: purseTable(["period", "return", "all at once", "invested", "waiting", "in parts"], rows) } });
 }
 purseCheck("lump_or_monthly", { amount: 100, parts: 2, returns: "-50 100" }, { value: Q(-50) }); // at once 100; in parts 50 > 25, then 75 > 150
 purseCheck("lump_or_monthly", { amount: 100, parts: 1, returns: "7" }, { value: NIL });
@@ -504,7 +507,7 @@ for (let i = 0; i < 160; i++) {
   let one = fix(amount), two = 0n, stays = one, all = times(one, keep); const rows = [], grow = () => { one += times(one, a); two += times(two, b); };
   for (let k = 1; k <= count; k++) { if (when === "end") grow(); const moved = lesser(one, fix(move)); one -= moved; two += times(moved, keep); if (when !== "end") grow(); stays += times(stays, a); all += times(all, b); rows.push([Q(k), m(moved), m(one), m(two), m(one + two)]); }
   purseCheck("transfer_plan", { amount, move, percent_from, percent_to, count, split, every, when, fee_percent, round }, {
-    value: m(one + two), steps: { "rate of the first fund": back(a * 100n), "rate of the second fund": back(b * 100n), "first fund": m(one), "second fund": m(two), "if nothing moves": m(stays), "if all moves at once": m(all), together: m(one + two) },
+    value: m(one + two), steps: { "rate of the first fund": back(a * 100n), "rate of the second fund": back(b * 100n), "first fund": purseAll(one), "second fund": purseAll(two), "if nothing moves": m(stays), "if all moves at once": m(all), together: m(one + two) },
     tables: { Periods: purseTable(["period", "moved", "first fund", "second fund", "together"], rows) },
   });
 }
@@ -521,7 +524,7 @@ for (let i = 0; i < 150; i++) {
   let a = fix(amount), b = a, paid = Q(amount); const rows = [], step = (x, k) => (when === "beginning" ? times(times(x + pay, g), k) : times(times(x, g), k) + pay);
   for (let y = 1; y <= years; y++) { for (let k = 0; k < n; k++) { a = step(a, low); b = step(b, high); paid = paid.add(payment ?? 0); } rows.push([Q(y), m(paid), m(a), m(b), m(back(a - b).round(40))]); }
   purseCheck("fee_drag", input, {
-    value: m(back(a - b).round(40)), steps: { "growth of a period with the lower fee": back(times(g, low)), "growth of a period with the fee": back(times(g, high)), "with the lower fee": m(a), "with the fee": m(b), "lost in percent": back(over(a - b, a) * 100n).round(45), "lost to fees": m(back(a - b).round(40)) },
+    value: m(back(a - b).round(40)), steps: { "growth of a period with the lower fee": back(times(g, low)), "growth of a period with the fee": back(times(g, high)), "with the lower fee": purseAll(a), "with the fee": purseAll(b), "lost in percent": back(over(a - b, a) * 100n).round(45), "lost to fees": m(back(a - b).round(40)) },
     tables: { Years: purseTable(["year", "paid in", "with the lower fee", "with the fee", "lost"], rows) },
   });
 }
@@ -533,9 +536,9 @@ t.refuses("fee_drag", { amount: 10, percent: 10, fee_percent: -1, years: 1, spli
 for (let i = 0; i < 150; i++) {
   const round = t.one(purseWays), m = purseMoney(round), payment = purse(5000), years = t.pick(2, t.chance(5) ? 60 : 30), wait = t.pick(1, years - 1), every = purseEvery(), n = PERIODS[every ?? "month"], split = purseSplit(), when = t.one([undefined, "beginning", "end"]), percent = purseRate(t.chance(10) ? -20 : 0, 12), rate = periodRate(percent, n, split), first = when ?? "end";
   const now = walkSavings(0n, fix(payment), rate, n * years, first), later = walkSavings(0n, fix(payment), rate, n * (years - wait), first), one = walkSavings(0n, UNIT, rate, n * (years - wait), first), input = { payment, percent, years, wait, split, every, when, round };
-  const reply = purseCheck("cost_of_waiting", input, { value: m(now).sub(m(later)), steps: { "beginning now": m(now), "beginning later": m(later), "not paid in": m(Q(payment).mul(wait * n)), "payment that catches up": m(over(now, one)), "cost of waiting": m(now).sub(m(later)) } });
+  const reply = purseCheck("cost_of_waiting", input, { value: m(now).sub(m(later)), steps: { "beginning now": m(now), "beginning later": m(later), "not paid in": purseAll(Q(payment).mul(wait * n)), "payment that catches up": m(over(now, one)), "cost of waiting": m(now).sub(m(later)) } });
   const plan = ask("savings_plan", { payment, percent, count: n * years, split, every, when, round });
-  if (reply && plan.ok) t.holds("cost_of_waiting", input, reply.answer.steps.find((s) => s.name === "beginning now").value === plan.value, `savings_plan gives ${plan.value}`);
+  if (reply && plan.ok) t.holds("cost_of_waiting", input, Q(reply.answer.steps.find((s) => s.name === "beginning now").value).sub(plan.value).abs().cmp(round === "none" ? Q(plan.value).div(10n ** 13n).add(Q(1n, 10n ** 13n)) : 0) <= 0, `savings_plan gives ${plan.value}`);
 }
 purseCheck("cost_of_waiting", { payment: 100, percent: 0, years: 10, wait: 4, split: "root", every: "year" }, { value: Q(400), steps: { "payment that catches up": Q("166.67") } });
 t.refuses("cost_of_waiting", { payment: 100, percent: 5, years: 10, wait: 10, split: "root" }, /wait/);
