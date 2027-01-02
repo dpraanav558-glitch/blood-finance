@@ -14,8 +14,63 @@ pub struct ForeignBalance {
     pub rate: Option<decimal.Decimal>
 }
 
-/// Not built yet.
-pub fn foreign_deal(amount: decimal.Decimal, rates: [decimal.Decimal], owed: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What does a deal in another currency gain or lose until it is paid? IAS 21, paragraphs 21, 28 and 29: only the debt changes with
+/// the rate, and each year gets its own part.
+pub fn foreign_deal(amount: decimal.Decimal, rates: [decimal.Decimal], owed: bool, round: Rounded) -> Statement fails { Trouble } {
+    ratio_above_0(amount, "the amount")?
+    let n: u64 = rates.len()
+    if n < 2 || n > 100 { fail Trouble.Input("there must be from 2 to 100 rates: that of the deal, those at the ends of years, and that of the payment") }
+    for r in rates { ratio_above_0(r, "a rate")? }
+    let w: Worked = start("${plain(amount)} in another currency, ${if owed { "to be paid" } else { "to be received" }}")
+    let t: Table = new_table("Steps", ["step", "rate", "worth", "gain"])
+    let before: decimal.Decimal = decimal.Decimal.ZERO
+    let gains: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        let name: str = if i == 0 { "on the day of the deal" } else if i + 1 == n { "on the day of payment" } else { "at the end of year $i" }
+        let worth: decimal.Decimal = posted(mut w, name, "${plain(amount)} x ${plain(rates[i])}", mul(amount, rates[i])?, round)?
+        if i == 0 {
+            remark(mut w, "the goods or the service keep this value")
+            t.rows.push([words_cell(name), number_cell(rates[i]), money_cell(worth, round), .Empty])
+        } else {
+            let gain: decimal.Decimal = if owed { sub(before, worth)? } else { sub(worth, before)? }
+            put(mut w, "gain", if owed { "${plain(before)} - ${plain(worth)}" } else { "${plain(worth)} - ${plain(before)}" }, gain, money(gain, round))
+            gains.push(gain)
+            t.rows.push([words_cell(name), number_cell(rates[i]), money_cell(worth, round), money_cell(gain, round)])
+        }
+        before = worth
+    }
+    let all: decimal.Decimal = merge_sum(mut w, "gain of all steps", gains)?
+    remark(mut w, if all.is_negative() { "below 0, so it is a loss; into the profit, each step in its own year" } else { "into the profit, each step in its own year" })
+    t.rows.push([words_cell("total"), .Empty, .Empty, money_cell(all, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-/// Not built yet.
-pub fn restate_balances(items: [ForeignBalance], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How do balances in other currencies stand at the end of a year? IAS 21, paragraphs 23, 28 and 30.
+pub fn restate_balances(items: [ForeignBalance], round: Rounded) -> Statement fails { Trouble } {
+    posted_count(items.len(), 500, "balances")?
+    let w: Worked = start("Balances in other currencies at the end of a year")
+    let t: Table = new_table("Balances", ["balance", "treated as", "amount", "rate", "in the books", "new value", "difference"])
+    let gains: Vec<decimal.Decimal> = []
+    let fair: Vec<decimal.Decimal> = []
+    for x in items {
+        if x.kind is .Cost {
+            t.rows.push([words_cell(x.name), words_cell("cost"), number_cell(x.amount), .Empty, number_cell(x.book), number_cell(x.book), number_cell(decimal.Decimal.ZERO)])
+            continue
+        }
+        let .Some(rate) = x.rate else { fail Trouble.Input("${x.name} needs a rate") }
+        ratio_above_0(rate, "the rate of ${x.name}")?
+        let now: decimal.Decimal = posted(mut w, x.name, "${typed(x.amount)} x ${plain(rate)}", mul(x.amount, rate)?, round)?
+        let apart: decimal.Decimal = sub(now, x.book)?
+        put(mut w, "difference of ${x.name}", "${typed(now)} - ${typed(x.book)}", apart, plain(apart))
+        if x.kind is .Money { gains.push(apart) } else {
+            fair.push(apart)
+            remark(mut w, "it goes where the change of the fair value goes")
+        }
+        t.rows.push([words_cell(x.name), words_cell(if x.kind is .Money { "money" } else { "fair value" }), number_cell(x.amount), number_cell(rate), number_cell(x.book), money_cell(now, round), number_cell(apart)])
+    }
+    if fair.len() > 0 { let _ = merge_sum(mut w, "differences of fair values", fair)? }
+    let all: decimal.Decimal = merge_sum(mut w, "gain in the profit", gains)?
+    remark(mut w, "only from money and debts in money${if all.is_negative() { "; below 0, so it is a loss" } else { "" }}")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

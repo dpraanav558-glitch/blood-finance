@@ -12,17 +12,196 @@ pub struct NewTerms {
     pub split: RateSplit
 }
 
-/// Not built yet.
-pub fn effective_interest(amount: decimal.Decimal, payments: [decimal.Decimal], every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The growth of one period at which all payments are worth the amount. All payments are 0 or more and the last one is above 0, so there
+/// is exactly one.
+///
+/// Newton's way on v = 1 / growth: the worth of the payments rises faster and faster with v, so that from a v that is too large every
+/// step comes closer and none goes too far.
+priv fn real_growth(amount: decimal.Decimal, payments: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let n: u64 = payments.len()
+    // Each payment alone is worth less than all of them, so the v for it alone is too large or right.
+    let v: decimal.Decimal = real_start(amount, payments[n - 1], n)?
+    if payments[0].is_positive() { v = v.min(real_start(amount, payments[0], 1)?) }
+    if sum_of(payments)?.ge(amount) { v = v.min(decimal.Decimal.ONE) }
+    for _ in 0..3000 {
+        let worth: decimal.Decimal = decimal.Decimal.ZERO
+        let slope: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..n {
+            slope = add(mul(slope, v)?, worth)?
+            worth = add(mul(worth, v)?, payments[n - 1 - i])?
+        }
+        // worth is now the sum without its last factor v.
+        slope = add(mul(slope, v)?, worth)?
+        worth = mul(worth, v)?
+        let step: decimal.Decimal = div(sub(worth, amount)?, slope)?
+        if !step.is_positive() || step.lt(mul(v, decimal.Decimal.from_i64_scale(1, 26) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO })?) { return div(decimal.Decimal.ONE, sub(v, step)?)? }
+        v = sub(v, step)?
+    }
+    fail Trouble.TooLarge
+}
 
-/// Not built yet.
-pub fn spread_fees(face: decimal.Decimal, percent: decimal.Decimal, count: u32, premium: decimal.Decimal, fees: decimal.Decimal, borrows: bool, real_rate: bool, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn real_start(amount: decimal.Decimal, payment: decimal.Decimal, after: u64) -> decimal.Decimal fails { Trouble } {
+    // A little more, so that rounding does not bring it below.
+    mul(root(div(amount, payment)?, after.to_u32())?, decimal.Decimal.from_i64_scale(1_000_000_001, 9) catch { decimal.InvalidScale { .. } => decimal.Decimal.ONE })?
+}
 
-/// Not built yet.
-pub fn split_convertible(amount: decimal.Decimal, payments: [decimal.Decimal], percent: decimal.Decimal, costs: decimal.Decimal, every: Every, split: RateSplit, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn real_check(amount: decimal.Decimal, payments: [decimal.Decimal]) fails { Trouble } {
+    ratio_above_0(amount, "the amount on the first day")?
+    posted_count(payments.len(), 1200, "payments")?
+    for p in payments { rules_not_below_0(p, "a payment")? }
+    if !payments[payments.len() - 1].is_positive() { fail Trouble.Input("the last payment must be above 0; leave out what comes after it") }
+}
 
-/// Not built yet.
-pub fn loan_modification(book: decimal.Decimal, terms: NewTerms, fees: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Finds the rate, adds its line, and writes the table.
+priv fn real_table(mut w: Worked, amount: decimal.Decimal, payments: [decimal.Decimal], every: Every, round: Rounded) -> Table fails { Trouble } {
+    real_check(amount, payments)?
+    let growth: decimal.Decimal = real_growth(amount, payments)?
+    let rate: decimal.Decimal = sub(growth, decimal.Decimal.ONE)?
+    put(mut w, "real rate for a ${every.words()}", "the rate at which all ${payments.len()} payments are worth ${plain(amount)} on the first day", kept(rate), never_0(rate, 20))
+    let t: Table = new_table("Periods", ["period", "at the start", "interest", "paid", "at the end"])
+    let owed: decimal.Decimal = amount
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..payments.len() {
+        let exact: decimal.Decimal = mul(owed, rate)?
+        let interest: decimal.Decimal = if i + 1 == payments.len() { sub(payments[i], owed)? } else { settle(exact, round)? }
+        rented_close(interest, exact, payments[i])?
+        let end: decimal.Decimal = sub(add(owed, interest)?, payments[i])?
+        all = add(all, interest)?
+        t.rows.push([number_cell(int(i.to_i64() + 1)), money_cell(owed, round), money_cell(interest, round), number_cell(payments[i]), money_cell(end, round)])
+        owed = end
+    }
+    let paid: decimal.Decimal = sum_of(payments)?
+    t.rows.push([words_cell("total"), .Empty, money_cell(all, round), number_cell(paid), .Empty])
+    t.total = true
+    posted_sum(mut w, "interest of all periods", "${plain(paid)} - ${plain(amount)}", all)
+    t
+}
 
-/// Not built yet.
-pub fn loan_repaid_early(book: decimal.Decimal, paid: decimal.Decimal, fees: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is the real rate of a loan with all its fees, and what does it stand for after each period? IFRS 9, 5.4.1 and B5.4.1 to
+/// B5.4.7.
+pub fn effective_interest(amount: decimal.Decimal, payments: [decimal.Decimal], every: Every, round: Rounded) -> Statement fails { Trouble } {
+    let w: Worked = start("Loan or bond of ${plain(amount)} with ${count_of(payments.len(), "payment")}")
+    let t: Table = real_table(mut w, amount, payments, every, round)?
+    let growth: decimal.Decimal = real_growth(amount, payments)?
+    let year: decimal.Decimal = mul(sub(raised(growth, every.a_year())?, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    put(mut w, "real rate for a year", "((1 + ${never_0(sub(growth, decimal.Decimal.ONE)?, 20)})^${every.a_year()} - 1) x 100", kept(year), "${never_0(year, 12)}%")
+    remark(mut w, "with interest on interest")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How are fees and a premium spread over the life? IFRS 9, B5.4.1 to B5.4.4, wants the real rate; equal parts are the simple way.
+pub fn spread_fees(face: decimal.Decimal, percent: decimal.Decimal, count: u32, premium: decimal.Decimal, fees: decimal.Decimal, borrows: bool, real_rate: bool, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    ratio_above_0(face, "the face value")?
+    let _ = posted_growth(percent, "the rate")?
+    if count == 0 || count > 1200 { fail Trouble.Input("there must be from 1 to 1200 periods") }
+    let w: Worked = start("Fees and premium of a ${if borrows { "loan taken" } else { "loan given" }} of ${plain(face)}, over ${count_of(count.to_u64(), "period")}")
+    let times: i64 = every.a_year().to_i64()
+    let coupon: decimal.Decimal = posted(mut w, "interest paid in a period", "${plain(face)} x ${plain(percent)} / 100 / $times", div(mul(face, percent)?, int(100 * times))?, round)?
+    let first: decimal.Decimal = merge_sum(mut w, "on the first day", [face, premium, if borrows { minus(fees) } else { fees }])?
+    if !first.is_positive() { fail Trouble.Input("nothing would be left on the first day: the discount and the fees are as large as the face value") }
+    let spread: decimal.Decimal = sub(first, face)?
+    let n: u64 = count.to_u64()
+    let equal: decimal.Decimal = settle(div(spread, int(n.to_i64()))?, round)?
+    let rate: decimal.Decimal = decimal.Decimal.ZERO
+    if real_rate {
+        let payments: Vec<decimal.Decimal> = Vec.filled(n, coupon)
+        payments[n - 1] = add(coupon, face)?
+        rate = sub(real_growth(first, payments)?, decimal.Decimal.ONE)?
+        put(mut w, "real rate for a ${every.words()}", "the rate at which $n x ${plain(coupon)} and ${plain(face)} at the end are worth ${plain(first)} on the first day", kept(rate), never_0(rate, 20))
+    } else {
+        let _ = posted(mut w, "part of one period", "${typed(spread)} / $n", div(spread, int(n.to_i64()))?, round)?
+    }
+    let t: Table = new_table("Periods", ["period", "at the start", "interest paid", "part that is spread", "interest in the profit", "at the end"])
+    let owed: decimal.Decimal = first
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        let interest: decimal.Decimal = decimal.Decimal.ZERO
+        if i + 1 == n {
+            interest = sub(add(face, coupon)?, owed)?
+            if real_rate { rented_close(interest, mul(owed, rate)?, face)? }
+        } else { interest = if real_rate { settle(mul(owed, rate)?, round)? } else { sub(coupon, equal)? } }
+        let part: decimal.Decimal = sub(coupon, interest)?
+        let end: decimal.Decimal = sub(owed, part)?
+        all = add(all, interest)?
+        t.rows.push([number_cell(int(i.to_i64() + 1)), money_cell(owed, round), money_cell(coupon, round), money_cell(part, round), money_cell(interest, round), money_cell(end, round)])
+        owed = end
+    }
+    let paid: decimal.Decimal = mul(coupon, int(n.to_i64()))?
+    t.rows.push([words_cell("total"), .Empty, money_cell(paid, round), money_cell(spread, round), money_cell(all, round), .Empty])
+    t.total = true
+    posted_sum(mut w, "interest in the profit, all periods", "${plain(paid)} - ${typed(spread)}", all)
+    posted_sum(mut w, "spread over the life", "${plain(first)} - ${plain(face)}", spread)
+    remark(mut w, if spread.is_negative() { "below 0: it makes the interest in the profit larger than what is paid" } else if spread.is_zero() { "nothing is spread" } else { "above 0: it makes the interest in the profit smaller than what is paid" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How much of a convertible bond is debt, and how much is equity? IAS 32, paragraphs 28 to 32 and 38: the debt first, and equity gets
+/// the rest.
+pub fn split_convertible(amount: decimal.Decimal, payments: [decimal.Decimal], percent: decimal.Decimal, costs: decimal.Decimal, every: Every, split: RateSplit, round: Rounded) -> Statement fails { Trouble } {
+    real_check(amount, payments)?
+    rules_not_below_0(costs, "the costs")?
+    let w: Worked = start("Convertible bond issued for ${plain(amount)}")
+    let growth: decimal.Decimal = rented_growth(mut w, percent, every, split)?
+    remark(mut w, "the rate of a bond without the right to convert")
+    let (worth, text) = rented_worth(payments, growth, 1)?
+    let debt: decimal.Decimal = posted(mut w, "debt", text, worth, round)?
+    if debt.gt(amount) { fail Trouble.Input("the payments alone are worth ${plain(debt)}, more than the ${plain(amount)} received; a right to convert cannot be worth less than 0, so look at the rate again") }
+    let equity: decimal.Decimal = merge_sum(mut w, "equity", [amount, minus(debt)])?
+    remark(mut w, "the right to convert; it never changes later")
+    let of_debt: decimal.Decimal = decimal.Decimal.ZERO
+    if !costs.is_zero() {
+        of_debt = posted(mut w, "costs of the debt", "${plain(costs)} x ${plain(debt)} / ${plain(amount)}", div(mul(costs, debt)?, amount)?, round)?
+        if !of_debt.lt(debt) { fail Trouble.Input("the costs are as large as the bond") }
+        let of_equity: decimal.Decimal = merge_sum(mut w, "costs of the equity", [costs, minus(of_debt)])?
+        let _ = merge_sum(mut w, "equity after costs", [equity, minus(of_equity)])?
+    }
+    let first: decimal.Decimal = merge_sum(mut w, "debt after costs", [debt, minus(of_debt)])?
+    let t: Table = real_table(mut w, first, payments, every, round)?
+    w.value = debt
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What does a change of a loan bring? IFRS 9, 3.3.2, B3.3.6, B3.3.6A and 5.4.3: a change of 10% or more is a new loan.
+pub fn loan_modification(book: decimal.Decimal, terms: NewTerms, fees: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    ratio_above_0(book, "the book value")?
+    rules_not_below_0(fees, "the fees")?
+    rules_percent(terms.limit, "the limit of the test")?
+    posted_count(terms.payments.len(), 1200, "payments")?
+    for p in terms.payments { rules_not_below_0(p, "a payment")? }
+    let w: Worked = start("Loan of ${plain(book)} with new terms")
+    let growth: decimal.Decimal = rented_growth(mut w, terms.percent, terms.every, terms.split)?
+    remark(mut w, "the old rate")
+    let (worth, text) = rented_worth(terms.payments, growth, 1)?
+    let now: decimal.Decimal = posted(mut w, "new payments at the old rate", text, worth, round)?
+    let apart: decimal.Decimal = sub(add(now, fees)?, book)?.abs()
+    ratio_put(mut w, "difference", "the distance of ${plain(now)} + ${plain(fees)} from ${plain(book)}, / ${plain(book)} x 100", div(mul(apart, decimal.Decimal.ONE_HUNDRED)?, book)?, "%")
+    if mul(apart, decimal.Decimal.ONE_HUNDRED)?.ge(mul(book, terms.limit)?) {
+        remark(mut w, "at least ${plain(terms.limit)}%, so the old loan is gone and a new one starts")
+        let .Some(market) = terms.market else { fail Trouble.Input("market_percent is needed: the payments differ by ${show(div(mul(apart, decimal.Decimal.ONE_HUNDRED)?, book)?, 4)}%, so the old loan is gone, and the new one starts at today's rate") }
+        let today: decimal.Decimal = rented_growth(mut w, market, terms.every, terms.split)?
+        remark(mut w, "today's rate")
+        let (fair, words) = rented_worth(terms.payments, today, 1)?
+        let new: decimal.Decimal = posted(mut w, "new loan", words, fair, round)?
+        let gain: decimal.Decimal = merge_sum(mut w, "gain", [book, minus(new), minus(fees)])?
+        remark(mut w, if gain.is_negative() { "below 0, so it is a loss; the fees are in it" } else { "the fees are in it" })
+    } else {
+        remark(mut w, "less than ${plain(terms.limit)}%, so the loan goes on")
+        let left: decimal.Decimal = merge_sum(mut w, "new book value", [now, minus(fees)])?
+        if left.is_negative() { fail Trouble.Input("the fees are more than the loan") }
+        remark(mut w, "the fees come off and are spread over the time that is left")
+        let gain: decimal.Decimal = merge_sum(mut w, "gain", [book, minus(now)])?
+        if gain.is_negative() { remark(mut w, "below 0, so it is a loss") }
+    }
+    w
+}
+
+/// What does it bring to end a loan early? IFRS 9, 3.3.3: the book value less all that is paid.
+pub fn loan_repaid_early(book: decimal.Decimal, paid: decimal.Decimal, fees: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(book, "the book value")?
+    rules_not_below_0(paid, "what is paid")?
+    rules_not_below_0(fees, "the fees")?
+    let w: Worked = start("Loan of ${plain(book)} paid back early with ${plain(paid)}")
+    let gain: decimal.Decimal = merge_sum(mut w, "gain", [book, minus(paid), minus(fees)])?
+    if gain.is_negative() { remark(mut w, "below 0, so it is a loss") }
+    w
+}

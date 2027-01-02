@@ -38,5 +38,239 @@ pub struct GroupNames {
     pub dividend: str
 }
 
-/// Not built yet.
-pub fn group_accounts(lines: [GroupLine], owned: [Subsidiary], deals: [InsideDeal], names: GroupNames, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A line of the group with the amounts of all companies and what is added or taken out. Taken out: 0 purchase, 1 inside deals,
+/// 2 profit in stock, 3 written off, 4 outside owners.
+priv struct GroupRow {
+    name: str
+    kind: BookKind
+    own: Vec<decimal.Decimal>
+    out: Vec<decimal.Decimal>
+}
+
+priv const GROUP_OUT: [str; 5] = ["purchase", "inside deals", "profit in stock", "written off", "outside owners"]
+
+priv struct GroupSheet {
+    rows: Vec<GroupRow>
+    companies: u64
+}
+
+/// The row with this name and kind. It is made when it is not there.
+priv fn GroupSheet.row(mut s: GroupSheet, name: str, kind: BookKind) -> u64 {
+    for i in 0..s.rows.len() { if s.rows[i].name == name && book_kind_words(s.rows[i].kind) == book_kind_words(kind) { return i } }
+    s.rows.push(GroupRow { name: name.clone(), kind, own: Vec.filled(s.companies, decimal.Decimal.ZERO), out: Vec.filled(5, decimal.Decimal.ZERO) })
+    s.rows.len() - 1
+}
+
+/// Adds an amount to a column of a row that must be there already.
+priv fn GroupSheet.take(mut s: GroupSheet, name: str, kind: BookKind, column: u64, amount: decimal.Decimal, input: str) fails { Trouble } {
+    if amount.is_zero() { return }
+    for r in mut s.rows {
+        if r.name != name || book_kind_words(r.kind) != book_kind_words(kind) { continue }
+        r.out[column] = add(r.out[column], amount)?
+        return
+    }
+    fail Trouble.Input("there is no ${book_kind_words(kind)} line \"$name\", and ${plain(amount.abs())} must be taken out of it or added to it; $input says which line it is")
+}
+
+priv fn GroupSheet.give(mut s: GroupSheet, name: str, kind: BookKind, column: u64, amount: decimal.Decimal) fails { Trouble } {
+    if amount.is_zero() { return }
+    let i: u64 = s.row(name, kind)
+    s.rows[i].out[column] = add(s.rows[i].out[column], amount)?
+}
+
+/// All lines of a kind added, for each column: the companies, what is taken out, and the group.
+priv fn GroupSheet.sums(s: GroupSheet, kind: BookKind) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = Vec.filled(s.companies + 6, decimal.Decimal.ZERO)
+    for r in s.rows {
+        if book_kind_words(r.kind) != book_kind_words(kind) { continue }
+        let line: Vec<decimal.Decimal> = group_line(r)?
+        for k in 0..line.len() { out[k] = add(out[k], line[k])? }
+    }
+    out
+}
+
+priv fn group_line(r: GroupRow) -> Vec<decimal.Decimal> fails { Trouble } {
+    let line: Vec<decimal.Decimal> = []
+    for x in r.own { line.push(x) }
+    for x in r.out { line.push(x) }
+    line.push(sum_of(line)?)
+    line
+}
+
+priv fn group_cells(name: str, xs: [decimal.Decimal]) -> Vec<Cell> {
+    let row: Vec<Cell> = [words_cell(name)]
+    for x in xs { row.push(number_cell(if x.is_zero() { decimal.Decimal.ZERO } else { x })) }
+    row
+}
+
+priv fn GroupSheet.put_lines(s: GroupSheet, mut t: Table, kind: BookKind) fails { Trouble } {
+    for r in s.rows { if book_kind_words(r.kind) == book_kind_words(kind) { t.rows.push(group_cells(r.name, group_line(r)?)) } }
+}
+
+priv fn group_minus(a: [decimal.Decimal], b: [decimal.Decimal]) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for i in 0..a.len() { out.push(sub(a[i], b[i])?) }
+    out
+}
+
+/// What is written off must lie between 0 and the whole amount, on the same side of 0.
+priv fn group_written(part: decimal.Decimal, whole_part: decimal.Decimal, what: str) fails { Trouble } {
+    if part.is_zero() { return }
+    if part.is_negative() != whole_part.is_negative() || part.abs().gt(whole_part.abs()) { fail Trouble.Input("$what is ${plain(part)}, and must lie between 0 and ${plain(whole_part)}") }
+}
+
+/// The accounts of a group: a parent and the companies that it owns itself, for a whole year.
+///
+/// IFRS 10, paragraphs B86 to B94, and IFRS 3, paragraph 32. Every column of what is taken out balances by itself, so the group
+/// balances too. Deferred tax, companies bought during the year, and companies owned by a subsidiary are not worked out here.
+pub fn group_accounts(lines: [GroupLine], owned: [Subsidiary], deals: [InsideDeal], names: GroupNames, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(lines.len(), 1000, "lines")?
+    posted_count(owned.len(), 20, "subsidiaries")?
+    if deals.len() > 200 { fail Trouble.Input("there can be 200 deals at most") }
+    let companies: Vec<str> = [names.parent.clone()]
+    for o in owned { companies.push(o.name.clone()) }
+    accounts_once(companies, "company")?
+    let n: u64 = companies.len()
+    let s: GroupSheet = GroupSheet { rows: [], companies: n }
+    let seen: Map<str, bool> = Map.new()
+    for l in lines {
+        accounts_check(l.amount, "${l.line} of ${l.company}")?
+        let .Some(c) = accounts_place(companies, l.company) else { fail Trouble.Input("${l.company} is neither the parent ${names.parent} nor one of the subsidiaries") }
+        let key: str = "$c ${book_kind_words(l.kind)} ${l.line}"
+        if seen.contains(key) { fail Trouble.Input("${l.company} has the line ${l.line} twice") }
+        seen.insert(key, true)
+        let i: u64 = s.row(l.line, l.kind)
+        s.rows[i].own[c] = l.amount
+    }
+    for d in deals { inside_check(d, companies)? }
+    let assets: Vec<decimal.Decimal> = s.sums(.Asset)?
+    let debts: Vec<decimal.Decimal> = s.sums(.Liability)?
+    let equity: Vec<decimal.Decimal> = s.sums(.Equity)?
+    let profit: Vec<decimal.Decimal> = group_minus(s.sums(.Income)?, s.sums(.Expense)?)?
+    for c in 0..n {
+        let off: decimal.Decimal = sub(sub(sub(assets[c], debts[c])?, equity[c])?, profit[c])?
+        if !off.is_zero() { fail Trouble.Input("the accounts of ${companies[c]} do not balance: assets less liabilities, equity and profit is ${plain(off)} and not 0") }
+    }
+    let w: Worked = start("Accounts of the group of ${names.parent} with ${n - 1} ${if n == 2 { "subsidiary" } else { "subsidiaries" }}")
+    let about: Table = new_table("Subsidiaries", ["subsidiary", "owned in percent", "goodwill at the purchase", "goodwill now", "outside owners at the purchase", "their part since then", "their profit", "their dividends", "outside owners now"])
+    let earned: str = "earned by subsidiaries before this year"
+    let theirs: Vec<decimal.Decimal> = []
+    let cost: decimal.Decimal = decimal.Decimal.ZERO
+    let received: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..owned.len() {
+        let o: view Subsidiary = owned[k]
+        let c: u64 = k + 1
+        merge_owned(o.percent, "the share in ${o.name}")?
+        for x in [(o.cost, "the cost of ${o.name}"), (o.impaired_before, "the goodwill of ${o.name} written off before"), (o.impaired_now, "the goodwill of ${o.name} written off now"), (o.dividends, "the dividends of ${o.name}")] { rules_not_below_0(x.0, x.1)? }
+        let written: decimal.Decimal = add(o.written_before, o.written_now)?
+        group_written(o.written_before, o.difference, "written_before of ${o.name}")?
+        group_written(written, o.difference, "written_before and written_now of ${o.name} together")?
+        let others: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, o.percent)?
+        let base: decimal.Decimal = merge_sum(mut w, "net assets of ${o.name} at the purchase", [o.equity_then, o.difference])?
+        let whole_goodwill: bool = o.others_value is .Some(_)
+        let first: decimal.Decimal = decimal.Decimal.ZERO
+        if o.others_value is .Some(x) {
+            rules_not_below_0(x, "the share of the outside owners of ${o.name}")?
+            if others.is_zero() { fail Trouble.Input("${o.name} has no outside owners, so others_value must be left out") }
+            first = x
+        } else if !others.is_zero() { first = merge_part(mut w, "outside owners of ${o.name} at the purchase", base, others, round)? }
+        let good: decimal.Decimal = merge_sum(mut w, "goodwill of ${o.name}", [o.cost, first, minus(base)])?
+        if good.is_negative() { remark(mut w, "below 0: a gain at the time of the purchase, which now stands in equity") }
+        let held: decimal.Decimal = good.max(decimal.Decimal.ZERO)
+        let gain: decimal.Decimal = minus(good.min(decimal.Decimal.ZERO))
+        let impaired: decimal.Decimal = add(o.impaired_before, o.impaired_now)?
+        if impaired.gt(held) { fail Trouble.Input("${plain(impaired)} of the goodwill of ${o.name} is written off, and there is only ${plain(held)}") }
+        let stock_end: decimal.Decimal = decimal.Decimal.ZERO
+        let stock_start: decimal.Decimal = decimal.Decimal.ZERO
+        for d in deals { if d.seller == o.name {
+            stock_end = add(stock_end, d.in_stock)?
+            stock_start = add(stock_start, d.in_opening)?
+        } }
+        let none: decimal.Decimal = decimal.Decimal.ZERO
+        // What the company earned between the purchase and the start of this year.
+        let since: decimal.Decimal = merge_sum(mut w, "earned by ${o.name} before this year", [equity[c], o.dividends, minus(o.equity_then), minus(o.written_before), minus(stock_start), if whole_goodwill { minus(o.impaired_before) } else { none }])?
+        remark(mut w, "equity without this year's profit and dividends, less the equity at the purchase and what was written off until then")
+        let their_since: decimal.Decimal = merge_part(mut w, "of it for its outside owners", since, others, round)?
+        let year: decimal.Decimal = merge_sum(mut w, "profit of ${o.name} for the group", [profit[c], minus(o.written_now), minus(stock_end), stock_start, if whole_goodwill { minus(o.impaired_now) } else { none }])?
+        let their_profit: decimal.Decimal = merge_part(mut w, "of it for its outside owners", year, others, round)?
+        let to_parent: decimal.Decimal = associate_part(o.dividends, o.percent, round)?
+        let their_dividends: decimal.Decimal = sub(o.dividends, to_parent)?
+        let end: decimal.Decimal = merge_sum(mut w, "outside owners of ${o.name}", [first, their_since, their_profit, minus(their_dividends)])?
+        cost = add(cost, o.cost)?
+        received = add(received, to_parent)?
+        theirs.push(their_profit)
+        // The purchase.
+        for r in mut s.rows { if r.kind is .Equity && !r.own[c].is_zero() { r.out[0] = sub(r.out[0], r.own[c])? } }
+        s.give("goodwill", .Asset, 0, held)?
+        s.give("fair value differences", .Asset, 0, o.difference)?
+        s.give(earned, .Equity, 0, add(sub(add(equity[c], o.dividends)?, o.equity_then)?, gain)?)?
+        s.give("outside owners", .Equity, 0, sub(first, their_dividends)?)?
+        // What is written off.
+        s.give("goodwill", .Asset, 3, minus(impaired))?
+        s.give("fair value differences", .Asset, 3, minus(written))?
+        s.give("written off on purchases", .Expense, 3, add(o.written_now, o.impaired_now)?)?
+        s.give(earned, .Equity, 3, minus(add(o.written_before, o.impaired_before)?))?
+        // The outside owners.
+        s.give("outside owners", .Equity, 4, add(their_since, their_profit)?)?
+        s.give(earned, .Equity, 4, minus(their_since))?
+        about.rows.push([words_cell(o.name), number_cell(o.percent), number_cell(good), number_cell(sub(held, impaired)?), number_cell(first), number_cell(their_since), number_cell(their_profit), number_cell(their_dividends), number_cell(end)])
+    }
+    let place: Option<u64> = .None
+    for i in 0..s.rows.len() { if s.rows[i].name == names.investment && s.rows[i].kind is .Asset { place = .Some(i) } }
+    if place is .Some(i) && s.rows[i].own[0].lt(cost) { fail Trouble.Input("the subsidiaries cost ${plain(cost)}, and ${names.investment} of ${names.parent} is only ${plain(s.rows[i].own[0])}") }
+    s.take(names.investment, .Asset, 0, minus(cost), "investment_line")?
+    s.take(names.dividend, .Income, 0, minus(received), "dividend_line")?
+    for d in deals {
+        s.take(names.sales, .Income, 1, minus(d.sales), "sales_line")?
+        s.take(names.cost, .Expense, 1, minus(d.sales), "cost_line")?
+        s.take(names.receivable, .Asset, 1, minus(d.unpaid), "receivable_line")?
+        s.take(names.payable, .Liability, 1, minus(d.unpaid), "payable_line")?
+        s.take(names.stock, .Asset, 2, minus(d.in_stock), "stock_line")?
+        s.take(names.cost, .Expense, 2, sub(d.in_stock, d.in_opening)?, "cost_line")?
+        s.give(earned, .Equity, 2, minus(d.in_opening))?
+    }
+    // The tables.
+    let heads: Vec<str> = ["line"]
+    for c in companies { heads.push(c.clone()) }
+    for x in GROUP_OUT { heads.push(x.clone()) }
+    heads.push("group")
+    let income: Table = new_table("Profit and loss", heads)
+    s.put_lines(mut income, .Income)?
+    s.put_lines(mut income, .Expense)?
+    let earned_all: Vec<decimal.Decimal> = group_minus(s.sums(.Income)?, s.sums(.Expense)?)?
+    income.rows.push(group_cells("profit", earned_all))
+    let their_all: decimal.Decimal = sum_of(theirs)?
+    let for_others: Vec<decimal.Decimal> = Vec.filled(n + 6, decimal.Decimal.ZERO)
+    for_others[n + 4] = their_all
+    for_others[n + 5] = their_all
+    income.rows.push(group_cells("for outside owners", for_others))
+    let for_parent: Vec<decimal.Decimal> = group_minus(earned_all, for_others)?
+    income.rows.push(group_cells("for the owners of the parent", for_parent))
+    income.total = true
+    let sheet: Table = new_table("Balance sheet", heads)
+    s.put_lines(mut sheet, .Asset)?
+    let all_assets: Vec<decimal.Decimal> = s.sums(.Asset)?
+    sheet.rows.push(group_cells("all assets", all_assets))
+    s.put_lines(mut sheet, .Liability)?
+    let all_debts: Vec<decimal.Decimal> = s.sums(.Liability)?
+    sheet.rows.push(group_cells("all liabilities", all_debts))
+    s.put_lines(mut sheet, .Equity)?
+    sheet.rows.push(group_cells("profit of the year for the owners of the parent", for_parent))
+    let all_equity: Vec<decimal.Decimal> = s.sums(.Equity)?
+    let other_side: Vec<decimal.Decimal> = []
+    for k in 0..all_debts.len() { other_side.push(add(add(all_debts[k], all_equity[k])?, for_parent[k])?) }
+    sheet.rows.push(group_cells("all liabilities and equity", other_side))
+    sheet.total = true
+    for k in 0..other_side.len() { if !same(other_side[k], all_assets[k]) { fail Trouble.TooLarge } }
+    let g: u64 = n + 5
+    posted_sum(mut w, "assets of the group", "all companies and all changes", all_assets[g])
+    posted_sum(mut w, "liabilities of the group", "the same", all_debts[g])
+    posted_sum(mut w, "equity of the group", "${plain(all_assets[g])} - ${typed(all_debts[g])}", sub(all_assets[g], all_debts[g])?)
+    remark(mut w, "with the outside owners; worked out from the lines of equity it is the same, so the group balances")
+    let in_all: Vec<decimal.Decimal> = s.sums(.Income)?
+    let out_all: Vec<decimal.Decimal> = s.sums(.Expense)?
+    posted_sum(mut w, "profit of the group", "${plain(in_all[g])} - ${typed(out_all[g])}", earned_all[g])
+    posted_sum(mut w, "profit for outside owners", posted_terms(theirs), their_all)
+    posted_sum(mut w, "profit for the owners of ${names.parent}", "${plain(earned_all[g])} - ${typed(their_all)}", for_parent[g])
+    Statement { title: w.title.clone(), tables: [income, sheet, about], worked: w }
+}

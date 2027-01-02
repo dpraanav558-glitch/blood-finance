@@ -40,11 +40,179 @@ pub struct CutClass {
     pub new_face: decimal.Decimal
 }
 
-/// Not built yet.
-pub fn common_control_merger(lines: [MergeLine], terms: MergeTerms) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How do the books look after two companies of one owner are merged? Pooling of interests: book values stay, there is no goodwill,
+/// and what is given for the capital of the merged company changes the reserves. IFRS has no rule for it; many laws want this way.
+pub fn common_control_merger(lines: [MergeLine], terms: MergeTerms) -> Statement fails { Trouble } {
+    posted_count(lines.len(), 500, "lines")?
+    for x in [(terms.new_capital, "the new capital"), (terms.cash, "the cash"), (terms.between, "what the two owe each other")] { rules_not_below_0(x.0, x.1)? }
+    let names: Vec<str> = []
+    let buyer: [decimal.Decimal; 4] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    let merged: [decimal.Decimal; 4] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for l in lines {
+        names.push(l.name.clone())
+        let k: u64 = merge_place(l.kind)
+        buyer[k] = add(buyer[k], l.buyer)?
+        merged[k] = add(merged[k], l.merged)?
+    }
+    accounts_once(names, "line")?
+    for x in [(buyer, "the buyer"), (merged, "the merged company")] {
+        let off: decimal.Decimal = sub(sub(sub(x.0[0], x.0[1])?, x.0[2])?, x.0[3])?
+        if !off.is_zero() { fail Trouble.Input("the balance sheet of ${x.1} does not balance: assets less liabilities, capital and reserves is ${plain(off)} and not 0") }
+    }
+    let changes: Vec<decimal.Decimal> = Vec.filled(lines.len(), decimal.Decimal.ZERO)
+    for i in 0..lines.len() { if lines[i].kind == MergeKind.Capital { changes[i] = minus(lines[i].merged) } }
+    if terms.cash.is_positive() { merge_take(lines, mut changes, terms.cash_line, .Asset, terms.cash, "cash_line")? }
+    if terms.between.is_positive() {
+        merge_take(lines, mut changes, terms.receivable_line, .Asset, terms.between, "receivable_line")?
+        merge_take(lines, mut changes, terms.payable_line, .Liability, terms.between, "payable_line")?
+    }
+    let w: Worked = start("Merger of two companies with one owner")
+    let given: decimal.Decimal = merge_sum(mut w, "given for the merged company", [terms.new_capital, terms.cash])?
+    let value: decimal.Decimal = sub(merged[2], given)?
+    let t: Table = new_table("Balance sheet", ["line", "kind", "buyer", "merged company", "change", "together"])
+    let sums: [decimal.Decimal; 4] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for k in 0..4 {
+        for i in 0..lines.len() {
+            let l: view MergeLine = lines[i]
+            if merge_place(l.kind) != k { continue }
+            let all: decimal.Decimal = add(add(l.buyer, l.merged)?, changes[i])?
+            sums[k] = add(sums[k], all)?
+            t.rows.push([words_cell(l.name), words_cell(merge_word(k)), number_cell(l.buyer), number_cell(l.merged), number_cell(changes[i]), number_cell(all)])
+        }
+        if k == 2 && !terms.new_capital.is_zero() {
+            sums[k] = add(sums[k], terms.new_capital)?
+            t.rows.push([words_cell("new shares"), words_cell(merge_word(k)), number_cell(decimal.Decimal.ZERO), number_cell(decimal.Decimal.ZERO), number_cell(terms.new_capital), number_cell(terms.new_capital)])
+        }
+        if k == 3 {
+            sums[k] = add(sums[k], value)?
+            t.rows.push([words_cell("reserve from the merger"), words_cell(merge_word(k)), number_cell(decimal.Decimal.ZERO), number_cell(decimal.Decimal.ZERO), number_cell(value), number_cell(value)])
+        }
+    }
+    posted_sum(mut w, "assets", "both companies together, after the changes", sums[0])
+    posted_sum(mut w, "liabilities", "the same", sums[1])
+    posted_sum(mut w, "share capital", "${plain(buyer[2])} + ${plain(terms.new_capital)}", sums[2])
+    posted_sum(mut w, "reserves", "${typed(buyer[3])} + ${typed(merged[3])} + ${typed(value)}", sums[3])
+    if !same(sums[0], add(sums[1], add(sums[2], sums[3])?)?) { fail Trouble.TooLarge }
+    remark(mut w, "the balance sheet balances")
+    posted_sum(mut w, "reserve from the merger", "${plain(merged[2])} - ${plain(given)}", value)
+    if value.is_negative() { remark(mut w, "more was given than the capital of the merged company, so it takes from the reserves") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-/// Not built yet.
-pub fn amalgamation(companies: [MergedCompany], share_price: decimal.Decimal, face: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn merge_place(k: MergeKind) -> u64 { match k { .Asset => 0, .Liability => 1, .Capital => 2, .Reserve => 3 } }
+priv fn merge_word(k: u64) -> str { match k { 0 => "asset", 1 => "liability", 2 => "capital", _ => "reserve" } }
 
-/// Not built yet.
-pub fn capital_reduction(classes: [CutClass], writeoffs: [NamedSum], sources: [NamedSum]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Takes an amount off a line, which must be there and large enough.
+priv fn merge_take(lines: [MergeLine], mut changes: Vec<decimal.Decimal>, name: str, kind: MergeKind, amount: decimal.Decimal, input: str) fails { Trouble } {
+    if name == "" { fail Trouble.Input("$input is missing: it says from which line ${plain(amount)} is taken") }
+    for i in 0..lines.len() {
+        if lines[i].name != name { continue }
+        if lines[i].kind != kind { fail Trouble.Input("$input: $name must be one of the ${if kind == MergeKind.Asset { "assets" } else { "liabilities" }}") }
+        changes[i] = sub(changes[i], amount)?
+        let there: decimal.Decimal = add(lines[i].buyer, lines[i].merged)?
+        if add(there, changes[i])?.is_negative() { fail Trouble.Input("$name has ${plain(there)} together, which is not enough for what is taken from it") }
+        return
+    }
+    fail Trouble.Input("$input: there is no line $name")
+}
+
+/// How many shares of the new company does each old one get? The values that were agreed decide (the purchase method of IFRS 3 when
+/// one of them is the buyer; here each company is taken over by the new one).
+pub fn amalgamation(companies: [MergedCompany], share_price: decimal.Decimal, face: decimal.Decimal) -> Statement fails { Trouble } {
+    posted_count(companies.len(), 50, "companies")?
+    ratio_above_0(share_price, "the price of a new share")?
+    ratio_above_0(face, "the face value")?
+    if face.gt(share_price) { fail Trouble.Input("the face value must not be above the price of a new share; most laws forbid an issue below it") }
+    let t: Table = new_table("Companies", ["company", "value", "new shares", "new shares for one old share", "cash", "share capital", "share premium", "net assets", "goodwill"])
+    let w: Worked = start("${count_of(companies.len(), "company").replace("companys", "companies")} merged into a new one")
+    let names: Vec<str> = []
+    let sums: Vec<decimal.Decimal> = Vec.filled(8, decimal.Decimal.ZERO)
+    let given: Vec<decimal.Decimal> = []
+    for c in companies {
+        names.push(c.name.clone())
+        ratio_above_0(c.value, "the value of ${c.name}")?
+        if c.shares == 0 { fail Trouble.Input("the old shares of ${c.name} must be above 0") }
+        if c.cash.is_negative() || c.cash.gt(c.value) { fail Trouble.Input("the cash for ${c.name} must be from 0 to its value of ${plain(c.value)}") }
+        let in_shares: decimal.Decimal = sub(c.value, c.cash)?
+        let n: decimal.Decimal = div(in_shares, share_price)?.trunc()
+        let rest: decimal.Decimal = sub(in_shares, mul(n, share_price)?)?
+        // A quotient that was rounded up to a whole number.
+        if rest.is_negative() {
+            n = sub(n, decimal.Decimal.ONE)?
+            rest = add(rest, share_price)?
+        }
+        put(mut w, "new shares for ${c.name}", "(${plain(c.value)} - ${plain(c.cash)}) / ${plain(share_price)}, cut to whole shares", n, plain(n))
+        if !rest.is_zero() { remark(mut w, "${plain(rest)} is left over and is paid in money") }
+        let ratio: decimal.Decimal = div(n, int(c.shares.to_i64()))?
+        put_beside(mut w, "for one old share of ${c.name}", "${plain(n)} / ${c.shares}", kept(ratio), never_0(ratio, 6))
+        let good: decimal.Decimal = merge_sum(mut w, "goodwill of ${c.name}", [c.value, minus(c.net_assets)])?
+        if good.is_negative() { remark(mut w, "below 0: a capital reserve") }
+        let row: [decimal.Decimal; 8] = [c.value, n, ratio, add(c.cash, rest)?, mul(n, face)?, mul(n, sub(share_price, face)?)?, c.net_assets, good]
+        let line: Vec<Cell> = [words_cell(c.name)]
+        for k in 0..8 {
+            sums[k] = add(sums[k], row[k])?
+            line.push(number_cell(if k == 2 { kept(row[k]) } else { row[k] }))
+        }
+        given.push(n)
+        t.rows.push(line)
+    }
+    accounts_once(names, "company")?
+    let last: Vec<Cell> = [words_cell("total")]
+    for k in 0..8 { last.push(if k == 2 { .Empty } else { number_cell(sums[k]) }) }
+    t.rows.push(last)
+    t.total = true
+    posted_sum(mut w, "cash", "of all companies", sums[3])
+    posted_sum(mut w, "share capital", "all new shares x ${plain(face)}", sums[4])
+    posted_sum(mut w, "share premium", "all new shares x (${plain(share_price)} - ${plain(face)})", sums[5])
+    let _ = merge_sum(mut w, "new shares", given)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Is a cut of the share capital enough to get rid of old losses? What is left becomes a capital reserve.
+pub fn capital_reduction(classes: [CutClass], writeoffs: [NamedSum], sources: [NamedSum]) -> Statement fails { Trouble } {
+    posted_count(classes.len(), 20, "classes of shares")?
+    posted_count(writeoffs.len(), 100, "write-offs")?
+    if sources.len() > 100 { fail Trouble.Input("there can be 100 other sources at most") }
+    let t: Table = new_table("Shares", ["class", "shares", "face value before", "face value after", "capital before", "cut", "capital after"])
+    let use_of: Table = new_table("Use", ["what", "amount"])
+    let w: Worked = start("Share capital is cut to get rid of losses")
+    let names: Vec<str> = []
+    let sums: [decimal.Decimal; 3] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    let got: Vec<decimal.Decimal> = []
+    for c in classes {
+        names.push(c.name.clone())
+        if c.shares == 0 { fail Trouble.Input("the number of ${c.name} shares must be above 0") }
+        ratio_above_0(c.face, "the face value of ${c.name}")?
+        if c.new_face.is_negative() || c.new_face.gt(c.face) { fail Trouble.Input("the new face value of ${c.name} must be from 0 to ${plain(c.face)}") }
+        let n: decimal.Decimal = int(c.shares.to_i64())
+        let row: [decimal.Decimal; 3] = [mul(n, c.face)?, mul(n, sub(c.face, c.new_face)?)?, mul(n, c.new_face)?]
+        for k in 0..3 { sums[k] = add(sums[k], row[k])? }
+        posted_sum(mut w, "cut of ${c.name}", "${c.shares} x (${plain(c.face)} - ${plain(c.new_face)})", row[1])
+        got.push(row[1])
+        t.rows.push([words_cell(c.name), number_cell(n), number_cell(c.face), number_cell(c.new_face), number_cell(row[0]), number_cell(row[1]), number_cell(row[2])])
+        use_of.rows.push([words_cell("cut of ${c.name}"), number_cell(row[1])])
+    }
+    accounts_once(names, "class")?
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, number_cell(sums[0]), number_cell(sums[1]), number_cell(sums[2])])
+    t.total = true
+    for s in sources {
+        rules_not_below_0(s.amount, s.name)?
+        got.push(s.amount)
+        use_of.rows.push([words_cell(s.name), number_cell(s.amount)])
+    }
+    let all: decimal.Decimal = merge_sum(mut w, "there to be used", got)?
+    let gone: Vec<decimal.Decimal> = []
+    for x in writeoffs {
+        rules_not_below_0(x.amount, x.name)?
+        gone.push(x.amount)
+        use_of.rows.push([words_cell(x.name), number_cell(minus(x.amount))])
+    }
+    let used_up: decimal.Decimal = merge_sum(mut w, "written off", gone)?
+    posted_sum(mut w, "share capital afterwards", "${plain(sums[0])} - ${plain(sums[1])}", sums[2])
+    let value: decimal.Decimal = sub(all, used_up)?
+    posted_sum(mut w, "capital reserve", "${plain(all)} - ${plain(used_up)}", value)
+    remark(mut w, if value.is_negative() { "below 0: the cut is not enough, and so much is still not covered" } else { "what is left" })
+    use_of.rows.push([words_cell(if value.is_negative() { "still not covered" } else { "capital reserve" }), number_cell(value)])
+    use_of.total = true
+    Statement { title: w.title.clone(), tables: [t, use_of], worked: w }
+}
