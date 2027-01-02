@@ -1,7 +1,73 @@
 /// The requests of 0.4: what a company is worth.
 namespace proof
 
+/// `end` or `mid`.
+priv fn timing(text: str) -> finance.Timing fails { finance.Trouble } {
+    if text == "end" { return .YearEnd }
+    if text == "mid" { return .MidYear }
+    fail unknown(text, "end, mid")
+}
+
+/// `growth 3`, `multiple 8 1200` or `nothing`.
+priv fn ending(text: str) -> finance.Ending fails { finance.Trouble } {
+    let e: Vec<str> = text.split(" ")
+    if w(e, 0) == "growth" && e.len() == 2 { return .Growth(n(e, 1)?) }
+    if w(e, 0) == "multiple" && e.len() == 3 { return .Multiple { times: n(e, 1)?, of: n(e, 2)? } }
+    if text == "nothing" { return .Nothing }
+    fail unknown(text, "growth PERCENT, multiple TIMES AMOUNT, nothing")
+}
+
+/// `DEBT CASH OTHERS SHARES`.
+priv fn claims(text: str) -> finance.Claims fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = list(text)?
+    if x.len() != 4 { fail finance.Trouble.Input("the claims are 4 numbers: debt, cash, others, shares") }
+    finance.Claims { debt: x[0], cash: x[1], others: x[2], shares: x[3] }
+}
+
+/// `name=worth=metric;name=worth=metric`
+priv fn companies(text: str) -> Vec<finance.Peer> fails { finance.Trouble } {
+    let out: Vec<finance.Peer> = []
+    if text == "" { return out }
+    for part in text.split(";") {
+        let three: Vec<str> = part.split("=")
+        out.push(finance.Peer { name: w(three, 0), worth: n(three, 1)?, metric: n(three, 2)? })
+    }
+    out
+}
+
 /// The reply to a request about what something is worth, or nothing when the request is about something else.
 priv fn worth_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
+    if kind == "cost_of_equity" { return .Some(worked(finance.cost_of_equity(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?)?, style)) }
+    if kind == "unlevered_beta" { return .Some(worked(finance.unlevered_beta(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?)?, style)) }
+    if kind == "relevered_beta" { return .Some(worked(finance.relevered_beta(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?)?, style)) }
+    if kind == "cost_of_capital" { return .Some(worked(finance.cost_of_capital(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?)?, style)) }
+    if kind == "free_cash_flow" { return .Some(worked(finance.free_cash_flow(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?)?, style)) }
+    if kind == "dcf" {
+        let x: finance.Worth = finance.dcf(list(w(a, 0))?, n(a, 1)?, ending(w(a, 2))?, timing(w(a, 3))?, claims(w(a, 4))?, rounded(w(a, 5))?)?
+        return .Some("{\"enterprise\":\"${x.enterprise.to_str()}\",\"ending_today\":\"${x.ending_today.to_str()}\",\"ending_share\":\"${x.ending_share.to_str()}\",\"equity\":\"${x.equity.to_str()}\",\"per_share\":\"${x.per_share.to_str()}\",\"json\":${x.json()},\"text\":${std.json.encode(x.text(style))}}")
+    }
+    if kind == "implied_growth" { return .Some(worked(finance.implied_growth(list(w(a, 0))?, n(a, 1)?, n(a, 2)?, timing(w(a, 3))?)?, style)) }
+    if kind == "dividend_value" { return .Some(worked(finance.dividend_value(n(a, 0)?, n(a, 1)?, n(a, 2)?, rounded(w(a, 3))?)?, style)) }
+    if kind == "dividend_stages" { return .Some(worked(finance.dividend_stages(list(w(a, 0))?, n(a, 1)?, n(a, 2)?, rounded(w(a, 3))?)?, style)) }
+    if kind == "return_in_price" { return .Some(worked(finance.return_in_price(n(a, 0)?, n(a, 1)?, n(a, 2)?)?, style)) }
+    if kind == "sensitivity" {
+        let s: finance.Sensitivity = finance.sensitivity(list(w(a, 0))?, list(w(a, 1))?, ending(w(a, 2))?, list(w(a, 3))?, timing(w(a, 4))?, claims(w(a, 5))?, rounded(w(a, 6))?)?
+        return .Some("{\"json\":${s.json()},\"text\":${std.json.encode(s.text(style))}}")
+    }
+    if kind == "peers" {
+        let p: finance.Peers = finance.peers(w(a, 0), companies(w(a, 1))?, n(a, 2)?)?
+        let skipped: str = ""
+        for i in 0..p.skipped.len() {
+            if i > 0 { skipped.push(",") }
+            skipped.push(std.json.encode(p.skipped[i]))
+        }
+        return .Some("{\"low\":\"${p.low.to_str()}\",\"median\":\"${p.median.to_str()}\",\"mean\":\"${p.mean.to_str()}\",\"high\":\"${p.high.to_str()}\",\"skipped\":[$skipped],\"json\":${p.json()},\"text\":${std.json.encode(p.text(style))}}")
+    }
+    if kind == "break_even" {
+        let b: finance.BreakEven = finance.break_even(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?)?
+        return .Some("{\"units\":\"${b.units.to_str()}\",\"whole_units\":\"${b.whole_units.to_str()}\",\"sales\":\"${b.sales.to_str()}\",\"json\":${b.json()},\"text\":${std.json.encode(b.text(style))}}")
+    }
+    if kind == "safety_margin" { return .Some(worked(finance.safety_margin(n(a, 0)?, n(a, 1)?)?, style)) }
+    if kind == "operating_leverage" { return .Some(worked(finance.operating_leverage(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?)?, style)) }
     .None
 }

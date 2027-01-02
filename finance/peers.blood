@@ -1,0 +1,76 @@
+/// What a company is worth when it is priced like others of its kind.
+namespace finance
+
+/// Another company. `worth` and `metric` are in the same unit: market value and profit, or enterprise value and EBITDA.
+pub struct Peer {
+    pub name: str
+    pub worth: decimal.Decimal
+    pub metric: decimal.Decimal
+}
+
+/// The multiples of the others, and what they give for the company.
+pub struct Peers {
+    pub low: decimal.Decimal
+    pub median: decimal.Decimal
+    pub mean: decimal.Decimal
+    pub high: decimal.Decimal
+    /// The peers that have no multiple.
+    pub skipped: Vec<str>
+    /// Its value is the worth at the median.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Peers.text(p: Peers, style: Style) -> str { p.worked.text(style) }
+
+/// The workings as JSON.
+pub fn Peers.json(p: Peers) -> str { p.worked.json() }
+
+/// Prices a company by the multiples of others. `what` names the number that is compared, such as `EBITDA`, and `metric`
+/// is that number of the company itself. The median counts for the result, because one odd peer does not move it much.
+pub fn peers(what: str, peers: [Peer], metric: decimal.Decimal) -> Peers fails { Trouble } {
+    if !metric.is_positive() { fail Trouble.Input("$what of the company must be above 0, or a multiple says nothing") }
+    let w: Worked = start("What $what of ${plain(metric)} is worth at the multiples of others")
+    let multiples: Vec<decimal.Decimal> = []
+    let skipped: Vec<str> = []
+    for p in peers {
+        if !p.worth.is_positive() { fail Trouble.Input("the worth of ${p.name} must be above 0") }
+        if !p.metric.is_positive() {
+            skipped.push(p.name.clone())
+            continue
+        }
+        let multiple: decimal.Decimal = div(p.worth, p.metric)?
+        if multiple.is_zero() { fail Trouble.TooLarge }
+        put(mut w, p.name, "${plain(p.worth)} / ${plain(p.metric)}", multiple, worth_digits(multiple))
+        multiples.push(multiple)
+    }
+    let n: u64 = multiples.len()
+    if n < 2 { fail Trouble.Input("at least 2 peers with a $what above 0 are needed") }
+    if skipped.len() > 0 { remark(mut w, "left out, because their $what is not above 0: ${std.text.join(skipped, ", ")}") }
+    multiples.sort_by { a, b => a.cmp(b) }
+    let low: decimal.Decimal = multiples[0]
+    let high: decimal.Decimal = multiples[n - 1]
+    let upper: decimal.Decimal = multiples[n / 2]
+    let median: decimal.Decimal = upper
+    let middle: str = "the middle one of $n"
+    if n % 2 == 0 {
+        median = div(add(multiples[n / 2 - 1], upper)?, decimal.Decimal.TWO)?
+        middle = "(${worth_digits(multiples[n / 2 - 1])} + ${worth_digits(upper)}) / 2"
+    }
+    let mean: decimal.Decimal = div(sum_of(multiples)?, int(n.to_i64()))?
+    put(mut w, "lowest", "the smallest of $n", low, worth_digits(low))
+    put(mut w, "median", middle, median, worth_digits(median))
+    put(mut w, "average", "all $n added, divided by $n", mean, worth_digits(mean))
+    put(mut w, "highest", "the largest of $n", high, worth_digits(high))
+    // The median comes last, so that it is the value.
+    put_worth(mut w, "lowest", low, metric)?
+    put_worth(mut w, "average", mean, metric)?
+    put_worth(mut w, "highest", high, metric)?
+    put_worth(mut w, "median", median, metric)?
+    Peers { low: cut(low, 15).normalize(), median: cut(median, 15).normalize(), mean: cut(mean, 15).normalize(), high: cut(high, 15).normalize(), skipped, worked: w }
+}
+
+priv fn put_worth(mut w: Worked, which: str, multiple: decimal.Decimal, metric: decimal.Decimal) fails { Trouble } {
+    let worth: decimal.Decimal = cut(mul(multiple, metric)?, 15).normalize()
+    put(mut w, "worth at the $which", "${worth_digits(multiple)} x ${plain(metric)}", worth, never_0(worth, 6))
+}

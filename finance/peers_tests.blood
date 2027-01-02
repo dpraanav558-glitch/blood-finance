@@ -1,0 +1,24 @@
+namespace finance
+
+priv fn other(name: str, worth: i64, metric: i64) -> Peer { Peer { name: name.clone(), worth: int(worth), metric: int(metric) } }
+
+test "multiples of others by hand" {
+    // 900/100 = 9, 1200/150 = 8, 1100/100 = 11. C has a loss. The median 9 x 120 = 1080.
+    let p: Peers = peers("EBITDA", [other("A", 900, 100), other("3M", 1200, 150), other("C", 800, -5), other("D", 1100, 100)], int(120))?
+    assert p.low.to_str() == "8" && p.median.to_str() == "9" && p.high.to_str() == "11" && is_about(p.mean, "9.333333")?
+    assert p.skipped.len() == 1 && p.skipped[0] == "C" && p.worked.value.to_str() == "1080"
+    let text: str = p.text(.Plain)
+    assert text.contains("the middle one of 3") && text.contains("not above 0: C")
+    assert text.contains("worth at the median    9 x 120                   = 1080")
+    // With 2 the median lies between them: (8 + 9) / 2 x 120 = 1020.
+    let two: Peers = peers("EBITDA", [other("A", 900, 100), other("B", 1200, 150)], int(120))?
+    assert two.worked.value.to_str() == "1020" && two.text(.Plain).contains("(8 + 9) / 2")
+    let _ = std.json.format_pretty(p.json())?
+}
+
+test "what peers refuses" {
+    let a: Peer = other("A", 900, 100)
+    assert why_not(try peers("profit", [a.clone(), a.clone()], int(0))).contains("must be above 0")
+    assert why_not(try peers("profit", [a.clone(), other("B", 0, 1)], int(1))).contains("worth of B")
+    assert why_not(try peers("profit", [a.clone(), other("B", 1, 0)], int(1))).contains("at least 2")
+}

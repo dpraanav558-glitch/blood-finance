@@ -1,0 +1,75 @@
+/// How much has to be sold before money is earned, and how far the profit moves with the sales.
+namespace finance
+
+/// The sales that cover all costs, and a profit on top when one is asked for.
+pub struct BreakEven {
+    /// Exactly, which can be a part of a unit.
+    pub units: decimal.Decimal
+    pub whole_units: decimal.Decimal
+    /// What the whole units bring in.
+    pub sales: decimal.Decimal
+    /// Its value is the whole units.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn BreakEven.text(b: BreakEven, style: Style) -> str { b.worked.text(style) }
+
+/// The workings as JSON.
+pub fn BreakEven.json(b: BreakEven) -> str { b.worked.json() }
+
+/// `fixed` are the costs that stay the same however much is sold, `price` and `variable` are what one unit brings and
+/// costs. `profit` is what should be earned on top: 0 for the plain break-even.
+pub fn break_even(fixed: decimal.Decimal, price: decimal.Decimal, variable: decimal.Decimal, profit: decimal.Decimal) -> BreakEven fails { Trouble } {
+    if fixed.is_negative() || profit.is_negative() { fail Trouble.Input("fixed costs and the wanted profit must not be below 0") }
+    check_unit(price, variable)?
+    let w: Worked = start("Break-even with fixed costs of ${plain(fixed)}, a price of ${plain(price)} and ${plain(variable)} of costs for each unit${if profit.is_zero() { "" } else { ", and a profit of ${plain(profit)}" }}")
+    let each: decimal.Decimal = sub(price, variable)?
+    put(mut w, "from each unit", "${plain(price)} - ${plain(variable)}", each, worth_digits(each))
+    remark(mut w, "what one unit leaves for the fixed costs")
+    let needed: decimal.Decimal = add(fixed, profit)?
+    let units: decimal.Decimal = div(needed, each)?
+    let top: str = if profit.is_zero() { plain(fixed) } else { "(${plain(fixed)} + ${plain(profit)})" }
+    put(mut w, "units", "$top / ${worth_digits(each)}", units, worth_digits(units))
+    let whole: decimal.Decimal = div_to(needed, each, whole_up())?
+    put(mut w, "whole units", "always up", whole, plain(whole))
+    let sales: decimal.Decimal = mul(whole, price)?
+    put(mut w, "sales", "${plain(whole)} x ${plain(price)}", sales, never_0(sales, 6))
+    w.value = whole
+    BreakEven { units: cut(units, 15).normalize(), whole_units: whole, sales: cut(sales, 15).normalize(), worked: w }
+}
+
+priv fn check_unit(price: decimal.Decimal, variable: decimal.Decimal) fails { Trouble } {
+    if !price.is_positive() { fail Trouble.Input("a price must be above 0") }
+    if variable.is_negative() { fail Trouble.Input("the costs of a unit must not be below 0") }
+    if !price.gt(variable) { fail Trouble.Input("each unit loses money, so no number of them is enough") }
+}
+
+/// By how many percent the sales can fall before there is a loss.
+pub fn safety_margin(sales: decimal.Decimal, break_even_sales: decimal.Decimal) -> Worked fails { Trouble } {
+    if !sales.is_positive() { fail Trouble.Input("sales must be above 0") }
+    if break_even_sales.is_negative() { fail Trouble.Input("break-even sales must not be below 0") }
+    let w: Worked = start("Safety margin of sales of ${plain(sales)} over a break-even of ${plain(break_even_sales)}")
+    let exact: decimal.Decimal = cut(div(mul(sub(sales, break_even_sales)?, decimal.Decimal.ONE_HUNDRED)?, sales)?, 15).normalize()
+    put(mut w, "safety margin", "(${plain(sales)} - ${plain(break_even_sales)}) / ${plain(sales)} x 100", exact, "${never_0(exact, 6)}%")
+    if exact.is_negative() { remark(mut w, "below 0: the sales are under the break-even, so there is a loss") }
+    w
+}
+
+/// By how many percent the operating profit moves when the sales move by 1%.
+pub fn operating_leverage(units: decimal.Decimal, price: decimal.Decimal, variable: decimal.Decimal, fixed: decimal.Decimal) -> Worked fails { Trouble } {
+    if !units.is_positive() { fail Trouble.Input("the number of units must be above 0") }
+    check_unit(price, variable)?
+    if fixed.is_negative() { fail Trouble.Input("fixed costs must not be below 0") }
+    let w: Worked = start("Operating leverage at ${plain(units)} units, a price of ${plain(price)}, ${plain(variable)} of costs for each and ${plain(fixed)} of fixed costs")
+    let contribution: decimal.Decimal = mul(units, sub(price, variable)?)?
+    put(mut w, "contribution", "${plain(units)} x (${plain(price)} - ${plain(variable)})", contribution, worth_digits(contribution))
+    remark(mut w, "what all units together leave for the fixed costs and the profit")
+    let profit: decimal.Decimal = sub(contribution, fixed)?
+    if !profit.is_positive() { fail Trouble.Input("there is no operating profit here, so this number has no meaning") }
+    put(mut w, "operating profit", "${worth_digits(contribution)} - ${plain(fixed)}", profit, worth_digits(profit))
+    let exact: decimal.Decimal = cut(div(contribution, profit)?, 15).normalize()
+    put(mut w, "operating leverage", "${worth_digits(contribution)} / ${worth_digits(profit)}", exact, never_0(exact, 6))
+    remark(mut w, "when the sales move by 1%, the operating profit moves by this many percent")
+    w
+}
