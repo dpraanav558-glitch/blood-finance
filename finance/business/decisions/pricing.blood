@@ -36,10 +36,206 @@ pub struct InnerTrade {
     pub final_costs: decimal.Decimal
 }
 
-pub fn cost_plus_price(variable: decimal.Decimal, fixed: decimal.Decimal, units: decimal.Decimal, percent: decimal.Decimal, on: MarkOn, capital: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What price covers my cost and a profit?
+///
+/// 25% on the cost and 20% of the price are the same profit. A price from cost says nothing about what customers pay.
+pub fn cost_plus_price(variable: decimal.Decimal, fixed: decimal.Decimal, units: decimal.Decimal, percent: decimal.Decimal, on: MarkOn, capital: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    stock_check(variable, "the variable costs of a unit")?
+    accounts_not_below_0(fixed, "the fixed costs")?
+    costing_above_0(units, "the number of units")?
+    costing_margin(percent, if on == MarkOn.Price { .Price } else { .Cost }, "a profit")?
+    accounts_not_below_0(capital, "the capital")?
+    if on == MarkOn.Capital && capital.is_zero() { fail Trouble.Input("capital must be above 0 when the profit is counted on it") }
+    if on != MarkOn.Capital && !capital.is_zero() { fail Trouble.Input("capital is only used when the profit is counted on it; write on=capital, or leave it out") }
+    let w: Worked = start("Price from the cost")
+    let cost: decimal.Decimal = add(variable, div(fixed, units)?)?
+    let _ = costing_put(mut w, "cost of one", if fixed.is_zero() { plain(variable) } else { "${plain(variable)} + ${plain(fixed)} / ${plain(units)}" }, cost)
+    let rest: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, percent)?
+    let p: str = plain(percent)
+    let profit: decimal.Decimal = match on {
+        .Cost => costing_hundred(cost, percent)?,
+        .Price => div(mul(cost, percent)?, rest)?,
+        .Capital => div(costing_hundred(capital, percent)?, units)?,
+    }
+    let _ = costing_put(mut w, "profit in one", match on { .Cost => "${carried(cost)} x $p / 100", .Price => "${carried(cost)} x $p / (100 - $p)", .Capital => "${plain(capital)} x $p / 100 / ${plain(units)}" }, profit)
+    let price: decimal.Decimal = tidy(add(cost, profit)?)
+    let _ = costing_put(mut w, "price", "${carried(cost)} + ${carried(profit)}", price)
+    put_rounded(mut w, settle(price, round)?, round)
+    w
+}
 
-pub fn target_cost(price: decimal.Decimal, percent: decimal.Decimal, on: ProfitOn, cost: Option<decimal.Decimal>, parts: [TargetPart], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What may a product cost, when the market sets the price?
+///
+/// Target costing turns the question round: not what must it bring in, but what may it cost. The value index compares what
+/// customers care for with where the money goes.
+pub fn target_cost(price: decimal.Decimal, percent: decimal.Decimal, on: ProfitOn, cost: Option<decimal.Decimal>, parts: [TargetPart], round: Rounded) -> Statement fails { Trouble } {
+    costing_above_0(price, "the price")?
+    costing_margin(percent, on, "a profit")?
+    if cost is .Some(_) && parts.len() > 0 { fail Trouble.Input("give either cost or parts; with parts the cost of today is their sum") }
+    let w: Worked = start("Target cost at a price of ${plain(price)}")
+    let exact: decimal.Decimal = if on == ProfitOn.Price { costing_hundred(price, sub(decimal.Decimal.ONE_HUNDRED, percent)?)? } else { div(mul(price, decimal.Decimal.ONE_HUNDRED)?, add(decimal.Decimal.ONE_HUNDRED, percent)?)? }
+    let allowed: decimal.Decimal = stock_put(mut w, "allowed cost", if on == ProfitOn.Price { "${plain(price)} x (1 - ${plain(percent)} / 100)" } else { "${plain(price)} / (1 + ${plain(percent)} / 100)" }, exact, round)?
+    let t: Table = new_table("Target", ["line", "amount"])
+    t.rows.push([words_cell("price"), number_cell(price.normalize())])
+    t.rows.push([words_cell("allowed cost"), stock_cell(allowed, round)])
+    let today: Option<decimal.Decimal> = cost
+    let names: Vec<str> = []
+    let costs: Vec<decimal.Decimal> = []
+    let weights: Vec<decimal.Decimal> = []
+    if parts.len() > 0 {
+        accounts_count(parts.len(), 100, "parts")?
+        for x in parts {
+            names.push(x.name.clone())
+            stock_check(x.cost, "the cost of ${x.name}")?
+            stock_check(x.weight, "the weight of ${x.name}")?
+            costs.push(x.cost)
+            weights.push(x.weight)
+        }
+        accounts_once(names, "part")?
+        today = .Some(accounts_put(mut w, "cost today", costs)?)
+    }
+    let tables: Vec<Table> = []
+    if today is .Some(now) {
+        stock_check(now, "the cost of today")?
+        if parts.len() == 0 { put(mut w, "cost today", plain(now), now.normalize(), plain(now)) }
+        let save: decimal.Decimal = accounts_put(mut w, "to save", [now, minus(allowed)])?
+        if !save.is_positive() { remark(mut w, "it is already cheap enough") }
+        if now.is_positive() { put_percent(mut w, "to save in percent", "${typed(save)} / ${plain(now)} x 100", div(mul(save, decimal.Decimal.ONE_HUNDRED)?, now)?) }
+        t.rows.push([words_cell("cost today"), number_cell(now.normalize())])
+        t.rows.push([words_cell("to save"), number_cell(save.normalize())])
+        if parts.len() > 0 {
+            let all: decimal.Decimal = sum_of(weights)?
+            if all.is_zero() { fail Trouble.Input("at least one part must matter: all weights are 0") }
+            let list: Table = new_table("Parts", ["part", "cost today", "allowed cost", "to save", "value index"])
+            let left: decimal.Decimal = allowed
+            for i in 0..parts.len() {
+                let share: decimal.Decimal = if i + 1 == parts.len() { left } else { stock_round(div(mul(allowed, weights[i])?, all)?, round)? }
+                left = sub(left, share)?
+                let index: Cell = if costs[i].is_zero() { .Empty } else { costing_one(div(div(mul(weights[i], now)?, all)?, costs[i])?) }
+                list.rows.push([words_cell(names[i]), number_cell(costs[i].normalize()), stock_cell(share, round), number_cell(sub(costs[i], share)?.normalize()), index])
+            }
+            list.rows.push([words_cell("total"), number_cell(now.normalize()), stock_cell(allowed, round), number_cell(save.normalize()), .Empty])
+            list.total = true
+            tables.push(list)
+        }
+    }
+    let all_tables: Vec<Table> = [t]
+    for x in move tables { all_tables.push(x) }
+    w.value = allowed
+    Statement { title: w.title.clone(), tables: all_tables, worked: w }
+}
 
-pub fn best_price(points: [DemandPoint], variable: decimal.Decimal, fixed: decimal.Decimal, by: DemandBy, most: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which price brings the most profit?
+///
+/// With a straight demand line the profit is a curve with one top: halfway between the variable cost and the price at which
+/// nobody buys. Fixed costs change the profit and not the best price.
+pub fn best_price(points: [DemandPoint], variable: decimal.Decimal, fixed: decimal.Decimal, by: DemandBy, most: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    let needed: u64 = if by == DemandBy.Line { 2 } else { 1 }
+    if points.len() < needed || points.len() > 200 { fail Trouble.Input("there must be from $needed to 200 prices with their quantities") }
+    stock_check(variable, "the variable costs of a unit")?
+    accounts_not_below_0(fixed, "the fixed costs")?
+    if most is .Some(m) { costing_above_0(m, "the largest number")? }
+    let prices: Vec<decimal.Decimal> = []
+    let quantities: Vec<decimal.Decimal> = []
+    for p in points {
+        stock_check(p.price, "a price")?
+        stock_check(p.quantity, "a quantity")?
+        for x in prices { if same(x, p.price) { fail Trouble.Input("the price ${plain(p.price)} is there twice") } }
+        prices.push(p.price)
+        quantities.push(p.quantity)
+    }
+    let w: Worked = start("The price with the most profit")
+    if by == DemandBy.Points {
+        let best: u64 = 0
+        let highest: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..points.len() {
+            let sold: decimal.Decimal = quantities[i].min(most.unwrap_or(quantities[i]))
+            let profit: decimal.Decimal = sub(mul(sold, sub(prices[i], variable)?)?, fixed)?.normalize()
+            put(mut w, "profit at a price of ${plain(prices[i])}", "${plain(sold)} x (${plain(prices[i])} - ${plain(variable)}) - ${plain(fixed)}", profit, plain(profit))
+            if !same(sold, quantities[i]) { remark(mut w, "${plain(quantities[i])} could be sold, and only ${plain(sold)} can be made") }
+            if i == 0 || profit.gt(highest) {
+                best = i
+                highest = profit
+            }
+        }
+        put(mut w, "best price", "the price with the highest profit", prices[best].normalize(), plain(prices[best]))
+        remark(mut w, if highest.is_negative() { "every one of these prices makes a loss, and this one the smallest" } else { "the profit is ${plain(highest)}" })
+        put_rounded(mut w, settle(prices[best], round)?, round)
+        return w
+    }
+    let f: Fitted = line_fit([prices.clone()], quantities, "the price")?
+    let step: decimal.Decimal = tidy(minus(f.slopes[0]))
+    let start_at: decimal.Decimal = tidy(f.constant)
+    if !step.is_positive() { fail Trouble.Input("the quantity does not fall when the price rises, so there is no best price on this line") }
+    let _ = costing_put(mut w, "lost for each step of the price", "the slope of the line through the points, with the other sign", step)
+    remark(mut w, "so many fewer are sold when the price is higher by 1")
+    let _ = costing_put(mut w, "sold at a price of 0", "the line through the points at 0", start_at)
+    let end: decimal.Decimal = div(start_at, step)?
+    let _ = costing_put(mut w, "price at which nothing is sold", "${carried(start_at)} / ${carried(step)}", end)
+    if !tidy(end).gt(variable) { fail Trouble.Input("nobody pays more than the variable cost of ${plain(variable)}, so every sale loses money") }
+    let best: decimal.Decimal = tidy(div(add(end, variable)?, decimal.Decimal.TWO)?)
+    let formula: str = "(${carried(end)} + ${plain(variable)}) / 2"
+    let why: str = "halfway between the variable cost and the price at which nothing is sold"
+    if most is .Some(m) {
+        if tidy(sub(start_at, mul(step, best)?)?).gt(m) {
+            best = tidy(div(sub(start_at, m)?, step)?)
+            formula = "(${carried(start_at)} - ${plain(m)}) / ${carried(step)}"
+            why = "more could be sold than can be made, so the price rises until just that many are sold"
+        }
+    }
+    let _ = costing_put(mut w, "best price", formula, best)
+    remark(mut w, why)
+    let price: decimal.Decimal = settle(best, round)?
+    put_rounded(mut w, price, round)
+    let line: decimal.Decimal = tidy(sub(start_at, mul(step, price)?)?).max(decimal.Decimal.ZERO)
+    let sold: decimal.Decimal = line.min(most.unwrap_or(line))
+    let _ = costing_put(mut w, "quantity", if same(sold, line) { "${carried(start_at)} - ${carried(step)} x ${plain(price)}" } else { "all that can be made" }, sold)
+    let _ = costing_put(mut w, "profit", "${carried(sold)} x (${plain(price)} - ${plain(variable)}) - ${plain(fixed)}", tidy(sub(mul(sold, sub(price, variable)?)?, fixed)?))
+    w.value = price
+    w
+}
 
-pub fn transfer_price(t: InnerTrade) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// At what price should one division sell to another division of the same company?
+///
+/// The general rule: the variable cost, and what the seller loses outside. Between this and the most that the buyer can pay
+/// every price is good for the company, and the price only shares out the gain. For taxes between countries other rules
+/// count.
+pub fn transfer_price(t: InnerTrade) -> Worked fails { Trouble } {
+    costing_above_0(t.units, "the number of units")?
+    stock_check(t.variable, "the variable costs of a unit")?
+    stock_check(t.free, "the free room")?
+    stock_check(t.final_costs, "the further costs of the buying division")?
+    for x in [(t.outside_price, "the price outside"), (t.outside_variable, "the variable costs of a unit sold outside"), (t.buy_price, "the price of somebody else"), (t.final_price, "the price of the finished product")] { if x.0 is .Some(v) { stock_check(v, x.1)? } }
+    let w: Worked = start("Price between two divisions for ${plain(t.units)} units")
+    let gone: decimal.Decimal = decimal.Decimal.ZERO
+    let lost: decimal.Decimal = decimal.Decimal.ZERO
+    if t.outside_price is .Some(p) {
+        gone = sub(t.units, t.free)?.max(decimal.Decimal.ZERO)
+        let costs: decimal.Decimal = t.outside_variable.unwrap_or(t.variable)
+        put(mut w, "displaced units", if gone.is_zero() { "0" } else { "${plain(t.units)} - ${plain(t.free)}" }, gone.normalize(), plain(gone))
+        lost = mul(gone, sub(p, costs)?)?.max(decimal.Decimal.ZERO)
+        put(mut w, "lost outside", if lost.is_zero() { "0" } else { "${plain(gone)} x (${plain(p)} - ${plain(costs)})" }, lost.normalize(), plain(lost))
+    } else {
+        put(mut w, "displaced units", "0", decimal.Decimal.ZERO, "0")
+        remark(mut w, "there is no outside market")
+        put(mut w, "lost outside", "0", decimal.Decimal.ZERO, "0")
+    }
+    let low: decimal.Decimal = add(t.variable, div(lost, t.units)?)?
+    let high: Option<decimal.Decimal> = t.buy_price
+    let why: str = "what somebody else asks"
+    if t.final_price is .Some(p) {
+        let rest: decimal.Decimal = sub(p, t.final_costs)?
+        if !(high is .Some(h) && !h.gt(rest)) {
+            high = .Some(rest)
+            why = "what the buying division gets less its own costs"
+        }
+    }
+    if high is .Some(h) {
+        put(mut w, "highest price", why, h.normalize(), plain(h))
+        let gain: decimal.Decimal = tidy(sub(sub(mul(h, t.units)?, mul(t.variable, t.units)?)?, lost)?)
+        let _ = costing_put(mut w, "gain of the company", "(${typed(h)} - ${carried(low)}) x ${plain(t.units)}", gain)
+        remark(mut w, if gain.is_negative() { "below 0: the divisions should not trade with each other" } else { "every price between the lowest and the highest one brings this; it only shares it out" })
+    }
+    let _ = costing_put(mut w, "lowest price", "${plain(t.variable)} + ${plain(lost)} / ${plain(t.units)}", low)
+    w
+}
