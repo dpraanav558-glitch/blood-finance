@@ -1,0 +1,68 @@
+namespace finance
+
+priv fn daily_on(text: str, amount: i64) -> Dated fails { std.Malformed } { Dated { on: day(text)?, amount: int(amount) } }
+
+priv fn daily_year(percent: i64, monthly: bool) -> DailyTerms fails { std.Malformed } {
+    DailyTerms { percent: int(percent), from: day("2026-04-01")?, to: day("2026-06-01")?, rule: .Actual365, monthly, over_percent: int(0), fee_percent: int(0), added: false }
+}
+
+test "an overdraft by days" {
+    let moves: Vec<Dated> = [daily_on("2026-05-15", -40000)?, daily_on("2026-04-10", -50000)?, daily_on("2026-04-25", 20000)?]
+    let terms: DailyTerms = DailyTerms { over_percent: int(2), ..daily_year(12, true)? }
+    let s: Statement = overdraft(int(10000), moves, .Some(int(60000)), terms, paise())?
+    // April: 40000 for 15 days and 20000 for 6 days at 12% are 236.71; they cost interest themselves from 1 May on.
+    assert s.worked.value.to_str() == "666.74" && shape_at(s, "Charges", "2026-05-01", "interest") == "236.71"
+    assert change_find(s, "days overdrawn") == "52" && change_find(s, "balance at the end") == "-60666.74"
+    // All at once, nothing is added in between.
+    assert overdraft(int(-36500), [], .None, daily_year(10, false)?, paise())?.worked.value.to_str() == "610.00"
+    assert overdraft(int(5), [], .None, daily_year(10, true)?, paise())?.worked.value.is_zero()
+    assert (try overdraft(int(0), [daily_on("2026-06-01", 1)?], .None, daily_year(10, true)?, paise())) is .Err(_)
+    assert (try overdraft(int(0), [], .None, terms, paise())) is .Err(_)
+}
+
+test "a line of credit" {
+    let terms: DailyTerms = DailyTerms { fee_percent: int(1), ..daily_year(10, true)? }
+    let s: Statement = credit_line(int(73000), int(36500), [], terms, paise())?
+    // 10 a day for what is used and 1 a day for what is not, for 61 days.
+    assert s.worked.value.to_str() == "671.00" && change_find(s, "fee") == "61.00" && change_find(s, "used on average") == "36500"
+    let added: Statement = credit_line(int(73000), int(73000), [], DailyTerms { added: true, ..terms }, paise())?
+    assert shape_at(added, "Charges", "2026-06-01", "used") == "74225.10"
+    // Of two moves on one day only the sum counts.
+    let both: Vec<Dated> = [daily_on("2026-04-10", 80000)?, daily_on("2026-04-10", -50000)?]
+    assert (try credit_line(int(73000), int(36500), both, terms, paise())) is .Ok(_)
+    assert (try credit_line(int(73000), int(36500), [daily_on("2026-04-10", 36501)?], terms, paise())) is .Err(a) && a.words().contains("the limit is 73000")
+    assert (try credit_line(int(73000), int(36500), [daily_on("2026-04-10", -36501)?], terms, paise())) is .Err(b) && b.words().contains("1 more is paid back")
+}
+
+test "a limit that changes" {
+    let limits: Vec<Dated> = [daily_on("2026-05-01", 30000)?, daily_on("2026-01-01", 50000)?]
+    let terms: DailyTerms = DailyTerms { over_percent: int(20), ..daily_year(10, true)? }
+    let s: Statement = changing_limit(limits, int(36500), [], terms, paise())?
+    // 61 days at 10 a day, and 31 days with 6500 too much at 20%.
+    assert change_find(s, "interest") == "610.00" && change_find(s, "extra interest") == "110.41" && change_find(s, "days above the limit") == "31"
+    assert (try changing_limit([daily_on("2026-04-02", 5)?], int(0), [], terms, paise())) is .Err(_)
+    assert (try changing_limit([limits[0], limits[0]], int(0), [], terms, paise())) is .Err(_)
+}
+
+test "early payments with daily interest" {
+    let x: DailyRest = DailyRest { loan: int(36500), percent: int(10), payment: int(10000), from: day("2026-01-05")?, first_due: day("2026-02-05")?, every: .Month, day: .SameDay, rule: .Actual365 }
+    let s: Statement = daily_rest_loan(x, [daily_on("2026-01-15", 3650)?], paise())?
+    // 10 days at 10 and 21 days at 9. With monthly rests it would be 310.
+    assert shape_cell(s, "1", "interest") == "289.00" && shape_cell(s, "total", "early") == "3650.00"
+    check_shape_ends_daily(s)
+    // The plan that `plan_dates` makes for the same loan.
+    let terms: Terms = Terms { paid_out: x.from, first_due: x.first_due, every: .Month, day: .SameDay, interest: .Days, rule: .Actual365, extra_days: .PaidApart, ends: .WhenPaid }
+    assert same(shape_line(s.worked, "interest without early payments"), plan_dates(x.loan, x.percent, x.payment, terms, paise())?.interest)
+    // One that pays everything leaves the interest until then.
+    let all: Statement = daily_rest_loan(x, [daily_on("2026-01-15", 36500)?], paise())?
+    assert all.worked.value.to_str() == "100.00" && change_find(all, "payments") == "1"
+    assert (try daily_rest_loan(x, [daily_on("2026-01-15", 36501)?], paise())) is .Err(a) && a.words().contains("only 36500")
+    assert (try daily_rest_loan(x, [daily_on("2027-01-15", 1)?], paise())) is .Err(b) && b.words().contains("already paid")
+    assert (try daily_rest_loan(DailyRest { payment: int(300), ..x }, [], paise())) is .Err(_)
+}
+
+priv fn check_shape_ends_daily(s: Statement) {
+    let t: Table = s.tables[0]
+    let last: Vec<Cell> = t.rows[t.rows.len() - 2].clone()
+    assert last[last.len() - 1] is .Number { value, .. } && value.is_zero()
+}

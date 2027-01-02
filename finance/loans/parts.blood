@@ -1,0 +1,234 @@
+/// Parts of a loan with equal payments: the interest and the principal in one payment or in several, and flat rates.
+namespace finance
+
+/// A loan that is paid in equal periods.
+@derive(Copy)
+pub struct EvenLoan {
+    pub loan: decimal.Decimal
+    /// The rate in percent a year.
+    pub percent: decimal.Decimal
+    /// How many payments there are.
+    pub count: u32
+    pub every: Every
+}
+
+/// Which rate is known when a flat rate is compared with a reducing one.
+@derive(Copy, std.Eq)
+pub enum RateGiven { Flat, Reducing }
+
+/// A loan with equal payments, seen from the payments that are still to come. Nothing is rounded.
+priv struct PartLoan {
+    pays: decimal.Decimal
+    /// The rate for one period as a plain number, and what 1 of the next period is worth now.
+    i: decimal.Decimal
+    back: decimal.Decimal
+    /// What is owed at the start of the periods from number to until, and after them.
+    before: decimal.Decimal
+    after: decimal.Decimal
+    interest: decimal.Decimal
+    paid: decimal.Decimal
+}
+
+/// Is it the rounding `none`? Then nothing is rounded on the way.
+priv fn part_exact(round: Rounded) -> bool { round.places == 15 && round.how is .HalfEven }
+
+/// What is owed right after payment `k`. Payments and the last sum that are still to come are taken back to that day.
+priv fn part_owed(x: EvenLoan, pays: decimal.Decimal, back: decimal.Decimal, last: decimal.Decimal, when: When, k: u32) -> decimal.Decimal fails { Trouble } {
+    if k == 0 { return x.loan }
+    let left: u32 = x.count - k
+    let more: u32 = if when is .End { left } else { left + 1 }
+    add(mul(pays, equal_payments(back, left, .Beginning)?)?, mul(last, raised(back, more)?)?)?
+}
+
+priv fn part_check(x: EvenLoan, first: u32, until: u32, last: decimal.Decimal) fails { Trouble } {
+    shape_check(x.loan, x.percent)?
+    check_count(x.count, x.every)?
+    shape_amount(last, "the last sum")?
+    if last.gt(x.loan) { fail Trouble.Input("the last sum of ${plain(last)} is more than the loan, so the debt would grow") }
+    if first == 0 || first > x.count { fail Trouble.Input("there is no payment number $first; they go from 1 to ${x.count}") }
+    if until < first || until > x.count { fail Trouble.Input("the last payment that counts must be from $first to ${x.count}, and it is $until") }
+}
+
+/// The payments from `first` to `until` of a plan in which every amount is rounded.
+priv fn part_rounded(x: EvenLoan, pays: decimal.Decimal, first: u32, until: u32, last: decimal.Decimal, when: When, back: decimal.Decimal, i: decimal.Decimal, round: Rounded) -> PartLoan fails { Trouble } {
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    // At the beginning of a period the last sum is due one period after the last payment, with interest for that period.
+    let rest: decimal.Decimal = if when is .End { last } else { stock_round(mul(last, back)?, round)? }
+    let owed: decimal.Decimal = x.loan
+    let out: PartLoan = PartLoan { pays, i, back, before: owed, after: owed, interest: zero, paid: zero }
+    for k in 1..=until {
+        if !owed.is_positive() { fail Trouble.Input("with this rounding the loan is paid after payment ${k - 1}, so there is no payment $until") }
+        if k == first { out.before = owed }
+        let interest: decimal.Decimal = if k == 1 && when is .Beginning { zero } else { shape_interest(owed, x.percent, x.every, round)? }
+        let due: decimal.Decimal = sub(add(owed, interest)?, rest)?
+        let now: decimal.Decimal = if k == x.count || due.lt(pays) { due } else { pays }
+        owed = sub(add(owed, interest)?, now)?
+        if k < first { continue }
+        out.interest = add(out.interest, interest)?
+        out.paid = add(out.paid, now)?
+    }
+    out.after = owed
+    out
+}
+
+/// What the payments from `first` to `until` are made of, with the line for the equal payment.
+priv fn part_loan(mut w: Worked, given: EvenLoan, first: u32, until: u32, when: When, last_given: decimal.Decimal, round: Rounded) -> PartLoan fails { Trouble } {
+    part_check(given, first, until, last_given)?
+    let all: bool = part_exact(round)
+    let x: EvenLoan = if all { given } else { shape_loan(given, round)? }
+    let last: decimal.Decimal = if all { last_given } else { stock_round(last_given, round)?.min(x.loan) }
+    let i: decimal.Decimal = shape_rate(x.percent, x.every)?
+    let back: decimal.Decimal = div(decimal.Decimal.ONE, add(decimal.Decimal.ONE, i)?)?
+    let exact: decimal.Decimal = div(sub(x.loan, mul(last, raised(back, x.count)?)?)?, equal_payments(back, x.count, .Beginning)?)?
+    if when is .Beginning { exact = mul(exact, back)? }
+    let rate: str = shape_rate_text(x.percent, x.every)?
+    let what: str = if last.is_zero() { plain(x.loan) } else { "(${plain(x.loan)} - ${plain(last)})" }
+    let formula: str = shape_even_text(what, x.percent, x.every, x.count)?
+    if !last.is_zero() && !i.is_zero() { formula.push(" + ${plain(last)} x $rate") }
+    if when is .Beginning && !i.is_zero() { formula = if last.is_zero() { "$formula / (1 + $rate)" } else { "($formula) / (1 + $rate)" } }
+    if !all {
+        let pays: decimal.Decimal = stock_put(mut w, "payment", formula, exact, round)?
+        return part_rounded(x, pays, first, until, last, when, back, i, round)?
+    }
+    costing_all(mut w, "payment", formula, exact)
+    let before: decimal.Decimal = part_owed(x, exact, back, last, when, first - 1)?
+    let after: decimal.Decimal = if until == x.count && when is .End { last } else { part_owed(x, exact, back, last, when, until)? }
+    let many: decimal.Decimal = mul(exact, int((until - first + 1).to_i64()))?
+    let interest: decimal.Decimal = if i.is_zero() { i } else if first == until && (first > 1 || when is .End) { mul(before, i)? } else if first == until { i } else { sub(many, sub(before, after)?)? }
+    if when is .Beginning && until == 1 { interest = decimal.Decimal.ZERO }
+    PartLoan { pays: exact, i, back, before, after, interest, paid: many }
+}
+
+/// Adds a line with what is owed after payment `k`.
+priv fn part_put_owed(mut w: Worked, name: str, p: PartLoan, x: EvenLoan, k: u32, owed: decimal.Decimal, when: When, last: decimal.Decimal, round: Rounded) fails { Trouble } {
+    let formula: str = if k == 0 { "the loan" } else if k == x.count { "the last payment leaves it" } else { "the plan after $k of ${x.count} payments" }
+    if part_exact(round) && k > 0 && k < x.count && !p.i.is_zero() {
+        let rate: str = shape_rate_text(x.percent, x.every)?
+        let left: u32 = x.count - k
+        formula = "${plain(costing_kept(p.pays))} x (1 - 1 / (1 + $rate)^$left) / ${shape_under(rate)}"
+        if !last.is_zero() { formula.push(" + ${plain(last)} / (1 + $rate)^${if when is .End { left } else { left + 1 }}") }
+    }
+    if part_exact(round) { costing_all(mut w, name, formula, owed) } else { shape_put(mut w, name, formula, owed, round) }
+}
+
+/// Adds the lines of one payment: what is owed before it, its interest and, when it is asked for, its principal.
+priv fn part_one(x: EvenLoan, number: u32, when: When, last: decimal.Decimal, principal: bool, round: Rounded) -> Worked fails { Trouble } {
+    let w: Worked = start("${if principal { "Principal" } else { "Interest" }} in payment $number of ${x.count}, for a loan of ${plain(x.loan)} at ${plain(x.percent)}% a year, one at the ${when_word(when)} of each ${x.every.words()}")
+    let p: PartLoan = part_loan(mut w, x, number, number, when, last, round)?
+    let all: bool = part_exact(round)
+    part_put_owed(mut w, "owed before", p, x, number - 1, p.before, when, last, round)?
+    if number == 1 && when is .Beginning {
+        shape_put(mut w, "interest", "the first payment is made on the first day", decimal.Decimal.ZERO, round)
+    } else {
+        let owed: decimal.Decimal = if all { costing_kept(p.before) } else { p.before }
+        let formula: str = "${plain(owed)} x ${plain(x.percent)} / ${shape_by(x.every)}"
+        if all { costing_all(mut w, "interest", formula, p.interest) } else { let _ = stock_put(mut w, "interest", formula, mul(p.before, p.i)?, round)? }
+    }
+    if !principal { return w }
+    if all {
+        let principal_now: decimal.Decimal = sub(p.before, p.after)?
+        let pays: str = plain(costing_kept(p.pays))
+        // At a high rate the principal is a tiny rest of two long numbers, and another way keeps its digits.
+        let tiny: bool = last.is_zero() && !p.i.is_zero() && number > 1 && mul(principal_now, int(1000))?.lt(p.pays)
+        costing_all(mut w, "principal", if tiny { "$pays / (1 + ${shape_rate_text(x.percent, x.every)?})^${x.count - number + 1}" } else { "$pays - ${plain(costing_kept(p.interest))}" }, if tiny { mul(p.pays, raised(p.back, x.count - number + 1)?)? } else { principal_now })
+        return w
+    }
+    if !same(p.paid, p.pays) {
+        shape_put(mut w, "this payment", "what is still to be paid", p.paid, round)
+        remark(mut w, "the last payment takes what the rounding left")
+    }
+    shape_put(mut w, "principal", "${plain(p.paid)} - ${plain(p.interest)}", sub(p.paid, p.interest)?, round)
+    w
+}
+
+/// How much of one payment is interest? The IPMT of spreadsheets, and with a rounding the row of a real plan.
+pub fn interest_part(x: EvenLoan, number: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { part_one(x, number, when, last, false, round)? }
+
+/// How much of one payment pays the loan back? The PPMT of spreadsheets: the payment less its interest.
+pub fn principal_part(x: EvenLoan, number: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { part_one(x, number, when, last, true, round)? }
+
+priv fn part_between(x: EvenLoan, first: u32, until: u32, when: When, last: decimal.Decimal, principal: bool, round: Rounded) -> Worked fails { Trouble } {
+    let w: Worked = start("${if principal { "Principal" } else { "Interest" }} in the payments $first to $until of ${x.count}, for a loan of ${plain(x.loan)} at ${plain(x.percent)}% a year, one at the ${when_word(when)} of each ${x.every.words()}")
+    let p: PartLoan = part_loan(mut w, x, first, until, when, last, round)?
+    let all: bool = part_exact(round)
+    part_put_owed(mut w, "owed before", p, x, first - 1, p.before, when, last, round)?
+    part_put_owed(mut w, "owed after", p, x, until, p.after, when, last, round)?
+    let back: decimal.Decimal = sub(p.before, p.after)?
+    let many: u32 = until - first + 1
+    if all {
+        costing_all(mut w, "principal", "${plain(costing_kept(p.before))} - ${plain(costing_kept(p.after))}", back)
+        if principal { return w }
+        costing_all(mut w, "paid", "${plain(costing_kept(p.pays))} x $many", p.paid)
+        costing_all(mut w, "interest", "${plain(costing_kept(p.paid))} - ${plain(costing_kept(back))}", p.interest)
+        return w
+    }
+    shape_put(mut w, "principal", "${plain(p.before)} - ${plain(p.after)}", back, round)
+    if principal { return w }
+    shape_put(mut w, "paid", if same(p.paid, mul(p.pays, int(many.to_i64()))?) { "${plain(p.pays)} x $many" } else { "these payments added; the last one takes what the rounding left" }, p.paid, round)
+    shape_put(mut w, "interest", "${plain(p.paid)} - ${plain(back)}", p.interest, round)
+    w
+}
+
+/// How much interest is in the payments from `first` to `until`, both with them? The CUMIPMT of spreadsheets.
+pub fn interest_of_payments(x: EvenLoan, first: u32, until: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { part_between(x, first, until, when, last, false, round)? }
+
+/// How much of the loan do the payments from `first` to `until` pay back? The CUMPRINC of spreadsheets.
+pub fn principal_of_payments(x: EvenLoan, first: u32, until: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { part_between(x, first, until, when, last, true, round)? }
+
+// Flat rates ----------------------------------------------------------------------------------------------------------
+
+/// The rate for one period at which `count` payments of `pays` are worth `loan` on the first day, found by halving. All
+/// payments together are not below the loan, so the rate is from 0 to `pays / loan`.
+priv fn part_rate(loan: decimal.Decimal, pays: decimal.Decimal, count: u32) -> decimal.Decimal fails { Trouble } {
+    let wanted: decimal.Decimal = div(loan, pays)?
+    let low: decimal.Decimal = decimal.Decimal.ZERO
+    let high: decimal.Decimal = div(pays, loan)?
+    for _ in 0..120 {
+        let middle: decimal.Decimal = div(add(low, high)?, decimal.Decimal.TWO)?
+        if !middle.gt(low) || !middle.lt(high) { break }
+        let worth: decimal.Decimal = equal_payments(div(decimal.Decimal.ONE, add(decimal.Decimal.ONE, middle)?)?, count, .Beginning)?
+        if worth.gt(wanted) { low = middle } else { high = middle }
+    }
+    div(add(low, high)?, decimal.Decimal.TWO)?
+}
+
+/// What does a flat rate really cost? It counts interest on the whole loan to the end, although a part is paid back every
+/// time, so the same number is almost twice as dear. The reducing rate is the one that `emi` and `payment` use.
+///
+/// An early end goes by the rule of 78: the interest is spread over the payments like the numbers count, ..., 2, 1. Some
+/// countries do not allow it for consumers.
+pub fn flat_rate(x: EvenLoan, given: RateGiven, after: Option<u32>, round: Rounded) -> Worked fails { Trouble } {
+    shape_check(x.loan, x.percent)?
+    check_count(x.count, x.every)?
+    if after is .Some(a) && a > x.count { fail Trouble.Input("the loan has only ${count_of(x.count.to_u64(), "payment")}, so it cannot end after $a") }
+    let n: i64 = x.every.a_year().to_i64()
+    let count: decimal.Decimal = int(x.count.to_i64())
+    let flat: bool = given == RateGiven.Flat
+    let w: Worked = start(if flat { "A flat rate of ${plain(x.percent)}% as a reducing rate, for a loan of ${plain(x.loan)} and ${count_of(x.count.to_u64(), "payment")}, one every ${x.every.words()}" } else { "A reducing rate of ${plain(x.percent)}% as a flat rate, for a loan of ${plain(x.loan)} and ${count_of(x.count.to_u64(), "payment")}, one every ${x.every.words()}" })
+    let share: str = "${plain(x.loan)} x ${plain(x.percent)} / 100 x ${x.count} / $n"
+    let interest: decimal.Decimal = div(mul(mul(x.loan, x.percent)?, count)?, int(100 * n))?
+    let pays: decimal.Decimal = div(add(x.loan, interest)?, count)?
+    if !flat {
+        pays = shape_even(x.loan, x.percent, x.every, x.count)?
+        interest = if x.percent.is_zero() { decimal.Decimal.ZERO } else { sub(mul(pays, count)?, x.loan)? }
+    }
+    let each: decimal.Decimal = stock_put(mut w, "payment", if flat { "(${plain(x.loan)} + $share) / ${x.count}" } else { shape_even_text(plain(x.loan), x.percent, x.every, x.count)? }, pays, round)?
+    let _ = stock_put(mut w, "interest in all", if flat { share } else { "${plain(tidy(pays))} x ${x.count} - ${plain(x.loan)}" }, interest, round)?
+    if after is .Some(a) {
+        let left: i64 = (x.count - a).to_i64()
+        let all: i64 = x.count.to_i64()
+        let back: decimal.Decimal = stock_put(mut w, "interest given back", "${plain(tidy(interest))} x $left x ($left + 1) / ($all x ($all + 1))", div(mul(interest, int(left * (left + 1)))?, int(all * (all + 1)))?, round)?
+        remark(mut w, "the rule of 78; laws and contracts can ask for another one")
+        shape_put(mut w, "to pay now", "$left x ${plain(each)} - ${plain(back)}", sub(mul(int(left), each)?, back)?, round)
+    }
+    if flat {
+        let i: decimal.Decimal = if interest.is_zero() { decimal.Decimal.ZERO } else { mul(part_rate(x.loan, pays, x.count)?, decimal.Decimal.ONE_HUNDRED)? }
+        costing_all(mut w, "rate for one period", "the rate at which all payments are worth ${plain(x.loan)} on the first day", i)
+        costing_all(mut w, "reducing rate", "${plain(costing_kept(i))} x $n", mul(i, int(n))?)
+        remark(mut w, "in percent a year on what is still owed, and not compounded")
+    } else {
+        costing_all(mut w, "flat rate", "(${plain(tidy(pays))} x ${x.count} - ${plain(x.loan)}) / ${plain(x.loan)} x $n / ${x.count} x 100", div(mul(div(interest, x.loan)?, int(100 * n))?, count)?)
+        remark(mut w, "in percent a year on the whole loan to the end")
+    }
+    w
+}

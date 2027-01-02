@@ -1,0 +1,100 @@
+namespace finance
+
+priv fn shape_sample() -> EvenLoan { EvenLoan { loan: int(1000), percent: int(12), count: 6, every: .Month } }
+
+/// The number of a cell, or nothing when it is not there.
+priv fn shape_cell(s: Statement, row: str, column: str) -> str {
+    match s.number("Plan", row, column) { .Some(x) => x.to_str(), .None => "" }
+}
+
+/// The value of a line of a working, or a number that no line has.
+priv fn shape_line(w: Worked, name: str) -> decimal.Decimal { match w.find(name) { .Some(x) => x.value, .None => int(-999_999_999) } }
+
+/// A number of any table as text, or nothing when it is not there.
+priv fn shape_at(s: Statement, table: str, row: str, column: str) -> str { match s.number(table, row, column) { .Some(x) => x.to_str(), .None => "" } }
+
+/// Every plan pays the loan back and ends at exactly 0.
+priv fn check_shape_ends(s: Statement, loan: str) {
+    let t: Table = s.tables[s.tables.len() - 1]
+    let last: Vec<Cell> = t.rows[t.rows.len() - 2].clone()
+    assert last[last.len() - 1] is .Number { value, .. } && value.is_zero()
+    assert shape_cell(s, "total", "principal") == loan
+}
+
+test "equal principal" {
+    // ISPMT in the help of Excel: 64,814.8 for the payment after the first one, which it calls 1.
+    let big: Statement = equal_principal(EvenLoan { loan: int(8_000_000), percent: int(10), count: 36, every: .Month }, .Some(2), unrounded())?
+    assert is_about(big.worked.value, "64814.8148148")?
+    let s: Statement = equal_principal(shape_sample(), .None, paise())?
+    assert s.worked.value.to_str() == "35.00" && shape_cell(s, "6", "principal") == "166.65"
+    check_shape_ends(s, "1000.00")
+    // Always up: 9 of 10 and the loan is over before its time.
+    let up: Statement = equal_principal(EvenLoan { loan: int(17), count: 10, ..shape_sample() }, .None, whole_up())?
+    assert shape_cell(up, "9", "owed after") == "0" && shape_cell(up, "10", "payment") == ""
+    assert (try equal_principal(shape_sample(), .Some(7), paise())) is .Err(_)
+}
+
+test "interest only, balloon and drop" {
+    let all: Statement = interest_only(shape_sample(), .None, paise())?
+    assert all.worked.value.to_str() == "60.00" && shape_cell(all, "6", "payment") == "1010.00"
+    let some: Statement = interest_only(shape_sample(), .Some(3), paise())?
+    assert some.worked.value.to_str() == "50.07"
+    check_shape_ends(some, "1000.00")
+    assert (try interest_only(shape_sample(), .Some(0), paise())) is .Err(_)
+    // Without a count: a balloon with the last whole payment, or a drop payment one period later, with its interest.
+    let balloon: Statement = balloon_payment(int(1000), int(12), int(300), .None, .Month, paise())?
+    let drop: Statement = drop_payment(int(1000), int(12), int(300), .Month, paise())?
+    assert balloon.worked.value.to_str() == "121.27" && drop.worked.value.to_str() == "122.48"
+    check_shape_ends(balloon, "1000.00")
+    check_shape_ends(drop, "1000.00")
+    assert balloon_payment(int(1000), int(12), int(100), .Some(5), .Month, paise())?.worked.value.to_str() == "540.91"
+    // Payments below the interest make the debt grow, and large ones leave no balloon.
+    assert balloon_payment(int(1000), int(12), int(0), .Some(2), .Month, paise())?.worked.value.to_str() == "1020.10"
+    assert balloon_payment(int(1000), int(12), int(600), .Some(5), .Month, paise())?.worked.value.is_zero()
+    assert drop_payment(int(1000), int(0), int(250), .Month, paise())?.worked.value.is_zero()
+    assert (try drop_payment(int(1000), int(12), int(10), .Month, paise())) is .Err(_)
+    assert (try balloon_payment(int(1000), int(12), int(1011), .None, .Month, paise())) is .Err(_)
+}
+
+test "payments that rise and fall" {
+    let up: Statement = step_payments(shape_sample(), int(10), .Percent, 2, paise())?
+    assert up.worked.value.to_str() == "156.59" && shape_cell(up, "3", "payment") == "172.25"
+    check_shape_ends(up, "1000.00")
+    let down: Statement = step_payments(shape_sample(), int(-20), .Amount, 2, paise())?
+    assert down.worked.value.to_str() == "192.28" && shape_cell(down, "5", "payment") == "152.28"
+    // No step is the equal payment.
+    assert step_payments(shape_sample(), int(0), .Percent, 1, paise())?.worked.value.to_str() == "172.55"
+    assert (try step_payments(shape_sample(), int(-100), .Amount, 1, paise())) is .Err(_)
+    assert (try step_payments(shape_sample(), int(-100), .Percent, 1, paise())) is .Err(_)
+}
+
+test "several payouts" {
+    let parts: Vec<PaidOut> = [PaidOut { period: 1, amount: int(400) }, PaidOut { period: 3, amount: int(600) }]
+    let paid: Statement = staged_loan(parts, int(12), 6, .None, false, .Month, paise())?
+    // Two periods with interest on 400, and then the loan of the other tests.
+    assert paid.worked.value.to_str() == "43.28" && shape_cell(paid, "3", "payment") == "172.55"
+    check_shape_ends(paid, "1000.00")
+    assert shape_line(staged_loan(parts, int(12), 6, .Some(4), true, .Month, paise())?.worked, "interest before the equal payments").to_str() == "18.12"
+    assert (try staged_loan([PaidOut { period: 2, amount: int(5) }], int(12), 6, .None, false, .Month, paise())) is .Err(_)
+    assert (try staged_loan(parts, int(12), 6, .Some(2), false, .Month, paise())) is .Err(_)
+}
+
+test "rates that change" {
+    let changes: Vec<RateChange> = [RateChange { number: 3, percent: int(24) }, RateChange { number: 5, percent: int(6) }]
+    let time: Statement = floating_loan(shape_sample(), changes, .Time, paise())?
+    assert time.worked.value.to_str() == "44.62" && shape_line(time.worked, "payment from 3").to_str() == "176.82"
+    check_shape_ends(time, "1000.00")
+    let pays: Statement = floating_loan(shape_sample(), [RateChange { number: 3, percent: int(36) }], .Payment, paise())?
+    assert shape_line(pays.worked, "payments in all").to_str() == "7"
+    check_shape_ends(pays, "1000.00")
+    // The same rate changes nothing: the small rest goes with the last payment.
+    let same_rate: Statement = floating_loan(EvenLoan { loan: int(1_000_000), percent: int(9), count: 240, every: .Month }, [RateChange { number: 2, percent: int(9) }], .Payment, paise())?
+    assert shape_line(same_rate.worked, "payments in all").to_str() == "240" && shape_line(same_rate.worked, "extra interest").is_zero()
+    assert (try floating_loan(shape_sample(), [RateChange { number: 2, percent: int(400) }], .Payment, paise())) is .Err(a) && a.words().contains("never get smaller")
+    assert (try floating_loan(shape_sample(), [RateChange { number: 1, percent: int(5) }], .Time, paise())) is .Err(_)
+    assert (try floating_loan(shape_sample(), [RateChange { number: 7, percent: int(5) }], .Time, paise())) is .Err(_)
+    let hybrid: Statement = hybrid_loan(shape_sample(), 2, int(18), paise())?
+    assert hybrid.worked.value.to_str() == "174.68"
+    assert shape_line(hybrid.worked, "interest").to_str() == floating_loan(shape_sample(), [RateChange { number: 3, percent: int(18) }], .Time, paise())?.worked.value.to_str()
+    assert (try hybrid_loan(shape_sample(), 6, int(18), paise())) is .Err(_)
+}
