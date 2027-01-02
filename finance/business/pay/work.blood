@@ -17,7 +17,6 @@ pub struct RateStep {
 pub enum PieceBy { Straight, Taylor, Merrick, Steps }
 
 /// The pieces that somebody made, and the rate for them.
-@derive(Copy)
 pub struct Pieces {
     pub pieces: decimal.Decimal
     pub rate: decimal.Decimal
@@ -37,7 +36,6 @@ pub struct WorkedDay {
 }
 
 /// How hours are paid.
-@derive(Copy)
 pub struct HourTerms {
     pub rate: decimal.Decimal
     pub day_hours: decimal.Decimal
@@ -155,7 +153,7 @@ pub fn piece_rate(x: Pieces, by: PieceBy, steps: [RateStep], round: Rounded) -> 
     if by != PieceBy.Straight {
         let .Some(standard) = x.standard else { fail Trouble.Input("this plan needs the standard: how many pieces are expected in the same time") }
         budget_above_0(standard, "the standard")?
-        let made: decimal.Decimal = budget_share(mut w, "made of the standard", x.pieces, standard)?
+        let _ = budget_share(mut w, "made of the standard", x.pieces, standard)?
         // Compared by products, so that no division can push a number over a limit.
         let hundred: decimal.Decimal = mul(x.pieces, int(100))?
         match by {

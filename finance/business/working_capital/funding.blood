@@ -2,7 +2,6 @@
 namespace finance
 
 /// A bill that is sold before it is paid.
-@derive(Copy)
 pub struct SoldBill {
     pub amount: decimal.Decimal
     pub percent: decimal.Decimal
@@ -15,7 +14,6 @@ pub struct SoldBill {
 }
 
 /// The offer of a factor, and how it is without one.
-@derive(Copy)
 pub struct FactorOffer {
     pub sales: decimal.Decimal
     pub days_now: decimal.Decimal
@@ -31,13 +29,13 @@ pub struct FactorOffer {
 }
 
 /// A bill of an export, which is paid at a later time.
+@derive(Copy)
 pub struct ForfaitBill {
     pub amount: decimal.Decimal
     pub days: u32
 }
 
 /// The terms of a forfaiter.
-@derive(Copy)
 pub struct ForfaitTerms {
     pub percent: decimal.Decimal
     pub grace_days: u32
@@ -50,7 +48,6 @@ pub struct ForfaitTerms {
 }
 
 /// A short paper that a company sells to lenders.
-@derive(Copy)
 pub struct ShortPaper {
     pub amount: decimal.Decimal
     pub percent: decimal.Decimal
@@ -62,7 +59,6 @@ pub struct ShortPaper {
 }
 
 /// A letter of credit or a guarantee.
-@derive(Copy)
 pub struct BankPromise {
     pub amount: decimal.Decimal
     pub percent: decimal.Decimal
@@ -78,7 +74,6 @@ pub struct BankPromise {
 }
 
 /// A supplier that is paid early at the rate of its customer.
-@derive(Copy)
 pub struct EarlySupplier {
     pub amount: decimal.Decimal
     pub days: u32
@@ -189,7 +184,7 @@ pub fn forfaiting(bills: [ForfaitBill], x: ForfaitTerms, round: Rounded) -> Stat
     let amounts: Vec<decimal.Decimal> = []
     let discounts: Vec<decimal.Decimal> = []
     for i in 0..bills.len() {
-        let b: ForfaitBill = ForfaitBill { amount: bills[i].amount, days: bills[i].days }
+        let b: ForfaitBill = bills[i]
         budget_money_above_0(b.amount, "the amount of bill ${i + 1}")?
         bill_days_check(b.days, 7300)?
         let days: u32 = b.days + x.grace_days
