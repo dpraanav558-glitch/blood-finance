@@ -1,0 +1,108 @@
+/// Money before it is due: bills sold to a bank, factoring, forfaiting, commercial paper, guarantees, and how much cash to keep.
+namespace finance
+
+/// A bill that is sold before it is paid.
+@derive(Copy)
+pub struct SoldBill {
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub days: u32
+    pub true_discount: bool
+    pub margin_percent: decimal.Decimal
+    pub fee_percent: decimal.Decimal
+    pub fee: decimal.Decimal
+    pub year_days: u32
+}
+
+/// The offer of a factor, and how it is without one.
+@derive(Copy)
+pub struct FactorOffer {
+    pub sales: decimal.Decimal
+    pub days_now: decimal.Decimal
+    pub days_then: decimal.Decimal
+    pub commission_percent: decimal.Decimal
+    pub advance_percent: decimal.Decimal
+    pub advance_rate: decimal.Decimal
+    pub own_rate: decimal.Decimal
+    pub bad_percent: decimal.Decimal
+    pub saved: decimal.Decimal
+    pub without_risk: bool
+    pub year_days: u32
+}
+
+/// A bill of an export, which is paid at a later time.
+pub struct ForfaitBill {
+    pub amount: decimal.Decimal
+    pub days: u32
+}
+
+/// The terms of a forfaiter.
+@derive(Copy)
+pub struct ForfaitTerms {
+    pub percent: decimal.Decimal
+    pub grace_days: u32
+    pub to_yield: bool
+    pub commitment_percent: decimal.Decimal
+    pub commitment_days: u32
+    pub fee: decimal.Decimal
+    pub exchange_rate: decimal.Decimal
+    pub year_days: u32
+}
+
+/// A short paper that a company sells to lenders.
+@derive(Copy)
+pub struct ShortPaper {
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub days: u32
+    pub on_face: bool
+    pub fee_percent: decimal.Decimal
+    pub fee: decimal.Decimal
+    pub year_days: u32
+}
+
+/// A letter of credit or a guarantee.
+@derive(Copy)
+pub struct BankPromise {
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub days: u32
+    pub period_days: u32
+    pub least: decimal.Decimal
+    pub fee: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+    pub margin_percent: decimal.Decimal
+    pub own_percent: decimal.Decimal
+    pub deposit_percent: decimal.Decimal
+    pub year_days: u32
+}
+
+/// A supplier that is paid early at the rate of its customer.
+@derive(Copy)
+pub struct EarlySupplier {
+    pub amount: decimal.Decimal
+    pub days: u32
+    pub early_day: u32
+    pub percent: decimal.Decimal
+    pub supplier_percent: decimal.Decimal
+    pub fee_percent: decimal.Decimal
+    pub days_before: Option<u32>
+    pub buyer_percent: decimal.Decimal
+    pub year_days: u32
+}
+
+pub fn bill_discounting(x: SoldBill, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn factoring(x: FactorOffer, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn forfaiting(bills: [ForfaitBill], x: ForfaitTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cash_balance_baumol(need: decimal.Decimal, trade_cost: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cash_balance_miller_orr(trade_cost: decimal.Decimal, deviation: decimal.Decimal, percent: decimal.Decimal, lowest: decimal.Decimal, year_days: u32, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn commercial_paper(x: ShortPaper, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn credit_letter_cost(x: BankPromise, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn supply_chain_finance(x: EarlySupplier, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

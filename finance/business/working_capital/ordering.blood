@@ -1,0 +1,80 @@
+/// How much to order, when to order, how much to keep, and which goods matter most.
+namespace finance
+
+/// What goods need in a year, and what ordering and keeping them costs.
+@derive(Copy)
+pub struct OrderTerms {
+    pub demand: decimal.Decimal
+    pub order_cost: decimal.Decimal
+    /// What it costs to keep one piece for a year: an amount, and a percentage of its price.
+    pub holding: decimal.Decimal
+    pub holding_percent: decimal.Decimal
+    pub year_days: u32
+}
+
+/// A price that holds from a quantity on.
+@derive(Copy)
+pub struct PriceBreak {
+    pub from: decimal.Decimal
+    pub price: decimal.Decimal
+}
+
+/// How much is used and how long a delivery takes: the most, the normal, the least.
+@derive(Copy)
+pub struct StockLimits {
+    pub use_normal: decimal.Decimal
+    pub use_most: decimal.Decimal
+    pub use_least: decimal.Decimal
+    pub days_normal: decimal.Decimal
+    pub days_most: decimal.Decimal
+    pub days_least: decimal.Decimal
+    pub order: decimal.Decimal
+}
+
+/// How safety stock is found.
+@derive(Copy)
+pub enum SafetyBy {
+    Limits { x: StockLimits }
+    Chance { use_normal: decimal.Decimal, days_normal: decimal.Decimal, use_deviation: decimal.Decimal, days_deviation: decimal.Decimal, percent: decimal.Decimal }
+}
+
+/// How much something is needed.
+@derive(Copy, std.Eq)
+pub enum NeedClass { Vital, Essential, Desirable }
+
+/// Goods that are sorted into classes.
+pub struct SortedItem {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub cost: decimal.Decimal
+    pub need: Option<NeedClass>
+}
+
+/// The stock of a year.
+@derive(Copy)
+pub struct StockYear {
+    pub opening: decimal.Decimal
+    pub closing: decimal.Decimal
+    pub cost_of_sales: decimal.Decimal
+    pub sales: Option<decimal.Decimal>
+    pub ordered: Option<decimal.Decimal>
+    pub delivered: Option<decimal.Decimal>
+    pub slow: Option<decimal.Decimal>
+    pub year_days: u32
+}
+
+pub fn order_quantity(x: OrderTerms, price: decimal.Decimal, now: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn order_quantity_discount(x: OrderTerms, prices: [PriceBreak], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn order_quantity_shortage(x: OrderTerms, price: decimal.Decimal, shortage_cost: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn production_quantity(x: OrderTerms, price: decimal.Decimal, production: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn reorder_level(use_a_day: decimal.Decimal, days: decimal.Decimal, safety: decimal.Decimal, there: Option<decimal.Decimal>, ordered: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn safety_stock(by: SafetyBy) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn abc_classes(items: [SortedItem], by_quantity: bool, a_percent: decimal.Decimal, b_percent: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn stock_ratios(x: StockYear) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

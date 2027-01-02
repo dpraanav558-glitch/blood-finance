@@ -1,0 +1,59 @@
+/// The master budget: sales, making, materials, wages, overheads, cash, profit and balance sheet, all tied together.
+namespace finance
+
+/// A product of the master budget. All numbers are for one piece, or in pieces.
+pub struct MasterProduct {
+    pub name: str
+    pub price: decimal.Decimal
+    pub sales: Vec<decimal.Decimal>
+    pub hours: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub opening_cost: decimal.Decimal
+    pub stock_percent: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// A material of the master budget.
+pub struct MasterMaterial {
+    pub name: str
+    pub price: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub stock_percent: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// An overhead of the master budget, for each period.
+pub struct MasterOverhead {
+    pub name: str
+    pub making: bool
+    pub fixed: decimal.Decimal
+    pub for_one: decimal.Decimal
+    pub for_hour: decimal.Decimal
+    pub depreciation: decimal.Decimal
+}
+
+/// What other money moves for.
+@derive(Copy, std.Eq)
+pub enum MasterCashGroup { Asset, Loan, Capital, Dividend, Tax }
+
+/// Other money, period by period: above 0 it comes in, below 0 it goes out.
+pub struct MasterCash {
+    pub name: str
+    pub group: MasterCashGroup
+    pub amounts: Vec<decimal.Decimal>
+}
+
+/// What is there at the start, and how fast money moves.
+pub struct MasterStart {
+    pub collected: Vec<decimal.Decimal>
+    pub paid: Vec<decimal.Decimal>
+    pub receivables: Vec<decimal.Decimal>
+    pub payables: Vec<decimal.Decimal>
+    pub fixed_assets: decimal.Decimal
+    pub tax_owed: decimal.Decimal
+    pub capital: decimal.Decimal
+    pub tax_percent: decimal.Decimal
+}
+
+pub fn master_budget(products: [MasterProduct], materials: [MasterMaterial], uses: [BudgetUse], overheads: [MasterOverhead], others: [MasterCash], begin: MasterStart, cash: CashTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

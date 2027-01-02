@@ -1,0 +1,86 @@
+/// Standards against what really happened: why did a cost or a profit come out differently?
+///
+/// One sign rule holds everywhere: above 0 is good for the profit (favourable), below 0 is bad for it (adverse).
+namespace finance
+
+/// A material, or a group of workers: what the real output should have taken, and what it took.
+pub struct StandardUse {
+    pub name: str
+    pub standard: decimal.Decimal
+    pub standard_price: decimal.Decimal
+    pub used: decimal.Decimal
+    pub price: decimal.Decimal
+    /// What was bought, for the price variance at the purchase.
+    pub bought: Option<decimal.Decimal>
+    /// Hours that were paid and in which nobody could work.
+    pub idle: decimal.Decimal
+}
+
+/// Fixed overhead: the plan, and what happened.
+@derive(Copy)
+pub struct FixedOverhead {
+    pub budget: decimal.Decimal
+    pub budget_hours: decimal.Decimal
+    pub standard_hours: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub overhead: decimal.Decimal
+    pub budget_days: Option<decimal.Decimal>
+    pub days: Option<decimal.Decimal>
+}
+
+/// A product that was planned and sold.
+pub struct SoldProduct {
+    pub name: str
+    pub budget_quantity: decimal.Decimal
+    pub budget_price: decimal.Decimal
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub cost: Option<decimal.Decimal>
+}
+
+/// A standard that was wrong from the start, and what would have been right.
+@derive(Copy)
+pub struct PlannedUse {
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub right_quantity: decimal.Decimal
+    pub right_price: decimal.Decimal
+    pub used: decimal.Decimal
+    pub paid: decimal.Decimal
+}
+
+/// A difference that somebody may look into.
+pub struct WatchedCost {
+    pub name: str
+    pub standard: decimal.Decimal
+    pub real: decimal.Decimal
+    pub deviation: Option<decimal.Decimal>
+    pub chance: Option<decimal.Decimal>
+    pub loss: Option<decimal.Decimal>
+}
+
+/// When a difference is large enough.
+@derive(Copy)
+pub struct WatchLimits {
+    pub amount: Option<decimal.Decimal>
+    pub percent: Option<decimal.Decimal>
+    pub times: Option<decimal.Decimal>
+    pub look_cost: Option<decimal.Decimal>
+    pub correct_cost: decimal.Decimal
+}
+
+pub fn material_variance(materials: [StandardUse], at_purchase: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn labour_variance(workers: [StandardUse], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn variable_overhead_variance(standard_hours: decimal.Decimal, rate: decimal.Decimal, hours: decimal.Decimal, overhead: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn fixed_overhead_variance(x: FixedOverhead, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn sales_variance(products: [SoldProduct], on_margin: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn planning_variance(x: PlannedUse, at_first: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn profit_bridge(budget: decimal.Decimal, steps: [NamedAmount], real: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn variance_control(costs: [WatchedCost], limits: WatchLimits, all: bool) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

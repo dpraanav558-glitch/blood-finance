@@ -1,0 +1,108 @@
+/// Budgets: for several levels of activity, for sales, making, buying and wages, for cash, and for the months to come.
+namespace finance
+
+/// A line of a flexible budget.
+pub struct FlexLine {
+    pub name: str
+    pub income: bool
+    pub fixed: decimal.Decimal
+    pub for_one: decimal.Decimal
+    pub real: Option<decimal.Decimal>
+}
+
+/// A product of the budgets of one period.
+pub struct BudgetProduct {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub closing: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub rate: decimal.Decimal
+}
+
+/// A material, with its stock at both ends.
+pub struct BudgetMaterial {
+    pub name: str
+    pub price: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// How much of a material one piece of a product takes.
+pub struct BudgetUse {
+    pub product: str
+    pub material: str
+    pub quantity: decimal.Decimal
+}
+
+/// Money that comes in or goes out, period by period.
+pub struct CashLine {
+    pub name: str
+    pub comes_in: bool
+    pub amounts: Vec<decimal.Decimal>
+    /// How much of each amount moves in its own period, in the next one, and so on, in percent.
+    pub shares: Vec<decimal.Decimal>
+}
+
+/// How a shortage of cash is filled.
+@derive(Copy)
+pub struct CashTerms {
+    pub opening: decimal.Decimal
+    pub minimum: Option<decimal.Decimal>
+    pub loan: decimal.Decimal
+    pub percent_period: decimal.Decimal
+    pub step: decimal.Decimal
+}
+
+/// A line of a budget that moves on.
+pub struct RollingLine {
+    pub name: str
+    pub income: bool
+    pub amounts: Vec<decimal.Decimal>
+    pub real: Vec<decimal.Decimal>
+    pub percent: Option<decimal.Decimal>
+    pub next: Vec<decimal.Decimal>
+}
+
+/// Hours and days, planned and real.
+@derive(Copy)
+pub struct ActivityHours {
+    pub standard_hours: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub budget_hours: decimal.Decimal
+    pub days: Option<decimal.Decimal>
+    pub budget_days: Option<decimal.Decimal>
+    pub most_hours: Option<decimal.Decimal>
+}
+
+/// A line of a year budget, with its own weights or without any.
+pub struct YearLine {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub weights: Vec<decimal.Decimal>
+}
+
+/// A bill or an order that is still open.
+pub struct OpenItem {
+    pub name: str
+    pub comes_in: bool
+    pub due: std.time.Date
+    pub amount: decimal.Decimal
+    pub late: u32
+    pub chance: decimal.Decimal
+}
+
+pub fn flexible_budget(lines: [FlexLine], levels: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn functional_budgets(products: [BudgetProduct], materials: [BudgetMaterial], uses: [BudgetUse], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cash_budget(lines: [CashLine], terms: CashTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn rolling_budget(lines: [RollingLine], done: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn activity_ratios(x: ActivityHours) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn spread_budget(lines: [YearLine], weights: [decimal.Decimal], first_month: Option<u32>, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cash_projection(items: [OpenItem], opening: decimal.Decimal, from: std.time.Date, every: Every, count: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

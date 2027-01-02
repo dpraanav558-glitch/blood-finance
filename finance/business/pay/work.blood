@@ -1,0 +1,94 @@
+/// Pay for what was done: commission, pieces and hours, and what people cost a company.
+namespace finance
+
+/// How steps of a commission work.
+@derive(Copy, std.Eq)
+pub enum CommissionBy { Parts, All }
+
+/// A rate that holds from an amount on.
+@derive(Copy)
+pub struct RateStep {
+    pub from: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// How pieces are paid.
+@derive(Copy, std.Eq)
+pub enum PieceBy { Straight, Taylor, Merrick, Steps }
+
+/// The pieces that somebody made, and the rate for them.
+@derive(Copy)
+pub struct Pieces {
+    pub pieces: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub standard: Option<decimal.Decimal>
+    pub low_percent: decimal.Decimal
+    pub high_percent: decimal.Decimal
+    pub least: decimal.Decimal
+}
+
+/// The hours of a day.
+@derive(Copy)
+pub struct WorkedDay {
+    pub on: std.time.Date
+    pub hours: decimal.Decimal
+    /// A holiday or a day of rest, on which all hours are paid in another way.
+    pub free_day: bool
+}
+
+/// How hours are paid.
+@derive(Copy)
+pub struct HourTerms {
+    pub rate: decimal.Decimal
+    pub day_hours: decimal.Decimal
+    pub week_hours: decimal.Decimal
+    pub overtime_percent: decimal.Decimal
+    pub free_percent: decimal.Decimal
+    /// The first day of a week: 1 for Monday to 7 for Sunday.
+    pub week_start: u32
+}
+
+/// Something that an employee costs on top of the pay.
+pub struct PayExtra {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub most: Option<decimal.Decimal>
+}
+
+/// The time that an employee really works.
+@derive(Copy)
+pub struct WorkTime {
+    pub days: decimal.Decimal
+    pub days_off: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub useful_percent: decimal.Decimal
+}
+
+/// People who are to be hired.
+pub struct Hire {
+    pub name: str
+    pub count: decimal.Decimal
+    pub from: u32
+    pub pay: decimal.Decimal
+    pub to: Option<u32>
+}
+
+/// What belongs to every hire.
+@derive(Copy)
+pub struct HireTerms {
+    pub months: u32
+    pub extra_percent: decimal.Decimal
+    pub start_cost: decimal.Decimal
+    pub rise_percent: decimal.Decimal
+}
+
+pub fn commission(sales: decimal.Decimal, steps: [RateStep], by: CommissionBy, least: Option<decimal.Decimal>, most: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn piece_rate(x: Pieces, by: PieceBy, steps: [RateStep], round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn pay_by_hours(days: [WorkedDay], x: HourTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn employee_cost(pay: decimal.Decimal, extras: [PayExtra], time: WorkTime, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn hiring_plan(hires: [Hire], x: HireTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

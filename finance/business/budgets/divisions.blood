@@ -1,0 +1,57 @@
+/// How well does a part of a company do, and how much is it worth more than what was put in?
+namespace finance
+
+/// A division: what it earned, and with how much money.
+pub struct Division {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub assets: decimal.Decimal
+    pub sales: Option<decimal.Decimal>
+    pub percent: Option<decimal.Decimal>
+}
+
+/// A correction of the books before the value added is worked out.
+pub struct ValueFix {
+    pub name: str
+    pub before_tax: decimal.Decimal
+    pub after_tax: decimal.Decimal
+    pub capital: decimal.Decimal
+}
+
+/// One measure of a scorecard.
+pub struct ScoreMeasure {
+    pub name: str
+    pub group: str
+    pub weight: decimal.Decimal
+    pub target: decimal.Decimal
+    pub real: decimal.Decimal
+    pub from: decimal.Decimal
+}
+
+/// A line of a responsibility report.
+pub struct CentreLine {
+    pub centre: str
+    pub name: str
+    pub income: bool
+    pub budget: decimal.Decimal
+    pub real: decimal.Decimal
+    pub controlled: bool
+}
+
+/// Who stands above a centre.
+pub struct CentreAbove {
+    pub centre: str
+    pub above: str
+}
+
+pub fn division_return(divisions: [Division], target: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn residual_income_division(divisions: [Division], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn economic_value_added(operating_profit: decimal.Decimal, capital: decimal.Decimal, tax_percent: decimal.Decimal, percent: decimal.Decimal, fixes: [ValueFix], round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn market_value_added(shares: decimal.Decimal, price: decimal.Decimal, capital: decimal.Decimal, other_value: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn scorecard(measures: [ScoreMeasure], most: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn responsibility_report(lines: [CentreLine], above: [CentreAbove]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

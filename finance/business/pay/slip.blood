@@ -1,0 +1,50 @@
+/// The salary slip with own rules, and a yearly offer split into its parts.
+namespace finance
+
+/// What a line of a salary slip is.
+@derive(Copy, std.Eq)
+pub enum PayGroup { Earning, Rest, Deduction, Employer }
+
+/// A line of a salary slip: an amount, a part of other lines, or both.
+pub struct PayLine {
+    pub name: str
+    pub group: PayGroup
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    /// The names of the lines that the percentage is of, with + between them, or `gross`.
+    pub of: str
+    pub base_most: Option<decimal.Decimal>
+    pub most: Option<decimal.Decimal>
+    pub from: Option<decimal.Decimal>
+    pub to: Option<decimal.Decimal>
+    /// Is it less when days are not paid?
+    pub by_days: bool
+}
+
+/// The month of a salary slip.
+pub struct PayMonth {
+    pub days: decimal.Decimal
+    pub paid_days: decimal.Decimal
+    pub gross: Option<decimal.Decimal>
+    /// The net pay that is wanted, and the line whose amount is searched for it.
+    pub net: Option<decimal.Decimal>
+    pub find: str
+}
+
+/// Where a part of an offer goes.
+@derive(Copy, std.Eq)
+pub enum OfferGroup { Monthly, Yearly, Employer }
+
+/// A part of a yearly offer.
+pub struct OfferPart {
+    pub name: str
+    pub group: OfferGroup
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub of: str
+    pub most: Option<decimal.Decimal>
+}
+
+pub fn salary_slip(lines: [PayLine], month: PayMonth, round: Rounded, round_net: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn salary_breakup(cost: decimal.Decimal, parts: [OfferPart], rest: str, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

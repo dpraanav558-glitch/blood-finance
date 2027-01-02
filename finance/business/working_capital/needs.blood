@@ -1,0 +1,82 @@
+/// How much money does the daily business tie up, how much of it does a bank lend, and what do credit terms cost?
+namespace finance
+
+/// A year of a business, and how long its money is tied up at each place.
+@derive(Copy)
+pub struct WorkingNeed {
+    pub materials: decimal.Decimal
+    pub wages: decimal.Decimal
+    pub overheads: decimal.Decimal
+    pub sales: decimal.Decimal
+    pub material_days: decimal.Decimal
+    pub process_days: decimal.Decimal
+    pub finished_days: decimal.Decimal
+    pub customer_days: decimal.Decimal
+    pub supplier_days: decimal.Decimal
+    pub wage_days: decimal.Decimal
+    pub overhead_days: decimal.Decimal
+    pub done_percent: decimal.Decimal
+    pub at_sales: bool
+    pub cash: decimal.Decimal
+    pub safety_percent: decimal.Decimal
+    pub year_days: u32
+}
+
+/// Stock or bills that a bank takes as security.
+pub struct Pledged {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub not_counted: decimal.Decimal
+    pub owed: decimal.Decimal
+    pub margin_percent: decimal.Decimal
+}
+
+/// How a bank works out what it lends for working capital.
+@derive(Copy, std.Eq)
+pub enum LimitMethod { First, Second, Third, Turnover }
+
+/// What a bank looks at.
+@derive(Copy)
+pub struct LimitBasis {
+    pub current_assets: decimal.Decimal
+    pub liabilities: decimal.Decimal
+    pub core_assets: decimal.Decimal
+    pub sales: Option<decimal.Decimal>
+    pub margin_percent: decimal.Decimal
+    pub need_percent: decimal.Decimal
+    pub own_percent: decimal.Decimal
+}
+
+/// A bill that a customer has not paid.
+pub struct CustomerBill {
+    pub customer: str
+    pub due: std.time.Date
+    pub amount: decimal.Decimal
+}
+
+/// One way to sell on credit.
+pub struct CreditTerms {
+    pub name: str
+    pub sales: decimal.Decimal
+    pub days: decimal.Decimal
+    pub bad_percent: decimal.Decimal
+    pub collection: decimal.Decimal
+    pub discount_percent: decimal.Decimal
+    pub discount_share: decimal.Decimal
+}
+
+/// What counts as invested in the bills of customers.
+@derive(Copy, std.Eq)
+pub enum CreditAt { Cost, Variable, Sales }
+
+pub fn working_capital_need(x: WorkingNeed, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn drawing_power(pledged: [Pledged], limit: Option<decimal.Decimal>, used_already: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn bank_finance_limit(x: LimitBasis, by: LimitMethod, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn receivables_age(bills: [CustomerBill], on: std.time.Date, bands: [decimal.Decimal], losses: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn credit_policy(terms: [CreditTerms], variable_percent: decimal.Decimal, percent: decimal.Decimal, fixed: decimal.Decimal, at: CreditAt, year_days: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cash_discount_cost(percent: decimal.Decimal, discount_days: u32, days: u32, compound: bool, loan_percent: Option<decimal.Decimal>, year_days: u32) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

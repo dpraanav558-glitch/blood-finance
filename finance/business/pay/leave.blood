@@ -1,0 +1,86 @@
+/// Leave, the last pay, and money that is paid later or taken back.
+namespace finance
+
+/// How leave is earned.
+@derive(Copy)
+pub struct LeaveTerms {
+    pub opening: decimal.Decimal
+    pub earned: decimal.Decimal
+    pub months: u32
+    pub at_start: bool
+    pub most: Option<decimal.Decimal>
+}
+
+/// Leave that is paid out.
+@derive(Copy)
+pub struct LeavePaid {
+    pub days: decimal.Decimal
+    pub pay: decimal.Decimal
+    pub month_days: decimal.Decimal
+    pub most_days: Option<decimal.Decimal>
+    pub most: Option<decimal.Decimal>
+    pub free: decimal.Decimal
+}
+
+/// Who did not keep to the notice period.
+@derive(Copy, std.Eq)
+pub enum NoticeBy { Employer, Employee }
+
+/// What somebody gets who leaves.
+@derive(Copy)
+pub struct LastPay {
+    pub pay: decimal.Decimal
+    pub days: decimal.Decimal
+    pub month_days: decimal.Decimal
+    pub leave_days: decimal.Decimal
+    pub leave_month_days: decimal.Decimal
+    pub notice_days: decimal.Decimal
+    pub notice_by: NoticeBy
+    pub years: decimal.Decimal
+    pub gratuity_pay: Option<decimal.Decimal>
+    pub gratuity_days: decimal.Decimal
+    pub gratuity_month_days: decimal.Decimal
+    pub gratuity_most: Option<decimal.Decimal>
+}
+
+/// A part of the pay before and after a rise.
+pub struct PayRise {
+    pub name: str
+    pub before: decimal.Decimal
+    pub after: decimal.Decimal
+}
+
+/// Money that an employee owes the company.
+pub struct PayLoan {
+    pub name: str
+    pub left: decimal.Decimal
+    pub instalment: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// When a bonus for staying is earned.
+@derive(Copy, std.Eq)
+pub enum StayBy { Whole, Monthly, Steps }
+
+/// An expense of a journey or a purchase.
+pub struct Expense {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub most: Option<decimal.Decimal>
+    pub receipt: bool
+}
+
+pub fn leave_balance(x: LeaveTerms, used: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn leave_encashment(x: LeavePaid, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn final_settlement(x: LastPay, others: [NamedAmount], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn pay_arrears(parts: [PayRise], from: std.time.Date, to: std.time.Date, deduction_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn pay_deductions(pay: decimal.Decimal, loans: [PayLoan], most_percent: decimal.Decimal, months: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn retention_bonus(amount: decimal.Decimal, months: u32, stayed: u32, by: StayBy, steps: [RateStep], paid_ahead: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn expense_claim(advance: decimal.Decimal, expenses: [Expense], free_of_receipt: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
