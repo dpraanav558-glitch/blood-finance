@@ -17,7 +17,7 @@ A finance library for the language [Blood](https://github.com/anomalyco/blood). 
 ```sh
 blood new trial
 cd trial
-blood pkg add github:dpraanav558-glitch/blood-finance@dedb580671129460a19ab441e4dc535600c309c4 --path finance --name finance
+blood pkg add github:dpraanav558-glitch/blood-finance@e32bad8cebc86ce22349c5ef6da8c40b81485b0e --path finance --name finance
 ```
 
 **3. Put this into `main.blood`**, in place of what is there:
