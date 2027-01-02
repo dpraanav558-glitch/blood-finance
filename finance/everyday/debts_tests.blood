@@ -1,0 +1,52 @@
+namespace finance
+
+priv fn debt_bill(balance: i64, interest: i64, fees: i64) -> CardBill { CardBill { balance: int(balance), interest: int(interest), fees: int(fees), overdue: int(0) } }
+priv fn debt_one(name: str, balance: i64, percent: i64, payment: i64) -> OwnDebt { OwnDebt { name: name.clone(), balance: int(balance), percent: int(percent), payment: int(payment) } }
+
+test "the lowest payment of a card" {
+    // 5% of 46350 is 2317.50, and 1650 must be paid in full.
+    assert is_about(card_minimum(debt_bill(48000, 1400, 250), int(5), .Rest, int(500), paise())?.value, "3967.50")?
+    assert is_about(card_minimum(debt_bill(48000, 0, 0), int(5), .All, int(500), paise())?.value, "2400.00")?
+    // At least 500, but never more than the balance.
+    assert is_about(card_minimum(debt_bill(4000, 0, 0), int(5), .All, int(500), paise())?.value, "500.00")?
+    assert is_about(card_minimum(debt_bill(300, 0, 0), int(5), .All, int(500), paise())?.value, "300.00")?
+    assert card_minimum(debt_bill(0, 0, 0), int(5), .All, int(500), paise())?.value.is_zero()
+    assert why_not(try card_minimum(debt_bill(100, 80, 30), int(5), .Rest, int(0), paise())).contains("more than the balance")
+}
+
+test "a card is paid off, or never" {
+    // 1000 at 12%: 10 + 5.10 + 0.15 of interest with 500 a month.
+    let s: Statement = card_payoff(int(1000), int(12), .Fixed(int(500)), paise())?
+    assert is_value(s, "3")? && has_step(s, "interest", "15.25")? && has_step(s, "last payment", "15.25")? && has_cell(s, "Months", "2", "still owed", "15.10")?
+    assert why_not(try card_payoff(int(1000), int(12), .Fixed(int(10)), paise())).contains("never gets smaller")
+    assert is_value(card_payoff(int(1000), int(0), .Fixed(int(1000)), paise())?, "1")?
+    let least: CardPays = .Least { percent: int(5), least: int(0), interest_on_top: false }
+    assert why_not(try card_payoff(int(1000), int(24), least, paise())).contains("least payment")
+    let on_top: Statement = card_payoff(int(1000), int(12), .Least { percent: int(50), least: int(400), interest_on_top: true }, whole())?
+    assert has_cell(on_top, "Months", "1", "paid", "510")? && has_cell(on_top, "Months", "2", "paid", "400")? && is_value(on_top, "3")?
+}
+
+test "which debt goes first" {
+    let debts: Vec<OwnDebt> = [debt_one("Car", 2000, 12, 100), debt_one("Shop", 500, 6, 50), debt_one("Card", 1000, 36, 50)]
+    let rate: Statement = debt_order(debts, int(200), .Rate, paise())?
+    assert has_cell(rate, "Debts", "Card", "order", "1")? && has_cell(rate, "Debts", "Shop", "order", "3")? && has_step(rate, "paid each month", "400")?
+    // Month 1: interest 20 + 2.50 + 30, and 400 is paid.
+    assert has_cell(rate, "Months", "1", "still owed", "3152.50")?
+    let small: Statement = debt_order(debts, int(200), .Smallest, paise())?
+    assert has_cell(small, "Debts", "Shop", "order", "1")? && rate.worked.value.lt(small.worked.value)
+    let .Some(other) = rate.number("Ways", "smallest", "interest") else { assert false; return }
+    assert same(other, small.worked.value)
+    // The card alone never ends with 30 a month, so that way has no numbers.
+    let stuck: Vec<OwnDebt> = [debt_one("Card", 1000, 36, 30)]
+    assert debt_order(stuck, int(100), .Own, paise())?.number("Ways", "no extra", "months") is .None
+    assert why_not(try debt_order(stuck, int(0), .Own, paise())).contains("1200 months")
+}
+
+test "the real rate of paying later" {
+    assert pay_later(int(30000), int(5000), 6, int(0), int(0), .Month, .End)?.value.is_zero()
+    // One payment of 1100 after a year for 1000 is 10%; the same after a month is 1.1^12 - 1.
+    assert is_about(pay_later(int(1000), int(1100), 1, int(0), int(0), .Year, .End)?.value, "10")?
+    assert is_about(pay_later(int(1000), int(1100), 1, int(0), int(0), .Month, .End)?.value, "213.842838")?
+    assert why_not(try pay_later(int(1000), int(500), 2, int(0), int(1000), .Month, .End)).contains("nothing is lent")
+    assert why_not(try pay_later(int(1000), int(1000), 1, int(0), int(0), .Month, .Beginning)).contains("no rate")
+}

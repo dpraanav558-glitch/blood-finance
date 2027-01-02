@@ -1,0 +1,41 @@
+namespace finance
+
+priv fn deposit_rule(added: Every, within: WithinAdded, below: u32) -> DepositRules { DepositRules { added, within, simple_below: below } }
+
+test "a fixed deposit" {
+    // 10000 at 8% with interest added each quarter is 10824.32 after a year, as in every textbook.
+    let year: DepositTime = DepositTime { months: 12, days: 0 }
+    assert is_about(fixed_deposit(int(10000), int(8), year, deposit_rule(.Quarter, .Simple, 0), false, paise())?.value, "10824.32")?
+    assert is_about(fixed_deposit(int(10000), int(8), year, deposit_rule(.Quarter, .Simple, 0), true, paise())?.value, "10800.00")?
+    // Below the limit it is simple interest: 10000 x 8% x 5 / 12.
+    let short: DepositTime = DepositTime { months: 5, days: 0 }
+    assert is_about(fixed_deposit(int(10000), int(8), short, deposit_rule(.Quarter, .Compound, 6), false, paise())?.value, "10333.33")?
+    // 73 days are a fifth of a year: 1.21^(1/5).
+    let days: DepositTime = DepositTime { months: 0, days: 73 }
+    assert is_about(fixed_deposit(int(10000), int(21), days, deposit_rule(.Year, .Compound, 0), false, paise())?.value, "10388.61")?
+    assert is_about(fixed_deposit(int(10000), int(21), days, deposit_rule(.Year, .Simple, 0), false, paise())?.value, "10420.00")?
+    assert why_not(try fixed_deposit(int(10000), int(8), DepositTime { months: 0, days: 0 }, deposit_rule(.Year, .Simple, 0), false, paise())).contains("some months or days")
+}
+
+test "monthly payments into a deposit" {
+    // 1000 for a quarter at 12%: 1000 x (3 + 0.01 x 6) = 3060 at the beginning, and 3030 at the end of each month.
+    assert is_about(recurring_deposit(int(1000), int(12), 3, .Quarter, .Simple, .Beginning, paise())?.value, "3060.00")?
+    assert is_about(recurring_deposit(int(1000), int(12), 3, .Quarter, .Simple, .End, paise())?.value, "3030.00")?
+    // A second quarter: 3060 x 1.03 + 3060, and then a month: x 1.01 + 1010.
+    assert is_about(recurring_deposit(int(1000), int(12), 7, .Quarter, .Simple, .Beginning, paise())?.value, "7283.92")?
+    // With interest added each month both ways are the same, and the same as a savings plan.
+    let plan: decimal.Decimal = savings_plan(int(0), int(1000), int(12), .Month, 24, .Beginning, .Divided, paise())?.value
+    for within in [WithinAdded.Simple, WithinAdded.Compound] { assert same(recurring_deposit(int(1000), int(12), 24, .Month, within, .Beginning, paise())?.value, plan) }
+    assert is_about(recurring_deposit(int(1000), int(0), 24, .Year, .Compound, .Beginning, paise())?.value, "24000.00")?
+}
+
+test "a deposit that is broken, and a ladder" {
+    let year: DepositTime = DepositTime { months: 12, days: 0 }
+    let w: Worked = early_withdrawal(int(10000), BrokenRates { agreed: int(8), ran: int(7), penalty: int(1) }, year, deposit_rule(.Year, .Simple, 0), int(700), paise())?
+    assert is_about(w.value, "9900.00")? && is_step(w, "rate used", "6")? && is_step(w, "lost", "200.00")?
+    assert is_about(early_withdrawal(int(10000), BrokenRates { agreed: int(5), ran: int(7), penalty: int(6) }, year, deposit_rule(.Year, .Simple, 0), int(0), paise())?.value, "10000.00")?
+    // 100 in three steps: 33.34 + 33.33 + 33.33.
+    let l: Statement = deposit_ladder(int(100), 3, 12, [int(10)], .Year, .Simple, paise())?
+    assert has_cell(l, "Steps", "1", "amount", "33.34")? && has_cell(l, "Steps", "3", "comes back", "44.36")? && is_value(l, "121.36")? && has_step(l, "average rate in percent", "10")?
+    assert why_not(try deposit_ladder(int(100), 3, 12, [int(10), int(9)], .Year, .Simple, paise())).contains("one for each")
+}

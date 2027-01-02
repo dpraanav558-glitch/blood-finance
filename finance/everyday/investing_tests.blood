@@ -1,0 +1,30 @@
+namespace finance
+
+test "at once or in parts" {
+    // -50% and then +100%: at once 100 again; in parts 25 + 50 = 75, x 2 = 150.
+    let s: Statement = lump_or_monthly(int(100), 2, [int(-50), int(100)], int(0), paise())?
+    assert has_step(s, "all at once", "100")? && has_step(s, "in parts", "150")? && is_value(s, "-50")? && has_cell(s, "Periods", "1", "waiting", "50")?
+    // One number holds for all periods, and the waiting half earns 10% once.
+    let same_all: Statement = lump_or_monthly(int(100), 2, [int(0)], int(10), paise())?
+    assert has_step(same_all, "in parts", "105.5")?
+    assert why_not(try lump_or_monthly(int(100), 3, [int(1), int(2)], int(0), paise())).contains("2 returns for 3 parts")
+}
+
+test "from one fund to another" {
+    let funds: TwoFunds = TwoFunds { from: int(0), to: int(10), fee: int(1), split: .Divided }
+    let s: Statement = transfer_plan(int(250), int(100), funds, 3, .Year, .Beginning, paise())?
+    // 99 x 1.331 + 99 x 1.21 + 49.5 x 1.1.
+    assert is_value(s, "306.01")? && has_cell(s, "Periods", "3", "moved", "50")? && has_step(s, "if nothing moves", "250")? && has_step(s, "if all moves at once", "329.42")?
+    assert is_value(transfer_plan(int(250), int(100), funds, 3, .Year, .End, paise())?, "278.19")?
+}
+
+test "fees and waiting" {
+    // 1000 x 1.1^2 = 1210, and with 2% a year (1.1 x 0.98)^2.
+    let s: Statement = fee_drag(int(1000), int(0), FundFees { percent: int(10), fee: int(2), other: int(0), split: .Root }, 2, .Year, .End, paise())?
+    assert is_value(s, "47.92")? && has_step(s, "with the fee", "1162.084")?
+    assert fee_drag(int(1000), int(50), FundFees { percent: int(10), fee: int(2), other: int(2), split: .Root }, 30, .Month, .End, whole_up())?.worked.value.is_zero()
+    let w: Worked = cost_of_waiting(int(100), int(10), 3, 1, .Divided, .Year, .End, paise())?
+    // 331 and 210; and 331 / 2.1 catches up.
+    assert is_about(w.value, "121")? && is_step(w, "payment that catches up", "157.62")? && is_step(w, "not paid in", "100")?
+    assert why_not(try cost_of_waiting(int(100), int(10), 3, 3, .Divided, .Year, .End, paise())).contains("from 1 to 2")
+}

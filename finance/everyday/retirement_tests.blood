@@ -1,0 +1,76 @@
+namespace finance
+
+test "what a retirement needs" {
+    let life: RetiredLife = RetiredLife { spending: int(150), income: int(50), left: int(0), years_until: 1, years: 2, inflation: int(10), percent: int(10), split: .Root }
+    // 110 on the first day, and 121 a year later, which is worth 110.
+    assert is_about(retirement_need(life, .Year, .Beginning, paise())?.value, "220")?
+    assert is_about(retirement_need(life, .Year, .End, paise())?.value, "200")?
+    life.left = int(1000)
+    // 1000 x 1.1^3 after the two years is 1100 on the first day.
+    let w: Worked = retirement_need(life, .Year, .Beginning, paise())?
+    assert is_about(w.value, "1320")? && is_step(w, "in the money of today", "1200")?
+    life.income = int(200)
+    assert is_about(retirement_need(life, .Year, .Beginning, paise())?.value, "1100")?
+}
+
+priv fn retired_life(save: i64) -> LifePlan { LifePlan { age: 58, retire_age: 60, end_age: 63, have: int(0), save: int(save), save_rise: int(0), spending: int(100), inflation: int(0), percent_before: int(0), percent_after: int(0), split: .Root } }
+
+test "money until the end, or not" {
+    let pension: Vec<LaterIncome> = [LaterIncome { name: "Pension", amount: int(40), from_age: 61, to_age: .None, rises: true }]
+    // 100 + 60 + 60 are needed.
+    let s: Statement = retirement_plan(retired_life(80), pension, .Year, .End, paise())?
+    assert has_step(s, "at retirement", "160")? && has_step(s, "needed at retirement", "220")? && has_step(s, "save more each time", "30")? && is_value(s, "62")?
+    assert has_cell(s, "Years", "62", "missing", "60")? && has_cell(s, "Years", "61", "left", "0")?
+    let more: Statement = retirement_plan(retired_life(110), pension, .Year, .End, paise())?
+    assert is_value(more, "63")? && has_step(more, "left at the end", "0")? && has_step(more, "missing at retirement", "0")?
+    // A surplus is kept for later, but it does not help in the year before it comes.
+    let late: Vec<LaterIncome> = [LaterIncome { name: "House", amount: int(500), from_age: 61, to_age: .Some(62), rises: false }]
+    let l: Statement = retirement_plan(retired_life(0), late, .Year, .End, paise())?
+    assert has_step(l, "needed at retirement", "100")? && is_value(l, "60")? && has_step(l, "left at the end", "300")?
+    assert why_not(try retirement_plan(LifePlan { end_age: 60, ..retired_life(0) }, late, .Year, .End, paise())).contains("above 60")
+}
+
+test "what is saved on top closes the gap" {
+    let life: LifePlan = LifePlan { age: 40, retire_age: 60, end_age: 85, have: int(100000), save: int(5000), save_rise: int(5), spending: int(45000), inflation: int(5), percent_before: int(10), percent_after: int(7), split: .Root }
+    let .Some(more) = retirement_plan(life, [], .Month, .Beginning, unrounded())?.worked.find("save more each time") else { assert false; return }
+    life.save = add(life.save, cut(add(more.value, number("0.000001")?)?, 6))?
+    let s: Statement = retirement_plan(life, [], .Month, .Beginning, paise())?
+    assert is_value(s, "85")? && s.number("Years", "84", "missing") is .Some(x) && x.is_zero()
+}
+
+test "withdrawals that grow" {
+    // 100 now and 110 in a year, which is worth 100.
+    let s: Statement = growing_withdrawal(int(200), int(10), int(10), 2, int(0), .Root, .Year, .Beginning, paise())?
+    assert is_value(s, "100")? && has_cell(s, "Years", "2", "each withdrawal", "110")? && has_cell(s, "Years", "2", "left", "0")? && has_step(s, "taken in all", "210")?
+    // Without a rise it is the same as `withdrawal`.
+    let flat: Statement = growing_withdrawal(int(5000000), int(8), int(0), 20, int(1000), .Divided, .Month, .End, paise())?
+    assert same(flat.worked.value, withdrawal(int(5000000), int(8), .Month, 240, .End, .Divided, int(1000), paise())?.value)
+    assert why_not(try growing_withdrawal(int(200), int(0), int(0), 2, int(200), .Root, .Year, .End, paise())).contains("nothing to take out")
+}
+
+test "three rules for spending" {
+    let returns: Vec<decimal.Decimal> = [int(-50), int(100)]
+    // 10 of 100; 45 is left. Then 11, or 4.5, or 11 cut by 10%, because 24.4% is far above 12%.
+    let fixed: Statement = spending_rule(int(100), int(10), .Fixed, returns, .None, int(10), paise())?
+    assert has_cell(fixed, "Years", "2", "taken", "11")? && has_cell(fixed, "Years", "2", "in the money of today", "10")? && is_value(fixed, "68")?
+    assert is_value(spending_rule(int(100), int(10), .Percent, returns, .None, int(10), paise())?, "81")?
+    let guard: SpendingRule = .Guard { guard: int(20), change: int(10) }
+    assert has_cell(spending_rule(int(100), int(10), guard, returns, .None, int(10), paise())?, "Years", "2", "taken", "9.9")?
+    // 10 of 157.5 is below 8%, so it is raised. 20 of 80 is 25%, exactly at the limit of 20% and a quarter: nothing changes.
+    assert has_cell(spending_rule(int(100), int(10), guard, [int(75), int(0)], .None, int(0), paise())?, "Years", "2", "taken", "11")?
+    assert has_cell(spending_rule(int(100), int(20), .Guard { guard: int(25), change: int(10) }, [int(0)], .Some(2), int(0), paise())?, "Years", "2", "taken", "20")?
+    let gone: Statement = spending_rule(int(100), int(60), .Fixed, [int(0)], .Some(3), int(0), paise())?
+    assert has_cell(gone, "Years", "2", "taken", "40")? && has_step(gone, "years paid in full", "1")? && has_step(gone, "taken in all", "100")?
+    assert why_not(try spending_rule(int(100), int(60), .Fixed, [int(0)], .None, int(0), paise())).contains("number of years is needed")
+}
+
+test "a pension now or later" {
+    // 1000 from 60 or 1500 from 65: 60000 are ahead, and 500 a month catches up in 120 months.
+    let c: PensionChoice = PensionChoice { first: int(1000), age: 60, second: int(1500), later_age: 65, end_age: 90 }
+    let s: Statement = pension_start(c, int(0), int(0), .Root, paise())?
+    assert is_value(s, "75")? && has_cell(s, "Ages", "65", "later less early", "-60000")? && has_cell(s, "Ages", "75", "later less early", "0")? && has_step(s, "later pension until the end", "450000")?
+    let i: Statement = pension_start(c, int(5), int(0), .Root, paise())?
+    assert has_step(i, "without interest", "75")? && i.worked.value.gt(int(75))
+    c.second = int(1000)
+    assert pension_start(c, int(0), int(0), .Root, paise())?.worked.value.is_zero()
+}
