@@ -1,0 +1,45 @@
+/// Stock at the end of a period: counted, by the retail method, and not above what it will bring.
+namespace finance
+
+/// One thing with its own cost. `sold_for` is there when it is sold.
+pub struct StockItem {
+    pub name: str
+    pub cost: decimal.Decimal
+    pub sold_for: Option<decimal.Decimal>
+}
+
+pub fn stock_by_item(items: [StockItem]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Which share of cost in the sale price counts.
+@derive(Copy, std.Eq)
+pub enum RetailBy { Average, Conventional, Fifo }
+
+pub fn stock_retail(cost: decimal.Decimal, retail: decimal.Decimal, sales: decimal.Decimal, opening_cost: decimal.Decimal, opening_retail: decimal.Decimal, markups: decimal.Decimal, markdowns: decimal.Decimal, by: RetailBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Goods with their cost and with what they will bring, each for one piece.
+pub struct StockValued {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub cost: decimal.Decimal
+    pub price: decimal.Decimal
+    pub selling: decimal.Decimal
+    pub group: Option<str>
+}
+
+/// What is compared: every item, every group, or all stock together.
+@derive(Copy, std.Eq)
+pub enum LowerBy { Item, Group, All }
+
+pub fn stock_lower_value(items: [StockValued], by: LowerBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// How much there should be and how much there is.
+pub struct CountedItem {
+    pub name: str
+    pub books: decimal.Decimal
+    pub counted: decimal.Decimal
+    pub cost: decimal.Decimal
+}
+
+pub fn stock_count(items: [CountedItem], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn lifo_reserve(lifo: decimal.Decimal, fifo: decimal.Decimal, before: decimal.Decimal, cost: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

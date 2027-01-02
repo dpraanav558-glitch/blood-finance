@@ -1,0 +1,38 @@
+/// Profit and loss: by the usual groups of IAS 1, by the groups of IFRS 18, with a stopped business, and for a part of the year.
+namespace finance
+
+/// Where a line stands in the profit and loss of IAS 1.
+@derive(Copy, std.Eq)
+pub enum IncomeGroup { Revenue, Cost, Income, Expense, FinanceIncome, FinanceCost, Associate, Tax, Discontinued, OtherComprehensive }
+
+pub fn income_statement(lines: [AccountLine<IncomeGroup>]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// The five groups of IFRS 18.
+@derive(Copy, std.Eq)
+pub enum CategoryGroup { Operating, Investing, Financing, Tax, Discontinued }
+
+pub fn income_statement_groups(lines: [AccountLine<CategoryGroup>]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What a line does to the profit.
+@derive(Copy, std.Eq)
+pub enum ProfitGroup { Income, Expense, Tax }
+
+/// A line of the whole company, and the part of it that belongs to the stopped business.
+pub struct StoppedLine {
+    pub name: str
+    pub group: ProfitGroup
+    pub total: decimal.Decimal
+    pub stopped: decimal.Decimal
+}
+
+pub fn discontinued_part(lines: [StoppedLine], gain: decimal.Decimal, gain_tax: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// A line from the start of the year until now, and until the last report.
+pub struct InterimLine {
+    pub name: str
+    pub group: ProfitGroup
+    pub to_date: decimal.Decimal
+    pub earlier: decimal.Decimal
+}
+
+pub fn interim_report(lines: [InterimLine], percent: decimal.Decimal, earlier_tax: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

@@ -1,0 +1,39 @@
+/// Cash flow in both forms, and the older fund flow statement.
+namespace finance
+
+/// What a line does in the indirect cash flow.
+@derive(Copy, std.Eq)
+pub enum IndirectGroup { NonCash, AssetRise, LiabilityRise, Operating, Investing, Financing, Exchange }
+
+pub fn cash_flow_indirect(profit: decimal.Decimal, lines: [AccountLine<IndirectGroup>], opening: decimal.Decimal, closing: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What cash was paid or received for.
+@derive(Copy, std.Eq)
+pub enum CashGroup { Operating, Investing, Financing, Exchange }
+
+pub fn cash_flow_direct(lines: [AccountLine<CashGroup>], opening: decimal.Decimal, closing: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// A line of the profit and loss, with everything that makes it differ from cash.
+pub struct ProfitToCash {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub non_cash: decimal.Decimal
+    pub asset_rise: decimal.Decimal
+    pub liability_rise: decimal.Decimal
+}
+
+pub fn cash_flow_convert(lines: [ProfitToCash]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What a line does in the fund flow statement.
+@derive(Copy, std.Eq)
+pub enum FundGroup { AddBack, TakeOff, Source, Use }
+
+/// A current asset or a current liability at the start and at the end.
+pub struct WorkingBalance {
+    pub name: str
+    pub liability: bool
+    pub before: decimal.Decimal
+    pub now: decimal.Decimal
+}
+
+pub fn fund_flow(profit: decimal.Decimal, lines: [AccountLine<FundGroup>], balances: [WorkingBalance]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

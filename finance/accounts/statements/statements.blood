@@ -1,0 +1,16 @@
+/// All statements of a company from two trial balances, and the check that they fit together.
+namespace finance
+
+/// The kind of an account, and with it its place in the statements.
+@derive(Copy, std.Eq)
+pub enum TrialGroup { Revenue, Cost, Income, Expense, Depreciation, SaleGain, FinanceIncome, FinanceCost, Tax, Cash, CurrentAsset, FixedAsset, Investment, CurrentLiability, ShortLoan, LongLoan, Capital, Retained, Dividend }
+
+/// An account at the end of this year and of the year before, both before the books are closed. Debit is above 0.
+pub struct TrialLine {
+    pub name: str
+    pub group: TrialGroup
+    pub now: decimal.Decimal
+    pub before: decimal.Decimal
+}
+
+pub fn statements(trial: [TrialLine], sold: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

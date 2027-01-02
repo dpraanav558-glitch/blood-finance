@@ -1,0 +1,33 @@
+/// Stock of several products: a summary for a period, and the ledger by place and by batch.
+namespace finance
+
+/// A move of one product.
+pub struct ItemMove {
+    pub item: str
+    pub move_of: StockMove
+}
+
+pub fn stock_summary(moves: [ItemMove], from: std.time.Date, to: std.time.Date, by: StockBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What happens in a store.
+@derive(Copy, std.Eq)
+pub enum PlaceKind { In, Out, Move }
+
+/// A move of one product in one place.
+pub struct PlaceMove {
+    pub on: std.time.Date
+    pub kind: PlaceKind
+    pub item: str
+    pub place: str
+    pub quantity: decimal.Decimal
+    pub price: Option<decimal.Decimal>
+    /// Only for goods that are moved: where they go.
+    pub to: Option<str>
+    pub batch: Option<str>
+}
+
+/// How goods get their cost in a store.
+@derive(Copy, std.Eq)
+pub enum PlaceBy { Fifo, Average }
+
+pub fn stock_ledger(moves: [PlaceMove], by: PlaceBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

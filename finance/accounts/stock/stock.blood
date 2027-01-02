@@ -1,0 +1,38 @@
+/// The value of stock and the cost of what was sold: first in first out, weighted average, last in first out, each item by itself.
+namespace finance
+
+/// Does it come in or go out?
+@derive(Copy, std.Eq)
+pub enum MoveKind { In, Out }
+
+/// Goods that come in or go out.
+@derive(Copy)
+pub struct StockMove {
+    pub on: std.time.Date
+    pub kind: MoveKind
+    pub quantity: decimal.Decimal
+    /// What one of them cost. Goods that go out need none.
+    pub price: Option<decimal.Decimal>
+}
+
+/// Which goods go out first.
+@derive(Copy, std.Eq)
+pub enum StockBy { Fifo, Average, Lifo }
+
+/// Is the cost worked out at every move, or once for the whole period?
+@derive(Copy, std.Eq)
+pub enum StockWhen { Moving, Period }
+
+pub fn stock_fifo(moves: [StockMove], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn stock_average(moves: [StockMove], when: StockWhen, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn stock_lifo(moves: [StockMove], when: StockWhen, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn gross_profit_by_sale(moves: [StockMove], by: StockBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn stock_method_effect(moves: [StockMove], sales: decimal.Decimal, expenses: decimal.Decimal, percent: decimal.Decimal, other_assets: Option<decimal.Decimal>, liabilities: Option<decimal.Decimal>, when: StockWhen, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn stock_age(moves: [StockMove], on: std.time.Date, bands: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn stock_short(moves: [StockMove], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

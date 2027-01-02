@@ -1,0 +1,44 @@
+/// What goods really cost: with freight and duty, after the month, by parts, and on average.
+namespace finance
+
+/// Goods of one delivery.
+pub struct LandedItem {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub amount: decimal.Decimal
+    pub weight: Option<decimal.Decimal>
+}
+
+/// By what a cost is shared out.
+@derive(Copy, std.Eq)
+pub enum LandedBy { Value, Weight, Quantity }
+
+/// A cost of the whole delivery.
+pub struct LandedCharge {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub by: LandedBy
+}
+
+pub fn landed_cost(items: [LandedItem], costs: [LandedCharge], places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Something that was bought (`In`) or sold (`Out`).
+@derive(Copy)
+pub struct PricedTrade {
+    pub kind: MoveKind
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+}
+
+pub fn average_prices(trades: [PricedTrade]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn actual_costing(standard: decimal.Decimal, opening: decimal.Decimal, received: decimal.Decimal, sold: decimal.Decimal, opening_difference: decimal.Decimal, differences: [NamedAmount], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// A part of the cost, such as material: what was in the stock at the start, and what came in.
+pub struct CostPart {
+    pub name: str
+    pub opening: decimal.Decimal
+    pub added: decimal.Decimal
+}
+
+pub fn cost_split(parts: [CostPart], opening_quantity: decimal.Decimal, added_quantity: decimal.Decimal, sold: decimal.Decimal, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

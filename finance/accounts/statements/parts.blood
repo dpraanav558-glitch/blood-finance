@@ -1,0 +1,41 @@
+/// Parts of a whole: segments, branches and products, and the funds of a town or a state.
+namespace finance
+
+/// A part of a company that is run by itself.
+pub struct Segment {
+    pub name: str
+    pub outside: decimal.Decimal
+    pub inside: decimal.Decimal
+    pub profit: decimal.Decimal
+    pub assets: decimal.Decimal
+}
+
+pub fn segment_report(segments: [Segment]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// A branch, a project, a customer or a product.
+pub struct ProfitPart {
+    pub name: str
+    pub sales: decimal.Decimal
+    pub costs: decimal.Decimal
+    pub key: Option<decimal.Decimal>
+}
+
+/// How costs that belong to all parts are shared out.
+@derive(Copy, std.Eq)
+pub enum SharedBy { Sales, Key, Equal }
+
+pub fn profit_by_part(parts: [ProfitPart], shared: decimal.Decimal, by: SharedBy, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// What a line does to a fund.
+@derive(Copy, std.Eq)
+pub enum PublicGroup { Revenue, Spending, Transfer, Borrowing }
+
+/// A line of one fund.
+pub struct FundLine {
+    pub name: str
+    pub fund: str
+    pub group: PublicGroup
+    pub amount: decimal.Decimal
+}
+
+pub fn government_funds(opening: [NamedAmount], lines: [FundLine]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

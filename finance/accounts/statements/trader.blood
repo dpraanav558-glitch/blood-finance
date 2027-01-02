@@ -1,0 +1,22 @@
+/// The final accounts of one trader, and the value that a company added.
+namespace finance
+
+/// Where an account of the trial balance belongs.
+@derive(Copy, std.Eq)
+pub enum TraderGroup { OpeningStock, Purchases, PurchaseReturns, DirectExpense, Sales, SalesReturns, Income, Expense, Drawings, FixedAsset, CurrentAsset, Capital, Loan, Liability }
+
+/// What is still to be put right at the end of the year.
+@derive(Copy, std.Eq)
+pub enum AdjustGroup { Unpaid, Prepaid, IncomeDue, IncomeEarly, Depreciation, Doubtful }
+
+pub fn trader_accounts(trial: [AccountLine<TraderGroup>], closing_stock: decimal.Decimal, adjustments: [AccountLine<AdjustGroup>]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Where value comes from, and who gets it.
+@derive(Copy, std.Eq)
+pub enum ValueGroup { Sales, Income, Bought, Depreciation, Employees, Government, Lenders, Owners, Kept }
+
+/// Is the depreciation taken off before the value is shared out?
+@derive(Copy, std.Eq)
+pub enum ValueAddedBy { Gross, Net }
+
+pub fn value_added_statement(lines: [AccountLine<ValueGroup>], by: ValueAddedBy) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

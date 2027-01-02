@@ -1,0 +1,32 @@
+/// The balance sheet, the changes in equity, and years that are corrected afterwards.
+namespace finance
+
+/// Where a line stands in the balance sheet.
+@derive(Copy, std.Eq)
+pub enum BalanceGroup { LongAsset, CurrentAsset, Equity, LongLiability, CurrentLiability }
+
+pub fn balance_sheet(lines: [AccountLine<BalanceGroup>]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Why equity changes.
+@derive(Copy, std.Eq)
+pub enum EquityWhy { Correction, Profit, OtherIncome, Shares, Dividend, Transfer, Other }
+
+/// A change of one part of equity.
+pub struct EquityMove {
+    pub part: str
+    pub why: EquityWhy
+    pub amount: decimal.Decimal
+}
+
+pub fn equity_changes(opening: [NamedAmount], changes: [EquityMove]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// A period as it was reported, and what was wrong in it.
+pub struct ReportedPeriod {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub equity: decimal.Decimal
+    /// What the correction adds to the profit before tax.
+    pub correction: decimal.Decimal
+}
+
+pub fn restate_earlier(periods: [ReportedPeriod], before: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
