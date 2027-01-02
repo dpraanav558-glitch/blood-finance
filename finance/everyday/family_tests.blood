@@ -1,0 +1,58 @@
+namespace finance
+
+priv fn family_flow(name: str, amount: i64, from: u32, to: u32, rise: i64) -> LifeFlow { LifeFlow { name: name.clone(), amount: int(amount), from_year: from, to_year: to, rise_percent: int(rise) } }
+
+test "a balance with the future in it" {
+    // Pay of 110 and 121, both worth 100 today. School of 121 in year 2 only is worth 100.
+    let s: Statement = family_balance(int(500), int(200), int(10), [family_flow("Pay", 110, 1, 2, 10)], [family_flow("School", 121, 2, 2, 0)], .End, paise())?
+    assert is_value(s, "400")? && has_step(s, "future income", "200")? && has_cell(s, "Balance", "School", "amount", "-100")? && has_cell(s, "Balance", "family balance", "amount", "400")?
+    assert has_step(family_balance(int(500), int(200), int(10), [family_flow("Pay", 110, 1, 2, 10)], [], .Beginning, paise())?, "future income", "220")?
+    assert why_not(try family_balance(int(500), int(200), int(10), [family_flow("Pay", 110, 3, 2, 10)], [], .End, paise())).contains("not before the first one")
+}
+
+test "money when somebody dies" {
+    let need: FamilyNeed = FamilyNeed { a_year: int(300), other_income: int(100), years: 3, percent: int(5), inflation: int(5) }
+    let s: Statement = cash_at_death(sheet_amounts("Funeral 50; Loan 150")?, sheet_amounts("Bank 500")?, need, paise())?
+    assert has_step(s, "money for the family", "600")? && is_value(s, "300")?
+    need.years = 0
+    let none: Statement = cash_at_death(sheet_amounts("Funeral 50; Loan 150")?, sheet_amounts("Bank 500")?, need, paise())?
+    assert is_value(none, "0")? && has_step(none, "left over", "300")?
+}
+
+priv fn family_shares(text: str) -> Vec<HeirShare> {
+    let out: Vec<HeirShare> = []
+    for one in text.split("; ") {
+        let two: Vec<str> = one.split(" ")
+        out.push(HeirShare { name: two[0].clone(), share: two[1].clone() })
+    }
+    out
+}
+
+test "an estate" {
+    let e: Estate = Estate { owned: sheet_amounts("House 1000; Gold 300")?, owed: sheet_amounts("Loan 200")?, gifts: sheet_amounts("School 60; Club 40")? }
+    let s: Statement = share_estate(e, family_shares("A 1/3; B 1/3; C 1/3"), false, 2)?
+    assert is_value(s, "1000")? && has_cell(s, "Shares", "A", "amount", "333.34")? && has_cell(s, "Shares", "C", "amount", "333.33")?
+    assert is_value(share_estate(e, family_shares("A 0.33; B 0.33; C 0.34"), false, 2)?, "1000")?
+    assert why_not(try share_estate(e, family_shares("A 0.33; B 0.33; C 0.33"), false, 2)).contains("nobody")
+    // 1/2 + 2/3 + 1/6 are 8/6.
+    assert has_cell(share_estate(e, family_shares("A 1/2; B 2/3; C 1/6"), true, 2)?, "Shares", "B", "amount", "500")?
+    assert why_not(try share_estate(e, family_shares("A 1/0; B 1/2"), true, 2)).contains("fraction such as 1/3")
+    // Less than the gifts is left: both are cut in proportion, and then nothing for the heirs.
+    e.owed = sheet_amounts("Loan 1250")?
+    let low: Statement = share_estate(e, family_shares("A 1"), false, 2)?
+    assert is_value(low, "0")? && has_cell(low, "Gifts", "School", "gets", "30")? && has_cell(low, "Gifts", "Club", "gets", "20")?
+    e.owed = sheet_amounts("Loan 1500")?
+    assert has_step(share_estate(e, family_shares("A 1"), false, 2)?, "not covered", "200")?
+}
+
+test "gifts over the years" {
+    let plan: GiftPlan = GiftPlan { amount: int(1000), gift: int(100), gift_rise: int(0), years: 2, percent: int(0) }
+    // 800 is left, and 10% of the 300 above 500 is tax; without gifts it is 50.
+    let s: Statement = gifts_over_time(plan, GiftTaxes { end_percent: int(10), end_free: int(500), gift_percent: int(0), gift_free: int(0) }, paise())?
+    assert is_value(s, "20")? && has_step(s, "rest after tax", "770")? && has_step(s, "tax saved", "20")?
+    // Without taxes nothing changes, also with returns that have no end.
+    plan.percent = int(7)
+    assert gifts_over_time(plan, GiftTaxes { end_percent: int(0), end_free: int(0), gift_percent: int(0), gift_free: int(0) }, whole_up())?.worked.value.is_zero()
+    plan.gift = int(900)
+    assert why_not(try gifts_over_time(plan, GiftTaxes { end_percent: int(0), end_free: int(0), gift_percent: int(0), gift_free: int(0) }, paise())).contains("in year 2")
+}

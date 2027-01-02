@@ -1,0 +1,231 @@
+/// Goals of a family: education, several goals at once, and money set aside by goals.
+namespace finance
+
+/// The studies of a child.
+pub struct StudyPlan {
+    /// One year, in the money of today.
+    pub cost: decimal.Decimal
+    pub years_until: u32
+    pub years: u32
+    pub inflation: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub split: RateSplit
+    pub have: decimal.Decimal
+}
+
+/// Something that costs money later. The amount is in the money of today.
+pub struct LifeGoal {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub years: u32
+}
+
+pub struct GoalTerms {
+    pub inflation: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub split: RateSplit
+    pub have: decimal.Decimal
+    pub save: Option<decimal.Decimal>
+}
+
+/// A place for money that is needed in at most `up_to` years.
+pub struct GoalBucket {
+    pub name: str
+    pub up_to: u32
+    pub percent: decimal.Decimal
+}
+
+/// How much must I save for the education of my child?
+///
+/// The costs of all years are brought to the first day of the studies. Savings until then must reach that, and what is not
+/// needed yet goes on earning.
+pub fn education_plan(study: StudyPlan, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(study.cost, "the cost of a year")?
+    accounts_not_below_0(study.have, "what is saved")?
+    home_growth(study.inflation, "the rise of the costs")?
+    home_growth(study.percent, "the return")?
+    home_count(study.years_until, 1, 100, "the years until the studies begin")?
+    home_count(study.years, 1, 30, "the years of the studies")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let m: u32 = every.a_year()
+    let r: SavingRate = saving_rate(study.percent, every, study.split)?
+    let yearly: decimal.Decimal = home_year_growth(r)?
+    let prices: decimal.Decimal = as_growth(study.inflation)?
+    let cost: decimal.Decimal = mul(study.cost, saving_raised(prices, study.years_until)?)?
+    let costs: Vec<decimal.Decimal> = []
+    let need: decimal.Decimal = zero
+    let all: decimal.Decimal = zero
+    for k in 0..study.years {
+        if k > 0 { cost = mul(cost, prices)? }
+        costs.push(cost)
+        all = add(all, cost)?
+        need = add(need, div(cost, retired_growth(r, k)?)?)?
+    }
+    let n: u32 = study.years_until * m
+    let growth: decimal.Decimal = retired_growth(r, study.years_until)?
+    let there: decimal.Decimal = mul(study.have, growth)?
+    let largest: decimal.Decimal = std.num.max(all, std.num.max(need, there))
+    let gap: decimal.Decimal = home_clean(sub(need, there)?, largest)
+    let enough: bool = !gap.is_positive()
+    if enough { gap = zero }
+    let factor: decimal.Decimal = equal_payments(r.g, n, when)?
+    let t: Table = new_table("Studies", ["year", "cost", "before", "after"])
+    let pot: decimal.Decimal = std.num.max(need, there)
+    for k in 0..costs.len() {
+        let after: decimal.Decimal = home_clean(sub(pot, costs[k])?, largest)
+        if !enough && k + 1 == costs.len() { after = zero }
+        t.rows.push([home_number(k.to_u32() + 1), home_cell(costs[k], round)?, home_cell(pot, round)?, home_cell(after, round)?])
+        pot = mul(after, yearly)?
+    }
+    t.rows.push([words_cell("total"), home_cell(all, round)?, .Empty, .Empty])
+    t.total = true
+    let w: Worked = start("Studies of ${count_of(study.years.to_u64(), "year")} in ${count_of(study.years_until.to_u64(), "year")}, for ${plain(study.cost)} a year in the money of today")
+    let digits: u8 = home_digits(std.num.max(largest, factor), round)?
+    let i: RateText = put_saving_rate(mut w, study.percent, r, digits, growth)?
+    let needed: str = home_line(mut w, "needed at the start", sum_text(costs.len(), { k => if k == 0 { saving_text(tidy(costs[0]), digits) } else { "${saving_text(tidy(costs[k]), digits)} / (1 + ${i.value})^${k * m.to_u64()}" } }, "the cost of each year, brought to the first day of the studies, added"), need, digits)
+    remark(mut w, "the cost of the first year is ${plain(study.cost)} x ${home_grown(study.inflation)}^${study.years_until}, and each later one is ${plain(study.inflation)}% more")
+    let power: str = put_saving_growth(mut w, "growth", i, r, n, growth, digits)
+    let from: str = home_line(mut w, "from what you have", "${plain(study.have)} x $power", there, digits)
+    let gap_text: str = home_line(mut w, "still needed", "$needed - $from${if enough { ", and at least 0" } else { "" }}", gap, digits)
+    let adds: str = home_line(mut w, "each payment adds", saving_factor(i, r, n, when, power), factor, digits)
+    let _ = stock_put(mut w, "payment", "$gap_text / $adds", div(gap, factor)?, round)?
+    remark(mut w, if enough { "what you have is enough" } else { "every ${every.words()} until the studies begin" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+priv fn goal_check(goals: [LifeGoal], least_years: u32) fails { Trouble } {
+    accounts_count(goals.len(), 100, "goals")?
+    let names: Vec<str> = []
+    for g in goals {
+        home_above_0(g.amount, "the amount of ${g.name}")?
+        home_count(g.years, least_years, 100, "the years until ${g.name}")?
+        names.push(g.name.clone())
+    }
+    accounts_once(names, "goal")?
+}
+
+/// How do I save for several goals at the same time?
+///
+/// The goals stand in the order of their importance, and money goes to the first ones first. What is enough for one goal is
+/// never spread thin over all.
+pub fn goals_plan(goals: [LifeGoal], terms: GoalTerms, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
+    goal_check(goals, 1)?
+    home_growth(terms.inflation, "the inflation")?
+    home_growth(terms.percent, "the return")?
+    accounts_not_below_0(terms.have, "what is saved")?
+    if terms.save is .Some(s) { accounts_not_below_0(s, "what you can save")? }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let m: u32 = every.a_year()
+    let r: SavingRate = saving_rate(terms.percent, every, terms.split)?
+    let prices: decimal.Decimal = as_growth(terms.inflation)?
+    let has_save: bool = terms.save is .Some(_)
+    let t: Table = if has_save { new_table("Goals", ["goal", "years", "cost then", "from what you have", "needed each time", "gets each time", "reached in percent"]) } else { new_table("Goals", ["goal", "years", "cost then", "from what you have", "needed each time"]) }
+    let have: decimal.Decimal = terms.have
+    let save: decimal.Decimal = terms.save ?? zero
+    let costs: decimal.Decimal = zero
+    let all: decimal.Decimal = zero
+    let needs: Vec<decimal.Decimal> = []
+    for g in goals {
+        let growth: decimal.Decimal = retired_growth(r, g.years)?
+        let cost: decimal.Decimal = mul(g.amount, saving_raised(prices, g.years)?)?
+        if !tidy(cost).is_positive() { fail too_small() }
+        let now: decimal.Decimal = div(cost, growth)?
+        let enough: bool = !home_clean(sub(now, have)?, std.num.max(now, terms.have)).is_positive()
+        let from: decimal.Decimal = if enough { now } else { have }
+        have = if enough { home_clean(sub(have, now)?, terms.have) } else { zero }
+        let factor: decimal.Decimal = equal_payments(r.g, g.years * m, when)?
+        let need: decimal.Decimal = if enough { zero } else { div(sub(cost, mul(from, growth)?)?, factor)? }
+        let gets: decimal.Decimal = std.num.min(need, save)
+        let full: bool = !home_clean(sub(need, save)?, std.num.max(need, save)).is_positive()
+        save = if full { home_clean(sub(save, gets)?, terms.save ?? zero) } else { zero }
+        costs = add(costs, cost)?
+        all = add(all, need)?
+        needs.push(need)
+        let row: Vec<Cell> = [words_cell(g.name), home_number(g.years), home_cell(cost, round)?, home_cell(from, round)?, home_cell(need, round)?]
+        if has_save {
+            let reached: decimal.Decimal = if full { hundred } else { div(mul(add(mul(from, growth)?, mul(gets, factor)?)?, hundred)?, cost)? }
+            row.push(home_cell(gets, round)?)
+            row.push(.Number { value: kept(reached), places: .Some(2) })
+        }
+        t.rows.push(row)
+    }
+    let used_up: decimal.Decimal = sub(terms.have, have)?
+    let last: Vec<Cell> = [words_cell("total"), .Empty, home_cell(costs, round)?, home_cell(used_up, round)?, home_cell(all, round)?]
+    if has_save {
+        last.push(home_cell(sub(terms.save ?? zero, save)?, round)?)
+        last.push(.Empty)
+    }
+    t.rows.push(last)
+    t.total = true
+    let w: Worked = start("Saving for ${count_of(goals.len(), "goal")} at ${plain(terms.percent)}% a year, with prices that rise by ${plain(terms.inflation)}%")
+    let digits: u8 = home_digits(std.num.max(all, terms.have), round)?
+    let used_text: str = home_line(mut w, "from what you have", "what the goals get of ${plain(terms.have)}, the first goal first", used_up, digits)
+    let _ = home_line(mut w, "left of what you have", "${plain(terms.have)} - $used_text", have, digits)
+    let terms_text: str = sum_text(needs.len(), { k => saving_text(tidy(needs[k]), digits) }, "what each goal needs, added")
+    if terms.save is .Some(s) {
+        let missing: decimal.Decimal = home_clean(sub(all, s)?, std.num.max(all, s))
+        let enough: bool = !missing.is_positive()
+        let _ = home_line(mut w, "missing each time", "${if needs.len() > 1 { "($terms_text)" } else { terms_text.clone() }} - ${plain(s)}${if enough { ", and at least 0" } else { "" }}", if enough { zero } else { missing }, digits)
+    }
+    let _ = stock_put(mut w, "needed each time", terms_text, all, round)?
+    remark(mut w, "every ${every.words()}, as long as no goal is reached; after each goal less is needed")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How do I set my money aside by goals, safe for soon and growing for later?
+///
+/// Money that is needed soon must not fall in price, and money for later has time to grow. So each goal gets a place that
+/// fits to its time.
+pub fn goal_buckets(have: decimal.Decimal, goals: [LifeGoal], buckets: [GoalBucket], inflation: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(have, "the money that is there")?
+    goal_check(goals, 0)?
+    home_growth(inflation, "the inflation")?
+    accounts_count(buckets.len(), 20, "buckets")?
+    let names: Vec<str> = []
+    for k in 0..buckets.len() {
+        home_growth(buckets[k].percent, "the return of ${buckets[k].name}")?
+        home_count(buckets[k].up_to, 0, 100, "the years of ${buckets[k].name}")?
+        if k > 0 && buckets[k].up_to <= buckets[k - 1].up_to { fail Trouble.Input("${buckets[k].name} is for goals in up to ${buckets[k].up_to} years, and the bucket before it for up to ${buckets[k - 1].up_to}; the years must rise from bucket to bucket") }
+        names.push(buckets[k].name.clone())
+    }
+    accounts_once(names, "bucket")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let prices: decimal.Decimal = as_growth(inflation)?
+    let needs: Vec<decimal.Decimal> = []
+    let all: decimal.Decimal = zero
+    let left: decimal.Decimal = have
+    let sums: Vec<(decimal.Decimal, decimal.Decimal)> = Vec.filled(buckets.len(), (zero, zero))
+    let t: Table = new_table("Goals", ["goal", "bucket", "years", "cost then", "needed now", "gets"])
+    for g in goals {
+        let at: u64 = 0
+        while at < buckets.len() && buckets[at].up_to < g.years { at += 1 }
+        if at == buckets.len() { fail Trouble.Input("${g.name} is ${g.years} years away, and the last bucket only takes goals in up to ${buckets[at - 1].up_to} years") }
+        let growth: decimal.Decimal = saving_raised(as_growth(buckets[at].percent)?, g.years)?
+        if growth.is_zero() { fail too_small() }
+        let cost: decimal.Decimal = mul(g.amount, saving_raised(prices, g.years)?)?
+        let now: decimal.Decimal = div(cost, growth)?
+        let rest: decimal.Decimal = home_clean(sub(left, now)?, std.num.max(have, now))
+        let gets: decimal.Decimal = if rest.is_negative() { left } else { now }
+        left = if rest.is_negative() { zero } else { rest }
+        all = add(all, now)?
+        needs.push(now)
+        sums[at] = (add(sums[at].0, now)?, add(sums[at].1, gets)?)
+        t.rows.push([words_cell(g.name), words_cell(buckets[at].name), home_number(g.years), home_cell(cost, round)?, home_cell(now, round)?, home_cell(gets, round)?])
+    }
+    let given: decimal.Decimal = sub(have, left)?
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, home_cell(all, round)?, home_cell(given, round)?])
+    t.total = true
+    let b: Table = new_table("Buckets", ["bucket", "percent", "needed now", "gets", "part in percent"])
+    for k in 0..buckets.len() { b.rows.push([words_cell(buckets[k].name), number_cell(buckets[k].percent.normalize()), home_cell(sums[k].0, round)?, home_cell(sums[k].1, round)?, accounts_percent(sums[k].1, given)?]) }
+    let w: Worked = start("${plain(have)} for ${count_of(goals.len(), "goal")} in ${count_of(buckets.len(), "bucket")}")
+    let digits: u8 = home_digits(std.num.max(all, have), round)?
+    let terms: str = sum_text(needs.len(), { k => saving_text(tidy(needs[k]), digits) }, "what each goal needs now, added")
+    put(mut w, "have", "the money that is there", have.normalize(), plain(have))
+    let more: decimal.Decimal = home_clean(sub(have, all)?, std.num.max(have, all))
+    let several: str = if needs.len() > 1 { "($terms)" } else { terms.clone() }
+    if more.is_positive() { let _ = home_line(mut w, "left over", "${plain(have)} - $several", more, digits) } else { let _ = home_line(mut w, "missing", "$several - ${plain(have)}", more.abs(), digits) }
+    let _ = stock_put(mut w, "needed now", terms, all, round)?
+    remark(mut w, if more.is_negative() { "more than is there, so the last goals of the list do not get all" } else { "enough is there" })
+    Statement { title: w.title.clone(), tables: [t, b], worked: w }
+}

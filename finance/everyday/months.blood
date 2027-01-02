@@ -1,0 +1,355 @@
+/// The money of a month: a reserve, what a family owns, its budget, shared costs and subscriptions.
+namespace finance
+
+/// A group of a budget, with its part of the income.
+pub struct BudgetGroup {
+    pub name: str
+    pub percent: decimal.Decimal
+}
+
+pub struct HomeCost {
+    pub name: str
+    pub group: str
+    pub amount: decimal.Decimal
+}
+
+/// Somebody who takes part in shared costs, and with how many parts.
+pub struct Sharer {
+    pub name: str
+    pub part: decimal.Decimal
+}
+
+/// A cost that one person paid. `among` has the names of those it was for, or nobody for all.
+pub struct SharedBill {
+    pub by: str
+    pub amount: decimal.Decimal
+    pub among: Vec<str>
+}
+
+/// How much money should I keep for an emergency?
+///
+/// Enough for the months that it may take to find work again, or until an insurance pays. Only what must be paid in any case
+/// is counted.
+pub fn emergency_fund(costs: [decimal.Decimal], months: u32, income: decimal.Decimal, have: decimal.Decimal, save: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    accounts_count(costs.len(), 200, "costs")?
+    for i in 0..costs.len() { accounts_not_below_0(costs[i], "cost ${i + 1}")? }
+    home_count(months, 1, 120, "the number of months")?
+    accounts_not_below_0(income, "the income")?
+    accounts_not_below_0(have, "what is set aside")?
+    let w: Worked = start("A reserve for ${count_of(months.to_u64(), "month")}")
+    let all: decimal.Decimal = accounts_put(mut w, "costs of a month", costs)?
+    let need: decimal.Decimal = sub(all, income)?.max(decimal.Decimal.ZERO).normalize()
+    put(mut w, "needed each month", "${plain(all)} - ${plain(income)}${if income.gt(all) { ", and at least 0" } else { "" }}", need, plain(need))
+    let fund: decimal.Decimal = stock_put(mut w, "fund", "${plain(need)} x $months", mul(need, int(months.to_i64()))?, round)?
+    let there: decimal.Decimal = stock_round(have, round)?
+    let missing: decimal.Decimal = sub(fund, there)?
+    let enough: bool = !missing.is_positive()
+    if enough { missing = decimal.Decimal.ZERO }
+    put(mut w, "still missing", "${plain(fund)} - ${plain(there)}${if missing.is_zero() { ", and at least 0" } else { "" }}", missing, money(missing, round))
+    if !need.is_zero() { let _ = costing_put(mut w, "lasts now in months", "${plain(there)} / ${plain(need)}", div(there, need)?) }
+    if save is .Some(each) {
+        home_above_0(each, "what you set aside each month")?
+        let n: decimal.Decimal = making_steps(missing, each)?
+        put(mut w, "months of saving", "${plain(missing)} / ${plain(each)}, raised to a whole number", n, plain(n))
+        remark(mut w, "interest is not counted")
+    }
+    put(mut w, "money to keep", "${plain(need)} x $months, as above", fund, money(fund, round))
+    remark(mut w, if enough { "it is there already" } else { "keep it where you can take it out on any day" })
+    w
+}
+
+/// Named amounts with their parts, and a total.
+priv fn months_table(name: str, xs: [NamedAmount], all: decimal.Decimal) -> Table fails { Trouble } {
+    let amounts: Vec<decimal.Decimal> = [all]
+    for x in xs { amounts.push(x.amount) }
+    let places: u8 = accounts_places(amounts)
+    let t: Table = new_table(name, ["name", "amount", "part in percent"])
+    for x in xs { t.rows.push([words_cell(x.name), accounts_cell(x.amount, places), accounts_percent(x.amount, all)?]) }
+    t.rows.push([words_cell("total"), accounts_cell(all, places), accounts_percent(all, all)?])
+    t.total = true
+    t
+}
+
+priv fn months_amounts(xs: [NamedAmount]) -> Vec<decimal.Decimal> {
+    let out: Vec<decimal.Decimal> = []
+    for x in xs { out.push(x.amount) }
+    out
+}
+
+/// What am I worth: what I own less what I owe?
+pub fn net_worth(owned: [NamedAmount], owed: [NamedAmount], before: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    let _ = costing_named(owned, 200, "possession")?
+    if owed.len() > 0 { let _ = costing_named(owed, 200, "debt")? }
+    let w: Worked = start("What is owned less what is owed")
+    let all: decimal.Decimal = accounts_put(mut w, "owned", months_amounts(owned))?
+    let debts: decimal.Decimal = accounts_put(mut w, "owed", months_amounts(owed))?
+    if !all.is_zero() { put_percent(mut w, "owed in percent of owned", "${plain(debts)} / ${plain(all)} x 100", div(mul(debts, decimal.Decimal.ONE_HUNDRED)?, all)?) }
+    let worth: decimal.Decimal = sub(all, debts)?.normalize()
+    if before is .Some(b) {
+        accounts_check(b, "the net worth last time")?
+        let change: decimal.Decimal = sub(worth, b)?.normalize()
+        put(mut w, "change", "(${plain(all)} - ${plain(debts)}) - ${typed(b)}", change, plain(change))
+    }
+    put(mut w, "net worth", "${plain(all)} - ${plain(debts)}", worth, plain(worth))
+    if worth.is_negative() { remark(mut w, "below 0: more is owed than owned") }
+    let tables: Vec<Table> = [months_table("Owned", owned, all)?]
+    if owed.len() > 0 { tables.push(months_table("Owed", owed, debts)?) }
+    Statement { title: w.title.clone(), tables, worked: w }
+}
+
+/// Where does my money go, and does it fit my plan?
+///
+/// The plan is a percentage of the income for each group. "50/30/20" for needs, wants and savings is the best known one (from
+/// the book All Your Worth by Warren and Tyagi).
+pub fn home_budget(income: decimal.Decimal, plan: [BudgetGroup], spending: [HomeCost], round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(income, "the income")?
+    accounts_count(plan.len(), 50, "groups")?
+    accounts_count(spending.len(), 500, "rows of spending")?
+    let names: Vec<str> = []
+    let all_percent: decimal.Decimal = decimal.Decimal.ZERO
+    for g in plan {
+        home_part(g.percent, "the part of ${g.name}")?
+        names.push(g.name.clone())
+        all_percent = add(all_percent, g.percent)?
+    }
+    accounts_once(names, "group")?
+    if all_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the groups of the plan have ${plain(all_percent)} percent together; 100 is the most, because more is not there") }
+    let comes: decimal.Decimal = stock_round(income, round)?
+    if comes.is_zero() { fail Trouble.Input("the income rounds to 0; round to more places") }
+    let sums: Vec<decimal.Decimal> = Vec.filled(plan.len(), decimal.Decimal.ZERO)
+    let list: Table = new_table("Spending", ["name", "group", "amount", "part in percent"])
+    let spent: decimal.Decimal = decimal.Decimal.ZERO
+    for x in spending {
+        accounts_not_below_0(x.amount, x.name)?
+        let .Some(at) = accounts_place(names, x.group) else { fail Trouble.Input("${x.name} is in the group ${x.group}, and the plan has no such group; it has ${std.text.join(names, ", ")}") }
+        let amount: decimal.Decimal = stock_round(x.amount, round)?
+        sums[at] = add(sums[at], amount)?
+        spent = add(spent, amount)?
+        list.rows.push([words_cell(x.name), words_cell(x.group), stock_cell(amount, round), accounts_percent(amount, comes)?])
+    }
+    let t: Table = new_table("Groups", ["group", "percent", "plan", "spent", "less than the plan", "spent in percent"])
+    let so_far: decimal.Decimal = decimal.Decimal.ZERO
+    let planned: decimal.Decimal = decimal.Decimal.ZERO
+    let above: i64 = 0
+    for k in 0..plan.len() {
+        so_far = add(so_far, plan[k].percent)?
+        let until: decimal.Decimal = stock_round(costing_hundred(comes, so_far)?, round)?
+        let one: decimal.Decimal = sub(until, planned)?
+        planned = until
+        let less: decimal.Decimal = sub(one, sums[k])?
+        if less.is_negative() { above += 1 }
+        t.rows.push([words_cell(plan[k].name), number_cell(plan[k].percent.normalize()), stock_cell(one, round), stock_cell(sums[k], round), stock_cell(less, round), accounts_percent(sums[k], comes)?])
+    }
+    t.rows.push([words_cell("total"), number_cell(all_percent.normalize()), stock_cell(planned, round), stock_cell(spent, round), stock_cell(sub(planned, spent)?, round), accounts_percent(spent, comes)?])
+    t.total = true
+    let w: Worked = start("Budget for an income of ${plain(comes)}")
+    let _ = stock_put(mut w, "planned", "${plain(comes)} x ${plain(all_percent)} / 100", costing_hundred(comes, all_percent)?, round)?
+    let amounts: Vec<decimal.Decimal> = []
+    for x in spending { amounts.push(stock_round(x.amount, round)?) }
+    put(mut w, "spent", accounts_terms(amounts), spent, money(spent, round))
+    put_percent(mut w, "spent in percent", "${plain(spent)} / ${plain(comes)} x 100", div(mul(spent, decimal.Decimal.ONE_HUNDRED)?, comes)?)
+    put(mut w, "groups above the plan", "counted in the table", int(above), "$above")
+    let left: decimal.Decimal = sub(comes, spent)?
+    put(mut w, "left", "${plain(comes)} - ${plain(spent)}", left, money(left, round))
+    if left.is_negative() { remark(mut w, "below 0: more goes out than comes in") }
+    Statement { title: w.title.clone(), tables: [t, list], worked: w }
+}
+
+/// With more people than this who are not even, the smallest number of payments is not looked for.
+priv const SHARE_TRIED: u64 = 12
+
+/// A payment from one person to another, by their places.
+@derive(Copy)
+priv struct SharePayment {
+    from: u64
+    to: u64
+    amount: decimal.Decimal
+}
+
+/// Lets those who owe most pay those who get most, until everybody in the group is even. With each payment at least one
+/// person is done, and with the last one two are.
+priv fn share_settle(mut balance: Vec<decimal.Decimal>, group: [u64], mut out: Vec<SharePayment>) fails { Trouble } {
+    loop {
+        let gets: Option<u64> = .None
+        let owes: Option<u64> = .None
+        for i in group {
+            if balance[i].is_positive() { if gets is .Some(g) { if balance[i].gt(balance[g]) { gets = .Some(i) } } else { gets = .Some(i) } }
+            if balance[i].is_negative() { if owes is .Some(o) { if balance[i].lt(balance[o]) { owes = .Some(i) } } else { owes = .Some(i) } }
+        }
+        let .Some(to) = gets else { return }
+        let .Some(from) = owes else { return }
+        let amount: decimal.Decimal = balance[to].min(balance[from].abs())
+        balance[to] = sub(balance[to], amount)?
+        balance[from] = add(balance[from], amount)?
+        out.push(SharePayment { from, to, amount })
+    }
+}
+
+/// The people who are not even, cut into as many groups as possible that are even among themselves.
+///
+/// Every group of n people needs n - 1 payments, so the most groups give the fewest payments. The sums of all sets of people
+/// are looked at: `most[set]` is how many times a sum of 0 is passed when the people of the set come one after the other, in
+/// the best order.
+priv fn share_groups(balance: [decimal.Decimal], open: [u64]) -> Vec<Vec<u64>> fails { Trouble } {
+    let n: u64 = open.len()
+    let sets: u64 = 1u64 << n.to_u32()
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO]
+    let most: Vec<u32> = [0]
+    for set in 1..sets {
+        let first: u64 = 0
+        while (set >> first.to_u32()) & 1 == 0 { first += 1 }
+        sums.push(add(sums[set ^ (1u64 << first.to_u32())], balance[open[first]])?)
+        let best: u32 = 0
+        for i in 0..n { if (set >> i.to_u32()) & 1 == 1 { best = std.num.max(best, most[set ^ (1u64 << i.to_u32())]) } }
+        most.push(best + if sums[set].is_zero() { 1 } else { 0 })
+    }
+    // The way back: one person leaves at a time, and each sum of 0 begins a new group.
+    let groups: Vec<Vec<u64>> = []
+    let set: u64 = sets - 1
+    let group: Vec<u64> = []
+    while set != 0 {
+        let wanted: u32 = most[set] - if sums[set].is_zero() { 1 } else { 0 }
+        for i in 0..n {
+            let rest: u64 = set ^ (1u64 << i.to_u32())
+            if (set >> i.to_u32()) & 1 == 1 && most[rest] == wanted {
+                group.push(open[i])
+                set = rest
+                break
+            }
+        }
+        if sums[set].is_zero() {
+            group.sort_by { a, b => a.cmp(b) }
+            groups.push(group)
+            group = []
+        }
+    }
+    groups
+}
+
+/// Who pays whom after a trip or in a shared flat?
+///
+/// What counts is only how far each person is from even. The fewest payments are found by cutting the people into as many
+/// groups as possible that are even among themselves.
+pub fn share_costs(people: [Sharer], costs: [SharedBill], places: u32) -> Statement fails { Trouble } {
+    if people.len() < 2 || people.len() > 100 { fail Trouble.Input("there must be from 2 to 100 people") }
+    accounts_count(costs.len(), 1000, "costs")?
+    if places > 10 { fail Trouble.Input("the money can have 10 decimals at most") }
+    let names: Vec<str> = []
+    for p in people {
+        if p.name.contains(" ") { fail Trouble.Input("the name \"${p.name}\" has a blank in it; write it in one word, because names are listed with blanks between them") }
+        costing_above_0(p.part, "the part of ${p.name}")?
+        names.push(p.name.clone())
+    }
+    accounts_once(names, "person")?
+    let round: Rounded = Rounded { places: places.to_u8(), how: .HalfAwayFromZero }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let paid: Vec<decimal.Decimal> = Vec.filled(people.len(), zero)
+    let own: Vec<decimal.Decimal> = Vec.filled(people.len(), zero)
+    let all: decimal.Decimal = zero
+    for k in 0..costs.len() {
+        let c: str = "cost ${k + 1}"
+        accounts_not_below_0(costs[k].amount, c)?
+        if costs[k].amount.gt(stat_largest()) { fail Trouble.Input("$c is too large; 1000000000000 is the most") }
+        let .Some(by) = accounts_place(names, costs[k].by) else { fail Trouble.Input("$c was paid by ${costs[k].by}, who is not in the list of people") }
+        let inside: Vec<bool> = Vec.filled(people.len(), costs[k].among.len() == 0)
+        for n in costs[k].among {
+            let .Some(at) = accounts_place(names, n) else { fail Trouble.Input("$c is for $n, who is not in the list of people") }
+            if inside[at] { fail Trouble.Input("$c has $n twice") }
+            inside[at] = true
+        }
+        let who: Vec<u64> = []
+        let weights: Vec<decimal.Decimal> = []
+        for i in 0..people.len() {
+            if inside[i] {
+                who.push(i)
+                weights.push(people[i].part)
+            }
+        }
+        let pieces: Vec<decimal.Decimal> = accounts_shares(costs[k].amount, weights, round.places)?
+        for i in 0..who.len() { own[who[i]] = add(own[who[i]], pieces[i])? }
+        paid[by] = add(paid[by], costs[k].amount)?
+        all = add(all, costs[k].amount)?
+    }
+    let t: Table = new_table("People", ["name", "paid", "own part", "gets back"])
+    let balance: Vec<decimal.Decimal> = []
+    let open: Vec<u64> = []
+    let moved: decimal.Decimal = zero
+    for i in 0..people.len() {
+        let gets: decimal.Decimal = sub(paid[i], own[i])?
+        balance.push(gets)
+        if !gets.is_zero() { open.push(i) }
+        if gets.is_positive() { moved = add(moved, gets)? }
+        t.rows.push([words_cell(names[i]), home_cell(paid[i], round)?, home_cell(own[i], round)?, home_cell(gets, round)?])
+    }
+    t.rows.push([words_cell("total"), home_cell(all, round)?, home_cell(all, round)?, home_cell(zero, round)?])
+    t.total = true
+    let proven: bool = open.len() <= SHARE_TRIED
+    let list: Vec<SharePayment> = []
+    let groups: u64 = 1
+    if proven {
+        let cut_up: Vec<Vec<u64>> = share_groups(balance, open)?
+        groups = cut_up.len()
+        for g in cut_up { share_settle(mut balance, g, mut list)? }
+    } else { share_settle(mut balance, open, mut list)? }
+    let pays: Table = new_table("Payments", ["from", "to", "amount"])
+    for p in list { pays.rows.push([words_cell(names[p.from]), words_cell(names[p.to]), home_cell(p.amount, round)?]) }
+    let w: Worked = start("${count_of(costs.len(), "cost")} shared by ${people.len()} people")
+    let amounts: Vec<decimal.Decimal> = []
+    for c in costs { amounts.push(c.amount) }
+    let whole: decimal.Decimal = stock_round(all, round)?
+    put(mut w, "all costs", accounts_terms(amounts), whole, money(whole, round))
+    let move_text: decimal.Decimal = stock_round(moved, round)?
+    put(mut w, "to be moved", "all that people get back, added", move_text, money(move_text, round))
+    put(mut w, "payments", if proven { "${open.len()} people who are not even - $groups ${if groups == 1 { "group that is" } else { "groups that are" }} even among themselves" } else { "counted in the table" }, int(list.len().to_i64()), "${list.len()}")
+    remark(mut w, if proven { "proven: fewer payments cannot do it" } else { "not proven: with so many people fewer payments may be possible" })
+    Statement { title: w.title.clone(), tables: [t, pays], worked: w }
+}
+
+/// What does a subscription cost me over the years?
+pub fn subscription_cost(price: decimal.Decimal, every: Every, years: u32, rise_percent: decimal.Decimal, return_percent: Option<decimal.Decimal>, split: RateSplit, buy: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(price, "the price")?
+    home_count(years, 1, 100, "the number of years")?
+    home_growth(rise_percent, "the rise of the price")?
+    if buy is .Some(b) { home_above_0(b, "the price of buying it once")? }
+    let m: u32 = every.a_year()
+    let times: decimal.Decimal = int(m.to_i64())
+    let rises: decimal.Decimal = as_growth(rise_percent)?
+    let now: decimal.Decimal = price
+    let paid: decimal.Decimal = decimal.Decimal.ZERO
+    let pot: decimal.Decimal = decimal.Decimal.ZERO
+    let cheaper: i64 = 0
+    let sums: Vec<decimal.Decimal> = []
+    let rate: Option<SavingRate> = .None
+    if return_percent is .Some(p) {
+        home_growth(p, "the return")?
+        rate = .Some(saving_rate(p, every, split)?)
+    }
+    let t: Table = new_table("Years", ["year", "price", "paid in the year", "paid so far"])
+    for y in 1..=years {
+        if y > 1 { now = mul(now, rises)? }
+        let each: decimal.Decimal = stock_round(now, round)?
+        let in_year: decimal.Decimal = mul(each, times)?
+        if buy is .Some(b) {
+            if cheaper == 0 && add(paid, in_year)?.gt(b) {
+                let k: i64 = 1
+                while !add(paid, mul(each, int(k))?)?.gt(b) { k += 1 }
+                cheaper = (y.to_i64() - 1) * m.to_i64() + k
+            }
+        }
+        if rate is .Some(r) { pot = add(mul(pot, home_year_growth(r)?)?, mul(each, equal_payments(r.g, m, .Beginning)?)?)? }
+        paid = add(paid, in_year)?
+        sums.push(in_year)
+        t.rows.push([home_number(y), stock_cell(each, round), stock_cell(in_year, round), stock_cell(paid, round)])
+    }
+    let w: Worked = start("${plain(price)} every ${every.words()} for ${count_of(years.to_u64(), "year")}")
+    if rate is .Some(_) {
+        let _ = stock_put(mut w, "if saved instead", "the same payments, put away at ${plain(return_percent ?? decimal.Decimal.ZERO)}% a year until the end", pot, round)?
+    }
+    if buy is .Some(b) {
+        put(mut w, "payments until buying is cheaper", "the first payment with which more than ${plain(b)} is paid", int(cheaper), "$cheaper")
+        remark(mut w, if cheaper == 0 { "the subscription stays cheaper in this time" } else { "after ${cheaper / m.to_i64()} years and ${count_of((cheaper % m.to_i64()).to_u64(), every.words())}" })
+    }
+    put(mut w, "paid in all", accounts_terms(sums), paid, money(paid, round))
+    remark(mut w, "the payments of each year, added")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

@@ -1,0 +1,354 @@
+/// What stays for others: the balance of a family, money when somebody dies, an estate, and gifts.
+namespace finance
+
+/// Money that comes in or goes out once a year for some years.
+pub struct LifeFlow {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub from_year: u32
+    pub to_year: u32
+    pub rise_percent: decimal.Decimal
+}
+
+/// What a family needs each year when somebody is missing.
+pub struct FamilyNeed {
+    pub a_year: decimal.Decimal
+    pub other_income: decimal.Decimal
+    pub years: u32
+    pub percent: decimal.Decimal
+    pub inflation: decimal.Decimal
+}
+
+pub struct Estate {
+    pub owned: Vec<NamedAmount>
+    pub owed: Vec<NamedAmount>
+    pub gifts: Vec<NamedAmount>
+}
+
+/// A person with a share such as 1/3 or 0.25.
+pub struct HeirShare {
+    pub name: str
+    pub share: str
+}
+
+pub struct GiftPlan {
+    pub amount: decimal.Decimal
+    pub gift: decimal.Decimal
+    pub gift_rise: decimal.Decimal
+    pub years: u32
+    pub percent: decimal.Decimal
+}
+
+@derive(Copy)
+pub struct GiftTaxes {
+    pub end_percent: decimal.Decimal
+    pub end_free: decimal.Decimal
+    pub gift_percent: decimal.Decimal
+    pub gift_free: decimal.Decimal
+}
+
+/// What an income or a spending of several years is worth today.
+priv fn family_worth(f: LifeFlow, growth: decimal.Decimal, when: When) -> decimal.Decimal fails { Trouble } {
+    accounts_not_below_0(f.amount, f.name)?
+    home_growth(f.rise_percent, "the rise of ${f.name}")?
+    if f.from_year == 0 || f.to_year > 100 || f.to_year < f.from_year { fail Trouble.Input("${f.name} goes from year ${f.from_year} to year ${f.to_year}; the years must be from 1 to 100, and the last one not before the first one") }
+    // Each year the amount rises and is one year further away.
+    let step: decimal.Decimal = div(as_growth(f.rise_percent)?, growth)?
+    let term: decimal.Decimal = if when is .End { div(f.amount, growth)? } else { f.amount }
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for y in 1..=f.to_year {
+        if y > 1 { term = mul(term, step)? }
+        if y >= f.from_year { sum = add(sum, term)? }
+    }
+    sum
+}
+
+/// What is my family worth when future income and spending are counted too?
+///
+/// For most families the pay of the years to come is the largest thing that they own. This balance has it in, and it has the
+/// life that must be paid from it.
+pub fn family_balance(owned: decimal.Decimal, owed: decimal.Decimal, percent: decimal.Decimal, incomes: [LifeFlow], spending: [LifeFlow], when: When, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(owned, "what is owned")?
+    accounts_not_below_0(owed, "what is owed")?
+    home_growth(percent, "the rate")?
+    let growth: decimal.Decimal = as_growth(percent)?
+    let t: Table = new_table("Balance", ["line", "amount"])
+    t.rows.push([words_cell("owned"), home_cell(owned, round)?])
+    let sums: Vec<decimal.Decimal> = []
+    let texts: Vec<str> = []
+    let largest: decimal.Decimal = std.num.max(owned, owed)
+    for income in [true, false] {
+        let names: Vec<str> = []
+        let worths: Vec<decimal.Decimal> = []
+        let sum: decimal.Decimal = decimal.Decimal.ZERO
+        let flows: [LifeFlow] = if income { incomes } else { spending }
+        if flows.len() > 100 { fail Trouble.Input("there can be 100 rows of ${if income { "incomes" } else { "spending" }} at most") }
+        if !income { t.rows.push([words_cell("owed"), home_cell(minus(owed), round)?]) }
+        for f in flows {
+            let worth: decimal.Decimal = family_worth(f, growth, when)?
+            names.push(f.name.clone())
+            worths.push(worth)
+            sum = add(sum, worth)?
+            t.rows.push([words_cell(f.name), home_cell(if income { worth } else { minus(worth) }, round)?])
+        }
+        accounts_once(names, if income { "income" } else { "spending" })?
+        sums.push(sum)
+        largest = std.num.max(largest, sum)
+        texts.push(if worths.len() == 0 { "0" } else { sum_text(worths.len(), { k => carried(tidy(worths[k])) }, "the worth today of all ${worths.len()} rows, added") })
+    }
+    let w: Worked = start("Balance of a family, with the future brought to today at ${plain(percent)}% a year")
+    let digits: u8 = home_digits(largest, round)?
+    let a: str = home_line(mut w, "future income", texts[0], sums[0], digits)
+    remark(mut w, "each year divided by ${home_grown(percent)} once for every year until it is paid")
+    let b: str = home_line(mut w, "future spending", texts[1], sums[1], digits)
+    let exact: decimal.Decimal = home_clean(sub(sub(add(owned, sums[0])?, owed)?, sums[1])?, largest)
+    let value: decimal.Decimal = stock_put(mut w, "family balance", "${plain(owned)} - ${plain(owed)} + $a - $b", exact, round)?
+    remark(mut w, if value.is_negative() { "below 0: the plans cost more than there is and will be" } else { "what is left for other plans, in the money of today" })
+    t.rows.push([words_cell("family balance"), home_cell(exact, round)?])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Amounts with a total, all rounded.
+priv fn family_table(name: str, names: [str], amounts: [decimal.Decimal], all: decimal.Decimal, round: Rounded) -> Table {
+    let t: Table = new_table(name, ["name", "amount"])
+    for i in 0..names.len() { t.rows.push([words_cell(names[i]), stock_cell(amounts[i], round)]) }
+    t.rows.push([words_cell("total"), stock_cell(all, round)])
+    t.total = true
+    t
+}
+
+/// How much money does my family need when I die?
+///
+/// What must be paid at once, and what the family needs for some years, less what can be turned into money quickly.
+pub fn cash_at_death(now: [NamedAmount], there: [NamedAmount], need: FamilyNeed, round: Rounded) -> Statement fails { Trouble } {
+    let names: Vec<str> = costing_named(now, 200, "payment")?
+    let have: Vec<str> = []
+    if there.len() > 0 { have = costing_named(there, 200, "amount")? }
+    accounts_not_below_0(need.a_year, "what the family needs")?
+    accounts_not_below_0(need.other_income, "what the family earns")?
+    home_count(need.years, 0, 100, "the number of years")?
+    home_growth(need.percent, "the return")?
+    home_growth(need.inflation, "the inflation")?
+    let net: decimal.Decimal = sub(need.a_year, need.other_income)?.max(decimal.Decimal.ZERO).normalize()
+    let step: decimal.Decimal = div(as_growth(need.inflation)?, as_growth(need.percent)?)?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let term: decimal.Decimal = decimal.Decimal.ONE
+    for k in 0..need.years {
+        if k > 0 { term = mul(term, step)? }
+        sum = add(sum, term)?
+    }
+    let w: Worked = start("Money that a family needs for ${count_of(need.years.to_u64(), "year")}")
+    let q: str = "(${home_grown(need.inflation)} / ${home_grown(need.percent)})"
+    let years: str = if need.years == 0 || same(step, decimal.Decimal.ONE) { "${plain(net)} x ${need.years}" } else { "${plain(net)} x ($q^${need.years} - 1) / ($q - 1)" }
+    let family: decimal.Decimal = stock_put(mut w, "money for the family", years, mul(net, sum)?, round)?
+    remark(mut w, if need.other_income.gt(need.a_year) { "the family earns more than it needs" } else { "${plain(need.a_year)} - ${plain(need.other_income)} = ${plain(net)} for the first year, then with prices, at the start of each year" })
+    let needs: Vec<decimal.Decimal> = []
+    for x in now { needs.push(stock_round(x.amount, round)?) }
+    names.push("money for the family")
+    needs.push(family)
+    let all: decimal.Decimal = sum_of(needs)?
+    put(mut w, "needed", accounts_terms(needs), all, money(all, round))
+    let haves: Vec<decimal.Decimal> = []
+    for x in there { haves.push(stock_round(x.amount, round)?) }
+    let has: decimal.Decimal = sum_of(haves)?
+    put(mut w, "there", accounts_terms(haves), has, money(has, round))
+    let missing: decimal.Decimal = sub(all, has)?
+    if missing.is_negative() {
+        let over: decimal.Decimal = minus(missing)
+        put(mut w, "left over", "${plain(has)} - ${plain(all)}", over, money(over, round))
+        missing = stock_round(decimal.Decimal.ZERO, round)?
+        put(mut w, "missing", "${plain(all)} - ${plain(has)}, and at least 0", missing, money(missing, round))
+    } else {
+        put(mut w, "missing", "${plain(all)} - ${plain(has)}", missing, money(missing, round))
+        if missing.is_positive() { remark(mut w, "a life insurance could close this gap") }
+    }
+    let tables: Vec<Table> = [family_table("Needed", names, needs, all, round)]
+    if there.len() > 0 { tables.push(family_table("There", have, haves, has, round)) }
+    Statement { title: w.title.clone(), tables, worked: w }
+}
+
+priv const ESTATE_COMMON: i64 = 1_000_000_000_000
+
+/// A share as a fraction of whole numbers: 1/3, or 0.25 as 250000/1000000.
+priv fn estate_fraction(x: HeirShare) -> (i64, i64) fails { Trouble } {
+    let shape: Trouble = Trouble.Input("the share of ${x.name} is \"${x.share}\"; write a fraction such as 1/3 with whole numbers from 1 to 1000000, or a number above 0 such as 0.25 with 6 decimals at most")
+    let parts: Vec<str> = x.share.split("/")
+    if parts.len() > 2 { fail shape }
+    let million: decimal.Decimal = int(1_000_000)
+    if parts.len() == 1 {
+        let n: decimal.Decimal = mul(number(x.share.trim())?, million)?
+        if !n.is_integer() || !n.is_positive() || n.gt(int(ESTATE_COMMON)) { fail shape }
+        return (estate_whole(n), 1_000_000)
+    }
+    let top: decimal.Decimal = number(parts[0].trim())?
+    let under: decimal.Decimal = number(parts[1].trim())?
+    for n in [top, under] { if !n.is_integer() || !n.is_positive() || n.gt(million) { fail shape } }
+    (estate_whole(top), estate_whole(under))
+}
+
+priv fn estate_whole(x: decimal.Decimal) -> i64 { (x.to_u64_trunc() catch { std.Overflow {} => 0 }).to_i64() }
+
+priv fn estate_divisor(a: i64, b: i64) -> i64 {
+    let x: i64 = a
+    let y: i64 = b
+    while y != 0 {
+        let rest: i64 = x % y
+        x = y
+        y = rest
+    }
+    x
+}
+
+/// The shares as whole numbers over one common denominator, so that they can be added without any rounding.
+priv fn estate_weights(shares: [HeirShare]) -> (Vec<decimal.Decimal>, decimal.Decimal) fails { Trouble } {
+    let fractions: Vec<(i64, i64)> = []
+    let common: i64 = 1
+    for s in shares {
+        let (top, under) = estate_fraction(s)?
+        let d: i64 = estate_divisor(top, under)
+        fractions.push((top / d, under / d))
+        let more: i64 = under / d / estate_divisor(common, under / d)
+        if common > ESTATE_COMMON / more { fail Trouble.Input("the shares have denominators that do not fit together; write them over smaller or common ones, such as 3/8 and 2/8") }
+        common *= more
+    }
+    let weights: Vec<decimal.Decimal> = []
+    for f in fractions {
+        let weight: decimal.Decimal = mul(int(f.0), int(common / f.1))?
+        if weight.gt(int(ESTATE_COMMON)) { fail Trouble.Input("a share is too large; the shares are parts of 1") }
+        weights.push(weight)
+    }
+    (weights, int(common))
+}
+
+priv fn estate_amounts(xs: [NamedAmount], what: str, places: u8) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    if xs.len() == 0 { return out }
+    let _ = costing_named(xs, 200, what)?
+    for x in xs {
+        if x.amount.normalize().scale() > places { fail Trouble.Input("${x.name} has more than ${count_of(places.to_u64(), "decimal")}; round it first, or choose more places") }
+        out.push(x.amount)
+    }
+    out
+}
+
+/// How is an estate shared out?
+///
+/// Debts come first everywhere, then fixed gifts, then the shares. Who gets which share is a question of the will and of the
+/// law, and no law is built in here.
+pub fn share_estate(estate: Estate, shares: [HeirShare], scale: bool, places: u32) -> Statement fails { Trouble } {
+    if places > 10 { fail Trouble.Input("the money can have 10 decimals at most") }
+    let round: Rounded = Rounded { places: places.to_u8(), how: .HalfAwayFromZero }
+    if estate.owned.len() == 0 { fail Trouble.Input("there must be at least one thing that the person owned") }
+    let owned: Vec<decimal.Decimal> = estate_amounts(estate.owned, "possession", round.places)?
+    let owed: Vec<decimal.Decimal> = estate_amounts(estate.owed, "debt", round.places)?
+    let gifts: Vec<decimal.Decimal> = estate_amounts(estate.gifts, "gift", round.places)?
+    accounts_count(shares.len(), 50, "shares")?
+    let names: Vec<str> = []
+    for s in shares { names.push(s.name.clone()) }
+    accounts_once(names, "heir")?
+    let (weights, common) = estate_weights(shares)?
+    let sum: decimal.Decimal = sum_of(weights)?
+    if !scale && !same(sum, common) {
+        fail Trouble.Input("the shares are ${plain(sum)}/${plain(common)} together and not 1; ${if sum.gt(common) { "too much" } else { "a part" }} ${if sum.gt(common) { "is given away" } else { "is given to nobody" }}; correct them, or choose scale")
+    }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let w: Worked = start("An estate for ${count_of(shares.len(), "heir")}")
+    let all: decimal.Decimal = accounts_put(mut w, "owned", owned)?
+    let debts: decimal.Decimal = accounts_put(mut w, "owed", owed)?
+    let left: decimal.Decimal = sub(all, debts)?.normalize()
+    let short: bool = left.is_negative()
+    put(mut w, "left after debts", "${plain(all)} - ${plain(debts)}${if short { ", and at least 0" } else { "" }}", if short { zero } else { left }, plain(if short { zero } else { left }))
+    if short {
+        put(mut w, "not covered", "${plain(debts)} - ${plain(all)}", minus(left), plain(minus(left)))
+        remark(mut w, "the estate does not pay all debts, so gifts and heirs get nothing; ask about the law before you accept such an estate")
+        left = zero
+    }
+    let promised: decimal.Decimal = sum_of(gifts)?.normalize()
+    let paid: decimal.Decimal = std.num.min(promised, left)
+    let pieces: Vec<decimal.Decimal> = if same(paid, promised) { gifts } else { accounts_shares(left, gifts, round.places)? }
+    put(mut w, "gifts", if same(paid, promised) { accounts_terms(pieces) } else { "only ${plain(left)} is left for gifts of ${plain(promised)}" }, paid, plain(paid))
+    if !same(paid, promised) { remark(mut w, "each gift is cut in the same proportion") }
+    let rest: decimal.Decimal = stock_round(sub(left, paid)?, round)?
+    put(mut w, "shared out", "${plain(left)} - ${plain(paid)}", rest, money(rest, round))
+    if scale && !same(sum, common) { remark(mut w, "the shares were ${plain(sum)}/${plain(common)} together, so each one is divided by that") }
+    let t: Table = new_table("Shares", ["name", "share", "part in percent", "amount"])
+    let amounts: Vec<decimal.Decimal> = accounts_shares(rest, weights, round.places)?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    for i in 0..shares.len() { t.rows.push([words_cell(names[i]), words_cell(shares[i].share), number_cell(kept(div(mul(weights[i], hundred)?, sum)?)), home_cell(amounts[i], round)?]) }
+    t.rows.push([words_cell("total"), .Empty, number_cell(hundred.normalize()), home_cell(rest, round)?])
+    t.total = true
+    let tables: Vec<Table> = [t]
+    if gifts.len() > 0 {
+        let g: Table = new_table("Gifts", ["name", "promised", "gets"])
+        for i in 0..gifts.len() { g.rows.push([words_cell(estate.gifts[i].name), home_cell(estate.gifts[i].amount, round)?, home_cell(pieces[i], round)?]) }
+        g.rows.push([words_cell("total"), home_cell(promised, round)?, home_cell(paid, round)?])
+        g.total = true
+        tables.push(g)
+    }
+    Statement { title: w.title.clone(), tables, worked: w }
+}
+
+/// The tax on what is above a free amount.
+priv fn family_tax(x: decimal.Decimal, free: decimal.Decimal, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } { costing_hundred(sub(x, free)?.max(decimal.Decimal.ZERO), percent)? }
+
+/// What is left after that tax, as a formula.
+priv fn family_tax_text(x: str, above: bool, free: decimal.Decimal, percent: decimal.Decimal) -> str {
+    if !above { return "$x, because nothing is above the free amount" }
+    "$x - ($x - ${plain(free)}) x ${plain(percent)} / 100"
+}
+
+/// Does it help to give money away over the years instead of leaving it at the end?
+///
+/// Each year has its own free amount for gifts in many countries, and what has gone is not taxed at the end. Against that
+/// stands that the money is gone. All rates and free amounts are inputs.
+pub fn gifts_over_time(plan: GiftPlan, taxes: GiftTaxes, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(plan.amount, "the money")?
+    home_above_0(plan.gift, "the gift")?
+    home_count(plan.years, 1, 100, "the number of years")?
+    home_growth(plan.percent, "the return")?
+    home_growth(plan.gift_rise, "the rise of the gifts")?
+    home_part(taxes.end_percent, "the tax at the end")?
+    home_part(taxes.gift_percent, "the tax on gifts")?
+    accounts_not_below_0(taxes.end_free, "what is free of tax at the end")?
+    accounts_not_below_0(taxes.gift_free, "what is free of tax each year")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let grows: decimal.Decimal = as_growth(plan.percent)?
+    let rises: decimal.Decimal = as_growth(plan.gift_rise)?
+    let gift: decimal.Decimal = plan.gift
+    let left: decimal.Decimal = plan.amount
+    let others: decimal.Decimal = zero
+    let gift_taxes: decimal.Decimal = zero
+    let t: Table = new_table("Years", ["year", "gift", "tax on the gift", "left with you", "with the others"])
+    for y in 1..=plan.years {
+        if y > 1 { gift = mul(gift, rises)? }
+        let tax: decimal.Decimal = family_tax(gift, taxes.gift_free, taxes.gift_percent)?
+        let rest: decimal.Decimal = home_clean(sub(sub(left, gift)?, tax)?, left)
+        if rest.is_negative() { fail Trouble.Input("in year $y only ${show(left, 2)} is there, and the gift with its tax needs ${show(add(gift, tax)?, 2)}; give less or for fewer years") }
+        left = if rest.is_zero() { zero } else { mul(sub(sub(left, gift)?, tax)?, grows)? }
+        others = mul(add(others, gift)?, grows)?
+        gift_taxes = add(gift_taxes, tax)?
+        t.rows.push([home_number(y), home_cell(gift, round)?, home_cell(tax, round)?, home_cell(left, round)?, home_cell(others, round)?])
+    }
+    let growth: decimal.Decimal = saving_raised(grows, plan.years)?
+    let without: decimal.Decimal = mul(plan.amount, growth)?
+    let end_tax: decimal.Decimal = family_tax(left, taxes.end_free, taxes.end_percent)?
+    let other_tax: decimal.Decimal = family_tax(without, taxes.end_free, taxes.end_percent)?
+    let largest: decimal.Decimal = std.num.max(without, add(left, others)?)
+    let digits: u8 = home_digits(largest, round)?
+    let w: Worked = start("Giving away ${plain(plan.gift)} a year out of ${plain(plan.amount)} for ${count_of(plan.years.to_u64(), "year")}")
+    let a: str = home_line(mut w, "with the others", "all gifts with ${plain(plan.percent)}% a year, the last row of the table", others, digits)
+    let left_text: str = saving_text(tidy(left), digits)
+    let b: str = home_line(mut w, "rest after tax", family_tax_text(left_text, left.gt(taxes.end_free), taxes.end_free, taxes.end_percent), sub(left, end_tax)?, digits)
+    remark(mut w, "what is left with you at the end, $left_text, less the tax on what is above ${plain(taxes.end_free)}")
+    let without_text: str = saving_text(tidy(without), digits)
+    let c: str = home_line(mut w, "without gifts after tax", family_tax_text(without_text, without.gt(taxes.end_free), taxes.end_free, taxes.end_percent), sub(without, other_tax)?, digits)
+    remark(mut w, "${plain(plan.amount)} x ${home_grown(plan.percent)}^${plan.years} = $without_text, less its tax")
+    let saved: decimal.Decimal = home_clean(sub(sub(other_tax, end_tax)?, gift_taxes)?, largest)
+    let _ = home_line(mut w, "tax saved", "${saving_text(tidy(other_tax), digits)} - ${saving_text(tidy(end_tax), digits)} - ${saving_text(tidy(gift_taxes), digits)}", saved, digits)
+    remark(mut w, "the tax at the end without gifts, less the one with gifts, less the taxes on the gifts")
+    let exact: decimal.Decimal = home_clean(sub(sub(add(others, left)?, end_tax)?, sub(without, other_tax)?)?, largest)
+    let value: decimal.Decimal = stock_put(mut w, "more for the others", "$a + $b - $c", exact, round)?
+    remark(mut w, if value.is_negative() { "below 0: with these taxes giving early leaves less" } else if value.is_zero() { "the gifts change nothing for them, but for having the money earlier" } else { "and they have a part of it years earlier" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

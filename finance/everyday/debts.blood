@@ -1,0 +1,302 @@
+/// Credit cards, several debts, and things that are paid in instalments.
+namespace finance
+
+/// What a bill of a credit card asks for. The balance has everything in it.
+@derive(Copy)
+pub struct CardBill {
+    pub balance: decimal.Decimal
+    pub interest: decimal.Decimal
+    pub fees: decimal.Decimal
+    pub overdue: decimal.Decimal
+}
+
+/// What the percentage of the lowest payment is taken from.
+@derive(Copy, std.Eq)
+pub enum CardPart { Rest, All }
+
+/// What is paid on a card each month.
+@derive(Copy)
+pub enum CardPays {
+    Fixed { payment: decimal.Decimal }
+    /// The lowest payment: a percentage, and at least `least`.
+    Least { part: decimal.Decimal, least: decimal.Decimal, interest_on_top: bool }
+}
+
+/// A debt with its own payment for a month.
+pub struct OwnDebt {
+    pub name: str
+    pub balance: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub payment: decimal.Decimal
+}
+
+/// Which debt gets the money that is left.
+@derive(Copy, std.Eq)
+pub enum DebtOrder { Rate, Smallest, Own }
+
+/// More months than this are refused. It is 100 years.
+priv const DEBT_MONTHS: u32 = 1200
+
+/// What is the lowest payment on my credit card bill?
+///
+/// A percentage of the balance, with the amounts on top that a bank wants in full. Each bank has its own numbers, so all of
+/// them are inputs.
+pub fn card_minimum(bill: CardBill, percent: decimal.Decimal, of: CardPart, least: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    for c in [(bill.balance, "the balance"), (bill.interest, "the interest"), (bill.fees, "the fees"), (bill.overdue, "what is overdue"), (least, "the least payment")] { accounts_not_below_0(c.0, c.1)? }
+    home_part(percent, "the percentage")?
+    if sum_of([bill.interest, bill.fees, bill.overdue])?.gt(bill.balance) { fail Trouble.Input("interest, fees and what is overdue are more than the balance of ${plain(bill.balance)}; the balance has all of them in it") }
+    let balance: decimal.Decimal = stock_round(bill.balance, round)?
+    let full: Vec<decimal.Decimal> = []
+    for x in [bill.interest, bill.fees, bill.overdue] { full.push(stock_round(x, round)?) }
+    let on_top: decimal.Decimal = sum_of(full)?
+    let base: decimal.Decimal = balance
+    let text: str = plain(balance)
+    if of == CardPart.Rest && !on_top.is_zero() {
+        base = sub(balance, on_top)?.max(decimal.Decimal.ZERO)
+        text = "(${plain(balance)} - ${plain(on_top)})"
+    }
+    let w: Worked = start("Lowest payment for a balance of ${plain(balance)}")
+    let part: decimal.Decimal = stock_put(mut w, "percent part", "$text x ${plain(percent)} / 100", costing_hundred(base, percent)?, round)?
+    let pays: decimal.Decimal = add(part, on_top)?
+    put(mut w, "asked for", "${plain(part)} + ${plain(full[0])} + ${plain(full[1])} + ${plain(full[2])}", pays, money(pays, round))
+    remark(mut w, "the percentage, then interest, fees and what is overdue")
+    let low: decimal.Decimal = stock_round(least, round)?
+    if low.gt(pays) {
+        pays = low
+        put(mut w, "at least", "${plain(low)} is more than that", pays, money(pays, round))
+    }
+    if pays.gt(balance) {
+        pays = balance
+        put(mut w, "at most", "nobody has to pay more than the balance of ${plain(balance)}", pays, money(pays, round))
+    }
+    put(mut w, "lowest payment", "what is left of these rules", pays, money(pays, round))
+    if pays.lt(balance) { remark(mut w, "the other ${plain(sub(balance, pays)?)} stays on the card and costs interest") }
+    w
+}
+
+/// The interest of a month, rounded. A rate for a card or a loan is always a twelfth of the yearly one.
+priv fn debt_interest(owed: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } { stock_round(div(mul(owed, percent)?, int(1200))?, round)? }
+
+/// How long does it take to pay off my credit card, and what does it cost?
+pub fn card_payoff(balance: decimal.Decimal, percent: decimal.Decimal, pays: CardPays, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(balance, "the balance")?
+    home_percent(percent, "the interest")?
+    let fixed: decimal.Decimal = decimal.Decimal.ZERO
+    match pays {
+        .Fixed { payment } => {
+            home_above_0(payment, "the payment")?
+            fixed = stock_round(payment, round)?
+        }
+        .Least { part, least, .. } => {
+            home_part(part, "the percentage of the lowest payment")?
+            accounts_not_below_0(least, "the least payment")?
+            fixed = stock_round(least, round)?
+        }
+    }
+    let first: decimal.Decimal = stock_round(balance, round)?
+    let owed: decimal.Decimal = first
+    let all_interest: decimal.Decimal = decimal.Decimal.ZERO
+    let paid: decimal.Decimal = decimal.Decimal.ZERO
+    let month: u32 = 0
+    let t: Table = new_table("Months", ["month", "interest", "paid", "still owed"])
+    while owed.is_positive() {
+        if month == DEBT_MONTHS { fail Trouble.Input("the card is not paid off within $DEBT_MONTHS months; ${plain(owed)} is still owed then, so pay more each month") }
+        month += 1
+        let interest: decimal.Decimal = debt_interest(owed, percent, round)?
+        let bill: decimal.Decimal = add(owed, interest)?
+        paid = match pays {
+            .Fixed { .. } => fixed,
+            .Least { part, interest_on_top, .. } => {
+                let asked: decimal.Decimal = stock_round(costing_hundred(if interest_on_top { owed } else { bill }, part)?, round)?
+                fixed.max(if interest_on_top { add(asked, interest)? } else { asked })
+            }
+        }
+        paid = paid.min(bill)
+        let left: decimal.Decimal = sub(bill, paid)?
+        if !left.lt(owed) {
+            fail Trouble.Input("in month $month the payment is ${plain(paid)} and the interest ${plain(interest)}, so the ${plain(owed)} that is owed never gets smaller; ${if pays is .Fixed { .. } { "pay more than the interest" } else { "a higher percentage or a least payment is needed" }}")
+        }
+        t.rows.push([home_number(month), stock_cell(interest, round), stock_cell(paid, round), stock_cell(left, round)])
+        all_interest = add(all_interest, interest)?
+        owed = left
+    }
+    let w: Worked = start("Paying off ${plain(first)} at ${plain(percent)}% a year")
+    put(mut w, "interest", "the interest of ${count_of(month.to_u64(), "month")} added, each one what is owed x ${plain(percent)} / 1200", all_interest, money(all_interest, round))
+    let all: decimal.Decimal = add(first, all_interest)?
+    put(mut w, "paid", "${plain(first)} + ${plain(all_interest)}", all, money(all, round))
+    put(mut w, "last payment", "what is owed in month $month, with its interest", paid, money(paid, round))
+    put(mut w, "months", "month by month, until nothing is owed", int(month.to_i64()), "$month")
+    remark(mut w, if month >= 24 { "${month / 12} years and ${count_of((month % 12).to_u64(), "month")}; nothing new must be bought with the card in this time" } else { "nothing new must be bought with the card in this time" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How several debts are paid off in one way.
+priv struct DebtRun {
+    months: u32
+    interest: decimal.Decimal
+    /// For each debt: its interest, and the month in which it is done.
+    each: Vec<(decimal.Decimal, u32)>
+    table: Table
+}
+
+/// Month by month until all debts are paid, or nothing when that takes too long. With `.None` for the order every debt
+/// only gets its own payment.
+priv fn debt_run(debts: [OwnDebt], order: Option<Vec<u64>>, budget: decimal.Decimal, round: Rounded) -> Option<DebtRun> fails { Trouble } {
+    let owed: Vec<decimal.Decimal> = []
+    let each: Vec<(decimal.Decimal, u32)> = []
+    for x in debts {
+        owed.push(x.balance)
+        each.push((decimal.Decimal.ZERO, 0))
+    }
+    let t: Table = new_table("Months", ["month", "interest", "paid", "still owed", "paid off"])
+    let all_interest: decimal.Decimal = decimal.Decimal.ZERO
+    let month: u32 = 0
+    loop {
+        let total: decimal.Decimal = sum_of(owed)?
+        if total.is_zero() { break }
+        if month == DEBT_MONTHS || total.gt(int(ACCOUNTS_LARGEST)) { return .None }
+        month += 1
+        let interest: decimal.Decimal = decimal.Decimal.ZERO
+        let free: decimal.Decimal = budget
+        let before: Vec<bool> = []
+        for i in 0..debts.len() {
+            before.push(owed[i].is_positive())
+            let one: decimal.Decimal = debt_interest(owed[i], debts[i].percent, round)?
+            interest = add(interest, one)?
+            each[i] = (add(each[i].0, one)?, each[i].1)
+            let bill: decimal.Decimal = add(owed[i], one)?
+            let pays: decimal.Decimal = debts[i].payment.min(bill)
+            owed[i] = sub(bill, pays)?
+            free = sub(free, pays)?
+        }
+        if order is .Some(places) {
+            for i in places {
+                let pays: decimal.Decimal = free.min(owed[i])
+                owed[i] = sub(owed[i], pays)?
+                free = sub(free, pays)?
+            }
+        }
+        let done: str = ""
+        for i in 0..debts.len() {
+            if before[i] && owed[i].is_zero() {
+                each[i] = (each[i].0, month)
+                if done.len() > 0 { done.push(", ") }
+                done.push(debts[i].name)
+            }
+        }
+        all_interest = add(all_interest, interest)?
+        let rest: decimal.Decimal = sum_of(owed)?
+        t.rows.push([home_number(month), stock_cell(interest, round), stock_cell(sub(add(total, interest)?, rest)?, round), stock_cell(rest, round), words_cell(done)])
+    }
+    .Some(DebtRun { months: month, interest: all_interest, each, table: t })
+}
+
+/// The places of the debts, the first one to be paid first.
+priv fn debt_places(debts: [OwnDebt], by: DebtOrder) -> Vec<u64> {
+    let places: Vec<u64> = []
+    for i in 0..debts.len() { places.push(i) }
+    if by == DebtOrder.Own { return places }
+    places.sort_by { a, b =>
+        let rate: Ordering = debts[b].percent.cmp(debts[a].percent)
+        let size: Ordering = debts[a].balance.cmp(debts[b].balance)
+        let first: Ordering = if by == DebtOrder.Rate { rate } else { size }
+        let second: Ordering = if by == DebtOrder.Rate { size } else { rate }
+        if !(first is .Equal) { first } else if !(second is .Equal) { second } else { a.cmp(b) }
+    }
+    places
+}
+
+/// Which debt should I pay off first?
+///
+/// All payments and the extra money stay the same until the end. Paying the highest rate first is the cheapest way for
+/// most debts; paying the smallest one first gives an early success.
+pub fn debt_order(debts: [OwnDebt], extra: decimal.Decimal, by: DebtOrder, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(debts.len(), 50, "debts")?
+    accounts_not_below_0(extra, "the extra money")?
+    let names: Vec<str> = []
+    let own: Vec<OwnDebt> = []
+    let budget: decimal.Decimal = stock_round(extra, round)?
+    let terms: Vec<decimal.Decimal> = []
+    for x in debts {
+        home_above_0(x.balance, "the balance of ${x.name}")?
+        if x.balance.gt(stat_largest()) { fail Trouble.Input("the balance of ${x.name} is too large; 1000000000000 is the most") }
+        home_percent(x.percent, "the interest of ${x.name}")?
+        accounts_not_below_0(x.payment, "the payment of ${x.name}")?
+        names.push(x.name.clone())
+        let payment: decimal.Decimal = stock_round(x.payment, round)?
+        own.push(OwnDebt { name: x.name.clone(), balance: stock_round(x.balance, round)?, percent: x.percent, payment })
+        budget = add(budget, payment)?
+        terms.push(payment)
+    }
+    accounts_once(names, "debt")?
+    terms.push(stock_round(extra, round)?)
+    let w: Worked = start("Paying off ${count_of(debts.len(), "debt")}, ${match by { .Rate => "the highest rate first", .Smallest => "the smallest one first", .Own => "in the order of the list" }}")
+    let .Some(run) = debt_run(own, .Some(debt_places(own, by)), budget, round)? else { fail Trouble.Input("with ${plain(budget)} a month the debts are not paid off within $DEBT_MONTHS months; more must be paid each month") }
+    let ways: Table = new_table("Ways", ["way", "months", "interest", "all paid"])
+    let owed: decimal.Decimal = decimal.Decimal.ZERO
+    for x in own { owed = add(owed, x.balance)? }
+    let alone: Option<DebtRun> = debt_run(own, .None, budget, round)?
+    for way in [DebtOrder.Rate, DebtOrder.Smallest, DebtOrder.Own] {
+        let name: str = match way { .Rate => "rate", .Smallest => "smallest", .Own => "own" }
+        ways.rows.push(debt_way(name, if way == by { .Some((run.months, run.interest)) } else { match debt_run(own, .Some(debt_places(own, way)), budget, round)? { .Some(r) => .Some((r.months, r.interest)), .None => .None } }, owed, round)?)
+    }
+    ways.rows.push(debt_way("no extra", match alone { .Some(r) => .Some((r.months, r.interest)), .None => .None }, owed, round)?)
+    put(mut w, "paid each month", accounts_terms(terms), budget, money(budget, round))
+    remark(mut w, "all payments and the extra money, until the last debt is paid")
+    put(mut w, "months", "month by month, until nothing is owed", int(run.months.to_i64()), "${run.months}")
+    if alone is .Some(r) {
+        put(mut w, "interest without extra", "each debt only gets its own payment", r.interest, money(r.interest, round))
+        let saved: decimal.Decimal = sub(r.interest, run.interest)?
+        put(mut w, "interest saved", "${plain(r.interest)} - ${plain(run.interest)}", saved, money(saved, round))
+        let less: i64 = r.months.to_i64() - run.months.to_i64()
+        put(mut w, "months saved", "${r.months} - ${run.months}", int(less), "$less")
+    } else if run.months > 0 { remark(mut w, "with the own payments alone it would take more than $DEBT_MONTHS months") }
+    put(mut w, "interest", "the interest of all debts until month ${run.months}, added", run.interest, money(run.interest, round))
+    let places: Vec<u64> = debt_places(own, by)
+    let t: Table = new_table("Debts", ["debt", "order", "interest", "paid off in month"])
+    for i in 0..own.len() {
+        let order: i64 = 1
+        for k in 0..places.len() { if places[k] == i { order = k.to_i64() + 1 } }
+        t.rows.push([words_cell(own[i].name), number_cell(int(order)), stock_cell(run.each[i].0, round), home_number(run.each[i].1)])
+    }
+    Statement { title: w.title.clone(), tables: [t, ways, run.table.clone()], worked: w }
+}
+
+priv fn debt_way(name: str, run: Option<(u32, decimal.Decimal)>, owed: decimal.Decimal, round: Rounded) -> Vec<Cell> fails { Trouble } {
+    let .Some(r) = run else { return [words_cell(name), .Empty, .Empty, .Empty] }
+    [words_cell(name), home_number(r.0), stock_cell(r.1, round), stock_cell(add(owed, r.1)?, round)]
+}
+
+/// What does buy now, pay later really cost in a year?
+///
+/// "Without interest" often hides a fee, or a discount that the one who pays at once gets. The real rate shows it, as for
+/// any loan (the annual percentage rate).
+pub fn pay_later(price: decimal.Decimal, payment: decimal.Decimal, count: u32, fee: decimal.Decimal, down: decimal.Decimal, every: Every, when: When) -> Worked fails { Trouble } {
+    home_above_0(price, "the price")?
+    home_above_0(payment, "the instalment")?
+    accounts_not_below_0(fee, "the fee")?
+    accounts_not_below_0(down, "what is paid down")?
+    for x in [price, payment, fee, down] { if x.gt(stat_largest()) { fail Trouble.Input("an amount of ${plain(x)} is too large; 1000000000000 is the most") } }
+    home_count(count, 1, 1200, "the number of instalments")?
+    let lent: decimal.Decimal = sub(sub(price, down)?, fee)?
+    if !lent.is_positive() { fail Trouble.Input("the price less what is paid on the first day is ${plain(lent)}, so nothing is lent and there is no rate") }
+    if when is .Beginning && (count == 1 || !payment.lt(lent)) { fail Trouble.Input("the first instalment is paid on the first day, and it pays for everything then, so there is no rate") }
+    let w: Worked = start("Price of ${plain(price)}, paid in ${count_of(count.to_u64(), "instalment")} of ${plain(payment)}, one at the ${when_word(when)} of each ${every.words()}")
+    put(mut w, "really lent", "${plain(price)} - ${plain(down)} - ${plain(fee)}", lent.normalize(), plain(lent))
+    remark(mut w, "the price, less what is paid down and the fee")
+    let all: decimal.Decimal = mul(payment, int(count.to_i64()))?
+    put(mut w, "all payments", "${plain(payment)} x $count", all.normalize(), plain(all))
+    let more: decimal.Decimal = sub(add(add(down, fee)?, all)?, price)?.normalize()
+    put(mut w, "extra cost", "${plain(down)} + ${plain(fee)} + ${plain(all)} - ${plain(price)}", more, plain(more))
+    let found: Found = rate_of_payments(lent, payment, decimal.Decimal.ZERO, count, .Loan, every, when)?
+    let .Some(rate) = found.value else { fail Trouble.Input("there is no single rate for these payments; look at the amounts again") }
+    let m: u32 = every.a_year()
+    let shown: str = typed(rate)
+    put(mut w, "rate per period", "the rate at which all instalments are worth ${plain(lent)} on the first day", rate, "${plain(rate)}%")
+    put_percent(mut w, "rate a year", "$shown x $m", mul(rate, int(m.to_i64()))?)
+    remark(mut w, "without interest on interest")
+    let growth: decimal.Decimal = raised(as_growth(rate)?, m)?
+    put_percent(mut w, "real rate a year", "((1 + $shown / 100)^$m - 1) x 100", mul(sub(growth, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?)
+    if more.is_zero() { remark(mut w, "nothing is paid on top of the price") } else if more.is_negative() { remark(mut w, "less is paid than the price, so paying later is cheaper") }
+    w
+}

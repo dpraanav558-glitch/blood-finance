@@ -1,0 +1,435 @@
+/// Retirement: how much is needed, whether it lasts, how it is taken out, and when a pension should begin.
+namespace finance
+
+/// A life after work. All money is in the money of today, for one period.
+pub struct RetiredLife {
+    pub spending: decimal.Decimal
+    pub income: decimal.Decimal
+    pub left: decimal.Decimal
+    pub years_until: u32
+    pub years: u32
+    pub inflation: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub split: RateSplit
+}
+
+/// Saving until an age, and spending from then on.
+pub struct LifePlan {
+    pub age: u32
+    pub retire_age: u32
+    pub end_age: u32
+    pub have: decimal.Decimal
+    pub save: decimal.Decimal
+    pub save_rise: decimal.Decimal
+    pub spending: decimal.Decimal
+    pub inflation: decimal.Decimal
+    pub percent_before: decimal.Decimal
+    pub percent_after: decimal.Decimal
+    pub split: RateSplit
+}
+
+/// Money that comes in during retirement, such as a pension.
+pub struct LaterIncome {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub from_age: u32
+    pub to_age: Option<u32>
+    /// With prices, from today on.
+    pub rises: bool
+}
+
+/// How the withdrawals of a retirement go on after the first year.
+@derive(Copy)
+pub enum SpendingRule {
+    Fixed
+    Percent
+    Guard { guard: decimal.Decimal, change: decimal.Decimal }
+}
+
+/// A pension now, or a higher one later. Both for a month, in the money of today.
+@derive(Copy)
+pub struct PensionChoice {
+    pub first: decimal.Decimal
+    pub age: u32
+    pub second: decimal.Decimal
+    pub later_age: u32
+    pub end_age: u32
+}
+
+/// What withdrawals are worth on the first day, when the first one is 1, all of a year are equal, and those of the next year
+/// are larger by `rise`.
+priv fn retired_worth(r: SavingRate, rise: decimal.Decimal, years: u32, when: When) -> decimal.Decimal fails { Trouble } {
+    let term: decimal.Decimal = home_worth_of_1(r, r.every.a_year(), when)?
+    let next: decimal.Decimal = div(rise, home_year_growth(r)?)?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for y in 0..years {
+        if y > 0 { term = mul(term, next)? }
+        sum = add(sum, term)?
+    }
+    sum
+}
+
+/// A growth that other numbers are divided by.
+priv fn retired_growth(r: SavingRate, years: u32) -> decimal.Decimal fails { Trouble } {
+    let growth: decimal.Decimal = saving_raised(r.g, years * r.every.a_year())?
+    if growth.is_zero() { fail too_small() }
+    growth
+}
+
+/// How much money must I have when I retire?
+///
+/// What is needed today grows with prices until then and goes on growing, while the money that is left earns a return.
+pub fn retirement_need(life: RetiredLife, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } {
+    for c in [(life.spending, "the spending"), (life.income, "the income"), (life.left, "what is left at the end")] { accounts_not_below_0(c.0, c.1)? }
+    home_growth(life.inflation, "the inflation")?
+    home_growth(life.percent, "the return")?
+    home_count(life.years_until, 0, 100, "the years until you retire")?
+    home_count(life.years, 1, 100, "the years of retirement")?
+    let r: SavingRate = saving_rate(life.percent, every, life.split)?
+    let prices: decimal.Decimal = as_growth(life.inflation)?
+    let net: decimal.Decimal = sub(life.spending, life.income)?.max(decimal.Decimal.ZERO).normalize()
+    let until: decimal.Decimal = saving_raised(prices, life.years_until)?
+    if until.is_zero() { fail too_small() }
+    let first: decimal.Decimal = mul(net, until)?
+    let factor: decimal.Decimal = retired_worth(r, prices, life.years, when)?
+    let growth: decimal.Decimal = retired_growth(r, life.years)?
+    let all_years: u32 = life.years_until + life.years
+    let kept_then: decimal.Decimal = mul(life.left, saving_raised(prices, all_years)?)?
+    let exact: decimal.Decimal = add(mul(first, factor)?, div(kept_then, growth)?)?
+    let w: Worked = start("Retirement in ${count_of(life.years_until.to_u64(), "year")}, for ${count_of(life.years.to_u64(), "year")}, with ${plain(life.spending)} every ${every.words()} in the money of today")
+    let digits: u8 = home_digits(std.num.max(std.num.max(exact, kept_then), factor), round)?
+    put(mut w, "needed from savings", "${plain(life.spending)} - ${plain(life.income)}${if life.income.gt(life.spending) { ", and at least 0" } else { "" }}", net, plain(net))
+    remark(mut w, "every ${every.words()}, in the money of today")
+    let first_text: str = home_line(mut w, "first withdrawal", "${plain(net)} x ${home_grown(life.inflation)}^${life.years_until}", first, digits)
+    remark(mut w, "every ${every.words()} in the first year of retirement, with the prices of then")
+    let i: RateText = put_saving_rate(mut w, life.percent, r, digits, growth)?
+    let factor_text: str = home_line(mut w, "withdrawals of 1 are worth", "all withdrawals brought to the first day, when those of the first year are 1 and they rise by ${plain(life.inflation)}% a year", factor, digits)
+    let formula: str = "$first_text x $factor_text"
+    if !life.left.is_zero() {
+        let text: str = home_line(mut w, "kept for the end", "${plain(life.left)} x ${home_grown(life.inflation)}^$all_years", kept_then, digits)
+        formula = "$formula + $text / (1 + ${i.value})^${life.years * every.a_year()}"
+    }
+    let _ = stock_put(mut w, "in the money of today", "($formula) / ${home_grown(life.inflation)}^${life.years_until}", div(exact, until)?, round)?
+    let _ = stock_put(mut w, "needed at retirement", formula, exact, round)?
+    remark(mut w, if net.is_zero() && life.left.is_zero() { "the income pays for everything" } else { "on the first day of retirement" })
+    w
+}
+
+/// How much is missing to pay for a year that is paid in parts, and what is left.
+@derive(Copy)
+priv struct RetiredYear {
+    left: decimal.Decimal
+    missing: decimal.Decimal
+}
+
+/// One year of retirement, period by period. `take` can be below 0, and then it is put in.
+priv fn retired_year(begin: decimal.Decimal, take: decimal.Decimal, r: SavingRate, when: When) -> RetiredYear fails { Trouble } {
+    let pot: decimal.Decimal = begin
+    let missing: decimal.Decimal = decimal.Decimal.ZERO
+    for _ in 0..r.every.a_year() {
+        if when is .End { pot = mul(pot, r.g)? }
+        let short: decimal.Decimal = home_clean(sub(take, pot)?, std.num.max(pot, take.abs()))
+        if short.is_negative() { pot = sub(pot, take)? } else {
+            missing = add(missing, short)?
+            pot = decimal.Decimal.ZERO
+        }
+        if when is .Beginning { pot = mul(pot, r.g)? }
+    }
+    RetiredYear { left: pot, missing }
+}
+
+/// Will my money last through retirement, and if not, how much more must I save?
+///
+/// Year by year: saving until retirement, then spending that rises with prices, less pensions and rents that can begin later.
+/// The plan uses one return before and one after retirement. Real returns go up and down, and bad years at the start of
+/// retirement hurt most; `spending_rule` shows that.
+pub fn retirement_plan(life: LifePlan, incomes: [LaterIncome], every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
+    if life.end_age > 120 { fail Trouble.Input("the plan can go until the age of 120 at most") }
+    if life.retire_age < life.age { fail Trouble.Input("you retire at ${life.retire_age} and are ${life.age} today; the age of retirement must not be below the age today") }
+    if life.end_age <= life.retire_age { fail Trouble.Input("the money must last until an age above ${life.retire_age}, the age of retirement") }
+    for c in [(life.have, "what is saved"), (life.save, "what you save"), (life.spending, "the spending")] { accounts_not_below_0(c.0, c.1)? }
+    for c in [(life.save_rise, "the rise of your savings"), (life.inflation, "the inflation"), (life.percent_before, "the return before retirement"), (life.percent_after, "the return in retirement")] { home_growth(c.0, c.1)? }
+    let names: Vec<str> = []
+    if incomes.len() > 50 { fail Trouble.Input("there can be 50 incomes at most") }
+    for x in incomes {
+        accounts_not_below_0(x.amount, x.name)?
+        if x.from_age > 120 { fail Trouble.Input("${x.name} begins at the age of ${x.from_age}; 120 is the most") }
+        if x.to_age is .Some(to) { if to <= x.from_age { fail Trouble.Input("${x.name} ends at the age of $to and begins at ${x.from_age}; it must end later than it begins") } }
+        names.push(x.name.clone())
+    }
+    accounts_once(names, "income")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let m: u32 = every.a_year()
+    let times: decimal.Decimal = int(m.to_i64())
+    let before: SavingRate = saving_rate(life.percent_before, every, life.split)?
+    let after: SavingRate = saving_rate(life.percent_after, every, life.split)?
+    let year_before: decimal.Decimal = home_year_growth(before)?
+    let pays_before: decimal.Decimal = equal_payments(before.g, m, when)?
+    let prices: decimal.Decimal = as_growth(life.inflation)?
+    let rises: decimal.Decimal = as_growth(life.save_rise)?
+    let back: decimal.Decimal = div(one, after.g)?
+    let t: Table = new_table("Years", ["age", "paid in", "spending", "other income", "growth", "missing", "left"])
+    let pot: decimal.Decimal = life.have
+    let largest: decimal.Decimal = life.have
+    // What savings of 1, which rise in the same way, become until retirement.
+    let of_one: decimal.Decimal = zero
+    let save: decimal.Decimal = one
+    let level: decimal.Decimal = one
+    let at_retirement: decimal.Decimal = life.have
+    let worth: decimal.Decimal = if when is .End { back } else { one }
+    let so_far: decimal.Decimal = zero
+    let needed: decimal.Decimal = zero
+    let lasts: u32 = life.end_age
+    for age in life.age..life.end_age {
+        if age > life.age {
+            save = mul(save, rises)?
+            level = mul(level, prices)?
+        }
+        let start_pot: decimal.Decimal = pot
+        if age < life.retire_age {
+            let each: decimal.Decimal = mul(life.save, save)?
+            let paid: decimal.Decimal = mul(each, times)?
+            pot = add(mul(pot, year_before)?, mul(each, pays_before)?)?
+            of_one = add(mul(of_one, year_before)?, mul(save, pays_before)?)?
+            at_retirement = pot
+            t.rows.push([home_number(age), home_cell(paid, round)?, home_cell(zero, round)?, home_cell(zero, round)?, home_cell(home_clean(sub(sub(pot, start_pot)?, paid)?, pot), round)?, home_cell(zero, round)?, home_cell(pot, round)?])
+        } else {
+            let spends: decimal.Decimal = mul(life.spending, level)?
+            let gets: decimal.Decimal = zero
+            for x in incomes {
+                let ended: bool = match x.to_age { .Some(to) => age >= to, .None => false }
+                if age >= x.from_age && !ended { gets = add(gets, if x.rises { mul(x.amount, level)? } else { x.amount })? }
+            }
+            let take: decimal.Decimal = sub(spends, gets)?
+            let y: RetiredYear = retired_year(pot, take, after, when)?
+            pot = y.left
+            if y.missing.is_positive() && lasts == life.end_age { lasts = age }
+            for _ in 0..m {
+                so_far = add(so_far, mul(take, worth)?)?
+                worth = mul(worth, back)?
+                needed = std.num.max(needed, so_far)
+            }
+            let all_take: decimal.Decimal = mul(take, times)?
+            let growth: decimal.Decimal = home_clean(sub(add(sub(pot, start_pot)?, all_take)?, y.missing)?, std.num.max(pot, start_pot))
+            t.rows.push([home_number(age), home_cell(zero, round)?, home_cell(mul(spends, times)?, round)?, home_cell(mul(gets, times)?, round)?, home_cell(growth, round)?, home_cell(y.missing, round)?, home_cell(pot, round)?])
+        }
+        largest = std.num.max(largest, pot)
+    }
+    let w: Worked = start("Money from the age of ${life.age} until ${life.end_age}, retired from ${life.retire_age}")
+    let digits: u8 = home_digits(std.num.max(largest, needed), round)?
+    let there: str = home_line(mut w, "at retirement", if life.retire_age == life.age { "what is saved today" } else { "what is saved today and every ${every.words()}, with ${plain(life.percent_before)}% a year, as in the table" }, at_retirement, digits)
+    let wanted: str = home_line(mut w, "needed at retirement", "the smallest amount with which nothing is ever missing, with ${plain(life.percent_after)}% a year", needed, digits)
+    let gap: decimal.Decimal = home_clean(sub(needed, at_retirement)?, std.num.max(needed, at_retirement))
+    let enough: bool = !gap.is_positive()
+    if enough { gap = zero }
+    let gap_text: str = home_line(mut w, "missing at retirement", "$wanted - $there${if enough { ", and at least 0" } else { "" }}", gap, digits)
+    if !enough && life.retire_age > life.age {
+        let _ = stock_put(mut w, "save more each time", "$gap_text / ${saving_text(of_one, digits)}", div(gap, of_one)?, round)?
+        remark(mut w, "on top of ${plain(life.save)} every ${every.words()}, and rising with it; ${saving_text(of_one, digits)} is what savings of 1 become until retirement")
+    }
+    let _ = stock_put(mut w, "left at the end", "the last row of the table", pot, round)?
+    put(mut w, "lasts until age", "the age of the first year in which something is missing, or ${life.end_age}", int(lasts.to_i64()), "$lasts")
+    remark(mut w, if lasts == life.end_age { "nothing is missing" } else { "from then on the money is not enough" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How much can I take out each time when it should rise every year?
+///
+/// An equal withdrawal buys less every year. This one rises, so it begins lower.
+pub fn growing_withdrawal(amount: decimal.Decimal, percent: decimal.Decimal, rise_percent: decimal.Decimal, years: u32, left: decimal.Decimal, split: RateSplit, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(amount, "the amount")?
+    accounts_not_below_0(left, "what is left at the end")?
+    home_growth(percent, "the return")?
+    home_growth(rise_percent, "the rise of the withdrawals")?
+    home_count(years, 1, 100, "the number of years")?
+    let m: u32 = every.a_year()
+    let r: SavingRate = saving_rate(percent, every, split)?
+    let rises: decimal.Decimal = as_growth(rise_percent)?
+    let growth: decimal.Decimal = retired_growth(r, years)?
+    let later: decimal.Decimal = div(left, growth)?
+    let take: decimal.Decimal = home_clean(sub(amount, later)?, std.num.max(amount, later))
+    if !take.is_positive() { fail Trouble.Input("there is nothing to take out, because what is kept for the end needs all of the amount") }
+    let factor: decimal.Decimal = retired_worth(r, rises, years, when)?
+    let exact: decimal.Decimal = div(take, factor)?
+    let yearly: decimal.Decimal = home_year_growth(r)?
+    let pays: decimal.Decimal = equal_payments(r.g, m, when)?
+    let t: Table = new_table("Years", ["year", "each withdrawal", "taken in the year", "growth", "left"])
+    let pot: decimal.Decimal = amount
+    let each: decimal.Decimal = exact
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    let largest: decimal.Decimal = std.num.max(amount, left)
+    for y in 1..=years {
+        if y > 1 { each = mul(each, rises)? }
+        let taken: decimal.Decimal = mul(each, int(m.to_i64()))?
+        all = add(all, taken)?
+        let after: decimal.Decimal = if y == years { left } else { sub(mul(pot, yearly)?, mul(each, pays)?)? }
+        largest = std.num.max(largest, after)
+        t.rows.push([home_number(y), home_cell(each, round)?, home_cell(taken, round)?, home_cell(home_clean(add(sub(after, pot)?, taken)?, largest), round)?, home_cell(home_clean(after, largest), round)?])
+        pot = after
+    }
+    let w: Worked = start("Taking money out of ${plain(amount)} every ${every.words()} for ${count_of(years.to_u64(), "year")}, ${plain(rise_percent)}% more every year")
+    let digits: u8 = home_digits(std.num.max(largest, std.num.max(all, factor)), round)?
+    let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+    let top: str = plain(amount)
+    if !left.is_zero() {
+        let text: str = home_line(mut w, "kept for the end", "${plain(left)} / (1 + ${i.value})^${years * m}", later, digits)
+        top = "(${plain(amount)} - $text)"
+    }
+    let factor_text: str = home_line(mut w, "withdrawals of 1 are worth", "all withdrawals brought to the first day, when those of the first year are 1 and they rise by ${plain(rise_percent)}% a year", factor, digits)
+    let _ = stock_put(mut w, "taken in all", "all years of the table, added", all, round)?
+    let _ = stock_put(mut w, "first withdrawal", "$top / $factor_text", exact, round)?
+    remark(mut w, "every ${every.words()} of the first year")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How do rules for spending in retirement work out?
+///
+/// A fixed amount is safe for the household and dangerous for the money; a percentage is the other way round. Guard rails lie
+/// between them: Guyton and Klinger described them in 2006 with more rules than are used here.
+pub fn spending_rule(amount: decimal.Decimal, start_percent: decimal.Decimal, rule: SpendingRule, returns: [decimal.Decimal], years: Option<u32>, inflation: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(amount, "the amount")?
+    making_part(start_percent, 100, "what is taken in the first year")?
+    if rule is .Guard { guard, change } {
+        making_part(guard, 100, "how far the percentage may move")?
+        making_part(change, 100, "the change of a withdrawal")?
+    }
+    home_growth(inflation, "the inflation")?
+    if returns.len() == 0 || returns.len() > 100 { fail Trouble.Input("there must be from 1 to 100 returns") }
+    for r in returns { if r.lt(int(-100)) || r.gt(int(1000)) { fail Trouble.Input("a return must be from -100 to 1000 percent, and one is ${plain(r)}") } }
+    let n: u32 = match years {
+        .Some(y) => y,
+        .None => {
+            if returns.len() == 1 { fail Trouble.Input("with one return for all years the number of years is needed") }
+            returns.len().to_u32()
+        }
+    }
+    home_count(n, 1, 100, "the number of years")?
+    if returns.len() > 1 && returns.len() != n.to_u64() { fail Trouble.Input("there are ${returns.len()} returns for $n years; give one for each year, or one for all") }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let prices: decimal.Decimal = as_growth(inflation)?
+    let left: decimal.Decimal = amount
+    let wants: decimal.Decimal = zero
+    let level: decimal.Decimal = decimal.Decimal.ONE
+    let all: decimal.Decimal = zero
+    let all_today: decimal.Decimal = zero
+    let lowest: decimal.Decimal = zero
+    let full: u32 = 0
+    let t: Table = new_table("Years", ["year", "taken", "in the money of today", "return", "left", "change"])
+    for y in 1..=n {
+        let word: str = ""
+        if y > 1 { level = mul(level, prices)? }
+        if y == 1 || rule is .Percent { wants = costing_hundred(left, start_percent)? } else {
+            wants = mul(wants, prices)?
+            if rule is .Guard { guard, change } {
+                if left.is_positive() {
+                    // R above start x (1 + guard / 100), written with products only.
+                    let now: decimal.Decimal = mul(mul(wants, hundred)?, hundred)?
+                    let high: decimal.Decimal = mul(mul(start_percent, add(hundred, guard)?)?, left)?
+                    let low: decimal.Decimal = mul(mul(start_percent, sub(hundred, guard)?)?, left)?
+                    if home_clean(sub(now, high)?, now).is_positive() {
+                        wants = sub(wants, costing_hundred(wants, change)?)?
+                        word = "cut"
+                    } else if home_clean(sub(low, now)?, now).is_positive() {
+                        wants = add(wants, costing_hundred(wants, change)?)?
+                        word = "raised"
+                    }
+                }
+            }
+        }
+        let after: decimal.Decimal = home_clean(sub(left, wants)?, std.num.max(left, wants))
+        let taken: decimal.Decimal = wants
+        if after.is_negative() {
+            taken = left
+            word = if left.is_zero() { "nothing left" } else { "all that is left" }
+            left = zero
+        } else {
+            full += 1
+            left = if after.is_zero() { zero } else { sub(left, wants)? }
+        }
+        let r: decimal.Decimal = if returns.len() == 1 { returns[0] } else { returns[(y - 1).to_u64()] }
+        left = mul(left, add(decimal.Decimal.ONE, div(r, hundred)?)?)?
+        let today: decimal.Decimal = div(taken, level)?
+        all = add(all, taken)?
+        all_today = add(all_today, today)?
+        lowest = if y == 1 { today } else { std.num.min(lowest, today) }
+        t.rows.push([home_number(y), home_cell(taken, round)?, home_cell(today, round)?, number_cell(r.normalize()), home_cell(left, round)?, words_cell(word)])
+    }
+    let w: Worked = start("Taking ${plain(start_percent)}% of ${plain(amount)} in the first year, ${match rule { .Fixed => "then the same buying power", .Percent => "and the same part of what is left in every year", .Guard { guard, .. } => "then the same buying power with guard rails at ${plain(guard)}%" }}")
+    let _ = stock_put(mut w, "taken in all", "all withdrawals of the table, added", all, round)?
+    let _ = stock_put(mut w, "taken in the money of today", "each one divided by ${home_grown(inflation)}^(year - 1), and added", all_today, round)?
+    let _ = stock_put(mut w, "lowest in the money of today", "the year with the lowest withdrawal", lowest, round)?
+    put(mut w, "years paid in full", "the years in which there was enough for the rule", int(full.to_i64()), "$full")
+    remark(mut w, if full == n { "all of them" } else { "the money runs out in year ${full + 1}" })
+    let _ = stock_put(mut w, "left at the end", "the last row of the table", left, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Both pensions month by month: the months after which the later one has caught up (0 when it never does), and what both
+/// have become on each birthday from the later start on.
+priv struct PensionRun {
+    months: u32
+    birthdays: Vec<(decimal.Decimal, decimal.Decimal)>
+}
+
+priv fn pension_run(c: PensionChoice, growth: decimal.Decimal, rises: decimal.Decimal) -> PensionRun fails { Trouble } {
+    let early: decimal.Decimal = decimal.Decimal.ZERO
+    let late: decimal.Decimal = decimal.Decimal.ZERO
+    let level: decimal.Decimal = decimal.Decimal.ONE
+    let begins: u32 = (c.later_age - c.age) * 12
+    let months: u32 = 0
+    let birthdays: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    for j in 0..(c.end_age - c.age) * 12 {
+        if j > 0 && j % 12 == 0 { level = mul(level, rises)? }
+        if j % 12 == 0 && j >= begins { birthdays.push((early, late)) }
+        early = add(mul(early, growth)?, mul(c.first, level)?)?
+        if j >= begins {
+            late = add(mul(late, growth)?, mul(c.second, level)?)?
+            if months == 0 && !home_clean(sub(late, early)?, early).is_negative() { months = j + 1 }
+        }
+    }
+    birthdays.push((early, late))
+    PensionRun { months, birthdays }
+}
+
+/// The age after some months, or 0 when there is none.
+priv fn pension_age(age: u32, months: u32) -> decimal.Decimal fails { Trouble } {
+    if months == 0 { return decimal.Decimal.ZERO }
+    kept(div(int(age.to_i64() * 12 + months.to_i64()), int(12))?)
+}
+
+priv fn pension_put(mut w: Worked, name: str, c: PensionChoice, months: u32) fails { Trouble } {
+    let age: decimal.Decimal = pension_age(c.age, months)?
+    put(mut w, name, if months == 0 { "the later pension does not catch up until the age of ${c.end_age}" } else { "${c.age} + $months / 12" }, age, if months == 0 { "0" } else { carried(age) })
+    if months > 0 { remark(mut w, "${c.age + months / 12} years and ${count_of((months % 12).to_u64(), "month")}: from then on waiting was better") }
+}
+
+/// Should I start my pension now or wait for a higher one?
+///
+/// Who waits gives up payments at first and gets more later. The question is whether one lives long enough to catch up, and
+/// nobody knows that; the age is a help for the decision.
+pub fn pension_start(choice: PensionChoice, percent: decimal.Decimal, rise_percent: decimal.Decimal, split: RateSplit, round: Rounded) -> Statement fails { Trouble } {
+    costing_above_0(choice.first, "the pension now")?
+    costing_above_0(choice.second, "the pension later")?
+    if choice.end_age > 120 { fail Trouble.Input("the plan can go until the age of 120 at most") }
+    if choice.later_age <= choice.age { fail Trouble.Input("the later pension begins at ${choice.later_age}, and that is not later than ${choice.age}") }
+    if choice.end_age <= choice.later_age { fail Trouble.Input("end_age must be above ${choice.later_age}, the age at which the later pension begins") }
+    home_percent(percent, "the interest")?
+    home_percent(rise_percent, "the rise of pensions")?
+    let r: SavingRate = saving_rate(percent, .Month, split)?
+    let rises: decimal.Decimal = as_growth(rise_percent)?
+    let run: PensionRun = pension_run(choice, r.g, rises)?
+    let w: Worked = start("A pension of ${plain(choice.first)} a month from the age of ${choice.age}, or of ${plain(choice.second)} from ${choice.later_age}")
+    if !percent.is_zero() { pension_put(mut w, "without interest", choice, pension_run(choice, decimal.Decimal.ONE, rises)?.months)? }
+    let t: Table = new_table("Ages", ["age", "early pension", "later pension", "later less early"])
+    for k in 0..run.birthdays.len() {
+        let (early, late) = run.birthdays[k]
+        t.rows.push([home_number(choice.later_age + k.to_u32()), home_cell(early, round)?, home_cell(late, round)?, home_cell(home_clean(sub(late, early)?, early), round)?])
+    }
+    let (early, late) = run.birthdays[run.birthdays.len() - 1]
+    let _ = stock_put(mut w, "early pension until the end", "all payments from ${choice.age} to ${choice.end_age}, with ${plain(percent)}% interest a year", early, round)?
+    let _ = stock_put(mut w, "later pension until the end", "all payments from ${choice.later_age} to ${choice.end_age}, with ${plain(percent)}% interest a year", late, round)?
+    pension_put(mut w, "waiting pays off at age", choice, run.months)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

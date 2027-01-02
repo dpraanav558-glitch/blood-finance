@@ -1,0 +1,33 @@
+namespace finance
+
+test "saving for studies" {
+    // 1210 and 1331 in two and three years, both worth 1210 on the first day; 2420 / 2.1.
+    let study: StudyPlan = StudyPlan { cost: int(1000), years_until: 2, years: 2, inflation: int(10), percent: int(10), split: .Root, have: int(0) }
+    let s: Statement = education_plan(study, .Year, .End, paise())?
+    assert is_value(s, "1152.38")? && has_step(s, "needed at the start", "2420")? && has_cell(s, "Studies", "2", "before", "1331")? && has_cell(s, "Studies", "2", "after", "0")?
+    study.have = int(1000)
+    assert has_step(education_plan(study, .Year, .End, paise())?, "still needed", "1210")?
+    study.have = int(3000)
+    let enough: Statement = education_plan(study, .Year, .End, paise())?
+    assert enough.worked.value.is_zero() && has_cell(enough, "Studies", "1", "before", "3630")?
+}
+
+priv fn a_goal(name: str, amount: i64, years: u32) -> LifeGoal { LifeGoal { name: name.clone(), amount: int(amount), years } }
+
+test "several goals in the order of their importance" {
+    let terms: GoalTerms = GoalTerms { inflation: int(0), percent: int(0), split: .Root, have: int(150), save: .Some(int(60)) }
+    let s: Statement = goals_plan([a_goal("First", 100, 2), a_goal("Second", 250, 4), a_goal("Third", 100, 5)], terms, .Year, .End, paise())?
+    assert has_cell(s, "Goals", "Second", "from what you have", "50")? && has_cell(s, "Goals", "Second", "needed each time", "50")? && is_value(s, "70")?
+    assert has_cell(s, "Goals", "Third", "gets each time", "10")? && has_cell(s, "Goals", "Third", "reached in percent", "50")? && has_step(s, "missing each time", "10")?
+    assert why_not(try goals_plan([a_goal("First", 100, 0)], terms, .Year, .End, paise())).contains("from 1 to 100")
+}
+
+test "a place for each goal" {
+    let buckets: Vec<GoalBucket> = [GoalBucket { name: "Safe", up_to: 2, percent: int(0) }, GoalBucket { name: "Growth", up_to: 50, percent: int(10) }]
+    let goals: Vec<LifeGoal> = [a_goal("Car", 100, 2), a_goal("Studies", 1331, 3)]
+    let s: Statement = goal_buckets(int(500), goals, buckets, int(0), paise())?
+    assert is_value(s, "1100")? && has_cell(s, "Buckets", "Growth", "gets", "400")? && has_step(s, "missing", "600")? && has_cell(s, "Buckets", "Safe", "part in percent", "20")?
+    assert has_step(goal_buckets(int(1500), goals, buckets, int(0), paise())?, "left over", "400")?
+    goals.push(a_goal("Far", 1, 51))
+    assert why_not(try goal_buckets(int(500), goals, buckets, int(0), paise())).contains("the last bucket")
+}

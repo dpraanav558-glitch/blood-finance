@@ -1,0 +1,293 @@
+/// Deposits in a bank: for a fixed time, paid in month by month, broken early, and one after the other.
+namespace finance
+
+/// How interest counts inside a period after which it is added.
+@derive(Copy, std.Eq)
+pub enum WithinAdded { Simple, Compound }
+
+/// How a bank works out the interest of a deposit.
+@derive(Copy)
+pub struct DepositRules {
+    pub added: Every
+    pub within: WithinAdded
+    /// Fewer whole months than this get simple interest only.
+    pub simple_below: u32
+}
+
+@derive(Copy)
+pub struct DepositTime {
+    pub months: u32
+    pub days: u32
+}
+
+/// The rates of a deposit that is broken early.
+@derive(Copy)
+pub struct BrokenRates {
+    pub agreed: decimal.Decimal
+    /// The rate for the time that it really ran.
+    pub ran: decimal.Decimal
+    pub penalty: decimal.Decimal
+}
+
+/// What 1 grows to: in the whole periods, and in the time that is left.
+priv struct DepositGrowth {
+    periods: u32
+    /// The growth of one period as the formula writes it.
+    base: str
+    whole: decimal.Decimal
+    has_rest: bool
+    rest: decimal.Decimal
+    rest_text: str
+}
+
+priv fn deposit_check(time: DepositTime, rules: DepositRules) fails { Trouble } {
+    if time.months > 1200 { fail Trouble.Input("the months must be from 0 to 1200") }
+    if time.days > 364 { fail Trouble.Input("the days on top of the months must be from 0 to 364") }
+    if time.months == 0 && time.days == 0 { fail Trouble.Input("a deposit needs some months or days") }
+    if rules.simple_below > 1200 { fail Trouble.Input("simple_below must be from 0 to 1200 months") }
+    if rules.added.a_year() > 12 { fail Trouble.Input("interest can be added every month, quarter, half-year or year") }
+}
+
+/// The time that is left, in years, and how it is written.
+priv fn deposit_years(months: u32, days: u32) -> (decimal.Decimal, str) fails { Trouble } {
+    let years: decimal.Decimal = div(int(months.to_i64() * 365 + days.to_i64() * 12), int(4380))?
+    (years, if days == 0 { "$months / 12" } else if months == 0 { "$days / 365" } else { "($months / 12 + $days / 365)" })
+}
+
+priv fn deposit_growth(percent: decimal.Decimal, time: DepositTime, rules: DepositRules) -> DepositGrowth fails { Trouble } {
+    let times: u32 = rules.added.a_year()
+    let long: u32 = 12 / times
+    let simple: bool = time.months < rules.simple_below
+    let periods: u32 = if simple { 0 } else { time.months / long }
+    let months: u32 = time.months - periods * long
+    let by: i64 = 100 * times.to_i64()
+    let i: decimal.Decimal = div(percent, int(by))?
+    let g: decimal.Decimal = add(decimal.Decimal.ONE, i)?
+    let base: str = "(1 + ${rate_text(percent, by, i)})"
+    let (years, text) = deposit_years(months, time.days)?
+    let rest: decimal.Decimal = decimal.Decimal.ONE
+    let rest_text: str = ""
+    if simple || rules.within == WithinAdded.Simple {
+        // Multiplied first and divided last, so that only the end is rounded.
+        rest = add(rest, div(mul(percent, int(months.to_i64() * 365 + time.days.to_i64() * 12))?, int(438_000))?)?
+        rest_text = "(1 + ${plain(percent)} / 100 x $text)"
+    } else {
+        if months > 0 { rest = raised(root(g, long)?, months)? }
+        if time.days > 0 { rest = mul(rest, raised(root(raised(g, times)?, 365)?, time.days)?)? }
+        rest_text = "$base^($times x $text)"
+    }
+    DepositGrowth { periods, base, whole: saving_raised(g, periods)?, has_rest: !years.is_zero(), rest, rest_text }
+}
+
+priv fn deposit_exact(amount: decimal.Decimal, g: DepositGrowth) -> decimal.Decimal fails { Trouble } { mul(mul(amount, g.whole)?, g.rest)? }
+
+/// The whole formula in one line.
+priv fn deposit_formula(amount: decimal.Decimal, g: DepositGrowth) -> str {
+    let out: str = plain(amount)
+    if g.periods > 0 { out.push(" x ${g.base}^${g.periods}") }
+    if g.has_rest { out.push(" x ${g.rest_text}") }
+    out
+}
+
+/// Adds the lines with the growth and with what the deposit has become, which is rounded.
+priv fn deposit_put(mut w: Worked, amount: decimal.Decimal, g: DepositGrowth, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let exact: decimal.Decimal = deposit_exact(amount, g)?
+    let digits: u8 = home_digits(exact, round)?
+    let formula: str = plain(amount)
+    for part in [(g.periods > 0, "growth", "${g.base}^${g.periods}", g.whole), (g.has_rest, "growth of the rest", g.rest_text.clone(), g.rest)] {
+        if !part.0 { continue }
+        let (shown, used_text) = saving_power(part.2, part.3, digits, false)
+        put(mut w, part.1, part.2, costing_kept(part.3), shown)
+        formula.push(" x $used_text")
+    }
+    stock_put(mut w, "with interest", formula, exact, round)?
+}
+
+priv fn deposit_amount(amount: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    home_above_0(amount, "the deposit")?
+    stock_round(amount, round)?
+}
+
+/// What do I get back from a fixed deposit?
+///
+/// Banks add interest after each period. For the days and months that do not fill a period most of them count simple
+/// interest, and some count interest on interest; for a short deposit it is often simple interest only.
+pub fn fixed_deposit(amount: decimal.Decimal, percent: decimal.Decimal, time: DepositTime, rules: DepositRules, paid_out: bool, round: Rounded) -> Worked fails { Trouble } {
+    let put_in: decimal.Decimal = deposit_amount(amount, round)?
+    home_percent(percent, "the interest")?
+    deposit_check(time, rules)?
+    let g: DepositGrowth = deposit_growth(percent, time, rules)?
+    let w: Worked = start("Deposit of ${plain(put_in)} at ${plain(percent)}% a year for ${deposit_words(time)}")
+    let interest: decimal.Decimal = decimal.Decimal.ZERO
+    if paid_out {
+        let times: u32 = rules.added.a_year()
+        let each: decimal.Decimal = decimal.Decimal.ZERO
+        let terms: str = ""
+        if g.periods > 0 {
+            each = stock_put(mut w, "interest each time", "${plain(put_in)} x ${plain(percent)} / 100 / $times", div(mul(put_in, percent)?, int(100 * times.to_i64()))?, round)?
+            put(mut w, "times", "how many whole periods there are", int(g.periods.to_i64()), "${g.periods}")
+            interest = mul(each, int(g.periods.to_i64()))?
+            terms = "${plain(each)} x ${g.periods}"
+        }
+        if g.has_rest {
+            let months: u32 = time.months - g.periods * (12 / times)
+            let (_, text) = deposit_years(months, time.days)?
+            let rest: decimal.Decimal = stock_put(mut w, "interest for the rest", "${plain(put_in)} x ${plain(percent)} / 100 x $text", div(mul(mul(put_in, percent)?, int(months.to_i64() * 365 + time.days.to_i64() * 12))?, int(438_000))?, round)?
+            interest = add(interest, rest)?
+            terms = if terms.len() > 0 { "$terms + ${plain(rest)}" } else { plain(rest) }
+        }
+        put(mut w, "interest", terms, interest, money(interest, round))
+        remark(mut w, "it is paid out and earns nothing more here")
+    } else {
+        let value: decimal.Decimal = deposit_put(mut w, put_in, g, round)?
+        interest = sub(value, put_in)?
+        put(mut w, "interest", "${plain(value)} - ${plain(put_in)}", interest, money(interest, round))
+    }
+    let back: decimal.Decimal = add(put_in, interest)?
+    put(mut w, "comes back", "${plain(put_in)} + ${plain(interest)}", back, money(back, round))
+    w
+}
+
+priv fn deposit_words(time: DepositTime) -> str {
+    if time.days == 0 { return count_of(time.months.to_u64(), "month") }
+    if time.months == 0 { return count_of(time.days.to_u64(), "day") }
+    "${count_of(time.months.to_u64(), "month")} and ${count_of(time.days.to_u64(), "day")}"
+}
+
+/// What `count` monthly payments add in one period with simple interest: the payments, and a twelfth of the rate for each
+/// month that each of them is there.
+priv fn deposit_period(payment: decimal.Decimal, percent: decimal.Decimal, count: u32, when: When) -> (decimal.Decimal, str) fails { Trouble } {
+    let n: i64 = count.to_i64()
+    let other: i64 = if when is .End { n - 1 } else { n + 1 }
+    let exact: decimal.Decimal = add(mul(payment, int(n))?, div(mul(mul(payment, percent)?, int(n * other))?, int(2400))?)?
+    (exact, "${plain(payment)} x ($n + ${plain(percent)} / 1200 x $n x $other / 2)")
+}
+
+/// What do monthly payments into a deposit grow to?
+///
+/// Interest is added each quarter in most banks, but the payments come every month. Some banks count simple interest until
+/// it is added; others let every payment grow from its first month on, as the formula of bank associations does.
+pub fn recurring_deposit(payment: decimal.Decimal, percent: decimal.Decimal, months: u32, added: Every, within: WithinAdded, when: When, round: Rounded) -> Worked fails { Trouble } {
+    home_above_0(payment, "the payment")?
+    if payment.gt(stat_largest()) { fail Trouble.Input("the payment is too large; 1000000000000 is the most") }
+    home_percent(percent, "the interest")?
+    home_count(months, 1, 1200, "the number of months")?
+    if added.a_year() > 12 { fail Trouble.Input("interest can be added every month, quarter, half-year or year") }
+    let each: decimal.Decimal = stock_round(payment, round)?
+    let long: u32 = 12 / added.a_year()
+    let r: SavingRate = saving_rate(percent, added, .Divided)?
+    let w: Worked = start("${plain(each)} at the ${when_word(when)} of each month for ${count_of(months.to_u64(), "month")} at ${plain(percent)}% a year")
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    if within == WithinAdded.Simple {
+        let periods: u32 = months / long
+        let rest: u32 = months % long
+        let (one, one_text) = deposit_period(each, percent, long, when)?
+        let growth: decimal.Decimal = saving_raised(r.g, periods)?
+        let held: decimal.Decimal = mul(one, equal_payments(r.g, periods, .End)?)?
+        let (last, last_text) = deposit_period(each, percent, rest, when)?
+        let months_grow: decimal.Decimal = add(decimal.Decimal.ONE, div(mul(percent, int(rest.to_i64()))?, int(1200))?)?
+        let exact: decimal.Decimal = add(mul(held, months_grow)?, last)?
+        let digits: u8 = home_digits(exact, round)?
+        let formula: str = ""
+        if periods > 0 {
+            let i: RateText = put_saving_rate(mut w, percent, r, digits, growth)?
+            let one_shown: str = home_line(mut w, "one period adds", one_text, one, digits)
+            remark(mut w, "${count_of(long.to_u64(), "payment")} with simple interest until the end of the period")
+            let (_, power) = saving_power("(1 + ${i.value})^$periods", growth, digits, !r.i.is_zero())
+            formula = home_line(mut w, "after the whole periods", "$one_shown x ${factor_in_brackets(saving_factor(i, r, periods, .End, power))}", held, digits)
+        }
+        if rest > 0 {
+            let last_shown: str = home_line(mut w, "the months left over add", last_text, last, digits)
+            formula = if periods > 0 { "$formula x (1 + ${plain(percent)} x $rest / 1200) + $last_shown" } else { last_shown }
+        }
+        value = stock_put(mut w, "with interest", formula, exact, round)?
+    } else {
+        let g: decimal.Decimal = root(r.g, long)?
+        let exact: decimal.Decimal = mul(each, equal_payments(g, months, when)?)?
+        let shown: str = show(g, 24)
+        let first: str = "(1 + ${rate_text(percent, 100 * added.a_year().to_i64(), r.i)})"
+        put(mut w, "growth of a month", if long == 1 { first } else { "$first^(1 / $long)" }, costing_kept(g), shown)
+        let formula: str = if r.i.is_zero() { "${plain(each)} x $months" } else { "${plain(each)} x ($shown^$months - 1) / ($shown - 1)${if when is .End { "" } else { " x $shown" }}" }
+        value = stock_put(mut w, "with interest", formula, exact, round)?
+    }
+    let paid: decimal.Decimal = mul(each, int(months.to_i64()))?
+    put(mut w, "paid in", "${plain(each)} x $months", paid, money(paid, round))
+    let interest: decimal.Decimal = sub(value, paid)?
+    put(mut w, "interest", "${plain(value)} - ${plain(paid)}", interest, money(interest, round))
+    put(mut w, "comes back", "${plain(paid)} + ${plain(interest)}", value, money(value, round))
+    w
+}
+
+/// The number of payments stands alone when there is no interest.
+priv fn factor_in_brackets(text: str) -> str { if text.contains(" ") { "($text)" } else { text.clone() } }
+
+/// What do I get when I break a fixed deposit early?
+///
+/// The usual rule of banks: the rate of the first day for the time that the deposit really ran, when that is lower than the
+/// agreed one, less a penalty.
+pub fn early_withdrawal(amount: decimal.Decimal, rates: BrokenRates, time: DepositTime, rules: DepositRules, paid_before: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    let put_in: decimal.Decimal = deposit_amount(amount, round)?
+    for c in [(rates.agreed, "the agreed rate"), (rates.ran, "the rate for the time that it ran"), (rates.penalty, "the penalty")] { home_percent(c.0, c.1)? }
+    accounts_not_below_0(paid_before, "the interest that was paid out")?
+    deposit_check(time, rules)?
+    let lower: decimal.Decimal = rates.agreed.min(rates.ran)
+    let used_rate: decimal.Decimal = sub(lower, rates.penalty)?.normalize()
+    let w: Worked = start("Deposit of ${plain(put_in)}, broken after ${deposit_words(time)}")
+    if used_rate.is_negative() {
+        used_rate = decimal.Decimal.ZERO
+        put(mut w, "rate used", "${plain(lower)} - ${plain(rates.penalty)}, and at least 0", used_rate, "0%")
+    } else {
+        put(mut w, "rate used", "${plain(lower)} - ${plain(rates.penalty)}", used_rate, "${plain(used_rate)}%")
+    }
+    remark(mut w, "the lower one of ${plain(rates.agreed)}% and ${plain(rates.ran)}%, less the penalty")
+    let value: decimal.Decimal = deposit_put(mut w, put_in, deposit_growth(used_rate, time, rules)?, round)?
+    let agreed: DepositGrowth = deposit_growth(rates.agreed, time, rules)?
+    let full: decimal.Decimal = stock_put(mut w, "with the agreed rate", deposit_formula(put_in, agreed), deposit_exact(put_in, agreed)?, round)?
+    let lost: decimal.Decimal = sub(full, value)?
+    put(mut w, "lost", "${plain(full)} - ${plain(value)}", lost, money(lost, round))
+    let before: decimal.Decimal = stock_round(paid_before, round)?
+    let back: decimal.Decimal = sub(value, before)?
+    put(mut w, "comes back", "${plain(value)} - ${plain(before)}", back, money(back, round))
+    if back.lt(put_in) { remark(mut w, "less than the deposit, because more interest was paid out before than it earned in the end") }
+    w
+}
+
+/// How do I split my money into deposits that end one after the other?
+///
+/// A ladder: some money comes free again and again, and after the first round every step has the rate of the longest time.
+pub fn deposit_ladder(amount: decimal.Decimal, steps: u32, step_months: u32, percents: [decimal.Decimal], added: Every, within: WithinAdded, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(amount, "the money for the ladder")?
+    if amount.gt(stat_largest()) { fail Trouble.Input("the money for the ladder is too much; 1000000000000 is the most") }
+    home_count(steps, 1, 60, "the number of steps")?
+    home_count(step_months, 1, 120, "the months between two ends")?
+    if steps * step_months > 1200 { fail Trouble.Input("the last deposit would last ${steps * step_months} months, and 1200 are the most") }
+    if percents.len() != 1 && percents.len() != steps.to_u64() { fail Trouble.Input("there must be one rate for all steps, or one for each of the $steps steps, and there are ${percents.len()}") }
+    for p in percents { home_percent(p, "the interest")? }
+    let places: u8 = std.num.min(round.places, 10)
+    let parts: Vec<decimal.Decimal> = accounts_shares(amount, Vec.filled(steps.to_u64(), decimal.Decimal.ONE), places)?
+    let rules: DepositRules = DepositRules { added, within, simple_below: 0 }
+    let t: Table = new_table("Steps", ["step", "months", "amount", "percent", "interest", "comes back"])
+    let backs: Vec<decimal.Decimal> = []
+    let weighted: Vec<decimal.Decimal> = []
+    for k in 0..steps {
+        let at: u64 = k.to_u64()
+        let percent: decimal.Decimal = if percents.len() == 1 { percents[0] } else { percents[at] }
+        let time: DepositTime = DepositTime { months: (k + 1) * step_months, days: 0 }
+        deposit_check(time, rules)?
+        let back: decimal.Decimal = stock_round(deposit_exact(parts[at], deposit_growth(percent, time, rules)?)?, round)?
+        backs.push(back)
+        weighted.push(mul(parts[at], percent)?)
+        t.rows.push([home_number(k + 1), home_number(time.months), stock_cell(parts[at], round), number_cell(percent.normalize()), stock_cell(sub(back, parts[at])?, round), stock_cell(back, round)])
+    }
+    let all: decimal.Decimal = sum_of(backs)?
+    let interest: decimal.Decimal = sub(all, amount)?
+    t.rows.push([words_cell("total"), .Empty, stock_cell(amount, round), .Empty, stock_cell(interest, round), stock_cell(all, round)])
+    t.total = true
+    let w: Worked = start("${plain(amount)} in ${count_of(steps.to_u64(), "deposit")}, one ending every ${if step_months == 1 { "month" } else { "$step_months months" }}")
+    let terms: str = sum_text(steps.to_u64(), { k => "${plain(parts[k])} x ${plain(if percents.len() == 1 { percents[0] } else { percents[k] })}" }, "amount x percent of all steps, added")
+    put_percent(mut w, "average rate in percent", "($terms) / ${plain(amount)}", div(sum_of(weighted)?, amount)?)
+    put(mut w, "interest", "${plain(all)} - ${plain(amount)}", interest, money(interest, round))
+    put(mut w, "comes back", accounts_terms(backs), all, money(all, round))
+    remark(mut w, "in the first round; each deposit that ends is usually put in again for ${steps * step_months} months")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
