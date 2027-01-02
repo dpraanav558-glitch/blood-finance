@@ -16,8 +16,138 @@ pub struct BackflushMonth {
     pub conversion_one: decimal.Decimal
 }
 
-pub fn material_loss(quantity: decimal.Decimal, price: decimal.Decimal, extra: decimal.Decimal, loss_percent: decimal.Decimal, lost: decimal.Decimal, scrap_price: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What does usable material cost when some of it is lost?
+///
+/// IAS 2, paragraph 16: abnormal waste is no part of the cost of stock. A loss that always happens is one.
+pub fn material_loss(quantity: decimal.Decimal, price: decimal.Decimal, extra: decimal.Decimal, loss_percent: decimal.Decimal, lost: decimal.Decimal, scrap_price: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    costing_above_0(quantity, "the quantity")?
+    stock_check(price, "the price")?
+    accounts_not_below_0(extra, "the freight")?
+    costing_percent(loss_percent, 100, "the normal loss")?
+    if !loss_percent.lt(int(100)) { fail Trouble.Input("the normal loss must be below 100 percent, or nothing would be left") }
+    stock_check(lost, "the quantity that was lost")?
+    stock_check(scrap_price, "the price of scrap")?
+    if !lost.lt(quantity) { fail Trouble.Input("the quantity that was lost must be below the quantity that was bought") }
+    let w: Worked = start("Material with a loss")
+    let cost: decimal.Decimal = add(mul(quantity, price)?, extra)?
+    put(mut w, "cost", "${plain(quantity)} x ${plain(price)}${if extra.is_zero() { "" } else { " + ${plain(extra)}" }}", cost.normalize(), plain(cost))
+    let normal_loss: decimal.Decimal = costing_hundred(quantity, loss_percent)?
+    put(mut w, "normal loss", "${plain(quantity)} x ${plain(loss_percent)} / 100", normal_loss.normalize(), plain(normal_loss))
+    let scrap: decimal.Decimal = mul(normal_loss, scrap_price)?
+    put(mut w, "normal scrap", "${plain(normal_loss)} x ${plain(scrap_price)}", scrap.normalize(), plain(scrap))
+    let expected: decimal.Decimal = sub(quantity, normal_loss)?
+    put(mut w, "expected units", "${plain(quantity)} - ${plain(normal_loss)}", expected.normalize(), plain(expected))
+    let net: decimal.Decimal = sub(cost, scrap)?
+    if net.is_negative() { fail Trouble.Input("the normal scrap brings in more than all of the material cost") }
+    let one: decimal.Decimal = div(net, expected)?
+    let value: decimal.Decimal = costing_put(mut w, "cost of one", "(${plain(cost)} - ${plain(scrap)}) / ${plain(expected)}", one)
+    let good: decimal.Decimal = sub(quantity, lost)?
+    put(mut w, "good units", "${plain(quantity)} - ${plain(lost)}", good.normalize(), plain(good))
+    let good_cost: decimal.Decimal = stock_put(mut w, "cost of the good units", "${plain(good)} x ${carried(one)}", div(mul(good, net)?, expected)?, round)?
+    let more: decimal.Decimal = sub(lost, normal_loss)?
+    put(mut w, "abnormal loss", "${plain(lost)} - ${plain(normal_loss)}", more.normalize(), plain(more))
+    if more.is_negative() { remark(mut w, "below 0: less was lost than usual, which is an abnormal gain") }
+    let more_cost: decimal.Decimal = stock_put(mut w, "cost of the abnormal loss", "${typed(more)} x ${carried(one)}", div(mul(more, net)?, expected)?, round)?
+    let back: decimal.Decimal = stock_round(mul(more, scrap_price)?, round)?
+    let into: decimal.Decimal = sub(back, more_cost)?
+    put(mut w, "into the profit", "${typed(more)} x ${plain(scrap_price)} - ${in_brackets(money(more_cost, round))}", into, money(into, round))
+    remark(mut w, if into.is_negative() { "a loss of its own, which the good units do not bear" } else if into.is_zero() { "no loss beyond the normal one" } else { "a gain" })
+    let t: Table = new_table("Material", ["what", "units", "amount"])
+    t.rows.push([words_cell("bought"), number_cell(quantity.normalize()), stock_cell(stock_round(cost, round)?, round)])
+    t.rows.push([words_cell("normal loss"), number_cell(normal_loss.normalize()), stock_cell(stock_round(scrap, round)?, round)])
+    t.rows.push([words_cell(if more.is_negative() { "abnormal gain" } else { "abnormal loss" }), number_cell(more.normalize()), stock_cell(more_cost, round)])
+    t.rows.push([words_cell("good units"), number_cell(good.normalize()), stock_cell(good_cost, round)])
+    w.value = value
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn batch_size(demand: decimal.Decimal, setup: decimal.Decimal, holding: decimal.Decimal, makes: Option<decimal.Decimal>, size: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How many should I make in one batch?
+///
+/// Large batches are set up less often, and small ones lie in the store for less time. At the best batch both cost the
+/// same. With a rate of making, goods leave while others are still made, so the store never holds the whole batch.
+pub fn batch_size(demand: decimal.Decimal, setup: decimal.Decimal, holding: decimal.Decimal, makes: Option<decimal.Decimal>, size: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    costing_above_0(demand, "the demand")?
+    costing_above_0(setup, "the cost of getting ready")?
+    costing_above_0(holding, "the cost of keeping one")?
+    let w: Worked = start("Best batch for ${plain(demand)} units a year")
+    let keep: decimal.Decimal = holding
+    if makes is .Some(m) {
+        costing_above_0(m, "the number that could be made")?
+        if !m.gt(demand) { fail Trouble.Input("more must be made in a year than the demand, or the batches never end") }
+        keep = div(mul(holding, sub(m, demand)?)?, m)?
+        put(mut w, "keeping one while others leave", "${plain(holding)} x (1 - ${plain(demand)} / ${plain(m)})", kept(keep), carried(keep))
+    }
+    let square: decimal.Decimal = div(mul(mul(decimal.Decimal.TWO, demand)?, setup)?, keep)?
+    let best: decimal.Decimal = tidy(root(square, 2)?)
+    let value: decimal.Decimal = costing_put(mut w, "best batch", "(2 x ${plain(demand)} x ${plain(setup)} / ${carried(keep)})^(1/2)", best)
+    let low: decimal.Decimal = best.trunc().max(decimal.Decimal.ONE)
+    let high: decimal.Decimal = add(low, decimal.Decimal.ONE)?
+    let units: decimal.Decimal = if best.gt(low) && square.gt(mul(low, high)?) { high } else { low }
+    put(mut w, "whole units", "the cheaper one of ${plain(low)} and ${plain(high)}", units.normalize(), plain(units))
+    let t: Table = new_table("Costs", ["batch", "units", "batches a year", "setting up", "holding", "both"])
+    let rows: Vec<(str, decimal.Decimal)> = [("best", best), ("whole units", units)]
+    if size is .Some(x) {
+        costing_above_0(x, "your batch")?
+        rows.push(("yours", x))
+    }
+    let costs: Vec<decimal.Decimal> = []
+    for r in rows {
+        let times: decimal.Decimal = div(demand, r.1)?
+        let ready: decimal.Decimal = div(mul(demand, setup)?, r.1)?
+        let store: decimal.Decimal = div(mul(r.1, keep)?, decimal.Decimal.TWO)?
+        let both: decimal.Decimal = add(ready, store)?
+        costs.push(both)
+        put(mut w, "cost a year, ${r.0}", "${plain(demand)} / ${carried(r.1)} x ${plain(setup)} + ${carried(r.1)} / 2 x ${carried(keep)}", kept(both), carried(both))
+        t.rows.push([words_cell(r.0), number_cell(kept(r.1)), number_cell(kept(times)), .Number { value: kept(ready), places: .Some(2) }, .Number { value: kept(store), places: .Some(2) }, .Number { value: kept(both), places: .Some(2) }])
+    }
+    if costs.len() == 3 { let _ = costing_put(mut w, "saved with whole units", "${carried(costs[2])} - ${carried(costs[1])}", sub(costs[2], costs[1])?) }
+    w.value = value
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn backflush(m: BackflushMonth, at: BackflushAt, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How do I find costs backwards from what was finished?
+///
+/// Nothing is written down while goods are made. When they are finished or sold, their standard cost is taken out of the
+/// books at once. That is only right when there is little half-finished work.
+pub fn backflush(m: BackflushMonth, at: BackflushAt, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(m.bought, "the material that was bought")?
+    accounts_not_below_0(m.conversion, "the wages and overheads")?
+    stock_check(m.finished, "the number of finished units")?
+    stock_check(m.sold, "the number of units sold")?
+    stock_check(m.material_one, "the material in one unit")?
+    stock_check(m.conversion_one, "the wages and overheads of one unit")?
+    if m.sold.gt(m.finished) { fail Trouble.Input("no more can be sold than was finished, because there is no stock at the start") }
+    let one: decimal.Decimal = add(m.material_one, m.conversion_one)?
+    let charged_units: decimal.Decimal = if at == BackflushAt.BuySell { m.sold } else { m.finished }
+    let w: Worked = start("Costs found backwards")
+    let store: str = "material and work in progress"
+    let bought: decimal.Decimal = stock_round(m.bought, round)?
+    let real: decimal.Decimal = stock_round(m.conversion, round)?
+    let _ = stock_put(mut w, store, if at == BackflushAt.FinishSell { "0" } else { "${plain(m.bought)} - ${plain(charged_units)} x ${plain(m.material_one)}" }, if at == BackflushAt.FinishSell { decimal.Decimal.ZERO } else { sub(m.bought, mul(charged_units, m.material_one)?)? }, round)?
+    let left: decimal.Decimal = w.value
+    if left.is_negative() { remark(mut w, "below 0: more material was used than bought, so there was some at the start, or the standard is too high") }
+    let _ = stock_put(mut w, "finished goods", if at == BackflushAt.BuySell { "0" } else { "(${plain(m.finished)} - ${plain(m.sold)}) x ${plain(one)}" }, if at == BackflushAt.BuySell { decimal.Decimal.ZERO } else { mul(sub(m.finished, m.sold)?, one)? }, round)?
+    let goods: decimal.Decimal = w.value
+    let _ = stock_put(mut w, "conversion not charged", "${plain(m.conversion)} - ${plain(charged_units)} x ${plain(m.conversion_one)}", sub(m.conversion, mul(charged_units, m.conversion_one)?)?, round)?
+    let open: decimal.Decimal = w.value
+    remark(mut w, "it usually goes to the cost of sales at the end of the year")
+    let sales: decimal.Decimal = stock_put(mut w, "cost of sales", "${plain(m.sold)} x ${plain(one)}", mul(m.sold, one)?, round)?
+    let t: Table = new_table("Balances", ["line", "amount"])
+    for x in [(store.clone(), left), ("finished goods", goods), ("cost of sales", sales), ("conversion not charged", open)] { t.rows.push([words_cell(x.0), stock_cell(x.1, round)]) }
+    let e: Table = new_table("Entries", ["when", "debit", "credit", "amount"])
+    let used: decimal.Decimal = stock_round(mul(charged_units, m.material_one)?, round)?
+    let charged: decimal.Decimal = stock_round(mul(charged_units, m.conversion_one)?, round)?
+    let rows: Vec<(str, str, str, decimal.Decimal)> = []
+    if at != BackflushAt.FinishSell { rows.push(("bought", store.clone(), "suppliers", bought)) }
+    rows.push(("worked", "conversion costs", "wages and suppliers", real))
+    if at == BackflushAt.BuySell {
+        rows.push(("sold", "cost of sales", store.clone(), used))
+        rows.push(("sold", "cost of sales", "conversion charged", charged))
+    } else {
+        rows.push(("finished", "finished goods", if at == BackflushAt.FinishSell { "suppliers" } else { store.clone() }, used))
+        rows.push(("finished", "finished goods", "conversion charged", charged))
+        rows.push(("sold", "cost of sales", "finished goods", sales))
+    }
+    for r in rows { e.rows.push([words_cell(r.0), words_cell(r.1), words_cell(r.2), stock_cell(r.3, round)]) }
+    Statement { title: "Costs found backwards", tables: [t, e], worked: w }
+}
