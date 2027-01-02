@@ -349,14 +349,22 @@ priv fn tiny_growth() -> decimal.Decimal { decimal.Decimal.from_i64_scale(1, 2) 
 
 /// Eight places for a rate, and one less for every ten times that the growth is larger. The search makes sure of ten digits
 /// of the growth, so more would only look exact.
+///
+/// A rate about in the middle between two such numbers gets one place more. The last of its 28 digits would decide
+/// between -49.99999999% and -50%, and -49.999999995% is right in any case.
 priv fn percent_places(percent: decimal.Decimal) -> u8 {
     // 900% is a growth of 10.
     let whole: u64 = percent.saturating_add(int(100)).trunc().normalize().to_str().len()
-    if whole <= 3 { 8 } else if whole < 11 { (11 - whole).to_u8() } else { 0 }
+    let places: u8 = if whole <= 3 { 8 } else if whole < 11 { (11 - whole).to_u8() } else { 0 }
+    let off: decimal.Decimal = percent.saturating_sub(cut(percent, places)).abs()
+    let middle: decimal.Decimal = one_at(places + 1).saturating_mul(int(5))
+    if off.saturating_sub(middle).abs().lt(one_at(places + 5)) { places + 1 } else { places }
 }
 
 /// A rate with eight places, or with more when it would look like -100% otherwise.
 priv fn percent_text(percent: decimal.Decimal) -> str {
+    // A rate that ends at the ninth place is exact only with that place.
+    if same(percent, cut(percent, 9)) { return "${plain(percent)}%" }
     let short: str = show(percent, percent_places(percent))
     if short == "-100" { return "${show(percent, 15)}%" }
     "${short}%"

@@ -279,3 +279,13 @@ test "how long it takes to get the money back" {
     assert back("-100000 30000 30000 30000 30000", "20")? == "never"
     assert back("-1000 1200 -500 400", "")? == "0.8333333333 1 lost"
 }
+
+test "a rate between two roundings is shown with its ninth place" {
+    // 1,000 becomes 1,051.23456783 and ...785: both are exact, and only with nine places.
+    let exact: Rates = irr(list("-1000000000 1051234567.83")?)?
+    assert exact.words() == "5.123456783%" && exact.text(.Plain).contains("this rate is exact") && !exact.text(.Plain).contains("5.12345678%")
+    assert irr(list("-1000000000 1051234567.85")?)?.words() == "5.123456785%"
+    // The first rate is -49.999999994999999995%. Eight places said -50%, which is the wrong side.
+    let close: str = irr(list("20000000000 -34000000000 19200000000 -3600000000.01")?)?.words()
+    assert close.contains("-49.999999995%, -40.00022361% and -39.9997764%")
+}

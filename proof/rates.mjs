@@ -5,7 +5,8 @@
 // rounded and nothing is guessed. Every certain answer has to pass three questions:
 //   1. How many rates above -100% are there? It must list exactly as many, with the word that fits.
 //   2. Where are they? The first, second, ... right rate must lie within half a unit of the last place of the first,
-//      second, ... rate in the workings. Those have eight places, and one less for every ten times more growth.
+//      second, ... rate in the workings. Those have eight places, and one less for every ten times more growth. A rate in
+//      the middle between two such numbers has one place more, and then it must be right to that one.
 //   3. Is a rate called exact? Then the amounts must be worth exactly 0 there.
 // "Not certain" is an answer too. Those are counted and shown, but they are not judged and not called right.
 // Rates above a million million percent are answered with "not certain".
@@ -39,6 +40,7 @@ const remainder = (a, b) => {
 };
 /** Sturm's chain: the polynomial, its slope, and from there on minus the remainder of the last two. */
 const sturm = (p) => {
+  if (p.length < 2) return [p]; // a single amount is never worth 0
   const chain = [slim(p), slim(p.slice(0, -1).map((x, i) => x * BigInt(p.length - 1 - i)))];
   for (let left; (left = remainder(chain.at(-2), chain.at(-1))).length; ) chain.push(slim(left.map((x) => -x)));
   return chain;
@@ -112,6 +114,13 @@ const KINDS = {
   "huge next to tiny amounts": () => some(3, 9, () => BigInt((pick(0, 1) * 2 - 1) * pick(1, 99)) * 10n ** BigInt(pick(0, 22))),
   "heavy losses and gains": () => moved(...some(1, 3, () => [BigInt(10 ** pick(1, 5)), BigInt(-pick(1, 99))]),
     ...some(1, 2, () => [BigInt(pick(1, 99)), BigInt(-(10 ** pick(1, 5)))])),
+  // Nine places with a 5 at the end, exactly or a hair off. Eight places cannot say on which side such a rate lies.
+  "between two roundings": () => {
+    const zeros = 10n ** BigInt(pick(0, 11)), ninth = 10n ** 11n + BigInt(pick(-9e9, 79e9)) * 10n + BigInt(pick(0, 3) ? 5 : pick(0, 9));
+    const p = times([10n ** 11n * zeros, -ninth * zeros], pick(0, 1) ? [1n] : factor(1, 9));
+    p[p.length - 1] += BigInt(pick(-1, 1));
+    return p;
+  },
 };
 let count = 0, unsure = 0, wrong = 0, spoiled = 0, found = 0;
 const table = ["amounts                       one  several     none  unsure*    wrong"], printed = [];
