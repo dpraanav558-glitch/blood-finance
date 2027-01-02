@@ -37,6 +37,8 @@ const asksFor = (name, inputs, right) => t.check(name, inputs, { lines: !/^\d (u
  * library may say that this rounding is too rough; it may never say so for less.
  */
 function asksSchedule(name, inputs, { off, unit, ...right }) {
+  // A real rate above 1000% a year can be out of reach, and the library may say that.
+  if (name === "effective_interest" && right.value.cmp(1000) > 0 && !ask(name, inputs).ok) { t.refuses(name, inputs, /28 digits|close to 0/); return; }
   if (off.gt(unit)) { const reply = ask(name, { ...inputs }); if (!reply.ok) { t.refuses(name, inputs, /rounding the table would not end close to 0/); return; } }
   asksFor(name, inputs, right);
 }
@@ -145,7 +147,7 @@ for (let i = 0; i < 150; i++) {
   // All that happens to the debt and the asset together is the profit.
   const thing = Q(asset).sub(offAsset).add(debt).sub(Q(liability).sub(offDebt)).max(0), gain = Q(liability).sub(debt).add(thing).sub(asset);
   const inputs = { liability, asset, less, kept_percent: kept, new_payments: listed(fresh), percent: terms.percent, split: terms.split, old_payments: old && listed(old), old_percent, every: terms.every, when, round };
-  if (offDebt.sign < 0) { t.refuses("lease_reduction", inputs, /more than the liability/); continue; }
+  if (less === "time" && offDebt.sign < 0) { t.refuses("lease_reduction", inputs, /more than the liability/); continue; }
   asksFor("lease_reduction", inputs, { value: gain, exact: toTheUnit, test: (reply) => hasAll(reply, { debt, thing }) });
 }
 /** These amounts must stand somewhere in the working. */
@@ -309,8 +311,14 @@ for (let i = 0; i < 120; i++) {
   const rows = deskCostRows(amount, payments, rate, r);
   asksSchedule("effective_interest", { amount, payments: listed(payments), every, round }, { off: leftOver(rows, rate), unit, value: deskYearly(rate, every), within: Q(1n, 10n ** 13n), test: (reply) => sameRows(reply, rows) || hasAll(reply, { "the rate of a period": rate }) });
 }
-// IAS 39, implementation guidance B.26: 1000, then 59 a year and 1250 at the end, 10%. The rows are 100, 104, 109, 113 and 119.
-t.check("effective_interest", { amount: "1000", payments: "59 59 59 59 1309", every: "year", round: "0" }, { value: Q(10), within: Q(1n, 200n), test: (reply) => sameRows(reply, [[1000, 100, 59, 1041], [1041, 104, 59, 1086], [1086, 109, 59, 1136], [1136, 113, 59, 1190], [1190, 119, 1309, 0]].map((x) => x.map((y) => Q(y)))) });
+// Long loans, as people have them: up to 30 years of months.
+for (let i = 0; i < 12; i++) {
+  const n = t.one([120, 240, 360]), yearlyRate = t.decimal(1, 24, 2), amount = String(t.pick(1, 500) * 10000), each = Q(amount).div(worthToday(Array(n).fill("1"), deskPeriodRate(yearlyRate, "divided"), "end")).round(2).text(), payments = Array(n).fill(each), rate = realRate(amount, payments), rows = deskCostRows(amount, payments, rate, (x) => x.round(2));
+  asksSchedule("effective_interest", { amount, payments: listed(payments), every: "month" }, { off: leftOver(rows, rate), unit: Q(1n, 100n), value: deskYearly(rate, "month"), within: Q(1n, 10n ** 13n), test: (reply) => sameRows(reply, rows) });
+}
+// IAS 39, implementation guidance B.26: 1000, then 59 a year and 1250 at the end, and a real rate of about 10%. The standard prints
+// 113 and 119 as the interest of the last two years. At the real rate, 9.9953%, the fourth one is 113.55, so it is 114 and 118.
+t.check("effective_interest", { amount: "1000", payments: "59 59 59 59 1309", every: "year", round: "0" }, { value: Q(10), within: Q(1n, 200n), test: (reply) => sameRows(reply, [[1000, 100, 59, 1041], [1041, 104, 59, 1086], [1086, 109, 59, 1136], [1136, 114, 59, 1191], [1191, 118, 1309, 0]].map((x) => x.map((y) => Q(y)))) });
 t.refuses("effective_interest", { amount: "0", payments: "5" }, /amount|above 0/);
 t.refuses("effective_interest", { amount: "5", payments: "5 0" }, /last/);
 t.refuses("effective_interest", { amount: "5", payments: "-5 10" }, /below 0|payment/);
@@ -370,7 +378,7 @@ t.refuses("credit_loss_stages", { loans: "A=1=100==50" }, /default_percent|chanc
 t.refuses("credit_loss_stages", { loans: "A=4=100=5=50" }, /stage|4/);
 t.refuses("credit_loss_stages", { loans: "A=2=100=5=50=5=101" }, /100/);
 
-for (let i = 0; i < 110; i++) {
+for (let i = 0; i < 140; i++) {
   const { round, r, unit } = deskRound(), terms = termsOf(), n = lotsOf(), face = deskPlus(6), coupon = Q(face).mul(Q(t.pick(0, 50), 1000n)).round(2).text(), payments = Array.from({ length: n }, (_, k) => (k === n - 1 ? Q(face).add(coupon).text() : coupon));
   const debt = r(worthToday(payments, deskPeriodRate(terms.percent, terms.split, terms.every), "end")), amount = t.chance(88) ? debt.add(deskMoney(5)).round(2, "up") : debt.sub(1).max("0.01"), costs = maybeGiven(Q(amount).mul(Q(t.pick(0, 30), 1000n)).round(2).text(), 50);
   const inputs = { amount, payments: listed(payments), ...terms, costs, round };
@@ -449,14 +457,16 @@ for (let i = 0; i < 180; i++) {
     else if (what === "bonus") { const n = deskPlus(3); moves.push([what, n]); piles.push({ n: Q(n), cost: NIL }); }
     else if (what === "income") { const x = deskMoney(4); moves.push([what, null, x]); income = income.add(x); }
     else if (what === "back") {
-      const x = cost().mul(Q(t.pick(0, 10), 10n)).round(2, "down"); moves.push([what, null, x]);
+      const x = cost().max(0).mul(Q(t.pick(0, 10), 10n)).round(2, "down"); moves.push([what, null, x]);
       const all = cost(); let left = x;
-      if (all.sign) piles.forEach((p, j) => { const mine = j === piles.length - 1 ? left : r(x.mul(p.cost).div(all)); p.cost = p.cost.sub(mine); left = left.sub(mine); });
+      // Pieces that came for nothing have no cost that could come back.
+      const last = piles.findLastIndex((p) => p.cost.sign > 0);
+      if (all.sign) piles.forEach((p, j) => { const mine = j === last ? left : r(x.mul(p.cost).div(all)); p.cost = p.cost.sub(mine); left = left.sub(mine); });
     } else {
       const n = t.chance(20) ? held : held.mul(Q(t.pick(1, 19), 20n)).round(3, "up").min(held), x = deskMoney(6), interest = t.chance(20) ? deskMoney(3) : null; moves.push([what, n, x, interest]); income = income.add(interest ?? 0);
       let taken = NIL;
-      if (by === "average") { const all = cost(); taken = n.eq(held) ? all : r(all.mul(n).div(held)); piles = n.eq(held) ? [] : [{ n: held.sub(n), cost: all.sub(taken) }]; }
-      else { let want = n; while (want.sign) { const p = piles[0], now = want.min(p.n), c = now.eq(p.n) ? p.cost : r(p.cost.mul(now).div(p.n)); taken = taken.add(c); p.cost = p.cost.sub(c); p.n = p.n.sub(now); want = want.sub(now); if (!p.n.sign) piles.shift(); } }
+      if (by === "average") { const all = cost(); taken = n.eq(held) ? all : r(all.mul(n).div(held)).min(all); piles = n.eq(held) ? [] : [{ n: held.sub(n), cost: all.sub(taken) }]; }
+      else { let want = n; while (want.sign) { const p = piles[0], now = want.min(p.n), c = now.eq(p.n) ? p.cost : r(p.cost.mul(now).div(p.n)).min(p.cost); taken = taken.add(c); p.cost = p.cost.sub(c); p.n = p.n.sub(now); want = want.sub(now); if (!p.n.sign) piles.shift(); } }
       gain = gain.add(x).sub(taken);
     }
   }
