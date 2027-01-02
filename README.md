@@ -45,7 +45,7 @@ Google Sheets and the web address send your numbers to a small program on Cloudf
 ```sh
 blood new trial
 cd trial
-blood pkg add github:dpraanav558-glitch/blood-finance@735fa971aacb8896e275076b00419193360878d0 --path finance --name finance
+blood pkg add github:dpraanav558-glitch/blood-finance@a0ce5a33e511ba084e2af73048d19d2acfdb8768 --path finance --name finance
 ```
 
 **3. Put this into `main.blood`**, in place of what is there:
