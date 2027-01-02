@@ -35,6 +35,51 @@ The [runs on GitHub](https://github.com/dpraanav558-glitch/blood-finance/actions
 
 **Can these tests see a fault at all?** Add `--spoil`, and a script changes every 50th reply of the library a little before it compares. It must then find all of these, and it does. GitHub checks that too.
 
+## The proofs of version 2.0, so far
+
+Each of these was written from the descriptions of the functions alone, by somebody who never saw the code. They use [`kit.mjs`](kit.mjs), which also types every printed formula into a calculator.
+
+| What is right | How the script knows it | Last result |
+|---|---|---|
+| Averages, percentiles, spread, ranks and outliers | [`statistics.mjs`](statistics.mjs) sorts nothing, but counts how many numbers lie below each one | 6,024 cases, 0 wrong |
+| Lines through points, trends, smoothing, seasons and forecasts | [`forecasts.mjs`](forecasts.mjs) solves the equations of least squares with exact fractions | 4,262 cases, 0 wrong |
+| Distributions, expected values, Bayes, and sample sizes | [`chance.mjs`](chance.mjs) has the distributions as finite sums and areas with about 75 digits | 5,449 cases, 0 wrong |
+| Tests of averages, spreads, tables and ranks | [`testing.mjs`](testing.mjs) works out every p-value from its definition | 2,866 cases, 0 wrong |
+| Random numbers, simulation, goal seek, matrices, and amounts in words | [`tools.mjs`](tools.mjs) has the random generator written a second time | 4,412 cases, 0 wrong |
+| Time value of money | [`value.mjs`](value.mjs) discounts each payment on its own; no formula of an annuity is used | 3,489 cases, 0 wrong |
+| Returns, price and cost, percentages | [`gains.mjs`](gains.mjs) puts the return back: the start with it must give the end | 2,871 cases, 0 wrong |
+| Working days, months, and coupon dates | [`calendar.mjs`](calendar.mjs) walks through a calendar day by day | 2,314 cases, 0 wrong |
+| Taxes without any country | [`taxes.mjs`](taxes.mjs) works the tax out twice, as the law has it and as the most that may be paid | 2,797 cases, 0 wrong |
+| Entries, ledgers, closing, corrections and balances | [`books.mjs`](books.mjs) posts every entry in books of its own | 5,251 cases, 0 wrong |
+| Partners, branches, consignments and bills | [`partners.mjs`](partners.mjs) shares out with exact fractions | 4,208 cases, 0 wrong |
+| Financial statements of a company, a trader and a town | [`statements.mjs`](statements.mjs) runs a small company for two years in a journal | 3,980 cases, 0 wrong |
+| The stock of goods and its cost | [`stock.mjs`](stock.mjs) has a queue of single pieces, each with its own price | 4,424 cases, 0 wrong |
+| Fixed and intangible assets (IAS 16, 20, 23, 36, 38, 40, 41, IFRS 5) | [`assets.mjs`](assets.mjs) follows the text of the standards with exact fractions | 5,465 cases, 0 wrong |
+| Revenue from contracts, deferred tax and provisions (IFRS 15, IAS 12, IAS 37) | [`revenue.mjs`](revenue.mjs) works out everything earned until each date from nothing | 3,291 cases, 0 wrong |
+| Shares and debentures in the books (IAS 32, IAS 33, IFRS 2) | [`equity.mjs`](equity.mjs) writes every event as entries that must come to 0 | 2,483 cases, 0 wrong |
+| Groups of companies (IFRS 3, 10, 11, IAS 28) | [`groups.mjs`](groups.mjs) ties every balance sheet together | 4,189 cases, 0 wrong |
+| Foreign money, high inflation, leases and financial instruments (IAS 21, 29, IFRS 9, 16) | [`instruments.mjs`](instruments.mjs) walks every schedule to its end | 3,922 cases, 0 wrong |
+| Other kinds of bonds, their risk, and their value in the books | [`bonds_more.mjs`](bonds_more.mjs) counts every part of a year day by day | 5,488 cases, 0 wrong |
+| Curves, swaps, caps, matching of money and debts, options on currencies | [`curves_over_time.mjs`](curves_over_time.mjs) has the curve as a function, and prices its own bonds back | 3,726 cases, 0 wrong |
+| The cost of a product | [`costing.mjs`](costing.mjs) shares out every unit and every amount once | 5,854 cases, 0 wrong |
+| Costs, profit and decisions | [`decisions.mjs`](decisions.mjs) works out the whole business once for each choice | 7,412 cases, 0 wrong |
+| Standards, budgets and divisions | [`budgets.mjs`](budgets.mjs) works out the cost at every stage between the plan and the result | 5,702 cases, 0 wrong |
+| Order quantities, working capital, pay and leave | [`buying_and_pay.mjs`](buying_and_pay.mjs) tries the quantities beside the answer | 7,180 cases, 0 wrong |
+| Demand, market share and the best price | [`market.mjs`](market.mjs) tries the amounts around the best one | 2,967 cases, 0 wrong |
+| Plans of making, parts, upkeep and places | [`making.mjs`](making.mjs) simulates stock, orders and waiting times period by period | 3,942 cases, 0 wrong |
+| Discounts, bills, commissions and partners | [`selling.mjs`](selling.mjs) takes one step after the other with exact fractions | 3,014 cases, 0 wrong |
+
+They ask the core that all ways in share, and not the library itself:
+
+```sh
+blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --dev -o tool/finance.wasm
+node proof/books.mjs            # one proof
+node proof/books.mjs 7          # with other random cases
+node proof/books.mjs --spoil    # can it see a fault at all?
+```
+
+The published numbers in these proofs (Microsoft's examples, and examples of standards and textbooks) were written down from memory and are not yet looked up again at their source.
+
 ## Repeat it
 
 You need [Blood](https://github.com/anomalyco/blood) 0.0.30, clang with `wasm-ld`, and Node 20 or newer.
