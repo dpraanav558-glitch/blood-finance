@@ -7,12 +7,6 @@ priv fn spread_of(text: str) -> finance.Spread fails { finance.Trouble } {
     fail unknown(text, "sample, population")
 }
 
-priv fn risk_split(text: str) -> finance.RateSplit fails { finance.Trouble } {
-    if text == "divided" { return .Divided }
-    if text == "root" { return .Root }
-    fail unknown(text, "divided, root")
-}
-
 /// `100>110 150>140`
 priv fn stretches(text: str) -> Vec<finance.Stretch> fails { finance.Trouble } {
     let out: Vec<finance.Stretch> = []
@@ -61,13 +55,13 @@ priv fn risk_request(kind: str, a: [str], style: finance.Style) -> Option<str> f
     if kind == "yearly_return" { return .Some(worked(finance.yearly_return(list(w(a, 0))?, u(a, 1)?)?, style)) }
     if kind == "volatility" { return .Some(worked(finance.volatility(list(w(a, 0))?, u(a, 1)?, spread_of(w(a, 2))?)?, style)) }
     if kind == "downside_risk" { return .Some(worked(finance.downside_risk(list(w(a, 0))?, n(a, 1)?, u(a, 2)?)?, style)) }
-    if kind == "sharpe" { return .Some(worked(finance.sharpe(list(w(a, 0))?, n(a, 1)?, u(a, 2)?, risk_split(w(a, 3))?, spread_of(w(a, 4))?)?, style)) }
-    if kind == "sortino" { return .Some(worked(finance.sortino(list(w(a, 0))?, n(a, 1)?, u(a, 2)?, risk_split(w(a, 3))?)?, style)) }
+    if kind == "sharpe" { return .Some(worked(finance.sharpe(list(w(a, 0))?, n(a, 1)?, u(a, 2)?, split_of(w(a, 3))?, spread_of(w(a, 4))?)?, style)) }
+    if kind == "sortino" { return .Some(worked(finance.sortino(list(w(a, 0))?, n(a, 1)?, u(a, 2)?, split_of(w(a, 3))?)?, style)) }
     if kind == "correlation" { return .Some(worked(finance.correlation(list(w(a, 0))?, list(w(a, 1))?)?, style)) }
     if kind == "tracking_error" { return .Some(worked(finance.tracking_error(list(w(a, 0))?, list(w(a, 1))?, u(a, 2)?, spread_of(w(a, 3))?)?, style)) }
     if kind == "time_weighted" { return .Some(worked(finance.time_weighted(stretches(w(a, 0))?)?, style)) }
     if kind == "market_risk" {
-        let m: finance.MarketRisk = finance.market_risk(list(w(a, 0))?, list(w(a, 1))?, n(a, 2)?, u(a, 3)?, risk_split(w(a, 4))?)?
+        let m: finance.MarketRisk = finance.market_risk(list(w(a, 0))?, list(w(a, 1))?, n(a, 2)?, u(a, 3)?, split_of(w(a, 4))?)?
         return .Some("{\"beta\":\"${m.beta.to_str()}\",\"alpha\":\"${m.alpha.to_str()}\",\"correlation\":\"${m.correlation.to_str()}\",\"explained\":\"${m.explained.to_str()}\",\"json\":${m.json()},\"text\":${std.json.encode(m.text(style))}}")
     }
     if kind == "drawdown" {

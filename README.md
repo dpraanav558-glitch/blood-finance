@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/banner.svg" width="100%" alt="blood-finance: finance that shows its work. A loan of 10,00,000 at 9% for 12 months costs 87,451.48 a month, and the line above shows how."></p>
 
-A finance library for the language [Blood](https://github.com/anomalyco/blood). It works out loans, interest, returns and bonds, reads a company's numbers and says what it could be worth. **And it always shows how**, line by line, so you can check every number with a calculator.
+A finance library for the language [Blood](https://github.com/anomalyco/blood). It works out loans, interest, returns and bonds, plans your savings, measures risk, reads a company's numbers and says what it could be worth. **And it always shows how**, line by line, so you can check every number with a calculator.
 
 **[Install it](#install-it)** &nbsp;|&nbsp; **[What it can do](#what-it-can-do)** &nbsp;|&nbsp; **[What comes next](#what-comes-next)** &nbsp;|&nbsp; **[The guide](docs/guide.md)** &nbsp;|&nbsp; **[The proofs](proof/README.md)**
 
@@ -70,9 +70,16 @@ That's all. It needs no internet, no files and no account while it runs.
 | What does its money cost? | `cost_of_capital` |
 | What is it worth, and what does its price expect? | `dcf`, `sensitivity`, `implied_growth`, `peers` |
 | How much must I sell to lose nothing? | `break_even` |
+| What does my SIP grow to, and what if it rises every year? | `savings_plan`, `rising_savings` |
+| How much must I save for a goal, and how long does it take? | `savings_needed`, `payments_to_goal` |
+| What does inflation leave of it? | `real_return`, `future_cost`, `todays_money` |
+| How long does my money last? | `how_long`, `withdrawal` |
+| Was the return worth the risk? | `sharpe`, `sortino`, `volatility`, `market_risk` |
+| How deep did it fall? | `drawdown` |
+| What do my holdings do together, and what must I trade to get back to my plan? | `portfolio`, `rebalance` |
 | Do these numbers really add up? | `adds_up` |
 
-All functions, and the names you know from Excel, are in [the guide](docs/guide.md). There are pages of their own for [loans with real dates, bonds and leases](docs/loans-and-bonds.md), [reading a company](docs/companies.md) and [what it is worth](docs/worth.md).
+All functions, and the names you know from Excel, are in [the guide](docs/guide.md). There are pages of their own for [loans with real dates, bonds and leases](docs/loans-and-bonds.md), [reading a company](docs/companies.md), [what it is worth](docs/worth.md), [saving and inflation](docs/saving.md) and [risk and portfolios](docs/risk.md).
 
 ### It tells you when there is more than one answer
 
@@ -140,8 +147,8 @@ The goal is a complete pack for finance work. Each part comes with its steps and
 | 0.1 | Loans, interest, days, returns, depreciation, totals |
 | 0.2 Loans and bonds | Other periods and due dates, closing a loan between two dates, late fees, bonds, treasury bills, leases, currencies |
 | 0.3 Reading a company | Margins, returns on equity and capital, debt, liquidity, working capital, DuPont, growth, per-share numbers, multiples |
-| **0.4 What is it worth** | Cost of capital, discounted cash flow, dividend model, peer comparison, sensitivity tables, break-even. **This is what you get today** |
-| 0.5 Investing | Monthly savings plans, inflation, goals, volatility, Sharpe, beta, drawdown, portfolios |
+| 0.4 What is it worth | Cost of capital, discounted cash flow, dividend model, peer comparison, sensitivity tables, break-even |
+| **0.5 Investing** | Monthly savings plans, goals, inflation, taking money out, volatility, Sharpe, beta, drawdown, portfolios. **This is what you get today** |
 | 0.6 Startups and options | Cap tables, dilution, SAFE and convertible notes, runway, unit economics, options |
 | 0.7 India | GST, income tax, capital gains, provident funds. Only with the official page behind each rate |
 | 1.0 | A checker that reads a company report (XBRL) and says which totals do not add up |

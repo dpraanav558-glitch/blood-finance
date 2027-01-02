@@ -177,7 +177,7 @@ priv fn first_day(text: str) -> finance.FirstDay fails { finance.Trouble } {
 
 /// The first eight arguments of `lease` and `lease_change`.
 priv fn lease(a: [str]) -> finance.Lease fails { finance.Trouble } {
-    let split: finance.RateSplit = if w(a, 4) == "divided" { .Divided } else if w(a, 4) == "root" { .Root } else { fail unknown(w(a, 4), "divided, root") }
+    let split: finance.RateSplit = split_of(w(a, 4))?
     finance.lease(list(w(a, 0))?, n(a, 1)?, every(w(a, 2))?, when(w(a, 3))?, split, first_day(w(a, 5))?, u(a, 6)?, rounded(w(a, 7))?)?
 }
 

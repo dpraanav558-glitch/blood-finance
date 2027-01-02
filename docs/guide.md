@@ -22,6 +22,8 @@ Everything in detail. For a first look, start with the [README](../README.md).
 | **Totals** | `adds_up`, `adds_up_named` |
 | **Companies** | `read_company` and single ratios, see [reading a company](companies.md) |
 | **Worth** | `cost_of_capital`, `dcf`, `sensitivity`, `peers`, `break_even` and more, see [what is it worth](worth.md) |
+| **Saving** | `savings_plan`, `rising_savings`, `savings_needed`, `how_long`, `real_return` and more, see [saving and inflation](saving.md) |
+| **Risk** | `sharpe`, `volatility`, `market_risk`, `drawdown`, `portfolio`, `rebalance` and more, see [risk and portfolios](risk.md) |
 | **Loans with dates, bonds, leases** | see [loans and bonds](loans-and-bonds.md) |
 | **Numbers** | `number` reads `10,00,000` and `1,000,000`; `grouped` writes them; `power`, `root` |
 
@@ -47,6 +49,10 @@ Everything in detail. For a first look, start with the [README](../README.md).
 | `IRR`, `XIRR` | `irr`, `xirr`, without a guess |
 | `XNPV` | `xnpv` |
 | `RRI` | `cagr` |
+| `FV` | `savings_plan`, with everything above 0 |
+| `PMT` with a goal, `NPER` | `savings_needed`, `payments_to_goal` |
+| `STDEV.S`, `STDEV.P` | `volatility` with one period a year, and `.Sample` or `.Population` |
+| `CORREL`, `SLOPE` | `correlation`, and the beta of `market_risk` |
 | `EFFECT`, `NOMINAL` | `effective`, `nominal` |
 | `SLN` | `straight_line` |
 | `YEARFRAC` 0, 2, 3, 4 | `year_fraction` with `.Us30`, `.Actual360`, `.Actual365`, `.Euro30`. Excel differs from the written rule at the end of February |
