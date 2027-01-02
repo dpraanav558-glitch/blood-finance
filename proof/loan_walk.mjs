@@ -164,7 +164,7 @@ export function cellFault(w, given, want) {
     if (d.length <= w.places && BigInt(m[1] + m[2] + d.padEnd(w.places, "0")) === want) return m[1] && want === 0n ? "a 0 with a minus" : "";
     return `${given} and not ${w.q(want)}`;
   }
-  return Q(m[0].replace("%", "")).sub(want).abs().cmp(off(want)) <= 0 ? "" : `${given} and not ${want.text(18)}`;
+  return Q(m[0].replace("%", "")).sub(want).abs().cmp(w.none ? off(want).max(Q(w.slack ?? 0n, w.unit)) : off(want)) <= 0 ? "" : `${given} and not ${want.text(18)}`;
 }
 
 /** A printed line typed into a calculator gives what is printed, or the number that the note tells from before the rounding. */
@@ -192,7 +192,7 @@ export function compare(t, w, name, inputs, make) {
     const percents = [inputs.percent, inputs.later_percent, inputs.new_percent, inputs.other_percent, ...String(inputs.changes ?? "").matchAll(/=([\d.]+)/g)].map((x) => Number(Array.isArray(x) ? x[1] : x ?? 0));
     const grows = (1 + Math.max(...percents) / 100 / PERIODS[inputs.every ?? "month"]) ** (Math.max(Number(inputs.count ?? 0), Number(inputs.new_count ?? 0)) + Number(inputs.periods ?? 0));
     if (grows > 1e6) return null;
-    w.slack = (1n + most / 10n ** 6n) * BigInt(Math.ceil(grows));
+    w.slack = (1n + most / 10n ** 6n) * BigInt(Math.ceil(grows)) * (right.loose ?? 1n);
   }
   const value = typeof right.value === "bigint" ? w.q(right.value) : Q(right.value);
   const test = (reply) => {
