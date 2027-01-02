@@ -1,0 +1,93 @@
+/// Sharing out an amount so that the rounded parts add up to it exactly.
+namespace finance
+
+/// A part that waits for one of the smallest units that are left over.
+@derive(Copy)
+priv struct SplitRest {
+    at: u64
+    /// What the cut took away, times the sum of the weights. It is exact.
+    rest: decimal.Decimal
+}
+
+/// An exact product. Where 28 digits are not enough, it says so, because the parts could not be compared for certain.
+priv fn split_product(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let .Some(x) = exact_product(a, b) else { fail Trouble.TooLarge }
+    x
+}
+
+/// How do I split an amount so that the rounded parts add up to it?
+///
+/// The rule is the one of the largest remainder (Hamilton): every part is cut off, and the units that are left over go to
+/// the parts that lost most. All comparisons are made with whole numbers and products, so no division can spoil them.
+pub fn split_rounded(amount: decimal.Decimal, weights: [decimal.Decimal], places: u8) -> Statement fails { Trouble } {
+    if places > 10 { fail Trouble.Input("a part can have 10 decimals at most") }
+    if weights.len() == 0 || weights.len() > 1000 { fail Trouble.Input("there must be from 1 to 1000 parts") }
+    stat_check(weights, 1)?
+    if amount.abs().gt(int(1_000_000_000_000_000)) { fail Trouble.TooLarge }
+    for x in weights { if x.is_negative() { fail Trouble.Input("a part must not be counted with less than 0") } }
+    let all: decimal.Decimal = sum_of(weights)?
+    if all.is_zero() { fail Trouble.Input("at least one part must be counted with more than 0") }
+    let scale: decimal.Decimal = power(decimal.Decimal.TEN, places.to_u32())?
+    let units: decimal.Decimal = mul(amount.abs(), scale)?
+    if !units.is_integer() { fail Trouble.Input("the amount ${plain(amount)} has more than ${count_of(places.to_u64(), "decimal")}, so rounded parts cannot add up to it; round it first") }
+    let minus: bool = amount.is_negative()
+    let cuts: Vec<decimal.Decimal> = []
+    let rests: Vec<SplitRest> = []
+    let left: decimal.Decimal = units
+    for i in 0..weights.len() {
+        let share: decimal.Decimal = split_product(units, weights[i])?
+        let whole_units: decimal.Decimal = div(share, all)?.trunc()
+        let rest: decimal.Decimal = sub(share, split_product(whole_units, all)?)?
+        // A division that was rounded up to a whole number is one too high.
+        if rest.is_negative() {
+            whole_units = sub(whole_units, decimal.Decimal.ONE)?
+            rest = add(rest, all)?
+        }
+        cuts.push(whole_units)
+        rests.push(SplitRest { at: i, rest })
+        left = sub(left, whole_units)?
+    }
+    let more: u64 = left.to_u64_trunc() catch { std.Overflow {} => 0 }
+    rests.sort_by { a, b =>
+        let order: Ordering = b.rest.cmp(a.rest)
+        if order is .Equal { a.at.cmp(b.at) } else { order }
+    }
+    let given: Vec<bool> = Vec.filled(weights.len(), false)
+    for k in 0..more {
+        let at: u64 = rests[k].at
+        cuts[at] = add(cuts[at], decimal.Decimal.ONE)?
+        given[at] = true
+    }
+    let round: Rounded = Rounded { places, how: .TowardZero }
+    let t: Table = new_table("Parts", ["part", "exact", "rounded"])
+    let w: Worked = start("${plain(amount)} split into ${count_of(weights.len(), "part")}")
+    for i in 0..weights.len() {
+        let exact: decimal.Decimal = div(div(split_product(units, weights[i])?, all)?, scale)?
+        let part: decimal.Decimal = round_to(div(cuts[i], scale)?, round)?
+        if minus {
+            exact = exact.neg()
+            part = part.neg()
+        }
+        t.rows.push([number_cell(int(i.to_i64() + 1)), number_cell(kept(exact)), money_cell(part, round)])
+        put(mut w, "part ${i + 1}", "${in_brackets(plain(amount))} x ${plain(weights[i])} / ${plain(all)}", exact, sharp(exact, 16))
+        remark(mut w, if given[i] { "one smallest unit more than the cut: ${part.to_str()}" } else { "rounded: ${part.to_str()}" })
+    }
+    let total: decimal.Decimal = round_to(amount, round)?
+    t.rows.push([words_cell("total"), number_cell(amount.normalize()), money_cell(total, round)])
+    t.total = true
+    put(mut w, "total", "all rounded parts added", total, total.to_str())
+    remark(mut w, "${count_of(more, "smallest unit")} ${if more == 1 { "was" } else { "were" }} left over by the cut")
+    Statement { title: "${plain(amount)} in ${count_of(weights.len(), "part")}", tables: [t], worked: w }
+}
+
+/// How do I share out an amount in a ratio such as 3:2:1?
+pub fn share_in_ratio(amount: decimal.Decimal, ratio: str, places: u8) -> Statement fails { Trouble } {
+    let weights: Vec<decimal.Decimal> = []
+    for part in ratio.split(":") {
+        let text: str = part.trim().clone()
+        if text == "" { fail Trouble.Input("\"$ratio\" is no ratio that I can read; write it as 3:2:1") }
+        weights.push(number(text)?)
+    }
+    if weights.len() < 2 { fail Trouble.Input("a ratio needs at least two numbers with : between them, such as 3:2:1") }
+    split_rounded(amount, weights, places)?
+}

@@ -1,0 +1,104 @@
+/// Numbers about a list of numbers.
+namespace tool
+
+priv fn values_in() -> Input { list_in("values", "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken") }
+
+/// Is a list a sample? The same words as for returns.
+priv fn sample_in() -> Input { pick("spread", "are the numbers a part of more numbers, or all there are?", "sample: a part of more numbers, divided by n - 1|population: all there are, divided by n") }
+
+priv const PLACES: str = "inclusive: the place 1 + (n - 1) x percent / 100 in the sorted list, and between two numbers on the straight line (PERCENTILE.INC and QUARTILE.INC in Excel)|exclusive: the same with the place (n + 1) x percent / 100, which must lie from 1 to n (PERCENTILE.EXC and QUARTILE.EXC in Excel)|nearest: the place n x percent / 100, rounded up to a whole place, so that the result is always a number of the list; for 0 percent the first place"
+
+priv fn quartile_rule_in() -> Input { pick("rule", "how a percentile is found in the sorted list of n numbers; quartile 1 is the percentile of 25, quartile 2 that of 50, and quartile 3 that of 75", PLACES).or("inclusive") }
+
+fn Args.percentile_rule(a: Args) -> finance.PercentileRule fails { finance.Trouble } {
+    match a.word("rule", "inclusive exclusive nearest")? { 0 => .Inclusive, 1 => .Exclusive, _ => .Nearest }
+}
+
+fn Args.numbers_or_none(a: Args, name: str) -> Vec<decimal.Decimal> fails { finance.Trouble } { if a.has(name) { a.numbers(name)? } else { [] } }
+
+/// An engine or a table that has no single value.
+fn stated_without(s: finance.Statement, a: Args) -> Out { tabled(.None, s.text(a.style), s.steps_text(a.style), s.json()) }
+
+fn statistics_funs() -> Vec<Fun> {
+    [
+        fun("harmonic_mean", "What is the average of prices, speeds or ratios when the same amount goes into each (harmonic mean)?", "the harmonic mean: the number of values divided by the sum of 1 / value; with weights, the sum of the weights divided by the sum of weight / value",
+            [list_in("values", "the numbers, all above 0; 10000 at most"), list_in("weights", "how much goes into each one, all above 0 and as many as there are values; left out, all count the same").opt()],
+            "values=60 40", "48",
+            { a => try { worked(finance.harmonic_mean(a.numbers("values")?, a.numbers_or_none("weights")?)?, a) } }).known_as("harmean"),
+        fun("weighted_mean", "What is the average when some numbers count more than others?", "the weighted average: the sum of value x weight, divided by the sum of the weights",
+            [values_in(), list_in("weights", "how much each one counts, in the same order; amounts, percents or plain numbers, none below 0, and not all 0")],
+            "values=12 8 6|weights=50000 30000 20000", "9.6",
+            { a => try { worked(finance.weighted_mean(a.numbers("values")?, a.numbers("weights")?)?, a) } }),
+        fun("median", "Which number lies in the middle?", "the median: the number in the middle of the sorted list, or the average of the two in the middle when there is an even number of them",
+            [values_in()], "values=12 7 30 9", "10.5",
+            { a => try { worked(finance.median(a.numbers("values")?)?, a) } }),
+        fun("mode", "Which number is there most often?", "the most common number. When several are equally common, it is the one that stands first in the list, and the working names all of them, in the order in which they first stand there. When no number is there twice, it says so and gives no result; a list of one number gives that number",
+            [values_in()], "values=8 5 9 5 8 5", "5",
+            { a => try { worked(finance.mode(a.numbers("values")?)?, a) } }),
+        fun("trimmed_mean", "What is the average without the extreme numbers?", "the average. From n numbers, k are taken at the lower end and k at the upper end, with k = n x percent / 200, cut off to a whole number",
+            [values_in(), pct("percent", "the part of all numbers that is taken, both ends together, from 0 to below 100; 20 takes the lowest tenth and the highest tenth, as TRIMMEAN in Excel does with 0.2"),
+                pick("ends", "what happens with the numbers at the ends", "leave: they are left out (trimmed)|cap: each one is replaced by the nearest number that stays (winsorized), and the average is taken of all n").or("leave")],
+            "values=4 5 6 7 8 9 10 11 12 90|percent=20", "8.5",
+            { a => try { worked(finance.trimmed_mean(a.numbers("values")?, a.pct("percent")?, if a.word("ends", "leave cap")? == 0 { .Leave } else { .Cap })?, a) } }).known_as("trimmean"),
+        fun("percentile", "Below which number lies this part of all numbers (percentile, quartile)?", "the percentile",
+            [values_in(), pct("percent", "the part that lies below, from 0 to 100: 50 is the median, 25 and 75 are the lower and the upper quartile, 90 is the ninth decile"), quartile_rule_in()],
+            "values=15 20 35 40 50|percent=40", "29",
+            { a => try { worked(finance.percentile(a.numbers("values")?, a.pct("percent")?, a.percentile_rule()?)?, a) } }),
+        fun("variance", "How far do the numbers spread, in squares (variance)?", "the variance: the squared distances from the average, added up and divided by n - 1 or n. The working also has its root, the \"standard deviation\"",
+            [values_in(), sample_in()], "values=2 4 4 4 5 5 7 9|spread=population", "4",
+            { a => try { worked(finance.variance(a.numbers("values")?, a.spread("spread")?)?, a) } }).known_as("var"),
+        fun("mean_deviation", "How far are the numbers from their middle on average (mean deviation)?", "the average distance, always counted above 0 and divided by n",
+            [values_in(), pick("around", "the middle that the distances are taken from", "mean: the average, as AVEDEV in Excel does|median: the median").or("mean")],
+            "values=4 7 8 9 12", "2",
+            { a => try { worked(finance.mean_deviation(a.numbers("values")?, a.middle("around")?)?, a) } }).known_as("avedev"),
+        fun("variation", "How large is the spread against the average (coefficient of variation)?", "the standard deviation in percent of the average. When the average is below 0, its size without the minus is used. An average of 0 is refused",
+            [values_in(), sample_in()], "values=10 12 14|spread=sample", "16.666666666666667",
+            { a => try { worked(finance.variation(a.numbers("values")?, a.spread("spread")?)?, a) } }).known_as("cv"),
+        fun("quartile_deviation", "How wide is half of the middle half of the numbers (quartile deviation)?", "(quartile 3 - quartile 1) / 2. The working also has the \"coefficient\", (quartile 3 - quartile 1) / (quartile 3 + quartile 1), unless the two together are 0",
+            [values_in(), quartile_rule_in()], "values=20 28 40 12 30 15 50|rule=exclusive", "12.5",
+            { a => try { worked(finance.quartile_deviation(a.numbers("values")?, a.percentile_rule()?)?, a) } }),
+        fun("skewness", "Do the numbers lean to one side (skewness)?", "the skewness: 0 when both sides are alike, above 0 with a long tail of high numbers, below 0 with a long tail of low ones. It is made from z = (value - average) / standard deviation",
+            [values_in(), pick("spread", "are the numbers a part of more numbers, or all there are?", "sample: n / ((n - 1)(n - 2)) x the sum of z^3, with the standard deviation of a sample, as SKEW in Excel; at least 3 numbers|population: the sum of z^3 / n, with the standard deviation of all there are, as SKEW.P in Excel")],
+            "values=3 4 5 2 3 4 5 6 4 7|spread=sample", "0.359543071406797",
+            { a => try { worked(finance.skewness(a.numbers("values")?, a.spread("spread")?)?, a) } }).known_as("skew"),
+        fun("quartile_skewness", "Do the numbers lean to one side, judged by their quartiles (Bowley)?", "(quartile 3 + quartile 1 - 2 x median) / (quartile 3 - quartile 1), from -1 to 1. The median is quartile 2 by the same rule. Equal quartiles are refused",
+            [values_in(), quartile_rule_in()], "values=1 2 3 5 9", "0.333333333333333",
+            { a => try { worked(finance.quartile_skewness(a.numbers("values")?, a.percentile_rule()?)?, a) } }),
+        fun("kurtosis", "Are there more extreme numbers than in a normal distribution (kurtosis)?", "the excess kurtosis: 0 for a normal distribution, above 0 with more extreme numbers, below 0 with fewer. 3 is already taken away; add 3 for the kurtosis itself. It is made from z = (value - average) / standard deviation",
+            [values_in(), pick("spread", "are the numbers a part of more numbers, or all there are?", "sample: n (n + 1) / ((n - 1)(n - 2)(n - 3)) x the sum of z^4 - 3 (n - 1)^2 / ((n - 2)(n - 3)), with the standard deviation of a sample, as KURT in Excel; at least 4 numbers|population: the sum of z^4 / n - 3, with the standard deviation of all there are")],
+            "values=3 4 5 2 3 4 5 6 4 7|spread=sample", "-0.151799637208414",
+            { a => try { worked(finance.kurtosis(a.numbers("values")?, a.spread("spread")?)?, a) } }).known_as("kurt"),
+        fun("covariance", "Do two lists of numbers move together, in their own units (covariance)?", "the covariance: the products of the distances from the two averages, added up and divided by n - 1 or n. The library has the correlation as a function of its own",
+            [list_in("a", "the first numbers"), list_in("b", "the second numbers, one for each of the first"), sample_in()],
+            "a=3 2 4 5 6|b=9 7 12 15 17|spread=population", "5.2",
+            { a => try { worked(finance.covariance(a.numbers("a")?, a.numbers("b")?, a.spread("spread")?)?, a) } }),
+        fun("rank_correlation", "Do two lists put things into the same order (rank correlation)?", "the rank correlation, from -1 to 1",
+            [list_in("a", "the first numbers; only their order counts"), list_in("b", "the second numbers, one for each of the first"),
+                pick("rule", "how the two orders are compared", "spearman: the correlation of the ranks, where equal numbers share the average of their places; without equal numbers this is 1 - 6 x the sum of d^2 / (n (n^2 - 1))|kendall: tau-b, which is (pairs in the same order - pairs in the opposite order) / ((n0 - ties in a)^(1/2) x (n0 - ties in b)^(1/2)), with n0 = n (n - 1) / 2 pairs; 2000 numbers at most").or("spearman")],
+            "a=86 97 99 100 101 103 106 110 112 113|b=2 20 28 27 50 29 7 17 6 12", "-0.175757575757576",
+            { a => try { worked(finance.rank_correlation(a.numbers("a")?, a.numbers("b")?, if a.word("rule", "spearman kendall")? == 0 { .Spearman } else { .Kendall })?, a) } }),
+        fun("z_score", "How many standard deviations is a number away from the average (z-score)?", "(value - mean) / deviation: above 0 when the number is above the average, below 0 when it is below",
+            [num("value", "the number"), num("mean", "the average"), num("deviation", "the standard deviation, above 0")], "value=42|mean=40|deviation=1.5", "1.333333333333333",
+            { a => try { worked(finance.z_score(a.num("value")?, a.num("mean")?, a.num("deviation")?)?, a) } }).known_as("standardize"),
+        fun("outliers", "Which numbers do not fit in with the others?", "how many outliers there are. The working has both limits, and a line \"outlier\" for each one, in the order of the list. A number that lies exactly on a limit is no outlier",
+            [values_in(), pick("how", "where the limits are", "fences: quartile 1 - times x (quartile 3 - quartile 1), and quartile 3 + times x (quartile 3 - quartile 1) (Tukey)|deviations: the average - times x the standard deviation, and the average + times x the standard deviation").or("fences"),
+                num("times", "how far the limits are, above 0; left out, 1.5 for fences and 3 for deviations").opt(),
+                pick("rule", "only for fences: how a quartile is found in the sorted list", PLACES).or("inclusive"),
+                pick("spread", "only for deviations: are the numbers a part of more numbers, or all there are?", "sample: a part of more numbers, divided by n - 1|population: all there are, divided by n").or("sample")],
+            "values=10 12 11 13 12 11 48", "1",
+            { a => try {
+                let fences: bool = a.word("how", "fences deviations")? == 0
+                let times: decimal.Decimal = match a.maybe_num("times")? { .Some(t) => t, .None => if fences { finance.number("1.5")? } else { finance.int(3) } }
+                worked(finance.outliers(a.numbers("values")?, if fences { .Fences } else { .Deviations }, times, a.percentile_rule()?, a.spread("spread")?)?, a)
+            } }),
+        fun("frequency_table", "How many numbers are in each group?", "no single value; the table \"Groups\" with a row for each group from the first one to the one with the largest number, also for empty ones. Its columns are group (such as 10 to 20), from, to, count, percent (of all numbers), count so far and percent so far",
+            [values_in(), num("width", "how wide each group is, above 0"), num("first", "where the first group begins; left out, the largest multiple of the width that leaves no number out. No number may lie below the first group").opt(),
+                pick("edge", "which edge belongs to a group", "lower: 10 to 20 has 10 but not 20|upper: 10 to 20 has 20 but not 10, as FREQUENCY in Excel counts").or("lower")],
+            "values=12 15 20 21 29 30 38 41|width=10", "",
+            { a => try { stated_without(finance.frequency_table(a.numbers("values")?, a.num("width")?, a.maybe_num("first")?, if a.word("edge", "lower upper")? == 0 { .Lower } else { .Upper })?, a) } }),
+    ]
+}
+
+fn Args.middle(a: Args, name: str) -> finance.Middle fails { finance.Trouble } {
+    match a.word(name, "mean median")? { 0 => .Mean, _ => .Median }
+}

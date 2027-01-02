@@ -1,0 +1,98 @@
+/// Tests: could this difference be chance?
+namespace finance
+
+/// What a test looks for.
+@derive(Copy)
+pub enum Side {
+    /// Another number, above or below.
+    TwoSided
+    Less
+    Greater
+}
+
+/// A sample: its values, or what is known of them.
+pub struct Sample {
+    /// Empty when only the three numbers below are known.
+    pub values: Vec<decimal.Decimal>
+    pub count: u32
+    pub mean: decimal.Decimal
+    /// The squared standard deviation, divided by n - 1.
+    pub variance: decimal.Decimal
+}
+
+priv fn not_yet() -> Trouble { Trouble.Input("not built yet") }
+
+pub fn sample_of(values: [decimal.Decimal]) -> Sample fails { Trouble } { fail not_yet() }
+pub fn sample_from(count: u32, mean: decimal.Decimal, deviation: decimal.Decimal) -> Sample fails { Trouble } { fail not_yet() }
+
+/// A range for the average of all.
+pub struct MeanRange {
+    pub low: decimal.Decimal
+    pub high: decimal.Decimal
+    /// Its value is the margin: half of the range.
+    pub worked: Worked
+}
+
+pub fn MeanRange.text(r: MeanRange, style: Style) -> str { r.worked.text(style) }
+pub fn MeanRange.json(r: MeanRange) -> str { r.worked.json() }
+
+/// What a test found.
+pub struct Tested {
+    pub statistic: decimal.Decimal
+    /// In percent: how often chance alone gives a statistic that is at least as far out.
+    pub p_value: decimal.Decimal
+    /// Is the p-value not above the level?
+    pub rejected: bool
+    /// The result in a sentence.
+    pub words: str
+    /// Its value is the p-value.
+    pub worked: Worked
+}
+
+pub fn Tested.text(t: Tested, style: Style) -> str { t.worked.text(style) }
+pub fn Tested.json(t: Tested) -> str { t.worked.json() }
+
+/// How two averages are compared.
+@derive(Copy)
+pub enum Spreads {
+    /// Both groups have the same spread (pooled).
+    Equal
+    /// Each group has its own (Welch).
+    Unequal
+}
+
+@derive(Copy)
+pub enum RankKind {
+    /// Two separate groups: the rank sum (Wilcoxon, Mann-Whitney).
+    Apart
+    /// Two numbers for each thing: the signed ranks (Wilcoxon).
+    Pairs
+}
+
+@derive(Copy)
+pub enum RankMethod {
+    /// Exact where that is possible here, and otherwise by the normal curve.
+    Usual
+    Exact
+    Normal
+}
+
+@derive(Copy)
+pub enum PowerOf {
+    /// How many are needed for this power in percent?
+    Size { percent: decimal.Decimal }
+    /// Which power does this count give?
+    Power { count: u32 }
+}
+
+pub fn confidence_interval(s: Sample, known: Option<decimal.Decimal>, confidence: decimal.Decimal) -> MeanRange fails { Trouble } { fail not_yet() }
+pub fn test_mean(s: Sample, compare: decimal.Decimal, known: Option<decimal.Decimal>, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_two_means(a: Sample, b: Sample, spreads: Spreads, difference: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_variance(s: Sample, compare: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_two_variances(a: Sample, b: Sample, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_correlation(r: decimal.Decimal, count: u32, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_correlation_of(a: [decimal.Decimal], b: [decimal.Decimal], side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_independence(table: [Vec<decimal.Decimal>], yates: bool, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_ranks(kind: RankKind, a: [decimal.Decimal], b: [decimal.Decimal], method: RankMethod, continuity: bool, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_signs(values: [decimal.Decimal], compare: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
+pub fn test_power(of: PowerOf, two: bool, difference: decimal.Decimal, deviation: decimal.Decimal, two_sided: bool, level: decimal.Decimal) -> Worked fails { Trouble } { fail not_yet() }

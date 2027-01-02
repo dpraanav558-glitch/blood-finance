@@ -1,0 +1,73 @@
+namespace finance
+
+priv fn outcomes(text: str) -> Vec<Outcome> fails { Trouble } {
+    let out: Vec<Outcome> = []
+    for one in text.split(" ") {
+        let two: Vec<str> = one.split("=")
+        out.push(Outcome { value: number(two[0])?, percent: number(two[1])? })
+    }
+    out
+}
+
+/// `up > down=40=108`: the path, the chance and the value.
+priv fn tree(text: str) -> Vec<Branch> fails { Trouble } {
+    let out: Vec<Branch> = []
+    for one in text.split(";") {
+        let cells: Vec<str> = one.split("=")
+        out.push(Branch { path: cells[0].clone(), percent: number(cells[1])?, value: if cells.len() > 2 { .Some(number(cells[2])?) } else { .None } })
+    }
+    out
+}
+
+test "expected value and variance" {
+    // 150 + 50 - 80 = 120, and 0.3 x 380^2 + 0.5 x 20^2 + 0.2 x 520^2 = 97600.
+    let w: Worked = expected_value(outcomes("500=30 100=50 -400=20")?)?
+    assert w.value.to_str() == "120" && chance_line_value(w, "variance").to_str() == "97600" && is_about(chance_line_value(w, "standard deviation"), "312.409987")?
+    // What is sure has no spread.
+    assert expected_value(outcomes("7=100")?)?.find("variance").is_some() && chance_line_value(expected_value(outcomes("7=100")?)?, "variance").is_zero()
+    assert why_not(try expected_value(outcomes("1=50 2=49.99")?)).contains("0.01% is missing") && why_not(try expected_value(outcomes("1=50 2=51")?)).contains("1% too much")
+    assert why_not(try expected_value(outcomes("1=150 2=-50")?)).contains("from 0% to 100%") && why_not(try expected_value([])).contains("at least 1")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "a chance after some news" {
+    // The example of every textbook: a rare illness and a good test. 0.9 / (0.9 + 4.95) = 15.4%.
+    let w: Worked = bayes(int(1), int(90), int(5))?
+    assert is_about(w.value, "15.384615")? && is_about(chance_line_value(w, "without the news"), "0.106213")?
+    // News that is as likely either way says nothing.
+    assert bayes(int(30), int(50), int(50))?.value.to_str() == "30" && bayes(int(100), int(40), int(5))?.value.to_str() == "100"
+    assert why_not(try bayes(int(0), int(90), int(0))).contains("never comes") && why_not(try bayes(int(1), int(101), int(5))).contains("from 0% to 100%")
+}
+
+test "a tree of chances" {
+    // Two steps up or down: 0.42 x 144 + 0.18 x 108 + 0.2 x 108 + 0.2 x 81 = 117.72.
+    let t: ChanceTree = chance_tree(tree("up=60;down=40;up>up=70=144;up > down=30=108;down > up=50=108;down > down=50=81")?)?
+    assert (t.expected ?? int(0)).to_str() == "117.72" && t.ends.len() == 4 && t.ends[0].percent.to_str() == "42" && t.ends[0].path == "up > up"
+    assert t.worked.text(.Plain).contains("60 / 100 x 70 / 100 x 100") && t.text(.Plain).contains("117.72 expected")
+    // Without values there is no expected value. The rows can come in any order.
+    let plain_tree: ChanceTree = chance_tree(tree("b > c=12.5;a=33;b > d=87.5;b=67")?)?
+    assert plain_tree.expected is .None && plain_tree.ends[0].percent.to_str() == "8.375"
+    for c in [("a=33;b=66", "from the start"), ("a=33;b=67;b>c=90", "from \"b\""), ("a=100;x>c=100", "no row of its own"), ("a=50;a=50", "twice"), ("a=100=3;a>b=100=3", "goes on"), ("a=50=1;b=50", "1 of 2"), ("a=100;a> =100", "without a name")] {
+        assert why_not(try chance_tree(tree(c.0)?)).contains(c.1)
+    }
+    let _ = std.json.format_pretty(t.json())?
+    let _ = std.json.format_pretty(plain_tree.json())?
+}
+
+test "the number of ways" {
+    assert permutations(10, 3, false)?.value.to_str() == "720" && permutations(10, 3, true)?.value.to_str() == "1000" && permutations(20, 15, false)?.value.to_str() == "20274183401472000"
+    // A lottery with 6 of 49, and 3 scoops of 10 kinds of ice.
+    assert combinations(49, 6, false)?.value.to_str() == "13983816" && combinations(10, 3, true)?.value.to_str() == "220" && combinations(60, 30, false)?.value.to_str() == "118264581564861424"
+    assert combinations(5, 0, false)?.value.to_str() == "1" && permutations(5, 0, true)?.value.to_str() == "1" && combinations(1, CHANCE_MOST, true)?.value.to_str() == "1"
+    assert why_not(try permutations(2, 3, false)).contains("nobody can take 3 of 2") && why_not(try permutations(1000, 900, false)).contains("24 digits") && why_not(try combinations(CHANCE_MOST, 500_000, false)).contains("24 digits")
+}
+
+test "how large a sample must be" {
+    // 1.96^2 x 0.25 / 0.05^2 = 384.15, the number that every survey knows.
+    assert sample_size(.Share(int(50)), int(5), int(95), .None)?.value.to_str() == "385"
+    assert sample_size(.Share(int(50)), int(5), int(95), .Some(500))?.value.to_str() == "218" && sample_size(.Share(int(50)), int(5), int(95), .Some(3))?.value.to_str() == "3"
+    // (2.5758 x 15 / 2)^2 = 373.2
+    assert sample_size(.Mean(int(15)), int(2), int(99), .None)?.value.to_str() == "374"
+    assert why_not(try sample_size(.Share(int(0)), int(5), int(95), .None)).contains("careful choice") && why_not(try sample_size(.Mean(int(5)), int(0), int(95), .None)).contains("margin")
+    assert why_not(try sample_size(.Mean(int(5)), int(1), d("0.95")?, .None)).contains("95 means 95%")
+}

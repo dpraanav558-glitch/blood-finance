@@ -1,0 +1,476 @@
+/// Lines through points: one cause, several causes, how good the fit is, and curved lines.
+namespace finance
+
+/// What a range of a forecast is for.
+@derive(Copy)
+pub enum RangeFor { Single, Mean }
+
+/// What an analysis of variance takes apart.
+@derive(Copy)
+pub enum AnovaOf { Groups, Line }
+
+/// The shape of a curved line.
+@derive(Copy)
+pub enum Curve { Logarithmic, Exponential, Power }
+
+/// The most causes, and the most points when there are several causes.
+priv const LINE_CAUSES: u64 = 10
+priv const LINE_ROWS: u64 = 1_000
+
+/// An equation y = constant + b1 x cause 1 + b2 x cause 2 + ... that lies closest to the points.
+priv struct Fitted {
+    constant: decimal.Decimal
+    slopes: Vec<decimal.Decimal>
+    /// The points, and what is left after the causes: points - causes - 1. It can be 0.
+    points: u64
+    rest: u64
+    /// The sum of squares of y, and the part of it that the equation does not explain.
+    all: decimal.Decimal
+    left: decimal.Decimal
+    /// The variance of the constant for a mean square of 1. For a slope it is its part / its length^2.
+    constant_part: decimal.Decimal
+    slope_parts: Vec<decimal.Decimal>
+    lengths: Vec<decimal.Decimal>
+}
+
+/// Least squares. `causes` has one list for each cause.
+///
+/// Every list is taken from its average and divided by its length (the root of its sum of squares). Then the equations
+/// are those of the correlations, all numbers lie between -1 and 1, and a cause that is made of others shows as a
+/// pivot of about 0. What is left over is added up from the points themselves, and not taken as a difference.
+priv fn line_fit(causes: [Vec<decimal.Decimal>], y: [decimal.Decimal], what: str) -> Fitted fails { Trouble } {
+    let k: u64 = causes.len()
+    let n: u64 = y.len()
+    let goal: Scatter = stat_scatter(y)?
+    let scatters: Vec<Scatter> = []
+    let lengths: Vec<decimal.Decimal> = []
+    for j in 0..k {
+        let s: Scatter = stat_scatter(causes[j])?
+        if s.widest.is_zero() { fail Trouble.Input("$what${if k == 1 { "" } else { " ${j + 1}" }} never changes, so it cannot explain anything") }
+        scatters.push(s)
+        lengths.push(root(s.squares, 2)?)
+    }
+    let table: Vec<Vec<decimal.Decimal>> = []
+    for j in 0..k {
+        let row: Vec<decimal.Decimal> = []
+        for i in 0..k { row.push(if i == j { decimal.Decimal.ONE } else if i < j { table[i][j] } else { div(div(together(causes[j], scatters[j].mean, causes[i], scatters[i].mean)?, lengths[j])?, lengths[i])? }) }
+        table.push(row)
+    }
+    let inverse: Vec<Vec<decimal.Decimal>> = line_inverse(table, what)?
+    let right: Vec<decimal.Decimal> = []
+    for j in 0..k { right.push(div(cross_of(causes[j], scatters[j], y, goal)?, lengths[j])?) }
+    let slopes: Vec<decimal.Decimal> = []
+    for j in 0..k {
+        let sum: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..k { sum = add(sum, mul(inverse[j][i], right[i])?)? }
+        slopes.push(div(sum, lengths[j])?)
+    }
+    let constant: decimal.Decimal = goal.mean
+    let size: decimal.Decimal = goal.mean.abs()
+    for j in 0..k {
+        let part: decimal.Decimal = mul(slopes[j], scatters[j].mean)?
+        constant = sub(constant, part)?
+        size = add(size, part.abs())?
+    }
+    let left: decimal.Decimal = decimal.Decimal.ZERO
+    for r in 0..n {
+        let gap: decimal.Decimal = sub(y[r], goal.mean)?
+        for j in 0..k { gap = sub(gap, mul(slopes[j], sub(causes[j][r], scatters[j].mean)?)?)? }
+        left = add(left, mul(gap, gap)?)?
+    }
+    let constant_part: decimal.Decimal = div(decimal.Decimal.ONE, int(n.to_i64()))?
+    let slope_parts: Vec<decimal.Decimal> = []
+    for j in 0..k {
+        let a: decimal.Decimal = div(scatters[j].mean, lengths[j])?
+        for i in 0..k { constant_part = add(constant_part, mul(mul(a, inverse[j][i])?, div(scatters[i].mean, lengths[i])?)?)? }
+        slope_parts.push(inverse[j][j])
+    }
+    Fitted {
+        constant: stat_clean(constant, size)?, slopes, points: n, rest: n - k - 1, all: goal.squares,
+        left: if left.gt(mul(goal.squares, one_at(20))?) { left } else { decimal.Decimal.ZERO }, constant_part, slope_parts, lengths,
+    }
+}
+
+/// The inverse of a table of correlations, by elimination. The table is changed into the one with 1 on its diagonal.
+priv fn line_inverse(table: [Vec<decimal.Decimal>], what: str) -> Vec<Vec<decimal.Decimal>> fails { Trouble } {
+    let k: u64 = table.len()
+    let a: Vec<Vec<decimal.Decimal>> = []
+    for j in 0..k {
+        let row: Vec<decimal.Decimal> = table[j].clone()
+        for i in 0..k { row.push(if i == j { decimal.Decimal.ONE } else { decimal.Decimal.ZERO }) }
+        a.push(row)
+    }
+    for p in 0..k {
+        // Such a table has its largest pivots on the diagonal, so no rows change places.
+        let pivot: decimal.Decimal = a[p][p]
+        if pivot.lt(one_at(12)) { fail Trouble.Input("$what ${p + 1} is made of the ones before it, so nobody can say which of them counts; leave it out") }
+        for i in 0..2 * k { a[p][i] = div(a[p][i], pivot)? }
+        for r in 0..k {
+            if r == p { continue }
+            let times: decimal.Decimal = a[r][p]
+            if times.is_zero() { continue }
+            for i in 0..2 * k { a[r][i] = sub(a[r][i], mul(times, a[p][i])?)? }
+        }
+    }
+    let out: Vec<Vec<decimal.Decimal>> = []
+    for j in 0..k {
+        let row: Vec<decimal.Decimal> = []
+        for i in 0..k { row.push(a[j][k + i]) }
+        out.push(row)
+    }
+    out
+}
+
+/// The part that is explained, from 0 to 1. Nothing is explained when y never changes.
+priv fn line_r2(f: Fitted) -> decimal.Decimal fails { Trouble } {
+    if f.all.is_zero() { return decimal.Decimal.ZERO }
+    std.num.max(decimal.Decimal.ZERO, sub(decimal.Decimal.ONE, div(f.left, f.all)?)?)
+}
+
+/// The mean square of what is left over.
+priv fn line_square(f: Fitted) -> decimal.Decimal fails { Trouble } { div(f.left, int(f.rest.to_i64()))? }
+
+/// The standard error of the constant (0), or of slope 1, 2, ...
+priv fn line_error(f: Fitted, which: u64) -> decimal.Decimal fails { Trouble } {
+    let error: decimal.Decimal = root(line_square(f)?, 2)?
+    if which == 0 { return mul(error, root(f.constant_part, 2)?)? }
+    div(mul(error, root(f.slope_parts[which - 1], 2)?)?, f.lengths[which - 1])?
+}
+
+/// y at the values of the causes.
+priv fn line_at(f: Fitted, causes: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = f.constant
+    for j in 0..causes.len() { sum = add(sum, mul(f.slopes[j], causes[j])?)? }
+    sum
+}
+
+priv fn line_check(x: [decimal.Decimal], y: [decimal.Decimal], least: u64) fails { Trouble } {
+    stat_check(x, least)?
+    stat_check(y, least)?
+    if x.len() != y.len() { fail Trouble.Input("x and y must have as many numbers as each other, and they have ${x.len()} and ${y.len()}") }
+}
+
+/// A chance from 0 to 1 as it is printed.
+priv fn line_chance(x: decimal.Decimal) -> str { never_0(x, 6) }
+
+/// The sums behind a line with one cause, and the line.
+priv struct LineSums {
+    fit: Fitted
+    x: Scatter
+    y: Scatter
+    digits: u8
+    /// Numbers as they stand in the formulas.
+    slope: str
+    constant: str
+    mean_x: str
+    squares_x: str
+}
+
+/// Adds the lines up to the slope, the intercept and R2. `names` are those of x and y, and `least` is how many digits
+/// the numbers need at least.
+priv fn line_put(mut w: Worked, x: [decimal.Decimal], y: [decimal.Decimal], names: [str], least: u8) -> LineSums fails { Trouble } {
+    let fit: Fitted = line_fit([x.to_vec()], y, names[0])?
+    let a: Scatter = stat_scatter(x)?
+    let b: Scatter = stat_scatter(y)?
+    let cross: decimal.Decimal = cross_of(x, a, y, b)?
+    let slope: decimal.Decimal = fit.slopes[0]
+    let digits: u8 = std.num.min(26u8, std.num.max(std.num.max(18u8, least), stat_digits([slope, fit.constant, b.mean, mul(slope, a.mean)?]) + 2))
+    let together_text: str = stat_put_cross(mut w, x, y, a, b, cross, ["average of ${names[0]}", "average of ${names[1]}"], digits)?
+    let mean_x: str = in_brackets(mean_text(Scatter { widest: std.num.max(a.widest, b.widest), ..a }, std.num.min(28u8, digits + 2)))
+    let mean_y: str = mean_text(Scatter { widest: std.num.max(a.widest, b.widest), ..b }, std.num.min(28u8, digits + 2))
+    let squares_x: str = stat_put_squares(mut w, "${names[0]} alone", x, a, mean_x, digits)
+    let squares_y: str = stat_put_squares(mut w, "${names[1]} alone", y, b, in_brackets(mean_y), digits)
+    let slope_text: str = used(slope, digits)
+    put(mut w, "slope", "$together_text / $squares_x", slope, slope_text)
+    put(mut w, "intercept", "$mean_y - ${in_brackets(slope_text)} x $mean_x", fit.constant, used(fit.constant, digits))
+    let r2: decimal.Decimal = line_r2(fit)?
+    put_ratio(mut w, "R2", if b.squares.is_zero() { "0" } else { "${in_brackets(together_text)}^2 / ($squares_x x $squares_y)" }, r2)
+    if b.squares.is_zero() { remark(mut w, "${names[1]} never changes, so there is nothing to explain") }
+    LineSums { fit, x: a, y: b, digits, slope: slope_text, constant: used(fit.constant, digits), mean_x, squares_x }
+}
+
+/// Adds what is left over and the standard error of the line, and gives the latter as it stands in the formulas.
+priv fn line_put_error(mut w: Worked, l: LineSums) -> str fails { Trouble } {
+    let left: str = used(l.fit.left, l.digits)
+    put(mut w, "left over", "the squared distances of the points from the line added", l.fit.left, left)
+    let error: decimal.Decimal = root(line_square(l.fit)?, 2)?
+    put(mut w, "standard error", "($left / (${l.fit.points} - 2))^(1/2)", error, used(error, l.digits))
+    used(error, l.digits)
+}
+
+/// Which straight line lies closest to the points?
+///
+/// Least squares: the squared distances of the points from the line, measured upwards, are as small as they can be. The
+/// standard errors take it that these distances are due to chance and equally wide everywhere.
+pub fn regression(x: [decimal.Decimal], y: [decimal.Decimal]) -> Worked fails { Trouble } {
+    line_check(x, y, 2)?
+    let n: u64 = x.len()
+    let w: Worked = start("Straight line through $n points")
+    let l: LineSums = line_put(mut w, x, y, ["x", "y"], 0)?
+    let slope: decimal.Decimal = l.fit.slopes[0]
+    if n > 2 {
+        let s: str = line_put_error(mut w, l)?
+        let of_slope: decimal.Decimal = line_error(l.fit, 1)?
+        let of_constant: decimal.Decimal = line_error(l.fit, 0)?
+        let slope_error: str = used(of_slope, l.digits)
+        let constant_error: str = used(of_constant, l.digits)
+        put(mut w, "standard error of the slope", "$s / ${l.squares_x}^(1/2)", of_slope, slope_error)
+        put(mut w, "standard error of the intercept", "$s x (1 / $n + ${l.mean_x}^2 / ${l.squares_x})^(1/2)", of_constant, constant_error)
+        if !l.fit.left.is_zero() {
+            let t1: decimal.Decimal = div(slope, of_slope)?
+            let t2: decimal.Decimal = div(l.fit.constant, of_constant)?
+            put_ratio(mut w, "t of the slope", "${l.slope} / $slope_error", t1)
+            put_ratio(mut w, "t of the intercept", "${l.constant} / $constant_error", t2)
+            line_put_p(mut w, "p of the slope", t1, l.fit.rest)?
+            line_put_p(mut w, "p of the intercept", t2, l.fit.rest)?
+        } else {
+            remark(mut w, "every point lies on the line, so there is no t")
+        }
+    }
+    w.value = kept(slope)
+    w
+}
+
+priv fn line_put_p(mut w: Worked, name: str, t: decimal.Decimal, degrees: u64) fails { Trouble } {
+    let p: decimal.Decimal = line_p_of_t(t, degrees)?
+    put(mut w, name, "the chance of a t at least this far from 0 with $degrees degrees of freedom", p, line_chance(p))
+}
+
+/// The chance, from 0 to 1, that Student's t is at least this far from 0 on either side.
+priv fn line_p_of_t(t: decimal.Decimal, degrees: u64) -> decimal.Decimal fails { Trouble } {
+    mul(t_tails(t.abs(), int(degrees.to_i64()))?.above, decimal.Decimal.TWO)?
+}
+
+/// The chance, from 0 to 1, that F is at least this large.
+priv fn line_p_of_f(f: decimal.Decimal, above: u64, below: u64) -> decimal.Decimal fails { Trouble } {
+    if f.is_zero() { return decimal.Decimal.ONE }
+    f_tails(f, int(above.to_i64()), int(below.to_i64()))?.above
+}
+
+/// The t that leaves half of what is not covered on each side.
+priv fn line_t_for(confidence: decimal.Decimal, degrees: u64) -> decimal.Decimal fails { Trouble } {
+    let part: decimal.Decimal = div(add(decimal.Decimal.ONE_HUNDRED, confidence)?, int(200))?
+    t_value(part, int(degrees.to_i64()))?
+}
+
+/// The causes as lists, from rows with one number for each cause.
+priv fn line_columns(rows: [Vec<decimal.Decimal>], from: u64) -> Vec<Vec<decimal.Decimal>> fails { Trouble } {
+    let wide: u64 = rows[0].len()
+    if wide < from + 1 { fail Trouble.Input("every row needs at least one cause") }
+    if wide - from > LINE_CAUSES { fail Trouble.Input("there can be $LINE_CAUSES causes at most") }
+    for r in 0..rows.len() { if rows[r].len() != wide { fail Trouble.Input("every row must have as many numbers as the first one, and row ${r + 1} has ${rows[r].len()} and not $wide") } }
+    let out: Vec<Vec<decimal.Decimal>> = []
+    for c in 0..wide {
+        let column: Vec<decimal.Decimal> = []
+        for row in rows { column.push(row[c]) }
+        stat_check(column, 1)?
+        out.push(column)
+    }
+    out
+}
+
+priv fn line_check_rows(rows: u64, causes: u64) fails { Trouble } {
+    if rows > LINE_ROWS { fail Trouble.Input("there can be $LINE_ROWS rows at most") }
+    if rows < causes + 2 { fail Trouble.Input("${count_of(causes, "cause")} ${if causes == 1 { "needs" } else { "need" }} at least ${causes + 2} rows, and there are $rows") }
+}
+
+/// A number in a table with its noise taken off.
+priv fn line_cell(x: decimal.Decimal) -> Cell { number_cell(kept(x)) }
+
+/// How do several causes together explain a number?
+pub fn multiple_regression(y: [decimal.Decimal], causes: [Vec<decimal.Decimal>]) -> Statement fails { Trouble } {
+    stat_check(y, 1)?
+    if causes.len() != y.len() { fail Trouble.Input("there must be a row of causes for each y, and there are ${causes.len()} rows for ${y.len()} numbers") }
+    let columns: Vec<Vec<decimal.Decimal>> = line_columns(causes, 0)?
+    let k: u64 = columns.len()
+    let n: u64 = y.len()
+    line_check_rows(n, k)?
+    let f: Fitted = line_fit(columns, y, "cause")?
+    let exact: bool = f.left.is_zero()
+    let square: decimal.Decimal = line_square(f)?
+    let t: Table = new_table("Causes", ["cause", "coefficient", "standard error", "t", "p"])
+    for j in 0..k + 1 {
+        let b: decimal.Decimal = if j == 0 { f.constant } else { f.slopes[j - 1] }
+        let error: decimal.Decimal = line_error(f, j)?
+        let name: str = if j == 0 { "constant" } else { "cause $j" }
+        if exact { t.rows.push([words_cell(name), line_cell(b), line_cell(error), .Empty, .Empty]); continue }
+        let ratio: decimal.Decimal = div(b, error)?
+        t.rows.push([words_cell(name), line_cell(b), line_cell(error), line_cell(ratio), line_cell(line_p_of_t(ratio, f.rest)?)])
+    }
+    let r2: decimal.Decimal = line_r2(f)?
+    let w: Worked = start("How $k ${if k == 1 { "cause explains" } else { "causes explain" }} a number, from $n rows")
+    put(mut w, "all", "the squared distances of y from its average added", f.all, used(f.all, 18))
+    put(mut w, "left over", "the squared distances of y from the equation added", f.left, used(f.left, 18))
+    put(mut w, "standard error", "(${used(f.left, 18)} / ($n - $k - 1))^(1/2)", root(square, 2)?, used(root(square, 2)?, 18))
+    let fit: Table = new_table("Fit", ["measure", "value"])
+    fit.rows.push([words_cell("R2"), line_cell(r2)])
+    if !f.all.is_zero() {
+        let less: decimal.Decimal = div(mul(div(f.left, f.all)?, int(n.to_i64() - 1))?, int(f.rest.to_i64()))?
+        let adjusted: decimal.Decimal = sub(decimal.Decimal.ONE, less)?
+        put_ratio(mut w, "adjusted R2", "1 - ${used(f.left, 18)} / ${used(f.all, 18)} x ($n - 1) / ($n - $k - 1)", adjusted)
+        fit.rows.push([words_cell("adjusted R2"), line_cell(adjusted)])
+    } else {
+        fit.rows.push([words_cell("adjusted R2"), .Empty])
+    }
+    fit.rows.push([words_cell("standard error"), line_cell(root(square, 2)?)])
+    if exact {
+        fit.rows.push([words_cell("F"), .Empty])
+        fit.rows.push([words_cell("p of F"), .Empty])
+    } else {
+        let explained: decimal.Decimal = sub(f.all, f.left)?
+        let ratio: decimal.Decimal = div(div(explained, int(k.to_i64()))?, square)?
+        put_ratio(mut w, "F", "(${used(f.all, 18)} - ${used(f.left, 18)}) / $k / (${used(f.left, 18)} / ($n - $k - 1))", ratio)
+        fit.rows.push([words_cell("F"), line_cell(ratio)])
+        fit.rows.push([words_cell("p of F"), line_cell(line_p_of_f(ratio, k, f.rest)?)])
+    }
+    fit.rows.push([words_cell("observations"), line_cell(int(n.to_i64()))])
+    put_ratio(mut w, "R2", if f.all.is_zero() { "0" } else { "1 - ${used(f.left, 18)} / ${used(f.all, 18)}" }, r2)
+    if exact { remark(mut w, "every point fits exactly, so there is no t and no F") }
+    Statement { title: "${count_of(k, "cause")} and $n rows", tables: [t, fit], worked: w }
+}
+
+/// Do groups really differ, or how good is the fit of a line? The analysis of variance.
+pub fn anova(rows: [Vec<decimal.Decimal>], of: AnovaOf) -> Statement fails { Trouble } {
+    if rows.len() == 0 { fail Trouble.Input("at least 2 rows are needed") }
+    let between: decimal.Decimal = decimal.Decimal.ZERO
+    let within: decimal.Decimal = decimal.Decimal.ZERO
+    let above: u64 = 0
+    let below: u64 = 0
+    let formula: str = ""
+    if of is .Groups {
+        if rows.len() < 2 || rows.len() > LINE_ROWS { fail Trouble.Input("there must be from 2 to $LINE_ROWS groups") }
+        let all: Vec<decimal.Decimal> = []
+        for r in rows {
+            if r.len() == 0 { fail Trouble.Input("every group needs at least one number") }
+            for x in r { all.push(x) }
+        }
+        stat_check(all, 3)?
+        if all.len() == rows.len() { fail Trouble.Input("at least one group needs more than one number") }
+        let whole_list: Scatter = stat_scatter(all)?
+        let widest: decimal.Decimal = decimal.Decimal.ZERO
+        let parts: Vec<str> = []
+        for r in rows {
+            let mean: decimal.Decimal = mean_of(r)?
+            within = add(within, together(r, mean, r, mean)?)?
+            let gap: decimal.Decimal = sub(mean, whole_list.mean)?
+            widest = std.num.max(widest, gap.abs())
+            between = add(between, mul(int(r.len().to_i64()), mul(gap, gap)?)?)?
+            parts.push("${r.len()} x (${sharp(mean, 20)} - ${in_brackets(sharp(whole_list.mean, 20))})^2")
+        }
+        let size: decimal.Decimal = mul(whole_list.squares, one_at(20))?
+        if !between.gt(size) { between = decimal.Decimal.ZERO }
+        if !within.gt(size) { within = decimal.Decimal.ZERO }
+        above = rows.len() - 1
+        below = all.len() - rows.len()
+        formula = sum_text(rows.len(), { i => parts[i].clone() }, "numbers of the group x (its average - the average of all)^2, added for all groups")
+    } else {
+        let columns: Vec<Vec<decimal.Decimal>> = line_columns(rows, 1)?
+        above = columns.len() - 1
+        line_check_rows(rows.len(), above)?
+        let f: Fitted = line_fit(columns.slice(1, columns.len()), columns[0], "cause")?
+        within = f.left
+        between = sub(f.all, f.left)?
+        if !between.gt(mul(f.all, one_at(20))?) { between = decimal.Decimal.ZERO }
+        below = f.rest
+        formula = "the squared distances of the line from the average of y added"
+    }
+    let groups: bool = of is .Groups
+    if within.is_zero() { fail Trouble.Input(if groups { "inside of the groups nothing changes, so F has no end" } else { "every point lies on the line, so F has no end" }) }
+    let total: decimal.Decimal = add(between, within)?
+    let one: str = if groups { "between groups" } else { "line" }
+    let two: str = if groups { "within groups" } else { "rest" }
+    let square_1: decimal.Decimal = div(between, int(above.to_i64()))?
+    let square_2: decimal.Decimal = div(within, int(below.to_i64()))?
+    let f: decimal.Decimal = div(square_1, square_2)?
+    let digits: u8 = std.num.max(18u8, stat_digits([between, f]))
+    let w: Worked = start(if groups { "Do ${rows.len()} groups differ?" } else { "How good is the fit, from ${rows.len()} points?" })
+    let b: str = used(between, digits)
+    let r: str = used(within, digits)
+    put(mut w, one, formula, between, b)
+    put(mut w, two, if groups { "the squared distances of all numbers from the average of their group added" } else { "the squared distances of the points from the line added" }, within, r)
+    put_ratio(mut w, "R2", "$b / ($b + $r)", div(between, total)?)
+    put_ratio(mut w, "F", "($b / $above) / ($r / $below)", f)
+    let t: Table = new_table("ANOVA", ["source", "sum of squares", "degrees of freedom", "mean square", "F", "p"])
+    t.rows.push([words_cell(one), line_cell(between), line_cell(int(above.to_i64())), line_cell(square_1), line_cell(f), line_cell(line_p_of_f(f, above, below)?)])
+    t.rows.push([words_cell(two), line_cell(within), line_cell(int(below.to_i64())), line_cell(square_2), .Empty, .Empty])
+    t.rows.push([words_cell("total"), line_cell(total), line_cell(int((above + below).to_i64())), .Empty, .Empty, .Empty])
+    t.total = true
+    Statement { title: if groups { "Analysis of variance of ${rows.len()} groups" } else { "Analysis of variance of a line through ${rows.len()} points" }, tables: [t], worked: w }
+}
+
+/// In which range will y lie for a new x?
+pub fn prediction_range(x: [decimal.Decimal], y: [decimal.Decimal], at: decimal.Decimal, confidence: decimal.Decimal, range_for: RangeFor) -> Worked fails { Trouble } {
+    line_check(x, y, 3)?
+    stat_check([at], 1)?
+    if !confidence.is_positive() || !confidence.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the confidence must be above 0% and below 100%") }
+    let n: u64 = x.len()
+    let w: Worked = start("Range of y at x = ${plain(at)}, ${plain(confidence)}% sure, from $n points")
+    let l: LineSums = line_put(mut w, x, y, ["x", "y"], 0)?
+    let forecast: decimal.Decimal = line_at(l.fit, [at])?
+    let middle: str = used(forecast, l.digits)
+    let s: str = line_put_error(mut w, l)?
+    put(mut w, "forecast", "${l.constant} + ${in_brackets(l.slope)} x ${in_brackets(plain(at))}", forecast, middle)
+    let t: decimal.Decimal = line_t_for(confidence, l.fit.rest)?
+    let t_text: str = sharp(t, std.num.max(18u8, l.digits))
+    put(mut w, "t", "Student's t with ${l.fit.rest} degrees of freedom that leaves ${plain(div(sub(decimal.Decimal.ONE_HUNDRED, confidence)?, decimal.Decimal.TWO)?)}% on each side", t, t_text)
+    let gap: decimal.Decimal = sub(at, l.x.mean)?
+    let part: decimal.Decimal = add(div(decimal.Decimal.ONE, int(n.to_i64()))?, div(mul(gap, gap)?, l.x.squares)?)?
+    let single: bool = range_for is .Single
+    if single { part = add(part, decimal.Decimal.ONE)? }
+    let error: decimal.Decimal = mul(root(line_square(l.fit)?, 2)?, root(part, 2)?)?
+    let error_text: str = used(error, l.digits)
+    put(mut w, "error", "$s x (${if single { "1 + " } else { "" }}1 / $n + (${plain(at)} - ${l.mean_x})^2 / ${l.squares_x})^(1/2)", error, error_text)
+    let wide: decimal.Decimal = mul(t, error)?
+    put_ratio(mut w, "low", "$middle - $t_text x $error_text", sub(forecast, wide)?)
+    put_ratio(mut w, "high", "$middle + $t_text x $error_text", add(forecast, wide)?)
+    w.value = kept(forecast)
+    w
+}
+
+/// Which curved line lies closest to the points? A straight line through the logarithms.
+pub fn curve_fit(x: [decimal.Decimal], y: [decimal.Decimal], curve: Curve, at: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    line_check(x, y, 2)?
+    let log_x: bool = !(curve is .Exponential)
+    let log_y: bool = !(curve is .Logarithmic)
+    let shape: str = match curve { .Logarithmic => "y = a + b x ln(x)", .Exponential => "y = a x e^(b x x)", .Power => "y = a x x^b" }
+    let w: Worked = start("Curve $shape through ${x.len()} points")
+    let u: Vec<decimal.Decimal> = line_logs(x, log_x, "x")?
+    let v: Vec<decimal.Decimal> = line_logs(y, log_y, "y")?
+    // A large number at the end needs more digits of its logarithm.
+    let least: u8 = 0
+    if log_y {
+        let first: Fitted = line_fit([u.clone()], v, "x")?
+        least = digits_for(exp(first.constant)?) + 2
+        if at is .Some(p) { if !log_x || p.is_positive() { least = std.num.max(least, digits_for(exp(line_at(first, line_logs([p], log_x, "x")?)?)?) + 2) } }
+    }
+    let l: LineSums = line_put(mut w, u, v, [if log_x { "ln(x)" } else { "x" }, if log_y { "ln(y)" } else { "y" }], least)?
+    let b: decimal.Decimal = l.fit.slopes[0]
+    let b_text: str = in_brackets(l.slope)
+    if log_y {
+        let a: decimal.Decimal = exp(l.fit.constant)?
+        put(mut w, "a", "e^(${l.constant})", a, used(a, 18))
+    } else {
+        put(mut w, "a", "the intercept", l.fit.constant, l.constant)
+    }
+    if at is .Some(p) {
+        stat_check([p], 1)?
+        let place: Vec<decimal.Decimal> = line_logs([p], log_x, "the x for which y is wanted")?
+        let line: decimal.Decimal = line_at(l.fit, place)?
+        let inside: str = "${l.constant} + $b_text x ${if log_x { "ln(${plain(p)})" } else { in_brackets(plain(p)) }}"
+        put_ratio(mut w, "y at ${plain(p)}", if log_y { "e^($inside)" } else { inside }, if log_y { exp(line)? } else { line })
+    }
+    put(mut w, "b", "the slope", b, l.slope)
+    w.value = kept(b)
+    w
+}
+
+/// The natural logarithms, or the numbers as they are.
+priv fn line_logs(xs: [decimal.Decimal], take: bool, name: str) -> Vec<decimal.Decimal> fails { Trouble } {
+    if !take { return xs.to_vec() }
+    let out: Vec<decimal.Decimal> = []
+    for x in xs {
+        if !x.is_positive() { fail Trouble.Input("$name must be above 0 for this curve, because only such numbers have a logarithm") }
+        out.push(cut(ln(x)?, 22))
+    }
+    out
+}

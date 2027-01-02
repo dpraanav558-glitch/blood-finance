@@ -1,0 +1,19 @@
+namespace finance
+
+test "equations" {
+    let s: Statement = solve_equations(table_of("2 1;1 3")?, list("5 10")?)?
+    assert cell_is(s, "Solution", "1", "value", "1")? && cell_is(s, "Solution", "2", "value", "3")?
+    // The first pivot is 0, so the rows change places.
+    assert cell_is(solve_equations(table_of("0 1;1 0")?, list("3 4")?)?, "Solution", "1", "value", "4")?
+    assert stat_no(try solve_equations(table_of("0.1 0.2 0.3;0.4 0.5 0.6;0.7 0.8 0.9")?, list("1 2 3")?), "no solution")
+    assert stat_no(try solve_equations(table_of("1 2;3 4;5 6")?, list("1 2 3")?), "as many equations")
+}
+
+test "matrices" {
+    let p: Statement = matrix_product(table_of("1 2;3 4")?, table_of("5 6;7 8")?)?
+    assert cell_is(p, "Product", "1", "1", "19")? && cell_is(p, "Product", "2", "2", "50")?
+    let i: Statement = matrix_inverse(table_of("4 7;2 6")?)?
+    assert cell_is(i, "Inverse", "1", "2", "-0.7")? && cell_is(i, "Inverse", "2", "2", "0.4")? && stat_line(i.worked, "determinant") == "10"
+    assert stat_no(try matrix_inverse(table_of("1 2;2 4")?), "determinant is 0") && stat_no(try matrix_product(table_of("1 2")?, table_of("1 2")?), "as many rows")
+    assert stat_no(try matrix_inverse(table_of("1 2;3")?), "row 2 has 1 and not 2")
+}

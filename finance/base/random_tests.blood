@@ -1,0 +1,25 @@
+namespace finance
+
+test "the generator gives the published numbers" {
+    // The first numbers of SplitMix64 for the seeds 0 and 1234567.
+    let zero: Generator = Generator { state: 0 }
+    assert random_bits(mut zero) == 16_294_208_416_658_607_535u64 && random_bits(mut zero) == 7_960_286_522_194_355_700u64
+    let g: Generator = Generator { state: 1_234_567 }
+    for want in [6_457_827_717_110_365_317u64, 3_203_168_211_198_807_973, 9_817_491_932_198_370_423, 4_593_380_528_125_082_431, 16_408_922_859_458_223_821] { assert random_bits(mut g) == want }
+    // ((16294208416658607535 mod 10^12) + 0.5) / 10^12.
+    assert random_numbers(1, 0, .Uniform { low: int(0), high: int(1) })?[0].to_str() == "0.4166586075355"
+}
+
+test "numbers of a distribution" {
+    let parts: NormalParts = normal_parts()
+    // The table of the normal distribution: 97.5% lie below 1.959963984540.
+    assert random_normal(d("0.975")?, parts)?.to_str() == "1.959963984540" && random_normal(d("0.025")?, parts)?.to_str() == "-1.959963984540"
+    assert random_normal(d("0.5")?, parts)?.is_zero() && random_normal(d("0.841344746068543")?, parts)?.to_str() == "1.000000000000"
+    // All three parts of the algorithm against the distribution itself.
+    for u in list("0.0000000000005 0.00000001 0.003 0.07 0.2 0.6 0.93 0.999999")? { assert normal(random_normal(u, parts)?)?.saturating_sub(u).abs().lt(one_at(12)) }
+    for r in random_numbers(200, 5, .Whole { low: int(1), high: int(6) })? { assert r.is_integer() && !r.lt(int(1)) && !r.gt(int(6)) }
+    for r in random_numbers(200, 5, .Triangular { low: int(-1), likely: int(0), high: int(3) })? { assert !r.lt(int(-1)) && !r.gt(int(3)) }
+    assert same(random_root(int(2))?, root(int(2), 2)?) || random_root(int(2))?.saturating_sub(root(int(2), 2)?).abs().lt(one_at(26))
+    assert random_root(d("0.0004")?)?.normalize().to_str() == "0.02" && random_root(int(1_000_000))?.normalize().to_str() == "1000"
+    assert stat_no(try random_numbers(1, 1, .Uniform { low: int(2), high: int(1) }), "below the lower end") && stat_no(try random_numbers(0, 1, .Uniform { low: int(1), high: int(1) }), "from 1 to 10000")
+}

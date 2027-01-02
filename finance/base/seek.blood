@@ -1,0 +1,198 @@
+/// Finding a number: the input that makes a formula reach a goal, a value between two points, the sum of a series.
+namespace finance
+
+/// A name in a formula with its number.
+pub struct Named {
+    pub name: str
+    pub value: decimal.Decimal
+}
+
+/// How values between two points are found.
+@derive(Copy)
+pub enum Between { Line, Log }
+
+/// How a number of a series follows from the one before it.
+@derive(Copy)
+pub enum SeriesRule { Add, Multiply }
+
+/// Into how many steps the stretch is cut when a goal is looked for.
+priv const SEEK_STEPS: i64 = 200
+
+/// The formula less the goal at a place, or nothing where it cannot be worked out.
+priv fn seek_at(f: Formula, values: [decimal.Decimal], hidden: u64, place: decimal.Decimal, goal: decimal.Decimal) -> Option<decimal.Decimal> {
+    let all: Vec<decimal.Decimal> = values.to_vec()
+    all[hidden] = place
+    let pile: Vec<decimal.Decimal> = []
+    match (try formula_value(f, all, mut pile)) {
+        .Ok(x) => (try sub(x, goal)).ok(),
+        .Err(_) => .None,
+    }
+}
+
+/// Which input makes the result what I want? The place between `low` and `high` where the formula goes through the goal.
+///
+/// The stretch is looked at in 200 equal steps, and where the formula is below the goal at one end of a step and above it
+/// at the other, the step is halved until its ends meet. A formula that only touches the goal is not found that way, and
+/// neither is one that goes through it twice inside of one step.
+pub fn goal_seek(formula: str, goal: decimal.Decimal, find: str, low: decimal.Decimal, high: decimal.Decimal, others: [Named]) -> Worked fails { Trouble } {
+    let f: Formula = read_formula(formula)?
+    stat_check([goal, low, high], 1)?
+    if !low.lt(high) { fail Trouble.Input("the lowest number must be below the highest one") }
+    let values: Vec<decimal.Decimal> = []
+    let hidden: Option<u64> = .None
+    for i in 0..f.names.len() {
+        if f.names[i] == find {
+            hidden = .Some(i)
+            values.push(low)
+            continue
+        }
+        let value: Option<decimal.Decimal> = .None
+        for o in others { if o.name == f.names[i] { value = .Some(o.value) } }
+        let .Some(v) = value else { fail Trouble.Input("the formula has the name ${f.names[i]}, and there is no number for it") }
+        values.push(v)
+    }
+    for i in 0..others.len() {
+        if others[i].name == find { fail Trouble.Input("$find is looked for, so it cannot have a number") }
+        for k in 0..i { if others[k].name == others[i].name { fail Trouble.Input("${others[i].name} is there twice") } }
+    }
+    let .Some(at) = hidden else { fail Trouble.Input("the formula has no name \"$find\"") }
+    let wide: decimal.Decimal = sub(high, low)?
+    let found: Vec<decimal.Decimal> = []
+    let least: Option<decimal.Decimal> = .None
+    let most: Option<decimal.Decimal> = .None
+    let before: decimal.Decimal = low
+    let last: Option<decimal.Decimal> = .None
+    for k in 0..SEEK_STEPS + 1 {
+        let place: decimal.Decimal = if k == SEEK_STEPS { high } else { add(low, div(mul(wide, int(k))?, int(SEEK_STEPS))?)? }
+        let here: Option<decimal.Decimal> = seek_at(f, values, at, place, goal)
+        if here is .Some(h) {
+            least = .Some(match least { .Some(x) => std.num.min(x, h), .None => h })
+            most = .Some(match most { .Some(x) => std.num.max(x, h), .None => h })
+            if h.is_zero() { found.push(place) }
+            if last is .Some(l) {
+                if l.signum() * h.signum() < 0 { if seek_halve(f, values, at, goal, before, place, l, h)? is .Some(x) { found.push(x) } }
+            }
+        }
+        last = here
+        before = place
+    }
+    if found.len() > 1 {
+        fail Trouble.Input("the goal is reached at more than one place, such as $find = ${show(found[0], 6)} and $find = ${show(found[1], 6)}; take a narrower stretch")
+    }
+    if found.len() == 0 {
+        let .Some(a) = least else { fail Trouble.Input("the formula cannot be worked out between ${plain(low)} and ${plain(high)}") }
+        let .Some(b) = most else { fail Trouble.DividedByZero }
+        fail Trouble.Input("between ${plain(low)} and ${plain(high)} the formula does not go through ${plain(goal)}; it gives about ${show(add(a, goal)?, 6)} to ${show(add(b, goal)?, 6)} there")
+    }
+    let answer: decimal.Decimal = kept(found[0])
+    values[at] = answer
+    let pile: Vec<decimal.Decimal> = []
+    let check: decimal.Decimal = formula_value(f, values, mut pile)?
+    let w: Worked = start("$find so that ${formula_shown(f, { name => name.clone() })} is ${plain(goal)}")
+    put(mut w, "check", model_numbers(f, values), check, carried(check))
+    put(mut w, find, "found by halving between ${plain(low)} and ${plain(high)}", answer, plain(answer))
+    w
+}
+
+/// Halves a step until its ends meet. Nothing when the formula jumps there and does not go through the goal.
+priv fn seek_halve(f: Formula, values: [decimal.Decimal], at: u64, goal: decimal.Decimal, low: decimal.Decimal, high: decimal.Decimal, at_low: decimal.Decimal, at_high: decimal.Decimal) -> Option<decimal.Decimal> fails { Trouble } {
+    let a: decimal.Decimal = low
+    let b: decimal.Decimal = high
+    let fa: decimal.Decimal = at_low
+    let fb: decimal.Decimal = at_high
+    for _ in 0..120 {
+        let middle: decimal.Decimal = div(add(a, b)?, decimal.Decimal.TWO)?
+        if !middle.gt(a) || !middle.lt(b) { break }
+        // A place without a result lies on a jump to no end.
+        let .Some(fm) = seek_at(f, values, at, middle, goal) else { return .None }
+        if fm.is_zero() { return .Some(middle) }
+        if fm.signum() == at_low.signum() {
+            a = middle
+            fa = fm
+        } else {
+            b = middle
+            fb = fm
+        }
+    }
+    // At a jump the values grow while the ends meet; at a goal they become small.
+    if fa.abs().gt(at_low.abs()) || fb.abs().gt(at_high.abs()) { return .None }
+    .Some(if fa.abs().lt(fb.abs()) { a } else { b })
+}
+
+/// A known point.
+@derive(Copy)
+priv struct SeekPoint {
+    x: decimal.Decimal
+    y: decimal.Decimal
+}
+
+/// What is the value between two known points?
+pub fn interpolate(x: [decimal.Decimal], y: [decimal.Decimal], at: decimal.Decimal, rule: Between) -> Worked fails { Trouble } {
+    stat_check(x, 1)?
+    stat_check(y, 1)?
+    stat_check([at], 1)?
+    if x.len() != y.len() { fail Trouble.Input("there must be a value for each place, and there are ${x.len()} places and ${y.len()} values") }
+    let points: Vec<SeekPoint> = []
+    for i in 0..x.len() {
+        if rule is .Log && !y[i].is_positive() { fail Trouble.Input("every value must be above 0 for the rule log") }
+        points.push(SeekPoint { x: x[i], y: y[i] })
+    }
+    points.sort_by { a, b => a.x.cmp(b.x) }
+    let n: u64 = points.len()
+    for i in 1..n { if same(points[i].x, points[i - 1].x) { fail Trouble.Input("the place ${plain(points[i].x)} is there twice") } }
+    if at.lt(points[0].x) || at.gt(points[n - 1].x) { fail Trouble.Input("${plain(at)} lies outside of the known places, which go from ${plain(points[0].x)} to ${plain(points[n - 1].x)}") }
+    let w: Worked = start("Value at ${plain(at)} from $n known points")
+    let k: u64 = 0
+    while points[k].x.lt(at) { k += 1 }
+    if same(points[k].x, at) {
+        put(mut w, "value", "the known value at ${plain(at)}", points[k].y.normalize(), plain(points[k].y))
+        return w
+    }
+    let a: SeekPoint = points[k - 1]
+    let b: SeekPoint = points[k]
+    let part: decimal.Decimal = div(sub(at, a.x)?, sub(b.x, a.x)?)?
+    let way: str = "(${plain(at)} - ${in_brackets(plain(a.x))}) / (${plain(b.x)} - ${in_brackets(plain(a.x))})"
+    if rule is .Log {
+        put_ratio(mut w, "value", "${plain(a.y)} x e^($way x ln(${plain(b.y)} / ${plain(a.y)}))", mul(a.y, exp(mul(part, ln(div(b.y, a.y)?)?)?)?)?)
+        return w
+    }
+    let value: decimal.Decimal = add(a.y, div(mul(sub(b.y, a.y)?, sub(at, a.x)?)?, sub(b.x, a.x)?)?)?
+    put_ratio(mut w, "value", "${plain(a.y)} + (${plain(b.y)} - ${in_brackets(plain(a.y))}) x $way", value)
+    w
+}
+
+/// What do numbers add up to that follow a rule? Without a `count` they go on without end.
+pub fn series_sum(first: decimal.Decimal, rule: SeriesRule, by: decimal.Decimal, count: Option<u32>) -> Worked fails { Trouble } {
+    stat_check([first, by], 1)?
+    let a: str = in_brackets(plain(first))
+    let r: str = in_brackets(plain(by))
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let .Some(n) = count else {
+        if rule is .Add { fail Trouble.Input("numbers that are added to without end have no sum; give a count") }
+        if !by.abs().lt(one) { fail Trouble.Input("without a count there is a sum only when `by` lies between -1 and 1") }
+        let w: Worked = start("Sum of ${plain(first)} and all that follow, each x $r, without end")
+        put_ratio(mut w, "sum", "$a / (1 - $r)", div(first, sub(one, by)?)?)
+        return w
+    }
+    if n == 0 || n > 1_000_000 { fail Trouble.Input("there must be from 1 to 1000000 numbers") }
+    let many: decimal.Decimal = int(n.to_i64())
+    let w: Worked = start("Sum of ${count_of(n.to_u64(), "number")} from ${plain(first)}, each one ${if rule is .Add { "+ $r" } else { "x $r" }}")
+    if rule is .Add {
+        let last: decimal.Decimal = add(first, mul(int(n.to_i64() - 1), by)?)?
+        put(mut w, "last number", "$a + ($n - 1) x $r", last.normalize(), plain(last))
+        put_ratio(mut w, "sum", "$n / 2 x (2 x $a + ($n - 1) x $r)", div(mul(many, add(first, last)?)?, decimal.Decimal.TWO)?)
+        return w
+    }
+    // A power that gets close to 0 loses its digits, and one that grows does not. So it is divided by the other way round.
+    let last: decimal.Decimal = if by.abs().lt(one) && !by.is_zero() {
+        match (try raised(div(one, by)?, n - 1)) { .Ok(up) => div(first, up)?, .Err(_) => decimal.Decimal.ZERO }
+    } else { mul(first, raised(by, n - 1)?)? }
+    put_ratio(mut w, "last number", "$a x $r^${n - 1}", last)
+    if last.is_zero() && !first.is_zero() && !by.is_zero() { remark(mut w, "not quite 0, but less than 28 places can show") }
+    if same(by, one) {
+        put_ratio(mut w, "sum", "$n x $a", mul(many, first)?)
+        return w
+    }
+    put_ratio(mut w, "sum", "$a x ($r^$n - 1) / ($r - 1)", div(mul(first, sub(raised(by, n)?, one)?)?, sub(by, one)?)?)
+    w
+}

@@ -1,0 +1,24 @@
+namespace finance
+
+priv fn formula_is(text: str, want: str) -> bool fails { Trouble } {
+    let pile: Vec<decimal.Decimal> = []
+    formula_value(read_formula(text)?, [int(3), int(4)], mut pile)?.normalize().to_str() == want
+}
+
+test "formulas are read as people read them" {
+    assert formula_is("2 + 3 x 4 ^ 2", "50")? && formula_is("10 - 3 - 2", "5")? && formula_is("100 / 10 / 2", "5")?
+    assert formula_is("-2^2", "-4")? && formula_is("(-2)^2", "4")? && formula_is("2^-2", "0.25")? && formula_is("5 - -a", "8")?
+    assert formula_is("(a + b) * (a - b)", "-7")? && formula_is("(a + 1) ^ 0.5", "2")? && formula_is("0.5", "0.5")?
+    assert formula_shown(read_formula("-a*(b+ 1)^2")?, { n => "<$n>" }) == "-<a> x (<b> + 1)^2"
+}
+
+test "formulas that say no" {
+    for bad in ["", "a +", "(a", "a)", "a b", "3a", "a x", "x x 2", "a ^ b ^ 2", "9%", "1,000", "f(3)", "a = 3", "_a", "1.2.3", "a;b", "()", "a / / b"] { assert (try read_formula(bad)) is .Err(_) }
+    let deep: str = ""
+    for _ in 0..400 { deep.push("(") }
+    assert stat_no(try read_formula(deep), "too many brackets")
+    let minus: str = ""
+    for _ in 0..900 { minus.push("-") }
+    assert stat_no(try read_formula("${minus}1"), "too many signs")
+    assert stat_no(try formula_is("(0 - 8) ^ 0.5", ""), "only a number above 0") && stat_no(try formula_is("1 / (a - 3)", ""), "division by zero")
+}

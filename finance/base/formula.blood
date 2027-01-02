@@ -1,0 +1,210 @@
+/// A small reader for formulas that people type: names, numbers, + - x / ^ and brackets, and nothing else.
+///
+/// A formula is read once into a list of steps, and then worked out as often as it is needed. It can do nothing but
+/// arithmetic: there are no functions, no loops and no text in it.
+namespace finance
+
+/// One step of a formula. The steps work on a pile of numbers: a number is laid on it, a sign takes the upper two.
+@derive(Copy)
+priv enum FormulaStep {
+    Number { value: decimal.Decimal }
+    Name { at: u64 }
+    Plus
+    Minus
+    Times
+    Over
+    Power
+    Negative
+}
+
+/// A word of a formula.
+@derive(Copy, std.Eq)
+priv enum FormulaWord { Number, Name, Sign, End }
+
+/// A formula that was read.
+priv struct Formula {
+    steps: Vec<FormulaStep>
+    names: Vec<str>
+    /// The words as they are printed, and for each name its place in `names`.
+    words: Vec<str>
+    kinds: Vec<FormulaWord>
+}
+
+/// The longest formula, and the most brackets inside each other.
+priv const FORMULA_LONGEST: u64 = 1_000
+priv const FORMULA_DEEPEST: u32 = 50
+
+priv fn is_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
+
+priv fn is_formula_name(name: str) -> bool {
+    if name.len() == 0 || name == "x" || !is_letter(name.byte(0)) || name.byte(0) == '_' { return false }
+    for i in 0..name.len() { if !is_letter(name.byte(i)) && !is_digit(name.byte(i)) { return false } }
+    true
+}
+
+/// Reads a formula, or says at which word it cannot be read.
+priv fn read_formula(text: str) -> Formula fails { Trouble } {
+    if text.len() > FORMULA_LONGEST { fail Trouble.Input("a formula can have $FORMULA_LONGEST letters at most") }
+    let f: Formula = Formula { steps: [], names: [], words: [], kinds: [] }
+    let n: u64 = text.len()
+    let i: u64 = 0
+    while i < n {
+        let c: u8 = text.byte(i)
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' { i += 1; continue }
+        let from: u64 = i
+        if is_digit(c) {
+            while i < n && (is_digit(text.byte(i)) || text.byte(i) == '.') { i += 1 }
+            f.words.push(text[from..i].clone())
+            f.kinds.push(.Number)
+        } else if is_letter(c) {
+            while i < n && (is_letter(text.byte(i)) || is_digit(text.byte(i))) { i += 1 }
+            let word: str = text[from..i].clone()
+            if word == "x" { f.words.push("x"); f.kinds.push(.Sign); continue }
+            if !is_formula_name(word) { fail Trouble.Input("\"$word\" in the formula is no name; a name begins with a letter") }
+            f.words.push(word)
+            f.kinds.push(.Name)
+        } else if c == '+' || c == '-' || c == '*' || c == '/' || c == '^' || c == '(' || c == ')' {
+            i += 1
+            f.words.push(if c == '*' { "x" } else { text[from..i].clone() })
+            f.kinds.push(.Sign)
+        } else {
+            let hint: str = if c == '%' { "write 9 / 100 for 9%" } else if c == ',' { "write numbers without commas" } else if c == '=' { "a formula has no = in it" } else { "a formula has names, numbers, + - x / ^ and brackets" }
+            fail Trouble.Input("the formula has a sign that I do not know after \"${text[0..from]}\"; $hint")
+        }
+    }
+    if f.words.len() == 0 { fail Trouble.Input("the formula is empty") }
+    f.words.push("")
+    f.kinds.push(.End)
+    let at: u64 = 0
+    formula_sum(mut f, mut at, 0)?
+    if f.kinds[at] != .End { fail formula_fault(f, at) }
+    f
+}
+
+/// What is wrong at this word.
+priv fn formula_fault(f: Formula, at: u64) -> Trouble {
+    if f.kinds[at] == .End { return Trouble.Input("the formula stops too early: a number, a name or a closing bracket is missing at its end") }
+    if at > 0 && (f.kinds[at] != .Sign || f.words[at] == "(") && (f.kinds[at - 1] != .Sign || f.words[at - 1] == ")") {
+        return Trouble.Input("a sign is missing in the formula between \"${f.words[at - 1]}\" and \"${f.words[at]}\"; x is the sign for times, with blanks around it")
+    }
+    Trouble.Input("the formula cannot be read at \"${f.words[at]}\"${if at > 0 { ", after \"${f.words[at - 1]}\"" } else { ", its first sign" }}")
+}
+
+priv fn Formula.is_sign(f: Formula, at: u64, sign: str) -> bool { f.kinds[at] == .Sign && f.words[at] == sign }
+
+priv fn formula_sum(mut f: Formula, mut at: u64, deep: u32) fails { Trouble } {
+    if deep > FORMULA_DEEPEST { fail Trouble.Input("the formula has too many brackets inside each other") }
+    formula_product(mut f, mut at, deep)?
+    loop {
+        let plus: bool = f.is_sign(at, "+")
+        if !plus && !f.is_sign(at, "-") { return }
+        at += 1
+        formula_product(mut f, mut at, deep)?
+        f.steps.push(if plus { .Plus } else { .Minus })
+    }
+}
+
+priv fn formula_product(mut f: Formula, mut at: u64, deep: u32) fails { Trouble } {
+    formula_signed(mut f, mut at, deep)?
+    loop {
+        let times: bool = f.is_sign(at, "x")
+        if !times && !f.is_sign(at, "/") { return }
+        at += 1
+        formula_signed(mut f, mut at, deep)?
+        f.steps.push(if times { .Times } else { .Over })
+    }
+}
+
+/// A minus in front counts after a power: -2^2 is -4.
+priv fn formula_signed(mut f: Formula, mut at: u64, deep: u32) fails { Trouble } {
+    if f.is_sign(at, "-") {
+        if deep > FORMULA_DEEPEST { fail Trouble.Input("the formula has too many signs after each other") }
+        at += 1
+        formula_signed(mut f, mut at, deep + 1)?
+        f.steps.push(.Negative)
+        return
+    }
+    formula_single(mut f, mut at, deep)?
+    if !f.is_sign(at, "^") { return }
+    at += 1
+    let minus: bool = f.is_sign(at, "-")
+    if minus { at += 1 }
+    formula_single(mut f, mut at, deep)?
+    if minus { f.steps.push(.Negative) }
+    f.steps.push(.Power)
+    if f.is_sign(at, "^") { fail Trouble.Input("the formula has a ^ b ^ c, which people read in two ways; write (a ^ b) ^ c or a ^ (b ^ c)") }
+}
+
+priv fn formula_single(mut f: Formula, mut at: u64, deep: u32) fails { Trouble } {
+    if f.kinds[at] == .Number {
+        f.steps.push(.Number(number(f.words[at])?))
+        at += 1
+        return
+    }
+    if f.kinds[at] == .Name {
+        let place: u64 = f.names.len()
+        for i in 0..f.names.len() { if f.names[i] == f.words[at] { place = i } }
+        if place == f.names.len() { f.names.push(f.words[at].clone()) }
+        f.steps.push(.Name(place))
+        at += 1
+        return
+    }
+    if !f.is_sign(at, "(") { fail formula_fault(f, at) }
+    at += 1
+    formula_sum(mut f, mut at, deep + 1)?
+    if !f.is_sign(at, ")") { fail formula_fault(f, at) }
+    at += 1
+}
+
+/// The formula with these numbers for its names, in the order of `names`. `pile` is used again and again.
+priv fn formula_value(f: Formula, values: [decimal.Decimal], mut pile: Vec<decimal.Decimal>) -> decimal.Decimal fails { Trouble } {
+    pile.truncate(0)
+    for s in f.steps {
+        match s {
+            .Number(value) => { pile.push(value); continue },
+            .Name(at) => { pile.push(values[at]); continue },
+            .Negative => {
+                let last: u64 = pile.len() - 1
+                pile[last] = pile[last].neg()
+                continue
+            },
+            _ => (),
+        }
+        let n: u64 = pile.len()
+        let a: decimal.Decimal = pile[n - 2]
+        let b: decimal.Decimal = pile[n - 1]
+        pile.truncate(n - 1)
+        pile[n - 2] = match s {
+            .Plus => add(a, b)?,
+            .Minus => sub(a, b)?,
+            .Times => mul(a, b)?,
+            .Over => div(a, b)?,
+            _ => formula_power(a, b)?,
+        }
+    }
+    pile[0]
+}
+
+/// A power with a whole number up to 1000 is multiplied out. Any other one is e^(b ln a), and a must be above 0.
+priv fn formula_power(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if b.is_integer() && !b.abs().gt(int(1000)) {
+        let times: u64 = b.abs().to_u64_trunc() catch { std.Overflow {} => 0 }
+        let up: decimal.Decimal = power(a, times.to_u32())?
+        return if b.is_negative() { div(decimal.Decimal.ONE, up)? } else { up }
+    }
+    if a.is_zero() && b.is_positive() { return a }
+    if !a.is_positive() { fail Trouble.Input("${plain(a)} ^ ${plain(b)}: only a number above 0 has a power that is no whole number from -1000 to 1000") }
+    tidy(exp(mul(b, ln(a)?)?)?)
+}
+
+/// The formula as text, with each name as `show` gives it.
+priv fn formula_shown(f: Formula, show: (str) -> str) -> str {
+    let out: str = ""
+    for i in 0..f.words.len() {
+        let word: str = if f.kinds[i] == .Name { show(f.words[i]) } else { f.words[i].clone() }
+        // A sign between two numbers has blanks around it. A minus in front, a power and brackets have none.
+        let between: bool = f.kinds[i] == .Sign && word != "(" && word != ")" && word != "^" && i > 0 && (f.kinds[i - 1] != .Sign || f.words[i - 1] == ")")
+        if between { out.push(" $word ") } else { out.push(word) }
+    }
+    out
+}

@@ -1,0 +1,62 @@
+namespace finance
+
+/// Is `x` this number, to one part in 10^digits?
+priv fn tail_near(x: decimal.Decimal, text: str, digits: u8) -> bool fails { Trouble } {
+    let wanted: decimal.Decimal = number(text)?
+    let off: decimal.Decimal = sub(x, wanted)?.abs()
+    off.le(mul(wanted.abs(), one_at(digits))?)
+}
+
+test "the gamma function" {
+    // G(n) = (n - 1)!, and G(1/2) = pi^(1/2).
+    assert tail_near(gamma(int(5))?, "24", 23)? && tail_near(gamma(int(11))?, "3628800", 23)? && gamma(int(1))?.saturating_sub(int(1)).abs().lt(one_at(24))
+    assert tail_near(mul(gamma(d("0.5")?)?, gamma(d("0.5")?)?)?, "3.141592653589793238462643383", 23)?
+    // 32! has 36 digits: ln 32! - ln 31! = ln 32, where the two ways meet.
+    assert sub(sub(ln_gamma(int(33))?, ln_gamma(int(32))?)?, ln(int(32))?)?.abs().lt(one_at(23))
+    assert sub(sub(ln_gamma(d("31.9")?)?, ln_gamma(d("30.9")?)?)?, ln(d("30.9")?)?)?.abs().lt(one_at(23))
+    assert why_not(try ln_gamma(int(0))).contains("from 0.001")
+}
+
+test "the parts under the curves" {
+    // Worked out with 50 digits in another language.
+    for c in [
+        "g 1.8912 0 3.1504 0.8415695855654690697014400282 0.1584304144345309302985599718",
+        "g 5941.8225 0 6228.5841 0.9998769317717301819023957729 0.0001230682282698180976042271",
+        "g 0.048 0 4.0536 0.9998118147596679382995062463 0.0001881852403320617004937537",
+        "f 1381.8931 1.0053 0.2568 0.0484410966997306315975168417 0.9515589033002693684024831583",
+        "f 1.697 808.802 2.6019 0.9161512266931077791484654462 0.0838487733068922208515345538",
+        "t 2542.9784 0 2.61762 0.9955464870918039872475525676 0.0044535129081960127524474324",
+        "t 2386.7899 0 -2.81136 0.0024867696094416673143678349 0.9975132303905583326856321651",
+    ] {
+        let p: Vec<str> = c.split(" ")
+        let x: decimal.Decimal = d(p[3])?
+        let t: Tails = if p[0] == "g" { gamma_tails(d(p[1])?, x)? } else if p[0] == "f" { f_tails(x, d(p[1])?, d(p[2])?)? } else { t_tails(x, d(p[1])?)? }
+        assert tail_near(t.below, p[4], 19)? && tail_near(t.above, p[5], 19)?
+        // And back.
+        let back: decimal.Decimal = if p[0] == "g" { gamma_value(t.below, d(p[1])?)? } else if p[0] == "f" { f_value(t.below, d(p[1])?, d(p[2])?)? } else { t_value(t.below, d(p[1])?)? }
+        assert tail_near(back, p[3], 15)?
+    }
+    // Student t with 1 degree of freedom is the Cauchy distribution: below 1 lies 3/4, and the height at 0 is 1 / pi.
+    assert tail_near(t_tails(int(1), int(1))?.below, "0.75", 22)? && tail_near(t_density(int(0), int(1))?, "0.3183098861837906715377675267", 22)?
+    // With 2 degrees of freedom chi-square is 1 - e^(-x / 2).
+    assert sub(chi_square_tails(int(3), int(2))?.above, exp(d("-1.5")?)?)?.abs().lt(one_at(22))
+    // Next to 0, and far out.
+    assert t_tails(d("0.0000000001")?, int(5))?.below.saturating_sub(d("0.5")?).gt(one_at(11)) && t_tails(int(0), int(5))?.above.to_str() == "0.5"
+    assert gamma_tails(int(3), int(100000))?.above.is_zero() && f_tails(int(-1), int(3), int(4))?.below.is_zero()
+    // The largest ones end.
+    assert f_tails(int(1), int(TAIL_LARGEST), int(TAIL_LARGEST))?.below.saturating_sub(d("0.5")?).abs().lt(one_at(3))
+    assert chi_square_value(d("0.000000000001")?, int(TAIL_LARGEST))?.gt(int(980_000))
+    assert why_not(try t_tails(int(1), d("0.5")?)).contains("from 1 to 1000000") && why_not(try f_value(int(0), int(1), int(1))).contains("10^-12")
+}
+
+test "numbers of the normal distribution" {
+    // The tables of every textbook: 1.6449, 1.9600, 2.5758.
+    assert is_about(normal_value(d("0.95")?)?, "1.644853626951")? && is_about(normal_value(d("0.975")?)?, "1.959963984540")? && is_about(normal_value(d("0.995")?)?, "2.575829303549")?
+    assert normal_value(d("0.5")?)?.is_zero() && tail_near(normal_value(d("0.025")?)?, "-1.95996398454005423552", 20)?
+    for text in ["0.0000000000000000000000000001", "0.00000000001", "0.00134", "0.00136", "0.2", "0.4999999999"] {
+        let p: decimal.Decimal = d(text)?
+        assert sub(normal(normal_value(p)?)?, p)?.abs().le(mul(p, one_at(22))?.saturating_add(one_at(27)))
+        assert add(normal_value(p)?, normal_value(sub(int(1), p)?)?)?.abs().lt(one_at(22))
+    }
+    assert why_not(try normal_value(int(1))).contains("below 1") && why_not(try normal_value(d("97.5")?)).contains("0.975 means 97.5%")
+}

@@ -1,0 +1,95 @@
+namespace finance
+
+priv fn stat_line(w: Worked, name: str) -> str { match w.find(name) { .Some(s) => s.shown.clone(), .None => "" } }
+
+priv fn stat_no<T>(r: Result<T, Trouble>, word: str) -> bool { match r { .Ok(_) => false, .Err(t) => t.words().contains(word) } }
+
+test "middles" {
+    // 60 km/h there and 40 km/h back is 48 km/h.
+    assert harmonic_mean(list("60 40")?, [])?.value.to_str() == "48"
+    // 300 at 60 and 100 at 20: 400 / (5 + 5).
+    assert harmonic_mean(list("60 20")?, list("300 100")?)?.value.to_str() == "40"
+    assert stat_no(try harmonic_mean(list("60 0")?, []), "above 0")
+    assert weighted_mean(list("12 8 6")?, list("50000 30000 20000")?)?.value.to_str() == "9.6"
+    assert stat_no(try weighted_mean(list("1 2")?, list("0 0")?), "at least one weight")
+    assert median(list("12 7 30")?)?.value.to_str() == "12" && median(list("12 7 30 9")?)?.value.to_str() == "10.5"
+    assert stat_no(try median([]), "at least 1 number")
+    // 5 and 8 are both there twice; 8 stands first.
+    let m: Worked = mode(list("8 5 9 5 8")?)?
+    assert m.value.to_str() == "8" && m.text(.Plain).contains("2 numbers are equally common")
+    assert mode(list("7")?)?.value.to_str() == "7" && stat_no(try mode(list("1 2 3")?), "twice")
+}
+
+test "averages without the extremes" {
+    // TRIMMEAN in the help of Excel: 20% of 11 numbers takes one at each end and gives 3.778.
+    let xs: Vec<decimal.Decimal> = list("4 5 6 7 2 3 4 5 1 2 3")?
+    assert is_about(trimmed_mean(xs, int(20), .Leave)?.value, "3.778")?
+    // 1 becomes 2 and 7 becomes 6: 34 + 2 + 6 = 42.
+    assert is_about(trimmed_mean(xs, int(20), .Cap)?.value, "3.818182")?
+    assert stat_no(try trimmed_mean(xs, int(100), .Leave), "below 100%")
+}
+
+test "percentiles by all three rules" {
+    // PERCENTILE.INC and PERCENTILE.EXC in the help of Excel.
+    assert percentile(list("1 3 2 4")?, int(30), .Inclusive)?.value.to_str() == "1.9"
+    assert percentile(list("6 7 15 36 39 40 41 42 43 47 49")?, int(25), .Exclusive)?.value.to_str() == "15"
+    assert percentile(list("6 7 15 36 39 40 41 42 43 47 49")?, int(75), .Exclusive)?.value.to_str() == "43"
+    // The nearest rank: 30% of 5 is 1.5, so the second one.
+    assert percentile(list("15 20 35 40 50")?, int(30), .Nearest)?.value.to_str() == "20"
+    assert percentile(list("15 20 35 40 50")?, int(0), .Nearest)?.value.to_str() == "15"
+    assert percentile(list("15 20 35 40 50")?, int(100), .Inclusive)?.value.to_str() == "50"
+    assert stat_no(try percentile(list("1 2 3")?, int(10), .Exclusive), "from 25% to 75%")
+    assert quartile_deviation(list("20 28 40 12 30 15 50")?, .Exclusive)?.value.to_str() == "12.5"
+    assert is_about(quartile_skewness(list("1 2 3 5 9")?, .Inclusive)?.value, "0.333333")?
+    assert stat_no(try quartile_skewness(list("5 5 5")?, .Inclusive), "equal")
+}
+
+test "spread" {
+    let xs: Vec<decimal.Decimal> = list("2 4 4 4 5 5 7 9")?
+    let w: Worked = variance(xs, .Population)?
+    assert w.value.to_str() == "4" && stat_line(w, "standard deviation") == "2"
+    assert is_about(variance(xs, .Sample)?.value, "4.571429")?
+    assert variance(list("7 7")?, .Sample)?.value.is_zero() && stat_no(try variance(list("7")?, .Sample), "at least 2")
+    // AVEDEV in the help of Excel.
+    assert is_about(mean_deviation(list("4 5 6 7 5 4 3")?, .Mean)?.value, "1.020408")?
+    assert mean_deviation(list("1 2 9")?, .Median)?.value.to_str() == "2.666666666666667"
+    assert is_about(variation(list("10 12 14")?, .Sample)?.value, "16.666667")?
+    assert is_about(variation(list("-10 -12 -14")?, .Sample)?.value, "16.666667")? && stat_no(try variation(list("-1 1")?, .Sample), "average is 0")
+}
+
+test "lean and tails" {
+    // SKEW, SKEW.P and KURT in the help of Excel.
+    let xs: Vec<decimal.Decimal> = list("3 4 5 2 3 4 5 6 4 7")?
+    assert is_about(skewness(xs, .Sample)?.value, "0.359543071")?
+    assert is_about(skewness(xs, .Population)?.value, "0.303193339")?
+    assert is_about(kurtosis(xs, .Sample)?.value, "-0.151799637")?
+    // Two values that are equally common: z is always 1 or -1, so 1 - 3.
+    assert kurtosis(list("1 1 3 3")?, .Population)?.value.to_str() == "-2" && skewness(list("1 1 3 3")?, .Population)?.value.is_zero()
+    assert stat_no(try skewness(list("1 1 1")?, .Sample), "never change") && stat_no(try kurtosis(list("1 2 3")?, .Sample), "at least 4")
+}
+
+test "two lists" {
+    // COVARIANCE.P in the help of Excel.
+    assert covariance(list("3 2 4 5 6")?, list("9 7 12 15 17")?, .Population)?.value.to_str() == "5.2"
+    assert covariance(list("3 2 4 5 6")?, list("9 7 12 15 17")?, .Sample)?.value.to_str() == "6.5"
+    assert is_about(rank_correlation(list("86 97 99 100 101 103 106 110 112 113")?, list("2 20 28 27 50 29 7 17 6 12")?, .Spearman)?.value, "-0.175757576")?
+    // Ranks 1, 2.5, 2.5, 4 against 1, 2, 3, 4: 4.5 / (4.5 x 5)^(1/2).
+    assert is_about(rank_correlation(list("1 2 2 3")?, list("1 2 3 4")?, .Spearman)?.value, "0.948683")?
+    // 5 pairs in the same order of 6, one tie: 5 / (5 x 6)^(1/2).
+    assert is_about(rank_correlation(list("1 2 2 3")?, list("1 2 3 4")?, .Kendall)?.value, "0.912871")?
+    assert stat_no(try rank_correlation(list("1 1")?, list("1 2")?, .Spearman), "no order") && stat_no(try covariance(list("1 1")?, list("1")?, .Population), "same length")
+}
+
+test "what does not fit in, and groups" {
+    assert is_about(z_score(int(42), int(40), d("1.5")?)?.value, "1.333333")? && stat_no(try z_score(int(1), int(1), int(0)), "above 0")
+    let w: Worked = outliers(list("10 12 11 13 12 11 48")?, .Fences, d("1.5")?, .Inclusive, .Sample)?
+    assert w.value.to_str() == "1" && stat_line(w, "outlier") == "48" && stat_line(w, "high limit") == "14.75"
+    assert outliers(list("10 12 11 13 12 11 48")?, .Deviations, int(2), .Inclusive, .Sample)?.value.to_str() == "1"
+    // FREQUENCY counts a number on the edge below: 70, 79, 80 with upper edges.
+    let t: Statement = frequency_table(list("79 85 78 85 50 81 95 88 97 70 60")?, int(10), .Some(int(40)), .Upper)?
+    assert t.number("Groups", "40 to 50", "count") is .Some(a) && same(a, int(1)) && t.number("Groups", "60 to 70", "count") is .Some(b) && same(b, int(1))
+    assert t.number("Groups", "90 to 100", "count so far") is .Some(c) && same(c, int(11))
+    assert stat_no(try frequency_table(list("5 9")?, int(2), .Some(int(6)), .Lower), "begin lower") && stat_no(try frequency_table(list("0 9")?, d("0.001")?, .None, .Lower), "larger width")
+    // The first group of its own accord: a number on the edge goes up or down.
+    assert frequency_table(list("20 25")?, int(10), .None, .Upper)?.number("Groups", "10 to 20", "count") is .Some(e) && same(e, int(1))
+}

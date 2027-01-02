@@ -1,0 +1,68 @@
+namespace finance
+
+/// Rows as people type them: `1 2;3 4`.
+priv fn table_of(text: str) -> Vec<Vec<decimal.Decimal>> fails { Trouble } {
+    let out: Vec<Vec<decimal.Decimal>> = []
+    for row in text.split(";") { out.push(list(row)?) }
+    out
+}
+
+priv fn cell_is(s: Statement, table: str, row: str, column: str, text: str) -> bool fails { Trouble } {
+    match s.number(table, row, column) { .Some(x) => is_about(x, text)?, .None => false }
+}
+
+test "a straight line through points" {
+    // By hand: sums of squares 10 and 6, products 6. Slope 0.6, left over 2.4, s^2 = 0.8, error of the slope (0.08)^(1/2).
+    let w: Worked = regression(list("1 2 3 4 5")?, list("2 4 5 4 5")?)?
+    assert w.value.to_str() == "0.6" && stat_line(w, "intercept") == "2.2" && stat_line(w, "R2") == "0.6"
+    assert is_about(shown_in(w, "standard error")?, "0.894427")? && is_about(shown_in(w, "standard error of the slope")?, "0.282843")?
+    assert is_about(shown_in(w, "t of the slope")?, "2.12132")? && is_about(shown_in(w, "p of the slope")?, "0.124027")?
+    // Two points, and points that all lie on the line.
+    assert regression(list("1 3")?, list("5 9")?)?.value.to_str() == "2"
+    let even: Worked = regression(list("1 2 3")?, list("3 5 7")?)?
+    assert even.value.to_str() == "2" && even.find("t of the slope").is_none() && stat_line(even, "standard error") == "0"
+    let flat: Worked = regression(list("1 2 3")?, list("4 4 4")?)?
+    assert flat.value.is_zero() && stat_line(flat, "R2") == "0"
+    assert stat_no(try regression(list("2 2")?, list("1 2")?), "never changes") && stat_no(try regression(list("1 2 3")?, list("1 2")?), "as many")
+}
+
+test "several causes" {
+    // y = 1 + 2 a + 3 b, without an error.
+    let s: Statement = multiple_regression(list("6 9 8 14 13")?, table_of("1 1;1 2;2 1;2 3;3 2")?)?
+    assert cell_is(s, "Causes", "constant", "coefficient", "1")? && cell_is(s, "Causes", "cause 1", "coefficient", "2")? && cell_is(s, "Causes", "cause 2", "coefficient", "3")?
+    assert s.worked.value.to_str() == "1" && s.number("Causes", "cause 1", "t") is .None
+    // With one cause it is the straight line.
+    let one: Statement = multiple_regression(list("2 4 5 4 5")?, table_of("1;2;3;4;5")?)?
+    assert cell_is(one, "Causes", "cause 1", "standard error", "0.282843")? && cell_is(one, "Causes", "cause 1", "p", "0.124027")?
+    // F = t^2, and so both have the same p.
+    assert cell_is(one, "Fit", "F", "value", "4.5")? && cell_is(one, "Fit", "p of F", "value", "0.124027")? && cell_is(one, "Fit", "adjusted R2", "value", "0.466667")?
+    assert stat_no(try multiple_regression(list("1 2 3 5")?, table_of("1 2;2 4;3 6;4 8")?), "cause 2 is made of the ones before it")
+    assert stat_no(try multiple_regression(list("1 2 3")?, table_of("1 2;2 5;3 6")?), "at least 4 rows")
+}
+
+test "analysis of variance" {
+    // Three groups of six (the example of a one-way ANOVA that many textbooks have): F = 9.26, p = 0.0024.
+    let s: Statement = anova(table_of("6 8 4 5 3 4;8 12 9 11 6 8;13 9 11 8 7 12")?, .Groups)?
+    assert is_about(s.worked.value, "9.264706")? && cell_is(s, "ANOVA", "between groups", "sum of squares", "84")?
+    assert cell_is(s, "ANOVA", "within groups", "sum of squares", "68")? && cell_is(s, "ANOVA", "between groups", "p", "0.002399")? && cell_is(s, "ANOVA", "total", "degrees of freedom", "17")?
+    let l: Statement = anova(table_of("2 1;4 2;5 3;4 4;5 5")?, .Line)?
+    assert l.worked.value.to_str() == "4.5" && cell_is(l, "ANOVA", "line", "sum of squares", "3.6")?
+    assert stat_no(try anova(table_of("1 1;2 2")?, .Groups), "F has no end") && stat_no(try anova(table_of("1 2 3")?, .Groups), "from 2")
+}
+
+test "the range of a forecast, and curves" {
+    // At x = 6: 5.8, error 0.894427 (1 + 0.2 + 0.9)^(1/2) = 1.296148, t with 3 degrees of freedom 3.182446.
+    let w: Worked = prediction_range(list("1 2 3 4 5")?, list("2 4 5 4 5")?, int(6), int(95), .Single)?
+    assert w.value.to_str() == "5.8" && is_about(shown_in(w, "low")?, "1.675078")? && is_about(shown_in(w, "high")?, "9.924922")?
+    // For the average: 0.894427 x 1.1^(1/2) = 0.938083.
+    assert is_about(shown_in(prediction_range(list("1 2 3 4 5")?, list("2 4 5 4 5")?, int(6), int(95), .Mean)?, "low")?, "2.814601")?
+    assert stat_no(try prediction_range(list("1 2 3")?, list("1 2 4")?, int(6), int(100), .Mean), "below 100%")
+    // y = 3 x^2, y = 2 x 1.5^x and y = 1 + 2 ln x give their own numbers back.
+    let p: Worked = curve_fit(list("1 2 3 4")?, list("3 12 27 48")?, .Power, .Some(int(5)))?
+    assert p.value.to_str() == "2" && stat_line(p, "a") == "3" && stat_line(p, "y at 5") == "75"
+    let e: Worked = curve_fit(list("1 2 3")?, list("3 4.5 6.75")?, .Exponential, .None)?
+    assert is_about(e.value, "0.405465108")? && stat_line(e, "a") == "2" && stat_line(e, "R2") == "1"
+    let g: Worked = curve_fit(list("1 2 4")?, list("1 2.386294361119891 3.772588722239781")?, .Logarithmic, .None)?
+    assert is_about(g.value, "2.000000000")?
+    assert stat_no(try curve_fit(list("0 1")?, list("1 2")?, .Power, .None), "above 0")
+}
