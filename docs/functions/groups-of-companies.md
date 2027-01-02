@@ -470,24 +470,28 @@ Own books with 40% of a joint operation
 
 Lines
 
-  line   kind            own  joint operation  share in percent         part      together
-  Plant  asset      5,00,000        10,00,000                40  4,00,000.00   9,00,000.00
-  Loan   liability  1,00,000         3,00,000                40  1,20,000.00   2,20,000.00
-  Sales  income     8,00,000         6,00,000                40  2,40,000.00  10,40,000.00
-  Costs  expense    6,00,000         4,50,000                40  1,80,000.00   7,80,000.00
+  line   kind            own  joint operation  share in percent         part   together
+  Plant  asset      5,00,000        10,00,000                40  4,00,000.00   9,00,000
+  Loan   liability  1,00,000         3,00,000                40  1,20,000.00   2,20,000
+  Sales  income     8,00,000         6,00,000                40  2,40,000.00  10,40,000
+  Costs  expense    6,00,000         4,50,000                40  1,80,000.00   7,80,000
 
 Own books with 40% of a joint operation
 
-  Plant         5,00,000 + 10,00,000 x 40 / 100 = 9,00,000
-  Loan          1,00,000 + 3,00,000 x 40 / 100  = 2,20,000
-  Sales         8,00,000 + 6,00,000 x 40 / 100  = 10,40,000
-  Costs         6,00,000 + 4,50,000 x 40 / 100  = 7,80,000
-  assets        9,00,000                        = 9,00,000
-  liabilities   2,20,000                        = 2,20,000
-  equity        0                               = 0
-  income        10,40,000                       = 10,40,000
-  expenses      7,80,000                        = 7,80,000
-  profit        10,40,000 - 7,80,000            = 2,60,000
+  part of Plant   10,00,000 x 40 / 100 = 4,00,000.00
+  Plant           5,00,000 + 4,00,000  = 9,00,000
+  part of Loan    3,00,000 x 40 / 100  = 1,20,000.00
+  Loan            1,00,000 + 1,20,000  = 2,20,000
+  part of Sales   6,00,000 x 40 / 100  = 2,40,000.00
+  Sales           8,00,000 + 2,40,000  = 10,40,000
+  part of Costs   4,50,000 x 40 / 100  = 1,80,000.00
+  Costs           6,00,000 + 1,80,000  = 7,80,000
+  assets          9,00,000             = 9,00,000
+  liabilities     2,20,000             = 2,20,000
+  equity          0                    = 0
+  income          10,40,000            = 10,40,000
+  expenses        7,80,000             = 7,80,000
+  profit          10,40,000 - 7,80,000 = 2,60,000
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#joint_operation?percent=40&lines=Plant%3Dasset%3D500000%3D1000000%3BLoan%3Dliability%3D100000%3D300000%3BSales%3Dincome%3D800000%3D600000%3BCosts%3Dexpense%3D600000%3D450000)
@@ -591,7 +595,7 @@ Companies
 
 ## capital_reduction
 
-**Is it enough when a company cuts its share capital to get rid of old losses, and what is left (internal reconstruction)?** It gives what is left for the capital reserve: what the cut of the capital and the other sources bring, less everything that is written off. Below 0 that much is still not covered. Each class of shares brings shares x (face - new_face). The table "shares" has the capital of each class before and after, and the table "use" has where the amount comes from and what it is used for. Nothing is rounded.
+**Is it enough when a company cuts its share capital to get rid of old losses, and what is left (internal reconstruction)?** It gives what is left for the capital reserve: what the cut of the capital and the other sources bring, less everything that is written off. Below 0 that much is still not covered. Each class of shares brings shares x (face - new_face). The table "Shares" has the capital of each class before and after, and the table "Use" has where the amount comes from and what it is used for. Nothing is rounded.
 
 | Input | |
 |---|---|
@@ -687,7 +691,7 @@ Chain of 2 companies
 
 ## cross_holding
 
-**Who earns what when companies own parts of each other?** It gives the whole profit of the first company with its part of the others, rounded. The whole profit of each one is its own profit + for each company that it owns a part of: percent x the whole profit of that one / 100. All of these hold at once and are solved as equations, not step by step. The table has for each company the own profit, the whole profit, the percentage of its outside owners (100 less what the others in the list own), and what these outside owners get: whole profit x that percentage / 100, rounded, where the last company takes what rounding leaves. All outside owners together get exactly the sum of all own profits. It is refused when nobody outside owns anything of a ring of companies.
+**Who earns what when companies own parts of each other?** It gives the whole profit of the first company with its part of the others, rounded. The whole profit of each one is its own profit + for each company that it owns a part of: percent x the whole profit of that one / 100. All of these hold at once and are solved as equations, not step by step. The table has for each company the own profit, the whole profit, the percentage of its outside owners (100 less what the others in the list own), and what these outside owners get: whole profit x that percentage / 100, rounded, where the last company that has outside owners takes what rounding leaves. All outside owners together get exactly the sum of all own profits. It is refused when nobody outside owns anything of a ring of companies.
 
 | Input | |
 |---|---|
@@ -729,7 +733,7 @@ Companies
 
 ## group_accounts
 
-**How do the accounts of a whole group look: a parent and its subsidiaries, line by line, with everything inside the group taken out (IFRS 10)?** It gives the profit of the group that belongs to the owners of the parent. Lines with the same name and kind are added. The tables "profit and loss" and "balance sheet" have a column for each company, then what is taken out or added: purchase, inside deals, profit in stock, written off, outside owners; and last the group. The table "subsidiaries" has the goodwill and the share of the outside owners of each one. GOODWILL of a subsidiary: cost + first share of the outside owners - equity_then - difference. That first share is others_value, or (100 - percent)% of (equity_then + difference), rounded. A goodwill below 0 was a gain of an earlier time and stands in the line "earned by subsidiaries before this year"; that line also bears in_opening of all deals and impaired_before. It stands in the balance sheet less impaired_before and impaired_now. DIFFERENCE: a row "fair value differences" in the assets, less written_before and written_now. The expense row "written off on purchases" has written_now + impaired_now. PROFIT of a subsidiary for its outside owners: its profit - written_now - in_stock + in_opening of goods that it sold (and with others_value also - impaired_now) x (100 - percent) / 100, rounded. OUTSIDE OWNERS at the end: first share + that part of (equity of the subsidiary without this year's profit and dividends - equity_then - written_before - in_opening of goods it sold, and with others_value - impaired_before), rounded + their profit - their dividends. Dividends of a subsidiary: percent of them, rounded, come off the parent's line dividend_line, and the rest is that of the outside owners. INSIDE DEALS: sales come off sales_line and cost_line, unpaid off receivable_line and payable_line; in_stock comes off stock_line, and cost_line rises by in_stock - in_opening. Deferred tax is not worked out. The subsidiaries are owned for the whole year and by the parent itself. It is refused when a company does not balance, and the group always balances. Also known as `consolidation`.
+**How do the accounts of a whole group look: a parent and its subsidiaries, line by line, with everything inside the group taken out (IFRS 10)?** It gives the profit of the group that belongs to the owners of the parent. Lines with the same name and kind are added. The tables "Profit and loss" and "Balance sheet" have a column for each company, then what is taken out or added: purchase, inside deals, profit in stock, written off, outside owners; and last the group. The table "Subsidiaries" has the goodwill and the share of the outside owners of each one. GOODWILL of a subsidiary: cost + first share of the outside owners - equity_then - difference. That first share is others_value, or (100 - percent)% of (equity_then + difference), rounded. A goodwill below 0 was a gain of an earlier time and stands in the line "earned by subsidiaries before this year"; that line also bears in_opening of all deals and impaired_before. It stands in the balance sheet less impaired_before and impaired_now. DIFFERENCE: a row "fair value differences" in the assets, less written_before and written_now. The expense row "written off on purchases" has written_now + impaired_now. PROFIT of a subsidiary for its outside owners: its profit - written_now - in_stock + in_opening of goods that it sold (and with others_value also - impaired_now) x (100 - percent) / 100, rounded. OUTSIDE OWNERS at the end: first share + that part of (equity of the subsidiary without this year's profit and dividends - equity_then - written_before - in_opening of goods it sold, and with others_value - impaired_before), rounded + their profit - their dividends. Dividends of a subsidiary: percent of them, rounded, come off the parent's line dividend_line, and the rest is that of the outside owners. INSIDE DEALS: sales come off sales_line and cost_line, unpaid off receivable_line and payable_line; in_stock comes off stock_line, and cost_line rises by in_stock - in_opening. Deferred tax is not worked out. The subsidiaries are owned for the whole year and by the parent itself. It is refused when a company does not balance; when sales, unpaid or in_stock inside the group are more than the line of the company that they come out of; and when the parent's part of the dividends is more than its dividend_line. When an equity line "Dividends paid" of a subsidiary is not the dividends with a minus, or is not there, a note says so. The group always balances. Also known as `consolidation`.
 
 | Input | |
 |---|---|

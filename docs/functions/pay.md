@@ -6,7 +6,7 @@
 
 ## salary_slip
 
-**What is the salary slip of a month, by the rules that I give: earnings, deductions, net pay and the part of the employer?** It gives the net pay: all earnings - all deductions, rounded by round_net. The lines are worked out from top to bottom, and a line can only use lines above it. The amount of a line = amount + base x percent / 100, where the base is the sum of the lines named in of, but at most base_most; the whole is at most most, and it is rounded. When from or to is given, the line is 0 unless the base before base_most is at least from and at most to; such a line needs of. EARNINGS are first worked out for a full month, from the full amounts of the lines above. Then the pay of the month = full amount x paid_days / days, rounded, unless by_days=no. One line can have the kind rest: its full amount is gross less the full amounts of all other earnings, and it must not be below 0; no other earning can use it as a base. DEDUCTIONS and EMPLOYER lines use the pay of the month of the earnings, not the full amounts, and are not cut by days again; in them of can also name deductions and employer lines above. gross in of means all earnings of the slip; an earning cannot use it. WANTED NET PAY: with net and find, the amount of the line find (or the input gross, with find=gross) is searched: it is the smallest amount, in steps of the last decimal of round (0.01 for none), whose net pay is not below net; when rules jump, the net pay can be a little higher, and a note says so. When a rule makes the net pay fall while the amount rises, several amounts can fit, and one of them is found. The tables are "Earnings" (line, full month, this month), "Deductions" (line, amount), "Employer" (line, amount), each with a last row total and only when it has lines, and "Totals" with the rows gross pay, deductions, net pay, part of the employer and cost of the employer (gross pay + part of the employer). The working has one line for each amount, "gross pay", "deductions", "part of the employer" and "net pay", and with find first "searched amount". Also known as `payslip`.
+**What is the salary slip of a month, by the rules that I give: earnings, deductions, net pay and the part of the employer?** It gives the net pay: all earnings - all deductions, rounded by round_net. The lines are worked out from top to bottom, and a line can only use lines above it. The amount of a line = amount + base x percent / 100, where the base is the sum of the lines named in of, but at most base_most; the whole is at most most, and it is rounded. When from or to is given, the line is 0 unless the base before base_most is at least from and at most to; such a line needs of. EARNINGS are first worked out for a full month, from the full amounts of the lines above. Then the pay of the month = full amount x paid_days / days, rounded, unless by_days=no. One line can have the kind rest: its full amount is gross less the full amounts of all other earnings, rounded like every line, and it must not be below 0; no other earning can use it as a base. DEDUCTIONS and EMPLOYER lines use the pay of the month of the earnings, not the full amounts, and are not cut by days again; in them of can also name deductions and employer lines above. gross in of means all earnings of the slip; an earning cannot use it. WANTED NET PAY: with net and find, the amount of the line find (or the input gross, with find=gross) is searched: it is the smallest amount, in steps of the last decimal of round (0.01 for none), whose net pay is not below net; when rules jump, the net pay can be a little higher, and a note says so. When a rule makes the net pay fall while the amount rises, several amounts can fit, and one of them is found. The tables are "Earnings" (line, full month, this month), "Deductions" (line, amount), "Employer" (line, amount), each with a last row total and only when it has lines, and "Totals" with the rows gross pay, deductions, net pay, part of the employer and cost of the employer (gross pay + part of the employer). The working has one line for each amount, "gross pay", "deductions", "part of the employer" and "net pay", and with find first "searched amount". Also known as `payslip`.
 
 | Input | |
 |---|---|
@@ -270,7 +270,7 @@ Hiring plan for 12 months
 
 ## commission
 
-**How much commission do I get for my sales, when the rate rises in steps?** It gives the commission, rounded at the end. by=parts: each part of the sales gets the rate of its own step, such as income in tax slabs. by=all: all sales get the rate of the highest step that they reach; sales that are equal to a from have reached it. Sales below the first from get nothing in both ways. Then it is at least least and at most most. The working has a line "part ..." for each step that is reached (one line "commission" with by=all), and "all parts", "lowest or highest" when least or most changes it, "rate on all sales" (commission / sales x 100, in percent, not rounded, when there are sales), and last "commission".
+**How much commission do I get for my sales, when the rate rises in steps?** It gives the commission. by=parts: each part of the sales gets the rate of its own step, such as income in tax slabs. by=all: all sales get the rate of the highest step that they reach; sales that are equal to a from have reached it. Sales below the first from get nothing in both ways. The sum is rounded, and after that the commission is at least least and at most most, which are not rounded again. The working has a line "part ..." for each step that is reached (one line "at the rate that is reached" with by=all), "all parts", "rounded commission", "lowest or highest" when least or most changes it, "rate on all sales" (commission / sales x 100, in percent, not rounded, when there are sales), and last "commission".
 
 | Input | |
 |---|---|
@@ -290,12 +290,13 @@ blood-finance commission --sales 750000 --steps '0=2;300000=3;600000=5' --by par
 ```
 Commission on 7,50,000
 
-  part from 0         (3,00,000 - 0) x 2 / 100        = 6,000
-  part from 300000    (6,00,000 - 3,00,000) x 3 / 100 = 9,000
-  part from 600000    (7,50,000 - 6,00,000) x 5 / 100 = 7,500
-  all parts           6,000 + 9,000 + 7,500           = 22,500
-  rate on all sales   22,500 / 7,50,000 x 100         = 3%
-  commission          22,500                          = 22,500.00
+  part from 0          (3,00,000 - 0) x 2 / 100        = 6,000
+  part from 300000     (6,00,000 - 3,00,000) x 3 / 100 = 9,000
+  part from 600000     (7,50,000 - 6,00,000) x 5 / 100 = 7,500
+  all parts            6,000 + 9,000 + 7,500           = 22,500
+  rounded commission   22,500                          = 22,500.00
+  rate on all sales    22,500 / 7,50,000 x 100         = 3%
+  commission           22,500                          = 22,500
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#commission?sales=750000&steps=0%3D2%3B300000%3D3%3B600000%3D5&by=parts)

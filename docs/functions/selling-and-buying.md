@@ -6,7 +6,7 @@
 
 ## price_rule
 
-**What do I pay for a quantity, with the price list and all discounts?** It gives what is to pay, rounded once at the end. With apply=all, all pieces get the price of the highest step that the quantity reaches; a quantity equal to from has reached it. With apply=parts, the pieces above the from of a step, up to and with the from of the next one, get the price of that step (steps from=0 and from=100: 100 pieces are in the first step, the rest in the second). Pieces below the first step cost price. Then the discounts are taken off one after the other, each from what is left: 10 5 takes off 14.5% in all, and not 15%. Steps: "price that holds" (only for apply=all), "goods" (before the discounts), "after discount 1", "after discount 2" ..., "price of one" = to pay / quantity, "less than the list in percent" = (1 - to pay / (quantity x price)) x 100, when the price is above 0, and last "to pay". Only to pay is rounded. With apply=all a note says so when the whole quantity of the next step would cost less than this quantity.
+**What do I pay for a quantity, with the price list and all discounts?** It gives what is to pay, rounded once at the end. With apply=all, all pieces get the price of the highest step that the quantity reaches; a quantity equal to from has reached it. With apply=parts, the pieces above the from of a step, up to and with the from of the next one, get the price of that step (steps from=0 and from=100: 100 pieces are in the first step, the rest in the second). Pieces below the first step cost price. Then the discounts are taken off one after the other, each from what is left: 10 5 takes off 14.5% in all, and not 15%. Steps: "price that holds" (only for apply=all), "goods" (before the discounts), "after discount 1", "after discount 2" ..., "price of one" = to pay / quantity, "less than the list in percent" = (1 - to pay / (quantity x price)) x 100, when the price is above 0, and last "to pay". Only to pay is rounded. With apply=all a note says so when the from of any higher step would cost less, as a quantity of its own and before the discounts, than this quantity.
 
 | Input | |
 |---|---|
@@ -44,7 +44,7 @@ Price of 250
 
 | Input | |
 |---|---|
-| `quantity` | How many, above 0 |
+| `quantity` | How many, above 0 and 1000000000 at most |
 | `price` | The price of one, above 0, with 10 decimals at most and not above 10000000000 |
 | `buy` | How many must be paid, above 0 |
 | `free` | How many are free then, above 0 |
@@ -71,7 +71,7 @@ blood-finance free_goods --quantity 8 --price 150 --buy 2 --free 1 --way inside
 
 ## compare_offers
 
-**Which supplier is really the cheapest?** It gives the cost of one good piece at the cheapest offer, not rounded (15 decimals). For each offer: goods = quantity x price x (1 - discount / 100); tax = (goods + costs) x tax / 100; to pay = goods + costs + tax; waiting = to pay x percent x days / (100 x a_year), which is what the later payment is worth (simple interest); cost = to pay - waiting. goods, tax and waiting are rounded each. "good pieces" = quantity x (1 - faulty / 100), and "for one good piece" = cost / good pieces, not rounded. The table "Offers" has the columns offer, goods, costs, tax, to pay, waiting, cost, good pieces, for one good piece, and "more than the best in percent", from the cheapest to the dearest for one good piece (in the given order when equal). Steps: "cost of the best offer", "good pieces of the best offer", and last "best for one good piece" with the name of the supplier in its note.
+**Which supplier is really the cheapest?** It gives the cost of one good piece at the cheapest offer, not rounded (15 decimals). For each offer: goods = quantity x price x (1 - discount / 100); tax = (goods + costs) x tax / 100; to pay = goods + costs + tax; waiting = to pay x percent x days / (100 x a_year), which is what the later payment is worth (simple interest); cost = to pay - waiting. goods, tax and waiting are rounded each. An offer whose cost is not above 0 is refused, also when it is 0 only because of the rounding. "good pieces" = quantity x (1 - faulty / 100), and "for one good piece" = cost / good pieces, not rounded. The table "Offers" has the columns offer, goods, costs, tax, to pay, waiting, cost, good pieces, for one good piece, and "more than the best in percent", from the cheapest to the dearest for one good piece (in the given order when equal). Steps: "cost of the best offer", "good pieces of the best offer", and last "best for one good piece" with the name of the supplier in its note.
 
 | Input | |
 |---|---|
@@ -115,11 +115,11 @@ Offers
 
 ## payment_terms
 
-**When must a bill be paid, and how much each time?** It gives after how many days the money comes on average, not rounded (15 decimals): the sum of part x days until it is due / amount. Each part = amount x percent / 100, rounded, and the last part takes the rest. A part is due days after the date of the bill, or days after the last day of the month of the bill. The table "Dues" has the columns part (1, 2, ...), due (the date), days (from the bill to the due date), percent and amount, in the given order, and a last row total. With early_percent: the steps "when all is paid early" = amount - discount, where the discount = amount x early_percent / 100, rounded; the last day for it stands in its note. The last step is "days on average". Weekends and holidays are not looked at; business_day moves a date.
+**When must a bill be paid, and how much each time?** It gives after how many days the money comes on average, not rounded (15 decimals): the sum of part x days until it is due / amount. Each part = amount x percent / 100, rounded, and the last part takes the rest. When that rest would be below 0, because the amount is too small for so many rounded parts, it is refused. A part is due days after the date of the bill, or days after the last day of the month of the bill. The table "Dues" has the columns part (1, 2, ...), due (the date), days (from the bill to the due date), percent and amount, in the given order, and a last row total. With early_percent: the steps "when all is paid early" = amount - discount, where the discount = amount x early_percent / 100, rounded; the last day for it stands in its note. The last step is "days on average". Weekends and holidays are not looked at; business_day moves a date.
 
 | Input | |
 |---|---|
-| `amount` | The amount of the bill, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000, with no more decimals than round has |
+| `amount` | The amount of the bill, above 0, with 10 decimals at most and not above 1000000000000000, with no more decimals than round has |
 | `date` | The date of the bill, or of the delivery, whatever the contract counts from |
 | `parts` | The parts of the payment; 120 at most |
 | in each row: `percent` | How much of the amount, above 0; all parts together are exactly 100 |
@@ -160,7 +160,7 @@ Payment of 1,00,000, bill of 2026-04-10
 
 | Input | |
 |---|---|
-| `sales` | What the customer buys from you in a year, with tax, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000 |
+| `sales` | What the customer buys from you in a year, with tax, above 0, with 10 decimals at most and not above 1000000000000000 |
 | `days` | How many days the customer may wait with the payment, above 0 and 3650 at most |
 | `a_year` | How many days a year has, above 0. Left out: `365` |
 | `equity` | The customer's own capital (net worth), 0 or more. May be left out |
@@ -221,7 +221,7 @@ Commission for 11,00,000, with a target of 10,00,000
 
 ## freight_charge
 
-**What does it cost to send goods, by weight or by value?** It gives the freight with what comes on top. "weight of the room" = volume / divisor (only when volume is above 0). "weight that counts" = the higher one of the two weights, raised to the next multiple of unit when unit is above 0. "by weight" = weight that counts x the rate of the highest step that it reaches (equal is reached); below the first step the first rate holds. With next_step=yes it is also worked out for each higher step as if the weight were its from, and the lowest result counts. "by value" = goods x value_percent / 100. "freight" = one of them, the higher one or both together, as by says, but at least least, rounded. "on top" = freight x on_top / 100, rounded. Last "to pay" = freight + on top. by weight and by value are not rounded, and only what by needs is there.
+**What does it cost to send goods, by weight or by value?** It gives the freight with what comes on top. "weight of the room" = volume / divisor (only when volume is above 0). "weight that counts" = the higher one of the two weights, raised to the next multiple of unit when unit is above 0. "by weight" = weight that counts x the rate of the highest step that it reaches (equal is reached); below the first step the first rate holds. With next_step=yes it is also worked out for each higher step as if the weight were its from, and the lowest result counts. "by value" = goods x value_percent / 100. "freight" = one of them, the higher one or both together, as by says, but at least least, rounded. "on top" = freight x on_top / 100, rounded. Last "to pay" = freight + on top. by weight and by value are not rounded, and only what by needs is there. Refused: weight, higher and both without rates, or with neither a weight nor a volume above 0; value, higher and both without goods and value_percent above 0; a volume without divisor.
 
 | Input | |
 |---|---|
@@ -260,7 +260,7 @@ Freight
 
 ## progress_bill
 
-**What can I bill for a project now, and which work is not billed yet?** It gives what the customer has to pay now, rounded amounts added. For each stage: worth = amount x done / 100, rounded; this bill = worth - billed, or 0 when that is below 0; with bill=finished it is amount - billed when done is 100, and otherwise 0. Steps, each rounded when it is found: "work done" = all worth added; "this bill" = all added; "kept back" (retention) = this bill x kept / 100; "advance used" = this bill x advance_percent / 100, but not more than advance_left; "tax" = tax / 100 x this bill with tax_on=bill, or x (this bill - kept back - advance used) with tax_on=rest; "work not billed" = work done - billed before - this bill (below 0: billed ahead of the work); "to pay" = this bill - kept back - advance used + tax. The table "Stages" has the columns stage, amount, done in percent, worth, billed before, this bill and not billed (worth - billed before - this bill), and a last row total (done in percent is empty).
+**What can I bill for a project now, and which work is not billed yet?** It gives what the customer has to pay now, rounded amounts added. For each stage: worth = amount x done / 100, rounded; this bill = worth - billed, or 0 when that is below 0; with bill=finished it is the same for a stage whose done is exactly 100, and 0 for every other one. billed is rounded first, as all amounts, so that the lines add up. Steps, each rounded when it is found: "work done" = all worth added; "this bill" = all added; "kept back" (retention) = this bill x kept / 100; "advance used" = this bill x advance_percent / 100, rounded, but then not more than advance_left, whose decimals beyond round are cut off; "tax" = tax / 100 x this bill with tax_on=bill, or x (this bill - kept back - advance used) with tax_on=rest; "work not billed" = work done - billed before - this bill (below 0: billed ahead of the work); "to pay" = this bill - kept back - advance used + tax. The table "Stages" has the columns stage, amount, done in percent, worth, billed before, this bill and not billed (worth - billed before - this bill), and a last row total (done in percent is empty).
 
 | Input | |
 |---|---|
@@ -308,7 +308,7 @@ Bill for 3 stages
 
 ## time_bill
 
-**What do I bill for a time sheet?** It gives what is to pay. "billed hours" of a line = its hours, raised to the next multiple of minutes / 60 when minutes is above 0, and 0 for a line that is not billed. amount = billed hours x rate. With round_what=lines each amount is rounded and time = their sum; with round_what=sum the exact amounts are added and time is rounded once. Steps: "hours" (all lines, as given), "billed hours" (all lines, as raised), "billed in percent" = the hours as given of the lines that are billed / hours x 100, not rounded, when there are hours; "time"; "discount" = time x discount / 100, rounded (only when above 0); "limit" (only with most: how much is cut off so that time - discount is not above most); "expenses"; "tax" = (time - discount - limit + expenses) x tax / 100, rounded (only when above 0); "to pay". The table "Lines" has the columns line, hours, billed hours, rate and amount, in the given order, and a last row total (rate is empty); with round_what=sum the amounts of the lines are not rounded, and the total is time.
+**What do I bill for a time sheet?** It gives what is to pay. "billed hours" of a line = its hours, raised to the next multiple of minutes / 60 when minutes is above 0, and 0 for a line that is not billed. amount = billed hours x rate. With round_what=lines each amount is rounded and time = their sum; with round_what=sum the exact amounts are added and time is rounded once. Steps: "hours" (all lines, as given), "billed hours" (all lines, as raised), "billed in percent" = the hours as given of the lines that are billed / hours x 100, not rounded, when there are hours; "time"; "discount" = time x discount / 100, rounded (only when above 0); "limit" (only with most: how much is cut off so that time - discount is not above most, whose decimals beyond round are cut off first); "expenses", rounded; "tax" = (time - discount - limit + expenses) x tax / 100, rounded (only when above 0); "to pay". The table "Lines" has the columns line, hours, billed hours, rate and amount, in the given order, and a last row total (rate is empty); with round_what=sum the amounts of the lines are not rounded, and the total is time.
 
 | Input | |
 |---|---|
@@ -351,7 +351,7 @@ Bill for 4 lines of time
                       of the hours as they were worked
   time                24,500 + 2,500 + 0 + 54,000     = 81,000.00
   discount            81,000 x 5 / 100                = 4,050.00
-  expenses            3,500                           = 3,500
+  expenses            3,500                           = 3,500.00
   tax                 80,450 x 18 / 100               = 14,481.00
   to pay              81,000 - 4,050 + 3,500 + 14,481 = 94,931
 ```
@@ -360,11 +360,11 @@ Bill for 4 lines of time
 
 ## loyalty_value
 
-**What are my points and my coupon worth?** It gives the worth of both less the fee, which can be below 0. "coupon" = coupon_off, but not more than spend; or spend x coupon_percent / 100, but not more than coupon_most; rounded; 0 when spend is below coupon_from. "to pay" = spend - coupon. "points" = points x to pay / every, where to pay / every is cut off to a whole number (only full amounts give points). "worth of the points" = points x point_value x used / 100, rounded. "worth" = coupon + worth of the points - fee. Steps: these, and "like a discount in percent" = worth / spend x 100, not rounded; worth comes last. In the books of a shop, loyalty_points is the other side of this.
+**What are my points and my coupon worth?** It gives the worth of both less the fee, which can be below 0. "coupon" = coupon_off, but not more than spend; or spend x coupon_percent / 100, but not more than coupon_most; then rounded, and not more than spend after that either (spend with its decimals beyond round cut off); 0 when spend is below coupon_from. "to pay" = spend - coupon. "points" = points x to pay / every, where to pay / every is cut off to a whole number (only full amounts give points). "worth of the points" = points x point_value x used / 100, rounded. "worth" = coupon + worth of the points - fee, where the fee is rounded first. Steps: these, and "like a discount in percent" = worth / spend x 100, not rounded; worth comes last. In the books of a shop, loyalty_points is the other side of this.
 
 | Input | |
 |---|---|
-| `spend` | What is bought, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000 |
+| `spend` | What is bought, above 0, with 10 decimals at most and not above 1000000000000000 |
 | `every` | How much money gives points once, above 0, such as 100. Left out: `1` |
 | `points` | How many points that gives, 0 or more, with 10 decimals at most and not above 10000000000. Left out: `0` |
 | `point_value` | What one point is worth when it is used, 0 or more, with 10 decimals at most and not above 10000000000. Left out: `0` |

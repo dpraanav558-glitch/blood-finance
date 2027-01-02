@@ -6,7 +6,7 @@
 
 ## effective_interest
 
-**What is the real interest rate of a loan or a bond with all its fees, and what does it stand for after each period (effective interest method, IFRS 9)?** It gives the real rate in percent a year: (1 + rate of a period)^(periods in a year) - 1, 15 places. The working also has the rate of one period. The real rate of a period is the one at which all payments together are worth the first amount; it is not rounded. Interest of a period: the amount at its start x this rate, rounded; the last one takes the difference, so that the amount ends at exactly 0. The table has each period: at the start, interest, paid, at the end (amortised cost), and a row total. Also known as `amortised_cost`.
+**What is the real interest rate of a loan or a bond with all its fees, and what does it stand for after each period (effective interest method, IFRS 9)?** It gives the real rate in percent a year: (1 + rate of a period)^(periods in a year) - 1, 15 places. The working also has the rate of one period. The real rate of a period is the one at which all payments together are worth the first amount; it is not rounded, and it is kept with 20 places. Interest of a period: the amount at its start x this rate, rounded; the last one takes the difference, so that the amount ends at exactly 0. It is refused when the interest of the last period would be off by more than 1 and 1% of its payment, as with coarse rounding, very many periods or very high rates. The table has each period: at the start, interest, paid, at the end (amortised cost), and a row total. Also known as `amortised_cost`.
 
 | Input | |
 |---|---|
@@ -37,7 +37,7 @@ Loan or bond of 1,000 with 5 payments
 
   real rate for a year      the rate at which all 5 payments are worth 1,000 on the first day = 0.09995318668906872611
   interest of all periods   1,545 - 1,000                                                     = 545
-  real rate for a year      ((1 + 0.09995318668906872611)^1 - 1) x 100                        = 9.995318668907%
+  real rate for a year      ((1 + 0.09995318668906872611)^1 - 1) x 100                        = 9.995318668906873%
                             with interest on interest
 ```
 
@@ -45,7 +45,7 @@ Loan or bond of 1,000 with 5 payments
 
 ## spread_fees
 
-**How are fees and a premium or discount spread over the life of a loan or a bond?** It gives the whole amount that is spread: premium + fees for the one who lends, and premium - fees for the one who borrows. Above 0 it makes the interest of each period smaller than what is paid, below 0 larger. The loan starts at face + this amount and ends at face. way=effective: interest at the real rate; the part of a period is what is paid as interest less that. The real rate of a period is the one at which all payments together are worth the first amount; it is not rounded. Interest of a period: the amount at its start x this rate, rounded; the last one takes the difference, so that the amount ends at exactly 0. way=equal: the same part each period, rounded, and the last one takes the difference. The interest paid in a period is face x percent / 100 / periods in a year, rounded. The table has each period with the interest paid, the part, the interest in the profit, and the loan at the end.
+**How are fees and a premium or discount spread over the life of a loan or a bond?** It gives the whole amount that is spread: premium + fees for the one who lends, and premium - fees for the one who borrows. Above 0 it makes the interest of each period smaller than what is paid, below 0 larger. The loan starts at face + this amount and ends at face. way=effective: interest at the real rate; the part of a period is what is paid as interest less that. The real rate of a period is the one at which all payments together are worth the first amount; it is not rounded, and it is kept with 20 places. Interest of a period: the amount at its start x this rate, rounded; the last one takes the difference, so that the amount ends at exactly 0. It is refused when the interest of the last period would be off by more than 1 and 1% of its payment, as with coarse rounding, very many periods or very high rates. way=equal: the same part each period, rounded, and the last one takes the difference. The interest paid in a period is face x percent / 100 / periods in a year, rounded. The table has each period with the interest paid, the part, the interest in the profit, and the loan at the end.
 
 | Input | |
 |---|---|
@@ -91,7 +91,7 @@ Fees and premium of a loan taken of 1,00,000, over 4 periods
 
 ## fair_value_changes
 
-**Where do the changes go when shares or bonds stand in the books at fair value (IFRS 9)?** It gives all changes that go into the profit, below 0 for a loss. kind=profit: each change goes into the profit, and costs too, on the first day. kind=shares: everything goes into a reserve in equity (other comprehensive income) and never into the profit; when they are sold, the reserve moves to other reserves. kind=debt: a change of the fair value less the change of the amortised cost goes into the reserve (the interest that makes the amortised cost change is not shown here); when it is sold, the reserve goes into the profit. For shares and debt the costs are a part of the first amount. Nothing is rounded. The table has each date with the value, the change, what goes to the profit, what goes to equity, and the reserve.
+**Where do the changes go when shares or bonds stand in the books at fair value (IFRS 9)?** It gives all changes that go into the profit, below 0 for a loss. kind=profit: each change goes into the profit, and costs too, on the first day. kind=shares: everything goes into a reserve in equity (other comprehensive income) and never into the profit; when they are sold, the reserve moves to other reserves. kind=debt: a change of the fair value less the change of the amortised cost goes into the reserve (the interest that makes the amortised cost change is not shown here); when it is sold, the whole reserve, with the last change, goes into the profit: in that row of the table "into equity" has the change less what goes out of the reserve, and the reserve is 0. For shares and debt the costs are a part of the first amount. Nothing is rounded. The table has each date with the value, the change, what goes to the profit, what goes to equity, and the reserve.
 
 | Input | |
 |---|---|
@@ -117,14 +117,17 @@ Dates
 
 Investment at fair value, debt with changes into equity
 
-  change 1            1,04,000 - 1,00,000               = 4,000
-  into equity 1       4,000 - (1,00,500 - 1,00,000)     = 3,500
-  change 2            1,01,000 - 1,04,000               = -3,000
-  into equity 2       (-3,000) - (1,01,000 - 1,00,500)  = -3,500
-  reserve in equity   all changes that went into equity = 0
-                      it goes into the profit with the sale, and the reserve is 0 then
-  into the profit     0                                 = 0
-                      without the interest, which goes there too
+  change 1                 1,04,000 - 1,00,000               = 4,000
+  into equity 1            4,000 - (1,00,500 - 1,00,000)     = 3,500
+  change 2                 1,01,000 - 1,04,000               = -3,000
+  into equity 2            (-3,000) - (1,01,000 - 1,00,500)  = -3,500
+  reserve until the sale   all changes that went into equity = 0
+  out of the reserve       0                                 = 0
+                           into the profit with the sale
+  reserve in equity        0                                 = 0
+                           nothing is left in it after the sale
+  into the profit          0                                 = 0
+                           without the interest, which goes there too
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#fair_value_changes?values=100000%20104000%20101000&kind=debt&amortised=100000%20100500%20101000&sold=yes)
@@ -224,7 +227,7 @@ Expected losses of 3 loans in three stages
 
 ## split_convertible
 
-**How much of a convertible bond is debt, and how much is equity, for the company that issued it (IAS 32)?** It gives the debt part: all payments at today's value, at the rate of a bond without the right to convert, rounded once. The equity part is the rest: amount - debt, and it never changes later. It is refused when the debt is more than the amount. Costs of the issue are shared in the ratio of the two parts: the part of the debt is rounded. The table has the debt over time, starting at debt - its costs, at its real rate. The real rate of a period is the one at which all payments together are worth the first amount; it is not rounded. Interest of a period: the amount at its start x this rate, rounded; the last one takes the difference, so that the amount ends at exactly 0.
+**How much of a convertible bond is debt, and how much is equity, for the company that issued it (IAS 32)?** It gives the debt part: all payments at today's value, at the rate of a bond without the right to convert, rounded once. The equity part is the rest: amount - debt, and it never changes later. It is refused when the debt is more than the amount. Costs of the issue are shared in the ratio of the two parts: the part of the debt is rounded. The table has the debt over time, starting at debt - its costs, at its real rate. The real rate of a period is the one at which all payments together are worth the first amount; it is not rounded, and it is kept with 20 places. Interest of a period: the amount at its start x this rate, rounded; the last one takes the difference, so that the amount ends at exactly 0. It is refused when the interest of the last period would be off by more than 1 and 1% of its payment, as with coarse rounding, very many periods or very high rates.
 
 | Input | |
 |---|---|
@@ -311,7 +314,7 @@ Hedge over 4 periods
 
 ## hedge_entries
 
-**How are the gains and losses of a hedge booked (IFRS 9, part 6.5)?** It gives what goes into the profit in all periods together, below 0 for a loss. kind=fair (fair value hedge): the changes of the hedge and of the item both go into the profit, so only what does not fit together is left. kind=cash (cash flow hedge, and a hedge of a foreign company): the reserve in equity at the end of each period is the smaller one, without sign, of all changes of the hedge until then and all changes of the item until then, with the sign of the hedge; it is 0 when both have the same sign; the change of the reserve goes to equity, and the rest of the change of the hedge goes into the profit. What was in the reserve goes into the profit or into the cost of the goods when the hedged payment comes; that is not shown here. Nothing is rounded. The table "periods" has all changes, and the table "entries" has what is debited and credited.
+**How are the gains and losses of a hedge booked (IFRS 9, part 6.5)?** It gives what goes into the profit in all periods together, below 0 for a loss. kind=fair (fair value hedge): the changes of the hedge and of the item both go into the profit, so only what does not fit together is left. kind=cash (cash flow hedge, and a hedge of a foreign company): the reserve in equity at the end of each period is the smaller one, without sign, of all changes of the hedge until then and all changes of the item until then, with the sign of the hedge; it is 0 when both have the same sign; the change of the reserve goes to equity, and the rest of the change of the hedge goes into the profit. What was in the reserve goes into the profit or into the cost of the goods when the hedged payment comes; that is not shown here. Nothing is rounded. The table "Periods" has all changes, and the table "Entries" has what is debited and credited.
 
 | Input | |
 |---|---|
@@ -425,7 +428,7 @@ Guarantee for 5 periods, 2 of them over
 
 ## investment_accounts
 
-**What do shares or bonds stand for after buying, selling, bonus shares and dividends, and what was gained?** It gives the cost of what is left at the end, rounded as below. by=average: a sale takes cost x quantity sold / quantity held, rounded, and everything when nothing is left. by=fifo: the oldest pieces are sold first, each purchase at its own cost; a part of a purchase takes its cost in the ratio of the pieces, rounded. Rows in their order. buy: amount without interest joins the cost. bonus: more pieces for no cost, a purchase of their own with cost 0 for fifo. sell: gain = amount - the cost of what is sold. income: dividends and interest, straight into the profit. back: money that gives back a part of the cost, such as a dividend from profits of the time before the purchase; it comes off the cost in the ratio of the costs of the purchases (rounded, the last one takes the difference) and cannot be more than the cost. interest: what was paid for interest that had run up inside a purchase comes off the income, and what was received for it in a sale adds to it. The table has each row with the pieces, the cost afterwards, the gain and the income, and a row total.
+**What do shares or bonds stand for after buying, selling, bonus shares and dividends, and what was gained?** It gives the cost of what is left at the end, rounded as below. by=average: a sale takes cost x quantity sold / quantity held, rounded, and everything when nothing is left. by=fifo: the oldest pieces are sold first, each purchase at its own cost; a part of a purchase takes its cost in the ratio of the pieces, rounded. Rows in their order. buy: amount without interest joins the cost. bonus: more pieces for no cost, a purchase of their own with cost 0 for fifo. sell: gain = amount - the cost of what is sold. income: dividends and interest, straight into the profit. back: money that gives back a part of the cost, such as a dividend from profits of the time before the purchase; it comes off the cost in the ratio of the costs of the purchases, never from pieces without cost such as bonus shares (rounded; the last purchase with a cost takes the difference; none gives more than it cost, and what one cannot give comes off the purchases before it, the nearest one first), and it cannot be more than the whole cost. A sale never takes more cost than the purchase still has, also when rounding would. interest: what was paid for interest that had run up inside a purchase comes off the income, and what was received for it in a sale adds to it. The table has each row with the pieces, the cost afterwards, the gain and the income, and a row total.
 
 | Input | |
 |---|---|
@@ -473,7 +476,7 @@ Investment account, at the average cost
 
 ## fair_value_level
 
-**Which price is the fair value when there are several sources (IFRS 13)?** It gives the fair value: quantity x (price - transport) of the source that counts, rounded. First only the sources with the lowest level number that is there. Among them, when each one has a volume, the principal market counts, the one with the largest volume; the first one in the list when two are equal. Otherwise the most advantageous one counts: the largest price - transport - costs. Costs of selling decide which market that is, but they never come off the fair value. The table has each source.
+**Which price is the fair value when there are several sources (IFRS 13)?** It gives the fair value: quantity x (price - transport) of the source that counts, rounded. First only the sources with the lowest level number that is there. Among them, when each one has a volume, the principal market counts, the one with the largest volume; the first one in the list when two are equal. Otherwise the most advantageous one counts: the largest price - transport - costs. Costs of selling decide which market that is, but they never come off the fair value. It is refused when transport costs more than the price in the market that counts. The table has each source.
 
 | Input | |
 |---|---|

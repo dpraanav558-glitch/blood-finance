@@ -213,7 +213,7 @@ Reorder level
 | `days_most` | Limits: the longest delivery, not below days_normal. May be left out |
 | `use_least` | Limits: the least that is used in a day, not above use_normal; needed with order. May be left out |
 | `days_least` | Limits: the shortest delivery, not above days_normal; needed with order. May be left out |
-| `order` | Limits: the quantity of one order, for the highest stock. May be left out |
+| `order` | Limits: the quantity of one order, above 0, for the highest and the average stock. May be left out |
 | `use_deviation` | Chance: the standard deviation of the use in a day, 0 or more. Left out: `0` |
 | `days_deviation` | Chance: the standard deviation of the delivery time, 0 or more. Left out: `0` |
 | `percent` | Chance: how often there is enough during a delivery, in percent, from 50 to 99.9999. May be left out |

@@ -6,7 +6,7 @@
 
 ## market_share
 
-**How large is the market, and which part of it do I have?** It gives my sales in percent of the market, not rounded (15 decimals). The market is given, or counted as customers x each x price, rounded (give one of the two ways and not both). Steps: "market" (only when it is counted), "still open" = market - sales, "against the largest rival" = sales / rival (relative market share, not rounded; only with rival), and last "market share". Sales above the market are refused, and so are sales and rival together above it.
+**How large is the market, and which part of it do I have?** It gives my sales in percent of the market, not rounded (15 decimals). The market is given, or counted as customers x each x price, rounded (give one of the two ways and not both). Steps: "market" (only when it is counted), "still open" = market - sales, "against the largest rival" = sales / rival (relative market share, not rounded; only with rival), and last "market share". A market above 1000000000000000 is refused, also when it is counted. Sales above the market are refused, and so are sales and rival together above it.
 
 | Input | |
 |---|---|
@@ -36,7 +36,7 @@ Part of the market
 
 ## market_concentration
 
-**Is a market in the hands of a few (HHI)?** It gives the Herfindahl-Hirschman index, not rounded (15 decimals): each share in percent, squared, and all added, so that one firm alone gives 10000. A share is sales / all x 100, where all = the sales of all firms + others. others counts in all, but adds nothing to the index, as if those firms were very many and very small. Steps: "all sales"; "four largest in percent" (CR4, the shares of the four largest firms, or of all when there are fewer; others is no firm); "as many equal firms" = 10000 / index; "HHI". With merging, all of this is before the merger, and then come "HHI after the merger" (the firms count as one) and "change by the merger" = after - before; the value is then the HHI after the merger. The table "Firms" has the columns firm, sales, share in percent and squared, in the order that is given, with a row others when it is above 0 (squared is empty) and a last row total. Which numbers are too high is set by the law of each country, so it is not judged. Also known as `hhi`, `herfindahl`.
+**Is a market in the hands of a few (HHI)?** It gives the Herfindahl-Hirschman index, not rounded (15 decimals): each share in percent, squared, and all added, so that one firm alone gives 10000. A share is sales / all x 100, where all = the sales of all firms + others. others counts in all, but adds nothing to the index, as if those firms were very many and very small. Steps: "all sales"; "four largest in percent" (CR4, the shares of the four largest firms, or of all when there are fewer; others is no firm); "as many equal firms" = 10000 / index (from the index with all its digits); "HHI". With merging, all of this is before the merger, and then come "HHI after the merger" (the firms count as one) and "change by the merger" = after - before; the value is then the HHI after the merger. The table "Firms" has the columns firm, sales, share in percent and squared, in the order that is given, with a row others when it is above 0 (squared is empty) and a last row total. Which numbers are too high is set by the law of each country, so it is not judged. Also known as `hhi`, `herfindahl`.
 
 | Input | |
 |---|---|
@@ -135,7 +135,7 @@ Reaction to the income, against the value before
 
 ## cross_elasticity
 
-**Does the price of another product change my sales?** It gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of the other price in percent", and last "elasticity". A note says what it means: above 0 the two replace each other (substitutes), below 0 they are used together (complements), 0 they have nothing to do with each other.
+**Does the price of another product change my sales?** It gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of other price in percent", and last "elasticity". A note says what it means: above 0 the two replace each other (substitutes), below 0 they are used together (complements), 0 they have nothing to do with each other.
 
 | Input | |
 |---|---|
