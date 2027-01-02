@@ -1,0 +1,179 @@
+namespace finance
+
+/// The hours of more sleep with two medicines for ten people: Cushny and Peebles 1905, the example of Student 1908.
+priv fn sleep_a() -> Vec<decimal.Decimal> fails { Trouble } { list("0.7 -1.6 -0.2 -1.2 -0.1 3.4 3.7 0.8 0.0 2.0")? }
+priv fn sleep_b() -> Vec<decimal.Decimal> fails { Trouble } { list("1.9 0.8 1.1 0.1 -0.1 4.4 5.5 1.6 4.6 3.4")? }
+
+priv fn gaps(a: [decimal.Decimal], b: [decimal.Decimal]) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for i in 0..a.len() { out.push(sub(a[i], b[i])?) }
+    out
+}
+
+test "averages: the sleep of ten people" {
+    // As pairs: t = -4.0621 with 9 degrees of freedom, p = 0.002833.
+    let pairs: Tested = test_mean(sample_of(gaps(sleep_a()?, sleep_b()?)?)?, int(0), .None, .TwoSided, int(5))?
+    assert is_about(pairs.statistic, "-4.0621")? && is_about(pairs.p_value, "0.2833")? && pairs.rejected && pairs.words.starts_with("More than chance")
+    // As two groups with Welch: t = -1.8608, 17.776 degrees of freedom, p = 0.07939.
+    let welch: Tested = test_two_means(sample_of(sleep_a()?)?, sample_of(sleep_b()?)?, .Unequal, int(0), .TwoSided, int(5))?
+    assert is_about(welch.statistic, "-1.8608")? && is_about(welch.p_value, "7.939")? && !welch.rejected && is_about(chance_line_value(welch.worked, "degrees of freedom"), "17.776")?
+    assert welch.words.starts_with("The difference could well be chance")
+    // Pooled: 18 degrees of freedom, p = 0.07919.
+    let pooled: Tested = test_two_means(sample_of(sleep_a()?)?, sample_of(sleep_b()?)?, .Equal, int(0), .TwoSided, int(5))?
+    assert is_about(pooled.p_value, "7.919")? && is_about(chance_line_value(pooled.worked, "critical value"), "2.10092")?
+    // One side and the other give all.
+    let less: Tested = test_mean(sample_from(9, int(52), int(3))?, int(50), .Some(int(3)), .Less, int(5))?
+    let more: Tested = test_mean(sample_from(9, int(52), int(3))?, int(50), .Some(int(3)), .Greater, int(5))?
+    // (52 - 50) / (3 / 3) = 2, and N(-2) = 2.275%.
+    assert more.statistic.to_str() == "2" && is_about(more.p_value, "2.275013")? && same(add(less.p_value, more.p_value)?, int(100))
+    assert why_not(try sample_of(list("5")?)).contains("at least 2 values") && why_not(try test_mean(sample_of(list("5 5")?)?, int(4), .None, .TwoSided, int(5))).contains("no spread")
+    assert why_not(try test_mean(sample_of(list("5 6")?)?, int(4), .None, .TwoSided, d("0.05")?)).is_empty() && why_not(try test_mean(sample_of(list("5 6")?)?, int(4), .None, .TwoSided, int(95))).contains("below 50%")
+    let _ = std.json.format_pretty(welch.json())?
+}
+
+test "the range of an average" {
+    // 50 -+ 2.0301 x 4 / 6 with 35 degrees of freedom, and 1.96 x 4 / 6 when the spread is known.
+    let r: MeanRange = confidence_interval(sample_from(36, int(50), int(4))?, .None, int(95))?
+    assert is_about(r.worked.value, "1.353405")? && is_about(r.low, "48.646595")? && is_about(r.high, "51.353405")?
+    assert is_about(confidence_interval(sample_from(36, int(50), int(4))?, .Some(int(4)), int(95))?.worked.value, "1.306643")?
+    assert r.text(.Plain).contains("low") && why_not(try confidence_interval(sample_from(36, int(50), int(0))?, .None, int(95))).contains("no spread")
+    let _ = std.json.format_pretty(r.json())?
+}
+
+test "spreads" {
+    // 9 x 6^2 / 4^2 = 20.25 with 9 degrees of freedom; above 19.023 lie 2.5%.
+    let one: Tested = test_variance(sample_from(10, int(0), int(6))?, int(4), .TwoSided, int(5))?
+    assert one.statistic.to_str() == "20.25" && one.rejected && is_about(chance_line_value(one.worked, "critical value, high"), "19.023")? && is_about(chance_line_value(one.worked, "critical value, low"), "2.700")?
+    // (6 / 4)^2 = 2.25, and the 5% point of F with 9 and 9 is 3.18.
+    let two: Tested = test_two_variances(sample_from(10, int(0), int(6))?, sample_from(10, int(0), int(4))?, .Greater, int(5))?
+    assert two.statistic.to_str() == "2.25" && !two.rejected && is_about(chance_line_value(two.worked, "critical value"), "3.18")?
+    // The other way round it is the other side.
+    let turned: Tested = test_two_variances(sample_from(10, int(0), int(4))?, sample_from(10, int(0), int(6))?, .Less, int(5))?
+    assert sub(turned.p_value, two.p_value)?.abs().lt(one_at(12))
+    assert why_not(try test_two_variances(sample_from(3, int(0), int(4))?, sample_from(3, int(0), int(0))?, .Less, int(5))).contains("second group")
+}
+
+test "a correlation" {
+    // 0.3 x 48^(1/2) / 0.91^(1/2) = 2.1788; the tables give 2.011 as the limit.
+    let given: Tested = test_correlation(d("0.3")?, 50, .TwoSided, int(5))?
+    assert is_about(given.statistic, "2.1788")? && is_about(chance_line_value(given.worked, "critical value"), "2.011")? && given.rejected
+    let listed: Tested = test_correlation_of(list("2 -1 3 1 -2")?, list("1 -1 2 2 -1")?, .TwoSided, int(5))?
+    assert is_about(chance_line_value(listed.worked, "correlation"), "0.890348")? && is_about(listed.p_value, "4.286297")?
+    assert why_not(try test_correlation_of(list("1 2 3")?, list("2 4 6")?, .TwoSided, int(5))).contains("exactly together") && why_not(try test_correlation(int(2), 5, .TwoSided, int(5))).contains("from -1 to 1")
+    assert why_not(try test_correlation_of(list("1 2 3")?, list("2 4")?, .TwoSided, int(5))).contains("same length") && why_not(try test_correlation_of(list("1 2 3")?, list("2 2 2")?, .TwoSided, int(5))).contains("never changes")
+}
+
+test "a table of counts" {
+    // Expected are 20, 20, 30 and 30: 100 / 20 + 100 / 20 + 100 / 30 + 100 / 30 = 16.667.
+    let table: Vec<Vec<decimal.Decimal>> = [list("30 10")?, list("20 40")?]
+    let t: Tested = test_independence(table, false, int(5))?
+    assert is_about(t.statistic, "16.666667")? && is_about(chance_line_value(t.worked, "critical value"), "3.841")? && t.rejected
+    // With Yates 9.5^2 stands in place of 10^2: 15.0417.
+    assert is_about(test_independence(table, true, int(5))?.statistic, "15.041667")?
+    // Rows that are alike have nothing to do with the columns.
+    assert test_independence([list("10 20 30")?, list("1 2 3")?], false, int(5))?.p_value.to_str() == "100"
+    assert test_independence([list("1 2")?, list("2 1")?], false, int(5))?.worked.text(.Plain).contains("the result is rough")
+    assert why_not(try test_independence([list("1 2")?, list("3")?], false, int(5))).contains("row 2 has 1") && why_not(try test_independence([list("1 2 3")?, list("3 4 5")?], true, int(5))).contains("2 rows and 2 columns")
+    assert why_not(try test_independence([list("0 2")?, list("0 3")?], false, int(5))).contains("column 1 has only 0")
+}
+
+test "ranks and signs" {
+    // Hollander and Wolfe 1973, page 69: U = 35 and p = 0.1272. Page 29: W = 40 and p = 0.01953.
+    let apart: Tested = test_ranks(.Apart, list("0.80 0.83 1.89 1.04 1.45 1.38 1.91 1.64 0.73 1.46")?, list("1.15 0.88 0.90 0.74 1.21")?, .Exact, true, .Greater, int(5))?
+    assert apart.statistic.to_str() == "35" && is_about(apart.p_value, "12.72")?
+    let first: Vec<decimal.Decimal> = list("1.83 0.50 1.62 2.48 1.68 1.88 1.55 3.06 1.30")?
+    let second: Vec<decimal.Decimal> = list("0.878 0.647 0.598 2.05 1.06 1.29 1.06 3.14 1.29")?
+    let pairs: Tested = test_ranks(.Pairs, first, second, .Usual, true, .Greater, int(5))?
+    assert pairs.statistic.to_str() == "40" && pairs.p_value.to_str() == "1.953125" && pairs.worked.text(.Plain).contains("10 / 512 x 100")
+    // The sleep of ten people: one pair without a difference, and two differences of 1.3, so W = 0 by the normal distribution.
+    let sleep: Tested = test_ranks(.Pairs, sleep_a()?, sleep_b()?, .Usual, true, .TwoSided, int(5))?
+    assert sleep.statistic.is_zero() && is_about(sleep.p_value, "0.9091")? && sleep.worked.text(.Plain).contains("1 pair without a difference is left out")
+    assert why_not(try test_ranks(.Pairs, sleep_a()?, sleep_b()?, .Exact, true, .TwoSided, int(5))).contains("no values are equal")
+    // All 20 ways to take 3 of 6 ranks add up.
+    let ways: Vec<u64> = rank_ways(6, 3)
+    let all: u64 = 0
+    for x in ways { all += x }
+    assert all == 20 && ways[6] == 1 && ways[15] == 1 && ways[9] == 3
+    // 8 above and 2 below: 2 x (1 + 10 + 45) / 1024.
+    let signs: Tested = test_signs(list("3 -1 4 2 5 6 2 -2 3 1 0")?, int(0), .TwoSided, int(5))?
+    assert signs.p_value.to_str() == "10.9375" && signs.worked.text(.Plain).contains("2 x (1 + 10 + 45) / 2^10 x 100") && signs.worked.text(.Plain).contains("1 value equal to 0 is left out")
+    assert test_signs(list("1 -1")?, int(0), .TwoSided, int(5))?.p_value.to_str() == "100" && why_not(try test_signs(list("0 0")?, int(0), .Less, int(5))).contains("nothing to test")
+    let _ = std.json.format_pretty(sleep.json())?
+}
+
+test "size and power" {
+    // The number of every textbook: 63 in each group for half a standard deviation, with 5% and 80%.
+    assert test_power(.Size(int(80)), .Two, int(5), int(10), true, int(5))?.value.to_str() == "63"
+    assert test_power(.Size(int(80)), .One, int(-5), int(10), true, int(5))?.value.to_str() == "32"
+    // There and back: 63 gives a little more than 80%, and 62 a little less.
+    assert test_power(.Power(63), .Two, int(5), int(10), true, int(5))?.value.gt(int(80)) && test_power(.Power(62), .Two, int(5), int(10), true, int(5))?.value.lt(int(80))
+    assert why_not(try test_power(.Size(int(5)), .Two, int(5), int(10), true, int(5))).contains("above the level") && why_not(try test_power(.Power(5), .Two, int(0), int(10), true, int(5))).contains("difference")
+}
+
+// Each call may give a result or a reason. A crash would end the test.
+test "odd input to statistics gives a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = odd_numbers()?
+    for text in ["0.000001", "50", "99.9999999999", "2.5", "1000000000000"] { odd.push(d(text)?) }
+    let counts: Vec<u32> = [0, 1, 2, 3, 40, 100_000, 1_000_000, std.u32.MAX]
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..120 {
+        let n: u64 = (seed * 120 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 16]
+        let b: decimal.Decimal = odd[n / 16 % 16]
+        let c: decimal.Decimal = odd[n / 256 % 16]
+        let count: u32 = counts[n % 8]
+        let other: u32 = counts[n / 8 % 8]
+        let third: u32 = counts[n / 64 % 8]
+        let of: ChanceOf = [ChanceOf.Density { x: c }, ChanceOf.Below { x: c }, ChanceOf.Above { x: c }, ChanceOf.Value { percent: c }][n / 3 % 4]
+        let many: CountOf = [CountOf.Exactly { count }, CountOf.AtMost { count }, CountOf.AtLeast { count }, CountOf.Between { least: count, most: other }][n / 5 % 4]
+        let until: Until = if n % 2 == 0 { .Failures } else { .Trials }
+        let side: Side = [Side.TwoSided, Side.Less, Side.Greater][n / 7 % 3]
+        let s: Sample = Sample { values: [], count, mean: a, variance: b }
+        let t: Sample = Sample { values: [], count: other, mean: b, variance: c }
+        let known: Option<decimal.Decimal> = if n % 3 == 0 { .Some(c) } else { .None }
+        let answers: Vec<bool> = [
+            (try normal_inverse(a)) is .Ok(_),
+            (try lognormal(a, b, of)) is .Ok(_),
+            (try student_t(a, of)) is .Ok(_),
+            (try chi_square(a, of)) is .Ok(_),
+            (try f_distribution(a, b, of)) is .Ok(_),
+            (try exponential(a, of)) is .Ok(_),
+            (try gamma_distribution(a, b, of)) is .Ok(_),
+            (try pareto(a, b, of)) is .Ok(_),
+            (try weibull(a, b, of)) is .Ok(_),
+            (try binomial(third, a, many)) is .Ok(_),
+            (try poisson(a, many)) is .Ok(_),
+            (try negative_binomial(third, a, until, many)) is .Ok(_),
+            (try geometric(a, until, many)) is .Ok(_),
+            (try expected_value([Outcome { value: a, percent: b }, Outcome { value: c, percent: a }])) is .Ok(_),
+            (try expected_value([Outcome { value: a, percent: int(100) }])) is .Ok(_),
+            (try bayes(a, b, c)) is .Ok(_),
+            (try chance_tree([Branch { path: "x", percent: int(100), value: .Some(a) }])) is .Ok(_),
+            (try permutations(count, other, n % 2 == 0)) is .Ok(_),
+            (try combinations(count, other, n % 2 == 0)) is .Ok(_),
+            (try sample_size(.Mean(a), b, c, if n % 2 == 0 { .Some(count) } else { .None })) is .Ok(_),
+            (try sample_size(.Share(a), b, int(95), .None)) is .Ok(_),
+            (try sample_from(count, a, b)) is .Ok(_),
+            (try confidence_interval(s, known, int(95))) is .Ok(_),
+            (try test_mean(s, b, known, side, int(5))) is .Ok(_),
+            (try test_two_means(s, t, if n % 2 == 0 { .Equal } else { .Unequal }, a, side, int(5))) is .Ok(_),
+            (try test_variance(s, c, side, int(5))) is .Ok(_),
+            (try test_two_variances(s, t, side, c)) is .Ok(_),
+            (try test_correlation(a, count, side, int(5))) is .Ok(_),
+            (try test_correlation_of([a, b, c], [c, a, int(1)], side, int(5))) is .Ok(_),
+            (try test_independence([[a, b], [c, int(1)]], n % 2 == 0, int(5))) is .Ok(_),
+            (try test_ranks(.Apart, [a, b], [c], .Usual, true, side, int(5))) is .Ok(_),
+            (try test_ranks(.Pairs, [a, b], [c, a], .Normal, true, side, int(5))) is .Ok(_),
+            (try test_signs([a, b, c], a, side, int(5))) is .Ok(_),
+            (try test_power(.Size(a), .Two, b, c, true, int(5))) is .Ok(_),
+            (try test_power(.Power(count), .One, b, c, false, int(5))) is .Ok(_),
+            (try ln_gamma(a)) is .Ok(_),
+            (try beta_tails(a, b, c, a)) is .Ok(_),
+            (try t_value(a, b)) is .Ok(_),
+            (try f_value(a, b, c)) is .Ok(_),
+        ]
+        for fine in answers { if fine { results += 1 } else { reasons += 1 } }
+    }
+    assert results > 0 && reasons > 0
+}

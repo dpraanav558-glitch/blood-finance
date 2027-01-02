@@ -1,4 +1,10 @@
 /// Tests: could this difference be chance?
+///
+/// Every test works in the same way. A statistic says how far the sample is from what would be expected without a
+/// difference. The p-value says how often chance alone gives one that is at least as far out. When it is not above the
+/// level, the difference is called more than chance. A test that sees nothing does not show that there is nothing.
+///
+/// All chances are in percent. The curves are worked out in `tails.blood`.
 namespace finance
 
 /// What a test looks for.
@@ -20,10 +26,50 @@ pub struct Sample {
     pub variance: decimal.Decimal
 }
 
-priv fn not_yet() -> Trouble { Trouble.Input("not built yet") }
+/// The largest count that a sample can have when only its average and its spread are given.
+priv const SAMPLE_MOST: u32 = 500_000
+/// The longest list for the tests with ranks.
+priv const RANKS_MOST: u64 = 1000
+/// Up to so many values in a group all orders are counted.
+priv const RANKS_EXACT: u64 = 25
 
-pub fn sample_of(values: [decimal.Decimal]) -> Sample fails { Trouble } { fail not_yet() }
-pub fn sample_from(count: u32, mean: decimal.Decimal, deviation: decimal.Decimal) -> Sample fails { Trouble } { fail not_yet() }
+/// A sample from its values.
+pub fn sample_of(values: [decimal.Decimal]) -> Sample fails { Trouble } {
+    check_values(values, 2)?
+    let mean: decimal.Decimal = mean_of(values)?
+    let squares: decimal.Decimal = sample_squares(values, mean)?
+    Sample { values: values.to_vec(), count: values.len().to_u32(), mean, variance: div(squares, int(values.len().to_i64() - 1))? }
+}
+
+/// A sample of which only the count, the average and the standard deviation (divided by n - 1) are known.
+pub fn sample_from(count: u32, mean: decimal.Decimal, deviation: decimal.Decimal) -> Sample fails { Trouble } {
+    if count < 2 || count > SAMPLE_MOST { fail Trouble.Input("a sample must have from 2 to $SAMPLE_MOST values") }
+    check_outcome(mean)?
+    if deviation.is_negative() || deviation.gt(int(TAIL_FARTHEST)) { fail Trouble.Input("a standard deviation must be from 0 to $TAIL_FARTHEST") }
+    if !deviation.is_zero() && deviation.lt(one_at(6)) { fail Trouble.Input("a standard deviation must be 0, or at least 0.000001; use a smaller unit") }
+    Sample { values: [], count, mean, variance: mul(deviation, deviation)? }
+}
+
+/// A caller can also write a sample by hand.
+priv fn check_sample(s: Sample) fails { Trouble } {
+    if s.count < 2 || s.count > SAMPLE_MOST { fail Trouble.Input("a sample must have from 2 to $SAMPLE_MOST values") }
+    check_outcome(s.mean)?
+    if s.variance.is_negative() || s.variance.gt(mul(int(TAIL_FARTHEST), int(2 * TAIL_FARTHEST))?) { fail Trouble.Input("a variance must be from 0 to ${2 * TAIL_FARTHEST} x $TAIL_FARTHEST") }
+}
+
+priv fn check_values(values: [decimal.Decimal], least: u64) fails { Trouble } {
+    if values.len() < least { fail Trouble.Input("a sample needs at least ${count_of(least, "value")}") }
+    if values.len() > MOST_RETURNS { fail Trouble.Input("a sample can have $MOST_RETURNS values at most") }
+    for v in values { check_outcome(v)? }
+}
+
+/// The squared differences from the average, added.
+priv fn sample_squares(values: [decimal.Decimal], mean: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if all_alike(values) { return decimal.Decimal.ZERO }
+    let squares: decimal.Decimal = together(values, mean, values, mean)?
+    if squares.lt(one_at(14)) { fail Trouble.Input("the values are so close to each other that their spread has too few digits; use a smaller unit") }
+    squares
+}
 
 /// A range for the average of all.
 pub struct MeanRange {
@@ -77,6 +123,15 @@ pub enum RankMethod {
     Normal
 }
 
+/// How many averages a test compares.
+@derive(Copy)
+pub enum Groups {
+    /// One average with a fixed number, or the differences of pairs.
+    One
+    /// The averages of two groups of the same size.
+    Two
+}
+
 @derive(Copy)
 pub enum PowerOf {
     /// How many are needed for this power in percent?
@@ -85,14 +140,721 @@ pub enum PowerOf {
     Power { count: u32 }
 }
 
-pub fn confidence_interval(s: Sample, known: Option<decimal.Decimal>, confidence: decimal.Decimal) -> MeanRange fails { Trouble } { fail not_yet() }
-pub fn test_mean(s: Sample, compare: decimal.Decimal, known: Option<decimal.Decimal>, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_two_means(a: Sample, b: Sample, spreads: Spreads, difference: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_variance(s: Sample, compare: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_two_variances(a: Sample, b: Sample, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_correlation(r: decimal.Decimal, count: u32, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_correlation_of(a: [decimal.Decimal], b: [decimal.Decimal], side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_independence(table: [Vec<decimal.Decimal>], yates: bool, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_ranks(kind: RankKind, a: [decimal.Decimal], b: [decimal.Decimal], method: RankMethod, continuity: bool, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_signs(values: [decimal.Decimal], compare: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } { fail not_yet() }
-pub fn test_power(of: PowerOf, two: bool, difference: decimal.Decimal, deviation: decimal.Decimal, two_sided: bool, level: decimal.Decimal) -> Worked fails { Trouble } { fail not_yet() }
+// What the tests share ----------------------------------------------------------------------------------------------
+
+priv fn check_level(level: decimal.Decimal) fails { Trouble } {
+    if level.lt(one_at(6)) || !level.lt(int(50)) { fail Trouble.Input("the level must be at least 0.000001% and below 50%; 5 means 5%") }
+}
+
+/// A sample as later lines write it.
+priv struct SampleText {
+    mean: str
+    deviation: str
+}
+
+/// Adds the lines for the average and the spread of a list. A sample that is given by its three numbers needs none.
+/// `of` stands after the names: ` of a`. The average has enough digits to be divided by `error`.
+priv fn put_sample(mut w: Worked, s: Sample, of: str, error: decimal.Decimal) -> SampleText fails { Trouble } {
+    let n: u64 = s.values.len()
+    let deviation: decimal.Decimal = root(s.variance, 2)?
+    if n == 0 { return SampleText { mean: plain(s.mean), deviation: plain(deviation) } }
+    let finest: u8 = if error.is_zero() { 16 } else { places_for(error, 12) }
+    let mean: str = show(s.mean, std.num.min(std.num.max(finest, 14), 24))
+    let squares: decimal.Decimal = mul(s.variance, int(n.to_i64() - 1))?
+    let top: str = if n > MOST_TERMS { "all $n values added" } else { "(${added(s.values)})" }
+    put(mut w, "mean$of", "$top / $n", s.mean, mean)
+    let m: str = in_brackets(mean)
+    let printed: str = carried(squares)
+    put(mut w, "squares$of", sum_text(n, { i => "(${plain(s.values[i])} - $m)^2" }, "all $n squared differences from $m added"), squares, printed)
+    let text: str = carried(deviation)
+    put(mut w, "standard deviation$of", "($printed / ($n - 1))^(1/2)", deviation, text)
+    SampleText { mean, deviation: text }
+}
+
+/// Ends a test: the line with the p-value and what it means. `claim` is what the test looks for.
+priv fn finish_test(move w: Worked, statistic: decimal.Decimal, part: decimal.Decimal, formula: str, claim: str, level: decimal.Decimal) -> Tested fails { Trouble } {
+    let p: decimal.Decimal = chance_percent(tail_part(part))?
+    let shown: str = chance_text(p)
+    put(mut w, "p-value", formula, p, shown)
+    let rejected: bool = p.le(level)
+    let said: str = if p.lt(one_at(8)) { "less than 0.00000001%" } else { shown.clone() }
+    let words: str = if rejected {
+        "More than chance: the p-value of $said is not above the level of ${plain(level)}%, so it looks as if $claim"
+    } else {
+        "The difference could well be chance: the p-value of $said is above the level of ${plain(level)}%, so this does not show that $claim"
+    }
+    remark(mut w, words)
+    Tested { statistic: chance_kept(statistic), p_value: p, rejected, words, worked: w }
+}
+
+priv fn side_words(side: Side) -> str { match side { .TwoSided => "different from", .Less => "below", .Greater => "above" } }
+
+/// A curve that is not the same on both sides, or that is.
+@derive(Copy)
+priv enum TestCurve {
+    Normal
+    T { degrees: decimal.Decimal }
+    ChiSquare { degrees: decimal.Decimal }
+    F { degrees_1: decimal.Decimal, degrees_2: decimal.Decimal }
+}
+
+priv fn TestCurve.words(c: TestCurve) -> str {
+    match c { .Normal => "normal distribution", .T(_) => "Student t curve", .ChiSquare(_) => "chi-square curve", .F { .. } => "F curve" }
+}
+
+priv fn TestCurve.tails(c: TestCurve, x: decimal.Decimal) -> Tails fails { Trouble } {
+    match c {
+        .Normal => Tails { below: normal(x)?, above: normal(x.neg())?, slope: decimal.Decimal.ZERO },
+        .T(degrees) => t_tails(x, degrees)?,
+        .ChiSquare(degrees) => chi_square_tails(x, degrees)?,
+        .F { degrees_1, degrees_2 } => f_tails(x, degrees_1, degrees_2)?,
+    }
+}
+
+/// The number with this percentage of the curve below it.
+priv fn TestCurve.value(c: TestCurve, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let part: decimal.Decimal = chance_part(percent)?
+    match c {
+        .Normal => normal_value(part)?,
+        .T(degrees) => t_value(part, degrees)?,
+        .ChiSquare(degrees) => chi_square_value(part, degrees)?,
+        .F { degrees_1, degrees_2 } => f_value(part, degrees_1, degrees_2)?,
+    }
+}
+
+priv fn TestCurve.is_even(c: TestCurve) -> bool { c is .Normal || c is .T(_) }
+
+priv fn put_critical(mut w: Worked, c: TestCurve, name: str, percent: decimal.Decimal) fails { Trouble } {
+    let x: decimal.Decimal = chance_kept(c.value(percent)?)
+    put(mut w, name, "the number with ${plain(percent)}% of the ${c.words()} below it", x, chance_number(x))
+}
+
+/// The lines with the critical value and the p-value. `name` is the statistic, and `shown` is how it is printed.
+priv fn finish_curve(move w: Worked, c: TestCurve, name: str, x: decimal.Decimal, shown: str, side: Side, claim: str, level: decimal.Decimal) -> Tested fails { Trouble } {
+    let hundred: decimal.Decimal = int(100)
+    match side {
+        .Less => {
+            put_critical(mut w, c, "critical value", level)?
+            remark(mut w, "a $name that is not above it is more than chance")
+        }
+        .Greater => {
+            put_critical(mut w, c, "critical value", sub(hundred, level)?)?
+            remark(mut w, "a $name that is not below it is more than chance")
+        }
+        .TwoSided => {
+            let half: decimal.Decimal = div(level, decimal.Decimal.TWO)?
+            if c.is_even() {
+                put_critical(mut w, c, "critical value", sub(hundred, half)?)?
+                remark(mut w, "a $name this far from 0 or farther, on either side, is more than chance")
+            } else {
+                put_critical(mut w, c, "critical value, low", half)?
+                put_critical(mut w, c, "critical value, high", sub(hundred, half)?)?
+                remark(mut w, "a $name that is not between the two is more than chance")
+            }
+        }
+    }
+    let t: Tails = c.tails(x)?
+    let low: bool = t.below.lt(t.above)
+    let part: decimal.Decimal = match side { .Less => t.below, .Greater => t.above, .TwoSided => mul(std.num.min(t.below, t.above), decimal.Decimal.TWO)? }
+    let formula: str = ""
+    if c is .Normal {
+        let other: str = option_negated(shown)
+        formula = match side { .Less => "N($shown) x 100", .Greater => "N($other) x 100", .TwoSided => "2 x N(${if low { shown } else { other }}) x 100" }
+    } else {
+        formula = match side {
+            .Less => "the part of the ${c.words()} below $shown",
+            .Greater => "the part of the ${c.words()} above $shown",
+            .TwoSided => "twice the part of the ${c.words()} ${if low { "below" } else { "above" }} $shown",
+        }
+    }
+    finish_test(move w, x, part, formula, claim, level)?
+}
+
+/// A statistic as it is printed: long where the next line types it in.
+priv fn statistic_text(c: TestCurve, x: decimal.Decimal) -> str {
+    if c is .Normal { return chance_carried(x, 0) }
+    // A large one has fewer places, because the numbers that it comes from are printed with 16 digits.
+    show(x, std.num.min(places_for(x, 6), 13 - std.num.min(chance_whole(x), 13)))
+}
+
+priv fn no_spread() -> Trouble { Trouble.Input("all values are the same, so there is no spread to compare with") }
+
+/// A standard deviation that is known from elsewhere.
+priv fn check_known(known: decimal.Decimal) fails { Trouble } {
+    if known.lt(one_at(6)) || known.gt(int(TAIL_FARTHEST)) { fail Trouble.Input("the known standard deviation must be from 0.000001 to $TAIL_FARTHEST") }
+}
+
+priv fn put_degrees(mut w: Worked, count: u32) { put(mut w, "degrees of freedom", "$count - 1", count_int(count - 1), "${count - 1}") }
+
+// Averages ----------------------------------------------------------------------------------------------------------
+
+/// The range that holds the true average with this confidence. Without `known` the standard deviation comes from the sample,
+/// and the Student t distribution makes up for that.
+pub fn confidence_interval(s: Sample, known: Option<decimal.Decimal>, confidence: decimal.Decimal) -> MeanRange fails { Trouble } {
+    check_sample(s)?
+    check_confidence(confidence)?
+    if known is .Some(k) { check_known(k)? }
+    if known is .None && s.variance.is_zero() { fail no_spread() }
+    let spread: decimal.Decimal = match known { .Some(k) => k, .None => root(s.variance, 2)? }
+    let error: decimal.Decimal = div(spread, root(count_int(s.count), 2)?)?
+    let w: Worked = start("Range that holds the true average with ${plain(confidence)}% confidence, from ${count_of(s.count.to_u64(), "value")}")
+    let text: SampleText = put_sample(mut w, s, "", error)?
+    let spread_text: str = match known { .Some(k) => plain(k), .None => text.deviation.clone() }
+    let whole: u8 = chance_whole(error)
+    let error_text: str = chance_carried(error, whole)
+    put(mut w, "standard error", "$spread_text / ${s.count}^(1/2)", error, error_text)
+    remark(mut w, "how far the average of such a sample is typically off")
+    let factor: decimal.Decimal = decimal.Decimal.ZERO
+    let factor_text: str = ""
+    if known is .Some(_) {
+        factor = normal_value(confidence_part(confidence)?)?
+        factor_text = put_z(mut w, confidence, factor, whole)?
+    } else {
+        put_degrees(mut w, s.count)
+        factor = t_value(confidence_part(confidence)?, count_int(s.count - 1))?
+        factor_text = chance_carried(factor, whole)
+        put(mut w, "t", "the number with ${plain(mul(confidence_part(confidence)?, int(100))?)}% of the Student t curve below it", factor, factor_text)
+    }
+    let margin: decimal.Decimal = mul(factor, error)?
+    let margin_text: str = chance_carried(margin, whole)
+    put(mut w, "margin", "$factor_text x $error_text", chance_kept(margin), margin_text)
+    let low: decimal.Decimal = chance_kept(sub(s.mean, margin)?)
+    let high: decimal.Decimal = chance_kept(add(s.mean, margin)?)
+    w.steps.push(step_of("low", "${text.mean} - $margin_text", low, chance_number(low), ""))
+    w.steps.push(step_of("high", "${text.mean} + $margin_text", high, chance_number(high), "of 100 such ranges about ${plain(confidence)} hold the true average"))
+    MeanRange { low, high, worked: w }
+}
+
+/// Is the true average different from `compare`? The t-test for one sample, or with `known` the z-test.
+///
+/// For pairs (two measurements of the same things) the sample holds the differences, and `compare` is 0.
+pub fn test_mean(s: Sample, compare: decimal.Decimal, known: Option<decimal.Decimal>, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_sample(s)?
+    check_level(level)?
+    check_outcome(compare)?
+    if known is .Some(k) { check_known(k)? }
+    if known is .None && s.variance.is_zero() { fail no_spread() }
+    let spread: decimal.Decimal = match known { .Some(k) => k, .None => root(s.variance, 2)? }
+    let error: decimal.Decimal = div(spread, root(count_int(s.count), 2)?)?
+    let x: decimal.Decimal = option_clean(div(sub(s.mean, compare)?, error)?)
+    let c: TestCurve = if known is .Some(_) { .Normal } else { .T(count_int(s.count - 1)) }
+    let name: str = if known is .Some(_) { "z" } else { "t" }
+    let w: Worked = start("Is the average ${side_words(side)} ${plain(compare)}? From ${count_of(s.count.to_u64(), "value")}")
+    let text: SampleText = put_sample(mut w, s, "", error)?
+    let spread_text: str = match known { .Some(k) => plain(k), .None => text.deviation.clone() }
+    let error_text: str = sharp(error, 16)
+    put(mut w, "standard error", "$spread_text / ${s.count}^(1/2)", error, error_text)
+    remark(mut w, "how far the average of such a sample is typically off")
+    let shown: str = statistic_text(c, x)
+    put(mut w, name, "(${text.mean} - ${in_brackets(plain(compare))}) / $error_text", chance_kept(x), shown)
+    remark(mut w, "how many standard errors the average is away from ${plain(compare)}")
+    if known is .None { put_degrees(mut w, s.count) }
+    finish_curve(move w, c, name, x, shown, side, "the true average is ${side_words(side)} ${plain(compare)}", level)?
+}
+
+/// Do two separate groups have different averages? With one spread for both (pooled), or with a spread for each (Welch).
+/// The difference is `a` less `b`.
+pub fn test_two_means(a: Sample, b: Sample, spreads: Spreads, difference: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_sample(a)?
+    check_sample(b)?
+    check_level(level)?
+    check_outcome(difference)?
+    if a.variance.is_zero() && b.variance.is_zero() { fail no_spread() }
+    let n1: u32 = a.count
+    let n2: u32 = b.count
+    let each_a: decimal.Decimal = div(a.variance, count_int(n1))?
+    let each_b: decimal.Decimal = div(b.variance, count_int(n2))?
+    let rest: decimal.Decimal = count_int(n1 + n2 - 2)
+    // Each variance with its share first, so that large ones fit.
+    let pooled: decimal.Decimal = tidy(add(mul(a.variance, div(count_int(n1 - 1), rest)?)?, mul(b.variance, div(count_int(n2 - 1), rest)?)?)?)
+    let equal: bool = spreads is .Equal
+    let squared: decimal.Decimal = if equal { add(div(pooled, count_int(n1))?, div(pooled, count_int(n2))?)? } else { add(each_a, each_b)? }
+    let error: decimal.Decimal = root(squared, 2)?
+    let x: decimal.Decimal = option_clean(div(sub(sub(a.mean, b.mean)?, difference)?, error)?)
+    let question: str = match side { .TwoSided => if difference.is_zero() { "Are the averages of two groups different?" } else { "Is the difference of two averages another one than ${plain(difference)}?" }, .Less => "Is the average of a less the average of b below ${plain(difference)}?", .Greater => "Is the average of a less the average of b above ${plain(difference)}?" }
+    let w: Worked = start("$question From $n1 and $n2 values, ${if equal { "with one spread for both" } else { "each with its own spread (Welch)" }}")
+    let ta: SampleText = put_sample(mut w, a, " of a", error)?
+    let tb: SampleText = put_sample(mut w, b, " of b", error)?
+    let degrees: decimal.Decimal = rest
+    let error_text: str = sharp(error, 16)
+    if equal {
+        let pooled_text: str = sharp(pooled, 16)
+        put(mut w, "variance of both", "(($n1 - 1) x ${ta.deviation}^2 + ($n2 - 1) x ${tb.deviation}^2) / ($n1 + $n2 - 2)", pooled, pooled_text)
+        put(mut w, "standard error", "($pooled_text x (1 / $n1 + 1 / $n2))^(1/2)", error, error_text)
+    } else {
+        // (va + vb)^2 / (va^2 / (n1 - 1) + vb^2 / (n2 - 1)), worked out with the shares of va and vb in their sum.
+        let share: decimal.Decimal = div(each_a, squared)?
+        let other: decimal.Decimal = div(each_b, squared)?
+        let under: decimal.Decimal = add(div(mul(share, share)?, count_int(n1 - 1))?, div(mul(other, other)?, count_int(n2 - 1))?)?
+        degrees = std.num.max(decimal.Decimal.ONE, tidy(div(decimal.Decimal.ONE, under)?))
+        let va: str = sharp(each_a, 16)
+        let vb: str = sharp(each_b, 16)
+        put(mut w, "squared error of a", "${ta.deviation}^2 / $n1", each_a, va)
+        put(mut w, "squared error of b", "${tb.deviation}^2 / $n2", each_b, vb)
+        put(mut w, "standard error", "($va + $vb)^(1/2)", error, error_text)
+    }
+    remark(mut w, "how far the difference of two such averages is typically off")
+    let c: TestCurve = .T(degrees)
+    let shown: str = statistic_text(c, x)
+    let less: str = if difference.is_zero() { "" } else { " - ${in_brackets(plain(difference))}" }
+    put(mut w, "t", "(${ta.mean} - ${in_brackets(tb.mean)}$less) / $error_text", chance_kept(x), shown)
+    if equal {
+        put(mut w, "degrees of freedom", "$n1 + $n2 - 2", degrees, plain(degrees))
+    } else {
+        let va: str = sharp(each_a, 16)
+        let vb: str = sharp(each_b, 16)
+        put(mut w, "degrees of freedom", "($va + $vb)^2 / ($va^2 / ($n1 - 1) + $vb^2 / ($n2 - 1))", chance_kept(degrees), chance_number(degrees))
+    }
+    let claim: str = if difference.is_zero() { match side { .TwoSided => "the two groups have different averages", .Less => "the average of a is below that of b", .Greater => "the average of a is above that of b" } } else { "the difference of the averages is ${side_words(side)} ${plain(difference)}" }
+    finish_curve(move w, c, "t", x, shown, side, claim, level)?
+}
+
+// Spreads -----------------------------------------------------------------------------------------------------------
+
+/// Is the standard deviation different from `compare`? The chi-square test for one spread. It needs values that are close to
+/// normal, more than the tests for averages do.
+pub fn test_variance(s: Sample, compare: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_sample(s)?
+    check_level(level)?
+    if compare.lt(one_at(6)) || compare.gt(int(TAIL_FARTHEST)) { fail Trouble.Input("the standard deviation to compare with must be from 0.000001 to $TAIL_FARTHEST") }
+    let degrees: decimal.Decimal = count_int(s.count - 1)
+    let ratio: decimal.Decimal = div(root(s.variance, 2)?, compare)?
+    if ratio.gt(int(1_000_000)) { fail Trouble.Input("the standard deviation of the sample is more than 1000000 times the one to compare with; are both in the same unit?") }
+    let x: decimal.Decimal = mul(degrees, mul(ratio, ratio)?)?
+    let w: Worked = start("Is the standard deviation ${side_words(side)} ${plain(compare)}? From ${count_of(s.count.to_u64(), "value")}")
+    let text: SampleText = put_sample(mut w, s, "", decimal.Decimal.ZERO)?
+    let c: TestCurve = .ChiSquare(degrees)
+    let shown: str = statistic_text(c, x)
+    put(mut w, "chi-square", "(${s.count} - 1) x ${text.deviation}^2 / ${plain(compare)}^2", chance_kept(x), shown)
+    put_degrees(mut w, s.count)
+    finish_curve(move w, c, "chi-square", x, shown, side, "the true standard deviation is ${side_words(side)} ${plain(compare)}", level)?
+}
+
+/// Are two groups spread differently? The F-test: the variance of `a` divided by that of `b`. It needs values that are close
+/// to normal.
+pub fn test_two_variances(a: Sample, b: Sample, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_sample(a)?
+    check_sample(b)?
+    check_level(level)?
+    if b.variance.is_zero() { fail Trouble.Input("the values of the second group are all the same, so nothing can be divided by their spread") }
+    let ratio: decimal.Decimal = div(root(a.variance, 2)?, root(b.variance, 2)?)?
+    if ratio.gt(int(1_000_000)) { fail Trouble.Input("the first spread is more than 1000000 times the second; are both in the same unit?") }
+    let x: decimal.Decimal = mul(ratio, ratio)?
+    let w: Worked = start("Is the spread of a ${side_words(side)} that of b? From ${a.count} and ${b.count} values")
+    let ta: SampleText = put_sample(mut w, a, " of a", decimal.Decimal.ZERO)?
+    let tb: SampleText = put_sample(mut w, b, " of b", decimal.Decimal.ZERO)?
+    let c: TestCurve = .F { degrees_1: count_int(a.count - 1), degrees_2: count_int(b.count - 1) }
+    let shown: str = statistic_text(c, x)
+    put(mut w, "F", "${ta.deviation}^2 / ${tb.deviation}^2", chance_kept(x), shown)
+    remark(mut w, "1 would mean that both are spread alike")
+    put(mut w, "degrees of freedom 1", "${a.count} - 1", count_int(a.count - 1), "${a.count - 1}")
+    put(mut w, "degrees of freedom 2", "${b.count} - 1", count_int(b.count - 1), "${b.count - 1}")
+    finish_curve(move w, c, "F", x, shown, side, "the spread of a is ${side_words(side)} that of b", level)?
+}
+
+// Correlation -------------------------------------------------------------------------------------------------------
+
+/// Is a correlation different from 0? By t = r (n - 2)^(1/2) / (1 - r^2)^(1/2) with n - 2 degrees of freedom.
+pub fn test_correlation(r: decimal.Decimal, count: u32, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_level(level)?
+    let w: Worked = start("Is a correlation of ${plain(r)} from $count pairs ${side_words(side)} 0?")
+    finish_correlation(move w, r, plain(r), count, side, level)?
+}
+
+priv fn finish_correlation(move w: Worked, r: decimal.Decimal, text: str, count: u32, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    if count < 3 || count > SAMPLE_MOST { fail Trouble.Input("there must be from 3 to $SAMPLE_MOST pairs") }
+    if !r.abs().lt(decimal.Decimal.ONE) { fail Trouble.Input(if r.abs().gt(decimal.Decimal.ONE) { "a correlation is from -1 to 1" } else { "the two move exactly together, so there is nothing left to test" }) }
+    let left: decimal.Decimal = sub(decimal.Decimal.ONE, mul(r, r)?)?
+    if left.lt(one_at(18)) { fail Trouble.Input("the two move exactly together, so there is nothing left to test") }
+    let degrees: decimal.Decimal = count_int(count - 2)
+    let x: decimal.Decimal = mul(r, root(div(degrees, left)?, 2)?)?
+    let c: TestCurve = .T(degrees)
+    let shown: str = statistic_text(c, x)
+    put(mut w, "t", "${in_brackets(text)} x ($count - 2)^(1/2) / (1 - ${in_brackets(text)}^2)^(1/2)", chance_kept(x), shown)
+    put(mut w, "degrees of freedom", "$count - 2", degrees, plain(degrees))
+    finish_curve(move w, c, "t", x, shown, side, "the true correlation is ${side_words(side)} 0", level)?
+}
+
+/// The same from two lists.
+pub fn test_correlation_of(a: [decimal.Decimal], b: [decimal.Decimal], side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_level(level)?
+    if a.len() != b.len() { fail Trouble.Input("the two lists must be of the same length, and they have ${a.len()} and ${b.len()} numbers") }
+    check_values(a, 3)?
+    check_values(b, 3)?
+    let n: u64 = a.len()
+    let ma: decimal.Decimal = mean_of(a)?
+    let mb: decimal.Decimal = mean_of(b)?
+    let sa: decimal.Decimal = sample_squares(a, ma)?
+    let sb: decimal.Decimal = sample_squares(b, mb)?
+    if sa.is_zero() || sb.is_zero() { fail Trouble.Input("one of the lists never changes, so the two cannot move together") }
+    let cross: decimal.Decimal = together(a, ma, b, mb)?
+    let r: decimal.Decimal = correlation_of(cross, sa, sb)?
+    if r.abs().lt(one_at(18)) { r = decimal.Decimal.ZERO }
+    let w: Worked = start("Do two lists of $n numbers move together?")
+    let mean_a: str = show(ma, std.num.max(16, places_for(root(sa, 2)?, 12)))
+    let mean_b: str = show(mb, std.num.max(16, places_for(root(sb, 2)?, 12)))
+    put(mut w, "mean of a", "${if n > MOST_TERMS { "all $n numbers added" } else { "(${added(a)})" }} / $n", ma, mean_a)
+    put(mut w, "mean of b", "${if n > MOST_TERMS { "all $n numbers added" } else { "(${added(b)})" }} / $n", mb, mean_b)
+    let x: str = in_brackets(mean_a)
+    let y: str = in_brackets(mean_b)
+    put(mut w, "together", sum_text(n, { i => "(${plain(a[i])} - $x) x (${plain(b[i])} - $y)" }, "all $n products of the differences from the two averages added"), cross, sharp(cross, 16))
+    put(mut w, "squares of a", sum_text(n, { i => "(${plain(a[i])} - $x)^2" }, "all $n squared differences added"), sa, sharp(sa, 16))
+    put(mut w, "squares of b", sum_text(n, { i => "(${plain(b[i])} - $y)^2" }, "all $n squared differences added"), sb, sharp(sb, 16))
+    // The closer r is to 1, the more of its digits count in 1 - r^2.
+    let left: decimal.Decimal = decimal.Decimal.ONE.saturating_sub(r.abs())
+    let text: str = show(r, std.num.min(places_for(left, 13), 21))
+    put(mut w, "correlation", "${sharp(cross, 16)} / (${sharp(sa, 16)}^(1/2) x ${sharp(sb, 16)}^(1/2))", r, text)
+    finish_correlation(move w, r, text, n.to_u32(), side, level)?
+}
+
+// Tables of counts --------------------------------------------------------------------------------------------------
+
+/// Do the rows of a table of counts have to do with its columns? Pearson's chi-square test. Each count is compared with the
+/// one that would be expected if they had nothing to do with each other: total of its row x total of its column / total.
+/// `yates` takes 0.5 from each difference, or all of it when it is smaller. That is only usual for 2 x 2.
+pub fn test_independence(table: [Vec<decimal.Decimal>], yates: bool, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_level(level)?
+    let rows: u64 = table.len()
+    if rows < 2 || rows > 50 { fail Trouble.Input("the table must have from 2 to 50 rows") }
+    let columns: u64 = table[0].len()
+    if columns < 2 || columns > 50 { fail Trouble.Input("the table must have from 2 to 50 columns") }
+    if yates && (rows != 2 || columns != 2) { fail Trouble.Input("the correction of Yates is for a table with 2 rows and 2 columns") }
+    let row_sums: Vec<decimal.Decimal> = []
+    let column_sums: Vec<decimal.Decimal> = Vec.filled(columns, decimal.Decimal.ZERO)
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..rows {
+        if table[i].len() != columns { fail Trouble.Input("every row must have $columns numbers, and row ${i + 1} has ${table[i].len()}") }
+        let sum: decimal.Decimal = decimal.Decimal.ZERO
+        for k in 0..columns {
+            let x: decimal.Decimal = table[i][k]
+            if !x.is_integer() || x.is_negative() || x.gt(int(1_000_000_000)) { fail Trouble.Input("every number must be a count: a whole number from 0 to 1000000000, and not ${plain(x)}") }
+            sum = add(sum, x)?
+            column_sums[k] = add(column_sums[k], x)?
+        }
+        if sum.is_zero() { fail Trouble.Input("row ${i + 1} has only 0; leave it out") }
+        row_sums.push(sum)
+        all = add(all, sum)?
+    }
+    for k in 0..columns { if column_sums[k].is_zero() { fail Trouble.Input("column ${k + 1} has only 0; leave it out") } }
+    let w: Worked = start("Do the $rows rows and $columns columns of a table of ${plain(all)} have to do with each other?${if yates { " With the correction of Yates" } else { "" }}")
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    let sum: str = ""
+    let few: u64 = 0
+    let smallest: decimal.Decimal = all
+    let half: decimal.Decimal = tail_half()
+    for i in 0..rows {
+        for k in 0..columns {
+            let product: decimal.Decimal = mul(row_sums[i], column_sums[k])?
+            let expected: decimal.Decimal = div(product, all)?
+            smallest = std.num.min(smallest, expected)
+            if expected.lt(int(5)) { few += 1 }
+            // (count x total - row x column) / total has no rounding before the division.
+            let off: decimal.Decimal = div(sub(mul(table[i][k], all)?, product)?.abs(), all)?
+            let less: decimal.Decimal = if yates { std.num.min(half, off) } else { decimal.Decimal.ZERO }
+            let used_off: decimal.Decimal = sub(off, less)?
+            let adds: decimal.Decimal = div(mul(used_off, used_off)?, expected)?
+            total = add(total, adds)?
+            if rows * columns > MOST_TERMS { continue }
+            let by: str = "${plain(row_sums[i])} x ${plain(column_sums[k])} / ${plain(all)}"
+            let top: str = if yates { "${sharp(off, 16)} - ${sharp(less, 16)}" } else { "${plain(table[i][k])} - $by" }
+            let text: str = carried(adds)
+            put(mut w, "row ${i + 1}, column ${k + 1}", "($top)^2 / ($by)", adds, text)
+            if sum.len() > 0 { sum.push(" + ") }
+            sum.push(text)
+        }
+    }
+    if rows * columns > MOST_TERMS { sum = "(count - expected)^2 / expected for all ${rows * columns} cells, added" }
+    let degrees: decimal.Decimal = int(((rows - 1) * (columns - 1)).to_i64())
+    let c: TestCurve = .ChiSquare(degrees)
+    let shown: str = statistic_text(c, total)
+    put(mut w, "chi-square", sum, chance_kept(total), shown)
+    remark(mut w, "what is expected in a cell is the total of its row x the total of its column / ${plain(all)}")
+    if few > 0 { remark(mut w, "fewer than 5 are expected in ${count_of(few, "cell")}, at least ${chance_number(smallest)}, so the result is rough") }
+    put(mut w, "degrees of freedom", "($rows - 1) x ($columns - 1)", degrees, plain(degrees))
+    finish_curve(move w, c, "chi-square", total, shown, .Greater, "the rows and the columns have to do with each other", level)?
+}
+
+// Ranks -------------------------------------------------------------------------------------------------------------
+
+/// Twice the rank of each number, so that the average rank of equal ones is whole too, and the sum of t^3 - t over every group
+/// of t equal numbers.
+priv struct Ranks {
+    twice: Vec<i64>
+    ties: i64
+}
+
+priv fn ranks_of(xs: [decimal.Decimal]) -> Ranks {
+    let twice: Vec<i64> = []
+    let ties: i64 = 0
+    for x in xs {
+        let less: i64 = 0
+        let alike: i64 = 0
+        for y in xs { match y.cmp(x) { .Less => less += 1, .Equal => alike += 1, .Greater => {} } }
+        twice.push(2 * less + alike + 1)
+        // Each of the t equal numbers adds t^2 - 1, and together that is t^3 - t.
+        ties += alike * alike - 1
+    }
+    Ranks { twice, ties }
+}
+
+/// Half of a whole number, as a number.
+priv fn half_of(twice: i64) -> decimal.Decimal fails { Trouble } { div(int(twice), decimal.Decimal.TWO)?.normalize() }
+
+/// In how many ways can `take` of the ranks 1 to `n` have each sum? `take` of 0 means any number of them (signed ranks).
+priv fn rank_ways(n: u64, take: u64) -> Vec<u64> {
+    let most: u64 = n * (n + 1) / 2
+    let any: bool = take == 0
+    let layers: u64 = if any { 1 } else { take + 1 }
+    let wide: u64 = most + 1
+    let ways: Vec<u64> = Vec.filled(layers * wide, 0u64)
+    ways[0] = 1
+    for rank in 1..=n {
+        for step in 0..if any { 1u64 } else { take } {
+            // From the last layer and the largest sum down, so that no rank is used twice.
+            let to: u64 = if any { 0 } else { take - step }
+            let from: u64 = if any { 0 } else { to - 1 }
+            let s: u64 = most
+            while s >= rank {
+                ways[to * wide + s] += ways[from * wide + s - rank]
+                s -= 1
+            }
+        }
+    }
+    let out: Vec<u64> = []
+    for s in 0..wide { out.push(ways[(layers - 1) * wide + s]) }
+    out
+}
+
+/// Ends a test with ranks by counting. `found` is the rank sum.
+priv fn finish_exact(move w: Worked, ways: Vec<u64>, found: i64, statistic: decimal.Decimal, name: str, side: Side, claim: str, level: decimal.Decimal) -> Tested fails { Trouble } {
+    let all: u64 = 0
+    let below: u64 = 0
+    let above: u64 = 0
+    for s in 0..ways.len() {
+        all += ways[s]
+        if s.to_i64() <= found { below += ways[s] }
+        if s.to_i64() >= found { above += ways[s] }
+    }
+    let low: bool = match side { .Less => true, .Greater => false, .TwoSided => below <= above }
+    let count: u64 = if low { below } else { above }
+    let two: bool = side is .TwoSided
+    let part: decimal.Decimal = div(int(count.to_i64()), int(all.to_i64()))?
+    if two { part = mul(part, decimal.Decimal.TWO)? }
+    let full: bool = part.gt(decimal.Decimal.ONE)
+    let formula: str = if full { "twice $count / $all would be more than all" } else { "${if two { "2 x " } else { "" }}$count / $all x 100" }
+    let t: Tested = finish_test(move w, statistic, part, formula, claim, level)?
+    remark(mut t.worked, "exact: $count of all $all ways to share out the ranks give a $name of ${plain(statistic)} or ${if low { "less" } else { "more" }}")
+    t
+}
+
+/// Ends a test with ranks by the normal distribution.
+priv fn finish_ranks(move w: Worked, statistic: decimal.Decimal, middle: decimal.Decimal, middle_text: str, variance: decimal.Decimal, variance_text: str, continuity: bool, name: str, side: Side, claim: str, level: decimal.Decimal) -> Tested fails { Trouble } {
+    if !variance.is_positive() { fail Trouble.Input("all values are the same, so they have no order") }
+    put(mut w, "middle", middle_text, middle, plain(middle))
+    remark(mut w, "the $name that is expected when neither side is higher")
+    let deviation: decimal.Decimal = root(variance, 2)?
+    let printed: str = sharp(deviation, 16)
+    put(mut w, "standard deviation", "($variance_text)^(1/2)", deviation, printed)
+    let off: decimal.Decimal = sub(statistic, middle)?
+    let half: decimal.Decimal = if continuity { tail_half() } else { decimal.Decimal.ZERO }
+    let shift: decimal.Decimal = match side {
+        .Less => half,
+        .Greater => half.neg(),
+        // Towards the middle, and never past it.
+        .TwoSided => { let least: decimal.Decimal = std.num.min(half, off.abs()); if off.is_negative() { least } else { least.neg() } }
+    }
+    let z: decimal.Decimal = div(add(off, shift)?, deviation)?
+    let shift_text: str = if shift.is_zero() { "" } else if shift.is_negative() { " - ${plain(shift.neg())}" } else { " + ${plain(shift)}" }
+    let shown: str = statistic_text(.Normal, z)
+    put(mut w, "z", "(${plain(statistic)} - ${plain(middle)}$shift_text) / $printed", chance_kept(z), shown)
+    if !shift.is_zero() { remark(mut w, "${plain(shift.abs())} makes up for the steps in which $name moves (continuity correction)") }
+    let t: Tested = finish_curve(move w, .Normal, "z", z, shown, side, claim, level)?
+    Tested { statistic, ..t }
+}
+
+priv fn check_ranks(xs: [decimal.Decimal]) fails { Trouble } {
+    if xs.len() == 0 { fail Trouble.Input("each list needs at least 1 value") }
+    if xs.len() > RANKS_MOST { fail Trouble.Input("each list can have $RANKS_MOST values at most") }
+    for x in xs { check_outcome(x)? }
+}
+
+priv fn not_exact() -> Trouble { Trouble.Input("all orders are only counted when no values are equal and there are $RANKS_EXACT at most in each group; choose usual or normal") }
+
+priv fn ranks_text(ranks: [i64]) -> str fails { Trouble } {
+    if ranks.len() > MOST_TERMS { return "the ranks of all ${ranks.len()} added" }
+    let out: str = ""
+    for r in ranks {
+        if out.len() > 0 { out.push(" + ") }
+        out.push(plain(half_of(r)?))
+    }
+    if out.len() == 0 { "0" } else { out }
+}
+
+/// Is `a` higher than `b` when only the order counts? Two separate groups by the rank sum (Wilcoxon, Mann and Whitney), or
+/// pairs by the signed ranks of their differences (Wilcoxon).
+///
+/// Equal numbers share the average of their ranks. Pairs without a difference are left out. Small samples without equal
+/// numbers are counted exactly, and the others go by the normal distribution, whose variance is corrected for equal numbers.
+pub fn test_ranks(kind: RankKind, a: [decimal.Decimal], b: [decimal.Decimal], method: RankMethod, continuity: bool, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_level(level)?
+    check_ranks(a)?
+    check_ranks(b)?
+    if kind is .Pairs { return test_pairs(a, b, method, continuity, side, level)? }
+    let n1: u64 = a.len()
+    let n2: u64 = b.len()
+    let n: i64 = (n1 + n2).to_i64()
+    let all: Vec<decimal.Decimal> = a.to_vec()
+    for y in b { all.push(y) }
+    let ranks: Ranks = ranks_of(all)
+    let of_a: Vec<i64> = ranks.twice.slice(0, n1)
+    let twice: i64 = 0
+    for r in of_a { twice += r }
+    let few: bool = n1 <= RANKS_EXACT && n2 <= RANKS_EXACT
+    let exact: bool = ranks.ties == 0 && few
+    if method is .Exact && !exact { fail not_exact() }
+    if method is .Normal { exact = false }
+    let w: Worked = start("Is a ${match side { .TwoSided => "higher or lower than", .Less => "lower than", .Greater => "higher than" }} b, by the ranks of $n1 and $n2 values?")
+    let sum: decimal.Decimal = half_of(twice)?
+    put(mut w, "rank sum", ranks_text(of_a)?, sum, plain(sum))
+    remark(mut w, "the ranks of a among all $n values, 1 for the smallest")
+    let below: i64 = n1.to_i64() * (n1.to_i64() + 1)
+    let u: decimal.Decimal = half_of(twice - below)?
+    put(mut w, "U", "${plain(sum)} - $n1 x ($n1 + 1) / 2", u, plain(u))
+    remark(mut w, "in how many of all ${n1 * n2} pairs of one a and one b the a is higher${if ranks.ties > 0 { "; equal ones count half" } else { "" }}")
+    let claim: str = match side { .TwoSided => "one group is higher than the other", .Less => "a is lower than b", .Greater => "a is higher than b" }
+    if exact { return finish_exact(move w, rank_ways(n1 + n2, n1), twice / 2, u, "U", side, claim, level)? }
+    let product: decimal.Decimal = int((n1 * n2).to_i64())
+    let tied: decimal.Decimal = div(int(ranks.ties), int(n * (n - 1)))?
+    let variance: decimal.Decimal = mul(div(product, int(12))?, sub(int(n + 1), tied)?)?
+    let tie_text: str = if ranks.ties == 0 { "" } else { " - ${ranks.ties} / ($n x ($n - 1))" }
+    finish_ranks(move w, u, half_of((n1 * n2).to_i64())?, "$n1 x $n2 / 2", variance, "$n1 x $n2 / 12 x ($n + 1$tie_text)", continuity, "U", side, claim, level)?
+}
+
+priv fn test_pairs(a: [decimal.Decimal], b: [decimal.Decimal], method: RankMethod, continuity: bool, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    if a.len() != b.len() { fail Trouble.Input("pairs need two lists of the same length, and they have ${a.len()} and ${b.len()} numbers") }
+    let sizes: Vec<decimal.Decimal> = []
+    let higher: Vec<bool> = []
+    for i in 0..a.len() {
+        let off: decimal.Decimal = sub(a[i], b[i])?
+        if off.is_zero() { continue }
+        sizes.push(off.abs())
+        higher.push(off.is_positive())
+    }
+    let n: i64 = sizes.len().to_i64()
+    let none: u64 = a.len() - sizes.len()
+    if n == 0 { fail Trouble.Input("no pair has a difference, so there is nothing to test") }
+    let ranks: Ranks = ranks_of(sizes)
+    let up: Vec<i64> = []
+    let twice: i64 = 0
+    for i in 0..sizes.len() {
+        if !higher[i] { continue }
+        up.push(ranks.twice[i])
+        twice += ranks.twice[i]
+    }
+    let exact: bool = ranks.ties == 0 && sizes.len() <= RANKS_EXACT
+    if method is .Exact && !exact { fail not_exact() }
+    if method is .Normal { exact = false }
+    let w: Worked = start("Is a ${match side { .TwoSided => "higher or lower than", .Less => "lower than", .Greater => "higher than" }} b, by the ranks of the differences of $n pairs?")
+    let sum: decimal.Decimal = half_of(twice)?
+    put(mut w, "W", ranks_text(up)?, sum, plain(sum))
+    remark(mut w, "the ranks of the differences above 0, where the smallest difference has the rank 1, whatever its sign")
+    if none > 0 { remark(mut w, "${count_of(none, "pair")} without a difference ${if none == 1 { "is" } else { "are" }} left out") }
+    let claim: str = match side { .TwoSided => "one side of the pairs is higher than the other", .Less => "a is lower than b", .Greater => "a is higher than b" }
+    if exact { return finish_exact(move w, rank_ways(sizes.len(), 0), twice / 2, sum, "W", side, claim, level)? }
+    let middle: decimal.Decimal = div(int(n * (n + 1)), int(4))?
+    let variance: decimal.Decimal = sub(div(int(n * (n + 1) * (2 * n + 1)), int(24))?, div(int(ranks.ties), int(48))?)?
+    let tie_text: str = if ranks.ties == 0 { "" } else { " - ${ranks.ties} / 48" }
+    finish_ranks(move w, sum, middle, "$n x ($n + 1) / 4", variance, "$n x ($n + 1) x (2 x $n + 1) / 24$tie_text", continuity, "W", side, claim, level)?
+}
+
+/// Are more values above `compare` than below it? Exact, by the binomial distribution with 50%. Equal ones are left out.
+pub fn test_signs(values: [decimal.Decimal], compare: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
+    check_level(level)?
+    check_outcome(compare)?
+    check_values(values, 1)?
+    let above: u32 = 0
+    let below: u32 = 0
+    for v in values { match v.cmp(compare) { .Greater => above += 1, .Less => below += 1, .Equal => {} } }
+    let n: u32 = above + below
+    let c: str = plain(compare)
+    if n == 0 { fail Trouble.Input("every value is $c, so there is nothing to test") }
+    let equal: u64 = values.len() - n.to_u64()
+    let w: Worked = start("Is the middle value ${side_words(side)} $c? By the signs of ${count_of(n.to_u64(), "value")}")
+    put(mut w, "above", "how many values are above $c", count_int(above), "$above")
+    put(mut w, "below", "how many values are below $c", count_int(below), "$below")
+    if equal > 0 { remark(mut w, "${count_of(equal, "value")} equal to $c ${if equal == 1 { "is" } else { "are" }} left out") }
+    // Both sides are equally likely, so that `above` or more is as likely as `n - above` or fewer.
+    let few: u32 = match side { .Less => above, .Greater => below, .TwoSided => std.num.min(above, below) }
+    let two: bool = side is .TwoSided
+    let part: decimal.Decimal = count_tails(.Binomial { trials: n, percent: int(50) }, few)?.below
+    if two { part = mul(part, decimal.Decimal.TWO)? }
+    let times: str = if two { "2 x " } else { "" }
+    let sum: str = ""
+    let typed: bool = few <= CHANCE_LISTED && !part.gt(decimal.Decimal.ONE)
+    if typed {
+        for k in 0..=few {
+            match ways_exact(n, k) {
+                .Some(x) => { if sum.len() > 0 { sum.push(" + ") }; sum.push(plain(x)) }
+                .None => typed = false,
+            }
+        }
+    }
+    let formula: str = if typed { "$times($sum) / 2^$n x 100" } else if part.gt(decimal.Decimal.ONE) { "twice the chance of at most $few of $n would be more than all" } else { "${if two { "twice " } else { "" }}the chance of at most $few of $n, each with 50%" }
+    let claim: str = "the middle value is ${side_words(side)} $c"
+    let t: Tested = finish_test(move w, count_int(above), part, formula, claim, level)?
+    remark(mut t.worked, "if $c were the middle, each value would be above or below it with a chance of 50%")
+    t
+}
+
+// Size and power ----------------------------------------------------------------------------------------------------
+
+/// How many values does a test need to see a difference, or how likely does it see one? For one average (or pairs), or for two
+/// averages of groups of the same size. By the normal distribution, so a t-test needs one or two values more.
+pub fn test_power(of: PowerOf, compared: Groups, difference: decimal.Decimal, deviation: decimal.Decimal, two_sided: bool, level: decimal.Decimal) -> Worked fails { Trouble } {
+    check_level(level)?
+    let two: bool = compared is .Two
+    let d_size: decimal.Decimal = difference.abs()
+    for x in [d_size, deviation] { if x.lt(one_at(6)) || x.gt(int(TAIL_FARTHEST)) { fail Trouble.Input("the difference and the standard deviation must be at least 0.000001 in size, and $TAIL_FARTHEST at most; the sign of the difference does not matter") } }
+    let below: decimal.Decimal = sub(int(100), if two_sided { div(level, decimal.Decimal.TWO)? } else { level })?
+    let first: decimal.Decimal = normal_value(chance_part(below)?)?
+    let s: str = plain(deviation)
+    let d: str = plain(d_size)
+    let groups: str = if two { "two averages" } else { "one average" }
+    let seen: str = "to see a difference of $d in $groups, with a standard deviation of $s, ${if two_sided { "two-sided" } else { "one-sided" }} at ${plain(level)}%"
+    match of {
+        .Size(percent) => {
+            if !percent.gt(level) || percent.gt(sub(int(100), one_at(6))?) { fail Trouble.Input("the power must be above the level of ${plain(level)}%, and 99.999999% at most") }
+            let second: decimal.Decimal = normal_value(chance_part(percent)?)?
+            let ratio: decimal.Decimal = div(mul(add(first, second)?, deviation)?, d_size)?
+            if ratio.gt(int(10_000_000)) { fail Trouble.Input("so small a difference needs more than 100000000000000 values") }
+            let exact: decimal.Decimal = mul(mul(ratio, ratio)?, if two { decimal.Decimal.TWO } else { decimal.Decimal.ONE })?
+            let whole_part: u8 = chance_whole(exact)
+            let w: Worked = start("Number of values ${if two { "in each group " } else { "" }}$seen and a power of ${plain(percent)}%")
+            let a: str = chance_carried(first, whole_part)
+            let b: str = chance_carried(second, whole_part)
+            put(mut w, "z for the level", "the number with ${plain(below)}% of the normal distribution below it", first, a)
+            put(mut w, "z for the power", "the number with ${plain(percent)}% of the normal distribution below it", second, b)
+            put(mut w, "needed", "${if two { "2 x " } else { "" }}(($a + ${in_brackets(b)}) x $s / $d)^2", exact, carried(exact))
+            put_rounded(mut w, std.num.max(settle(exact, whole_up())?, decimal.Decimal.ONE), whole_up())
+            if two { remark(mut w, "in each of the two groups") }
+            w
+        }
+        .Power(count) => {
+            if count == 0 || count > CHANCE_MOST { fail Trouble.Input("there must be from 1 to $CHANCE_MOST values") }
+            let n: decimal.Decimal = if two { div(count_int(count), decimal.Decimal.TWO)? } else { count_int(count) }
+            let ratio: decimal.Decimal = div(d_size, deviation)?
+            let steps: decimal.Decimal = mul(ratio, root(n, 2)?)?
+            let x: decimal.Decimal = sub(steps, first)?
+            let w: Worked = start("Chance $seen and with ${count_of(count.to_u64(), "value")}${if two { " in each group" } else { "" }}")
+            let a: str = chance_carried(first, 2)
+            put(mut w, "z for the level", "the number with ${plain(below)}% of the normal distribution below it", first, a)
+            let shown: str = chance_carried(x, 0)
+            put(mut w, "z", "$d x ${if two { "($count / 2)" } else { "$count" }}^(1/2) / $s - $a", x, shown)
+            let power_part: decimal.Decimal = normal(x)?
+            let p: decimal.Decimal = chance_percent(power_part)?
+            put(mut w, "power", "N($shown) x 100", p, chance_text(p))
+            remark(mut w, "how likely the test sees the difference, if it is there")
+            w
+        }
+    }
+}
