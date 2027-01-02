@@ -173,7 +173,7 @@ priv fn a_segment(name: str, outside: i64, inside: i64, profit: i64, assets: i64
 
 test "segments" {
     // B has 10% of the sales with those to other segments, C has a loss of 10% of all profits, D reaches nothing.
-    let s: Statement = segment_report([a_segment("A", 700, 0, 100, 900), a_segment("B", 50, 50, 0, 5), a_segment("C", 99, 0, -10, 5), a_segment("D", 99, 2, 9, 5)])?
+    let s: Statement = segment_report([a_segment("A", 700, 0, 100, 900), a_segment("B", 50, 50, 0, 5), a_segment("C", 99, 0, -10, 5), a_segment("D", 99, 0, 0, 5)])?
     let yes: Vec<bool> = []
     for r in s.tables[0].rows { yes.push(if r[4] is .Words(x) { x == "yes" } else { false }) }
     assert yes == [true, true, true, false] && is_about(s.worked.value, "89.556962")?
