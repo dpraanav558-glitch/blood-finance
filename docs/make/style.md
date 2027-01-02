@@ -1,6 +1,6 @@
 # How this library is made
 
-For everybody who adds something. These choices were made before the large part of the library was built, because changing them later would break every program that uses it.
+For everybody who adds something. How the work goes: [working.md](working.md). These choices were made before the large part of the library was built, because changing them later would break every program that uses it.
 
 ## Where things are
 
@@ -26,7 +26,7 @@ For everybody who adds something. These choices were made before the large part 
 
 - The main name is plain words in small letters: `savings_needed`, `price_index`. It says what comes out.
 - A short name that everybody in finance uses may be the main name: `emi`, `npv`, `irr`.
-- **Well-known short names work too.** `pmt` finds `payment`, and `sip` finds `savings_plan`. They stand in `also` in `tool/functions/`. A short name has the inputs of the main name, in the same order and the same units. Where Excel has another order, the help says so.
+- **Well-known short names work too.** `pmt` finds `payment`, and `sip` finds `savings_plan`. They stand in `known_as` in `tool/functions/`. A short name has the inputs of the main name, in the same order and the same units. Where Excel has another order, the help says so.
 - A name is never used for two things, and a name that was published is never given a new meaning.
 - A helper that only its own file needs starts with the word of that file: `tax_to_ten`, `bond_coupons`. All files of `finance/` share one namespace, so a plain name such as `total` would be taken.
 

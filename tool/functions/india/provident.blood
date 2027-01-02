@@ -26,7 +26,7 @@ fn provident_funs() -> Vec<Fun> {
                 let paid_on: india.PaidOn = match a.word("paid_on", "up_to_limit full_wage")? { 0 => .UpToLimit, _ => .FullWage }
                 let m: india.EpfMonth = india.epf_month(a.num("wage")?, a.num("limit")?, paid_on, a.yes("pension_member")?)?
                 plain_out(.Some(m.fund.to_str()), m.text(a.style), m.json())
-            } }),
+            } }).known_as("epf"),
         fun("epf_year", "What is in my provident fund (EPF) after a year?", "the balance at the end of the year",
             [opening_in(), list_in("paid", "the 12 amounts that go into the account, April to March"), fund_rate_in()],
             "opening=500000|paid=5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000|percent=8.25", "603519",
@@ -44,6 +44,6 @@ fn provident_funs() -> Vec<Fun> {
             { a => try {
                 let p: india.FundPlan = india.ppf_plan(a.num("yearly")?, a.count("years")?, a.pct("percent")?)?
                 tabled(.Some(p.value.to_str()), p.text(a.style), p.steps_text(a.style), p.json())
-            } }),
+            } }).known_as("ppf"),
     ]
 }

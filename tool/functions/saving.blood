@@ -16,7 +16,7 @@ fn saving_funs() -> Vec<Fun> {
             { a => try {
                 let s: finance.Savings = finance.savings_plan(a.num("start_amount")?, a.num("payment")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.split("split")?, a.round("round")?)?
                 plain_out(.Some(s.value.to_str()), s.text(a.style), s.json())
-            } }),
+            } }).known_as("fv sip"),
         fun("rising_savings", "What do my savings grow to when the payment rises every year?", "the value at the end",
             [num("payment", "what is paid in every period of the first year"), pct("rise_percent", "by how much the payment rises once a year, in percent"), return_in(),
                 count_in("years", "the number of years"), split_in(), start_in(), every_in(), saver_when(), money_round()],
@@ -38,7 +38,7 @@ fn saving_funs() -> Vec<Fun> {
             [num("amount", "the money at the start"), return_in(), count_in("count", "how many times money is taken out"), split_in(),
                 num("left", "what should be left at the end").or("0"), every_in(), when_in(), money_round()],
             "amount=5000000|percent=8|count=240|split=divided", "41822.00",
-            { a => try { worked(finance.withdrawal(a.num("amount")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.split("split")?, a.num("left")?, a.round("round")?)?, a) } }),
+            { a => try { worked(finance.withdrawal(a.num("amount")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.split("split")?, a.num("left")?, a.round("round")?)?, a) } }).known_as("swp"),
         fun("how_long", "How long does my money last?", "how many full withdrawals there are; 0 when it lasts for ever",
             [num("amount", "the money at the start"), num("takes", "what is taken out each time"), return_in(), split_in(), every_in(), when_in(), money_round()],
             "amount=1000000|takes=10000|percent=7|split=divided", "150",

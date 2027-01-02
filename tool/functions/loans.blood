@@ -19,7 +19,7 @@ fn loan_funs() -> Vec<Fun> {
             [loan_in(), rate_in(), count_in("count", "the number of payments"), every_in(), when_in(),
                 num("last", "a sum that is paid at the end, often called a balloon").or("0"), money_round()],
             "loan=1000000|percent=9|count=20|every=quarter|when=end|last=100000", "58627.86",
-            { a => try { worked(finance.payment(a.num("loan")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.num("last")?, a.round("round")?)?, a) } }),
+            { a => try { worked(finance.payment(a.num("loan")?, a.pct("percent")?, a.every("every")?, a.count("count")?, a.when("when")?, a.num("last")?, a.round("round")?)?, a) } }).known_as("pmt"),
         fun("plan", "How much of each payment is interest, month by month?", "all interest of the loan together",
             [loan_in(), rate_in(), months_in(), payment_in(), money_round()],
             "loan=1000000|percent=9|months=12|payment=87451.48", "49417.73",

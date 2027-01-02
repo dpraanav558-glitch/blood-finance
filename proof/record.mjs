@@ -70,7 +70,7 @@ function collect() {
   const fresh = [];
   for (let page = 1; ; page += 1) {
     const list = JSON.parse(gh(`repos/${repo}/actions/workflows/check.yml/runs?per_page=100&page=${page}`)).workflow_runs;
-    fresh.push(...list.filter((r) => r.status === "completed" && r.event !== "pull_request" && r.head_branch === "main" && !known.has(String(r.id))));
+    fresh.push(...list.filter((r) => r.status === "completed" && r.event !== "pull_request" && ["main", "next"].includes(r.head_branch) && !known.has(String(r.id))));
     if (list.length < 100 || list.every((r) => known.has(String(r.id)))) break;
   }
   fresh.sort((a, b) => a.run_number - b.run_number);

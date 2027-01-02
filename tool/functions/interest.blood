@@ -18,7 +18,7 @@ fn interest_funs() -> Vec<Fun> {
         fun("effective", "What is the real yearly rate behind a stated rate?", "the effective yearly rate in percent",
             [rate_in(), times_in()],
             "percent=12|times_a_year=12", "12.682503013196972",
-            { a => try { worked(finance.effective(a.pct("percent")?, a.count("times_a_year")?)?, a) } }),
+            { a => try { worked(finance.effective(a.pct("percent")?, a.count("times_a_year")?)?, a) } }).known_as("effect"),
         fun("nominal", "Which stated yearly rate gives this real yearly rate?", "the nominal yearly rate in percent",
             [pct("percent", "the effective yearly rate in percent"), times_in()],
             "percent=12.682503|times_a_year=12", "11.99999998817124",
@@ -37,6 +37,6 @@ fn interest_funs() -> Vec<Fun> {
         fun("year_fraction", "Which part of a year lies between two dates?", "the part of a year, such as 0.5",
             [from_in(), to_in(), rule_in(), matures_in()],
             "from=2026-01-01|to=2026-07-01|rule=act365", "0.4958904109589041095890410959",
-            { a => try { worked(finance.year_fraction(a.date("from")?, a.date("to")?, a.rule("rule")?)?, a) } }),
+            { a => try { worked(finance.year_fraction(a.date("from")?, a.date("to")?, a.rule("rule")?)?, a) } }).known_as("yearfrac"),
     ]
 }

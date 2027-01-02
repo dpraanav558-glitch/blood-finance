@@ -72,14 +72,14 @@ fn lease_funs() -> Vec<Fun> {
             { a => try {
                 let r: finance.Rounded = a.round("round")?
                 schedule_out(finance.straight_line(a.num("cost")?, a.num("residual")?, a.count("life")?, a.first_year()?, r)?, r.places, a)
-            } }),
+            } }).known_as("sln"),
         fun("written_down", "How much value does an asset lose each year, as a percentage of what is left?", "no single value; the table of the years",
             [cost_in(), residual_in(), pct("percent", "the percentage of the value that is left, taken off each year; rate_from_life gives it"), life_in(), first_in(), first_year_in(), money_round()],
             "cost=100000|residual=10000|percent=36.9|life=5", "",
             { a => try {
                 let r: finance.Rounded = a.round("round")?
                 schedule_out(finance.written_down(a.num("cost")?, a.num("residual")?, a.pct("percent")?, a.count("life")?, a.first_year()?, r)?, r.places, a)
-            } }),
+            } }).known_as("wdv"),
         fun("rate_from_life", "Which yearly percentage writes an asset down to its residual value?", "the percentage for written_down",
             [cost_in(), residual_in(), life_in()],
             "cost=100000|residual=10000|life=5", "36.904265551980675",

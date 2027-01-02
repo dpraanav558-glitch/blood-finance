@@ -1,0 +1,154 @@
+/// A result with tables, such as a ledger or a budget. Every engine gives one of these, so that all of them are read in
+/// the same way: as text, as JSON, or cell by cell.
+namespace finance
+
+/// One cell of a table.
+pub enum Cell {
+    Empty
+    Words { text: str }
+    /// A number with the places that are shown, or `.None` for as many as it has.
+    Number { value: decimal.Decimal, places: Option<u8> }
+}
+
+/// Words in a cell.
+pub fn words_cell(text: str) -> Cell { .Words(text.clone()) }
+
+/// Money in a cell, with the places that it is rounded to.
+pub fn money_cell(x: decimal.Decimal, round: Rounded) -> Cell { .Number { value: x, places: .Some(round.places) } }
+
+/// Any other number in a cell, as it is.
+pub fn number_cell(x: decimal.Decimal) -> Cell { .Number { value: x, places: .None } }
+
+/// A table with a name. Every row has as many cells as there are columns.
+pub struct Table {
+    pub name: str
+    pub columns: Vec<str>
+    pub rows: Vec<Vec<Cell>>
+    /// The last row is a total, and there is an empty line above it.
+    pub total: bool
+}
+
+/// Tables that belong together, with the working of the one number that matters most.
+pub struct Statement {
+    pub title: str
+    pub tables: Vec<Table>
+    pub worked: Worked
+}
+
+pub fn new_table(name: str, columns: [str]) -> Table {
+    let heads: Vec<str> = []
+    for c in columns { heads.push(c.clone()) }
+    Table { name: name.clone(), columns: heads, rows: [], total: false }
+}
+
+priv fn cell_text(c: Cell, style: Style) -> str {
+    match c {
+        .Empty => "",
+        .Words(text) => text.clone(),
+        .Number { value, places } => match places { .Some(p) => cell(value, style, p), .None => group_text(plain(value), style) },
+    }
+}
+
+/// The table as text: words to the left, numbers to the right.
+pub fn Table.text(t: Table, style: Style) -> str {
+    let all: Vec<Vec<str>> = []
+    for row in t.rows {
+        let line: Vec<str> = []
+        for c in row { line.push(cell_text(c, style)) }
+        all.push(line)
+    }
+    let widths: Vec<u64> = []
+    let left: Vec<bool> = []
+    for c in 0..t.columns.len() {
+        let widest: u64 = width_of(t.columns[c])
+        let words: bool = false
+        for r in 0..all.len() {
+            widest = std.num.max(widest, width_of(all[r][c]))
+            if t.rows[r][c] is .Words(_) { words = true }
+        }
+        widths.push(widest)
+        left.push(words)
+    }
+    let out: str = "${t.name}\n\n"
+    table_line(mut out, t.columns, widths, left)
+    for r in 0..all.len() {
+        if t.total && r + 1 == all.len() { out.push("\n") }
+        table_line(mut out, all[r], widths, left)
+    }
+    out
+}
+
+priv fn table_line(mut out: str, line: [str], widths: [u64], left: [bool]) {
+    let used: u64 = line.len()
+    while used > 0 && line[used - 1].len() == 0 { used -= 1 }
+    for c in 0..used {
+        out.push("  ")
+        if !left[c] { push_right(mut out, line[c], widths[c]); continue }
+        if c + 1 == used { out.push(line[c]) } else { push_left(mut out, line[c], widths[c]) }
+    }
+    out.push("\n")
+}
+
+/// The tables as text, one below the other.
+pub fn Statement.text(s: Statement, style: Style) -> str {
+    let out: str = "${s.title}\n"
+    for t in s.tables { out.push("\n${t.text(style)}") }
+    out
+}
+
+/// The working of the main number as text.
+pub fn Statement.steps_text(s: Statement, style: Style) -> str { s.worked.text(style) }
+
+/// Everything as JSON, with every number as a string.
+pub fn Statement.json(s: Statement) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, s.title)
+    out.push_str(",\"value\":")
+    quote(mut out, s.worked.value.to_str())
+    out.push_str(",\"tables\":[")
+    for i in 0..s.tables.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, s.tables[i].name)
+        out.push_str(",\"columns\":[")
+        for c in 0..s.tables[i].columns.len() {
+            if c > 0 { out.push_str(",") }
+            quote(mut out, s.tables[i].columns[c])
+        }
+        out.push_str("],\"rows\":[")
+        for r in 0..s.tables[i].rows.len() {
+            if r > 0 { out.push_str(",") }
+            out.push_str("[")
+            for c in 0..s.tables[i].rows[r].len() {
+                if c > 0 { out.push_str(",") }
+                match s.tables[i].rows[r][c] {
+                    .Empty => out.push_str("null"),
+                    .Words(text) => quote(mut out, text),
+                    .Number { value, .. } => quote(mut out, value.to_str()),
+                }
+            }
+            out.push_str("]")
+        }
+        out.push_str("]}")
+    }
+    out.push_str("],\"steps\":")
+    push_steps(mut out, s.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// The number in a table, by the name of its row (the words in the first cell) and of its column.
+pub fn Statement.number(s: Statement, table: str, row: str, column: str) -> Option<decimal.Decimal> {
+    for t in s.tables {
+        if t.name != table { continue }
+        for c in 0..t.columns.len() {
+            if t.columns[c] != column { continue }
+            for line in t.rows {
+                if line.len() == 0 || cell_text(line[0], .Plain) != row { continue }
+                if line[c] is .Number { value, .. } { return .Some(value) }
+            }
+        }
+    }
+    .None
+}

@@ -33,7 +33,7 @@ fn list_text(words: [str]) -> str {
 
 priv fn fits_all(group: str, f: Fun, words: [str]) -> bool {
     for word in words {
-        let text: str = std.text.ascii_lower_str("$group ${f.name} ${f.asks} ${f.gives}")
+        let text: str = std.text.ascii_lower_str("$group ${f.name} ${std.text.join(f.also, " ")} ${f.asks} ${f.gives}")
         let small: str = std.text.ascii_lower_str(word)
         let found: bool = text.contains(small)
         if !found {
@@ -108,7 +108,8 @@ fn example_command(f: Fun) -> str {
 
 /// The page of one function. `command` adds an example as a command.
 fn help_text(group: str, f: Fun, command: bool) -> str {
-    let out: str = "${f.name}: ${f.asks}\n$group. It gives ${f.gives}.\n\nInputs\n"
+    let also: str = if f.also.len() > 0 { " Also known as ${std.text.join(f.also, ", ")}." } else { "" }
+    let out: str = "${f.name}: ${f.asks}\n$group. It gives ${f.gives}.$also\n\nInputs\n"
     for i in f.inputs { input_help(i, "  ", mut out) }
     if command {
         out.push("\nExample\n  ${example_command(f)}\n")

@@ -5,6 +5,7 @@ namespace tool
 priv fn about_of(group: str, f: Fun) -> str {
     let all: Vec<str> = [group.clone(), f.name.clone(), f.asks.clone(), f.gives.clone()]
     for i in f.inputs { all.push(i.name.clone()) }
+    for short in f.also { all.push(short.clone()) }
     std.text.ascii_lower_str(std.text.join(all, " "))
 }
 

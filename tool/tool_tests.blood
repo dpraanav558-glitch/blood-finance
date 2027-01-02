@@ -42,6 +42,10 @@ test "names are used once, and required inputs stand first" {
         for f in g.funs {
             assert !names.contains(f.name)
             names.push(f.name.clone())
+            for short in f.also {
+                assert !names.contains(short)
+                names.push(short.clone())
+            }
             assert f.asks != "" && f.gives != ""
             let optional: bool = false
             let inputs: Vec<str> = []

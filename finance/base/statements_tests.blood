@@ -1,0 +1,16 @@
+namespace finance
+
+test "a table as text, as JSON and cell by cell" {
+    let t: Table = new_table("Ledger", ["account", "debit", "credit"])
+    t.rows.push([words_cell("Cash"), money_cell(d("150000")?, paise()), .Empty])
+    t.rows.push([words_cell("Sales"), .Empty, money_cell(d("150000")?, paise())])
+    t.rows.push([words_cell("total"), money_cell(d("150000")?, paise()), money_cell(d("150000")?, paise())])
+    t.total = true
+    let w: Worked = start("Total")
+    put(mut w, "total", "150000", d("150000")?, "150000")
+    let s: Statement = Statement { title: "Books", tables: [t], worked: w }
+    assert s.text(.Indian) == "Books\n\nLedger\n\n  account        debit       credit\n  Cash     1,50,000.00\n  Sales                 1,50,000.00\n\n  total    1,50,000.00  1,50,000.00\n"
+    assert s.json().starts_with("{\"title\":\"Books\",\"value\":\"150000\",\"tables\":[{\"name\":\"Ledger\",\"columns\":[\"account\",\"debit\",\"credit\"],\"rows\":[[\"Cash\",\"150000\",null],")
+    assert s.number("Ledger", "Sales", "credit") is .Some(x) && same(x, int(150000))
+    assert s.number("Ledger", "Sales", "debit") is .None
+}

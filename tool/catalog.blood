@@ -25,7 +25,14 @@ fn catalogue() -> Vec<Group> {
 }
 
 fn fun(name: str, asks: str, gives: str, move inputs: Vec<Input>, example: str, example_value: str, run: fn(Args) -> Result<Out, finance.Trouble>) -> Fun {
-    Fun { name: name.clone(), asks: asks.clone(), gives: gives.clone(), inputs, example: example.clone(), example_value: example_value.clone(), run }
+    Fun { name: name.clone(), also: [], asks: asks.clone(), gives: gives.clone(), inputs, example: example.clone(), example_value: example_value.clone(), run }
+}
+
+/// Short names for the same function: `fun(...).known_as("pmt rate")`.
+fn Fun.known_as(move f: Fun, names: str) -> Fun {
+    let also: Vec<str> = []
+    for n in names.split(" ") { also.push(n.clone()) }
+    Fun { also, ..f }
 }
 
 const KINDS: [str; 11] = ["number", "whole", "percent", "date", "text", "yesno", "choice", "numbers", "dated", "rows", "round"]
@@ -71,7 +78,10 @@ fn example_of(f: Fun) -> Vec<(str, str)> {
 }
 
 fn fun_json(group: str, f: Fun, mut out: str) {
-    out.push("{\"name\":${quoted(f.name)},\"group\":${quoted(group)},\"asks\":${quoted(f.asks)},\"gives\":${quoted(f.gives)},\"inputs\":[")
+    let also: str = ""
+    for k in 0..f.also.len() { also.push("${if k > 0 { "," } else { "" }}${quoted(f.also[k])}") }
+    if f.also.len() > 0 { also = ",\"also\":[$also]" }
+    out.push("{\"name\":${quoted(f.name)}$also,\"group\":${quoted(group)},\"asks\":${quoted(f.asks)},\"gives\":${quoted(f.gives)},\"inputs\":[")
     for k in 0..f.inputs.len() {
         if k > 0 { out.push(",") }
         input_json(f.inputs[k], mut out)
