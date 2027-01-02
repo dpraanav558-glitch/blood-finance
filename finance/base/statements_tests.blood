@@ -9,7 +9,7 @@ test "a table as text, as JSON and cell by cell" {
     let w: Worked = start("Total")
     put(mut w, "total", "150000", d("150000")?, "150000")
     let s: Statement = Statement { title: "Books", tables: [t], worked: w }
-    assert s.text(.Indian) == "Books\n\nLedger\n\n  account        debit       credit\n  Cash     1,50,000.00\n  Sales                 1,50,000.00\n\n  total    1,50,000.00  1,50,000.00\n"
+    assert s.text(.Indian) == "Books\n\n  total    = 1,50,000\n\nLedger\n\n  account        debit       credit\n  Cash     1,50,000.00\n  Sales                 1,50,000.00\n\n  total    1,50,000.00  1,50,000.00\n"
     assert s.json().starts_with("{\"title\":\"Books\",\"value\":\"150000\",\"tables\":[{\"name\":\"Ledger\",\"columns\":[\"account\",\"debit\",\"credit\"],\"rows\":[[\"Cash\",\"150000\",null],")
     assert s.number("Ledger", "Sales", "credit") is .Some(x) && same(x, int(150000))
     assert s.number("Ledger", "Sales", "debit") is .None

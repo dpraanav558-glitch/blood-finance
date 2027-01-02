@@ -210,8 +210,8 @@ pub fn overdraft(opening: decimal.Decimal, moves: [Dated], limit: Option<decimal
     let highest: decimal.Decimal = zero
     for s in r.stretches {
         let line: Vec<Cell> = daily_cells(s)
-        line.push(stock_cell(minus(s.owed), round))
-        line.push(if limit is .None { .Empty } else { stock_cell(sub(s.owed.max(zero), s.limit)?.max(zero), round) })
+        line.push(shape_in_table(minus(s.owed), round))
+        line.push(if limit is .None { .Empty } else { shape_in_table(sub(s.owed.max(zero), s.limit)?.max(zero), round) })
         line.push(number_cell(costing_kept(s.interest)))
         t.rows.push(move line)
         if s.owed.is_positive() { days += s.days }
@@ -220,7 +220,7 @@ pub fn overdraft(opening: decimal.Decimal, moves: [Dated], limit: Option<decimal
     let charged: Table = new_table("Charges", ["date", "interest", "balance"])
     let title: str = "Interest on an overdrawn account ${daily_time(x)}"
     let w: Worked = start(title)
-    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), stock_cell(c.interest, round), stock_cell(minus(c.owed), round)]) }
+    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), shape_in_table(c.interest, round), shape_in_table(minus(c.owed), round)]) }
     shape_put_count(mut w, "days overdrawn", "the days on which the balance is below 0", days.to_u64())
     shape_put(mut w, "highest overdraft", "the most that is overdrawn on a day", highest, round)
     shape_put(mut w, "balance at the end", "with the interest that is charged on ${date_text(x.to)}", minus(r.owed), round)
@@ -243,8 +243,8 @@ pub fn credit_line(limit: decimal.Decimal, used: decimal.Decimal, moves: [Dated]
     let sum: decimal.Decimal = zero
     for s in r.stretches {
         let line: Vec<Cell> = daily_cells(s)
-        line.push(stock_cell(s.owed, round))
-        line.push(stock_cell(sub(s.limit, s.owed)?.max(zero), round))
+        line.push(shape_in_table(s.owed, round))
+        line.push(shape_in_table(sub(s.limit, s.owed)?.max(zero), round))
         line.push(number_cell(costing_kept(s.interest)))
         line.push(number_cell(costing_kept(s.fee)))
         t.rows.push(move line)
@@ -252,7 +252,7 @@ pub fn credit_line(limit: decimal.Decimal, used: decimal.Decimal, moves: [Dated]
         sum = add(sum, mul(s.owed, int(s.days))?)?
     }
     let charged: Table = new_table("Charges", ["date", "interest", "fee", "used"])
-    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), stock_cell(c.interest, round), stock_cell(c.fee, round), stock_cell(c.owed, round)]) }
+    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), shape_in_table(c.interest, round), shape_in_table(c.fee, round), shape_in_table(c.owed, round)]) }
     let title: str = "Line of credit of ${plain(most)} ${daily_time(x)}"
     let w: Worked = start(title)
     if days > 0 { costing_all(mut w, "used on average", "${plain(sum)} / $days", div(sum, int(days))?) }
@@ -293,14 +293,14 @@ pub fn changing_limit(limits: [Dated], used: decimal.Decimal, moves: [Dated], x:
     for s in r.stretches {
         let over: decimal.Decimal = sub(s.owed, s.limit)?.max(zero)
         let line: Vec<Cell> = daily_cells(s)
-        for m in [s.limit, s.owed, sub(s.limit, s.owed)?.max(zero), over] { line.push(stock_cell(m, round)) }
+        for m in [s.limit, s.owed, sub(s.limit, s.owed)?.max(zero), over] { line.push(shape_in_table(m, round)) }
         for m in [s.interest, s.extra, s.fee] { line.push(number_cell(costing_kept(m))) }
         t.rows.push(move line)
         if over.is_positive() { days += s.days }
         highest = highest.max(over)
     }
     let charged: Table = new_table("Charges", ["date", "interest", "extra interest", "fee", "used"])
-    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), stock_cell(c.interest, round), stock_cell(c.extra, round), stock_cell(c.fee, round), stock_cell(c.owed, round)]) }
+    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), shape_in_table(c.interest, round), shape_in_table(c.extra, round), shape_in_table(c.fee, round), shape_in_table(c.owed, round)]) }
     let title: str = "Credit with a limit that changes, ${daily_time(x)}"
     let w: Worked = start(title)
     shape_put_count(mut w, "days above the limit", "the days on which more is used than the limit", days.to_u64())
@@ -403,13 +403,13 @@ pub fn daily_rest_loan(x: DailyRest, early: [Dated], round: Rounded) -> Statemen
     for i in 0..rows.len() {
         let r: DailyRow = rows[i]
         let line: Vec<Cell> = [number_cell(int((i + 1).to_i64())), words_cell(date_text(r.due))]
-        for m in [r.opening, r.early, r.interest, sub(r.payment, r.interest)?, r.payment, r.balance] { line.push(stock_cell(m, round)) }
+        for m in [r.opening, r.early, r.interest, sub(r.payment, r.interest)?, r.payment, r.balance] { line.push(shape_in_table(m, round)) }
         t.rows.push(move line)
         all_early = add(all_early, r.early)?
         all_paid = add(all_paid, r.payment)?
     }
     let line: Vec<Cell> = [words_cell("total"), .Empty, .Empty]
-    for m in [all_early, interest, sub(all_paid, interest)?, all_paid] { line.push(stock_cell(m, round)) }
+    for m in [all_early, interest, sub(all_paid, interest)?, all_paid] { line.push(shape_in_table(m, round)) }
     line.push(.Empty)
     t.rows.push(move line)
     t.total = true

@@ -76,10 +76,12 @@ priv fn shape_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
     if x.is_zero() { fail Trouble.Input("$what must be above 0") }
 }
 
-/// A rate in percent a year. A rate that another function gave has 15 decimals, and can be used here.
-priv fn shape_rate_check(percent: decimal.Decimal) fails { Trouble } {
+/// A rate in percent a year.
+priv fn shape_rate_check(percent: decimal.Decimal) fails { Trouble } { shape_rate_places(percent, 10)? }
+
+priv fn shape_rate_places(percent: decimal.Decimal, places: u8) fails { Trouble } {
     if percent.is_negative() || percent.gt(int(1000)) { fail Trouble.Input("a rate must be from 0 to 1000 percent here; 9 means 9%") }
-    if percent.normalize().scale() > 15 { fail Trouble.Input("a rate can have 15 decimals at most; round it first") }
+    if percent.normalize().scale() > places { fail Trouble.Input("a rate can have $places decimals at most here; round it first") }
 }
 
 priv fn shape_check(loan: decimal.Decimal, percent: decimal.Decimal) fails { Trouble } {
@@ -121,9 +123,18 @@ priv fn shape_put_even(mut w: Worked, name: str, owed: decimal.Decimal, percent:
     stock_put(mut w, name, shape_even_text(plain(owed), percent, every, count)?, shape_even(owed, percent, every, count)?, round)?
 }
 
+/// Money that is rounded already, with all places of its rounding, so that a 0 stands there as 0.00.
+priv fn shape_even_places(x: decimal.Decimal, round: Rounded) -> decimal.Decimal {
+    if round.places > 4 { return x.normalize() }
+    (try round_to(x, round)).ok().unwrap_or(x)
+}
+
+/// The same in a table.
+priv fn shape_in_table(x: decimal.Decimal, round: Rounded) -> Cell { stock_cell(shape_even_places(x, round), round) }
+
 /// Adds a line with money that is rounded already.
 priv fn shape_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal, round: Rounded) {
-    let value: decimal.Decimal = if round.places > 4 { x.normalize() } else { x }
+    let value: decimal.Decimal = shape_even_places(x, round)
     put(mut w, name, formula, value, money(value, round))
 }
 
@@ -216,15 +227,15 @@ priv fn shape_table(p: ShapePlan, rates: bool, outs: bool) -> Table fails { Trou
     for r in p.rows {
         let line: Vec<Cell> = [if is_digit(r.name.byte(0)) { number_cell(number(r.name)?) } else { words_cell(r.name) }]
         if rates { line.push(number_cell(r.percent.normalize())) }
-        if outs { line.push(if r.out.is_zero() { .Empty } else { stock_cell(r.out, p.round) }) }
-        for x in [r.opening, r.interest, r.principal, r.payment, r.balance] { line.push(stock_cell(x, p.round)) }
+        if outs { line.push(if r.out.is_zero() { .Empty } else { shape_in_table(r.out, p.round) }) }
+        for x in [r.opening, r.interest, r.principal, r.payment, r.balance] { line.push(shape_in_table(x, p.round)) }
         t.rows.push(move line)
     }
     let line: Vec<Cell> = [words_cell("total")]
     if rates { line.push(.Empty) }
-    if outs { line.push(stock_cell(shape_sum(p, 3)?, p.round)) }
+    if outs { line.push(shape_in_table(shape_sum(p, 3)?, p.round)) }
     line.push(.Empty)
-    for column in 0u32..3 { line.push(stock_cell(shape_sum(p, column)?, p.round)) }
+    for column in 0u32..3 { line.push(shape_in_table(shape_sum(p, column)?, p.round)) }
     line.push(.Empty)
     t.rows.push(move line)
     t.total = true
@@ -370,6 +381,7 @@ pub fn drop_payment(loan: decimal.Decimal, percent: decimal.Decimal, payment: de
     let drop: decimal.Decimal = decimal.Decimal.ZERO
     let interest: decimal.Decimal = decimal.Decimal.ZERO
     if rest.is_positive() {
+        if p.at >= LONGEST_YEARS * every.a_year() { fail Trouble.Input("the loan is not paid after $LONGEST_YEARS years") }
         interest = shape_next(p)?
         shape_pay(mut p, pays, true)?
         drop = shape_last(p)

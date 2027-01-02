@@ -91,11 +91,20 @@ priv fn table_line(mut out: str, line: [str], widths: [u64], left: [bool]) {
     out.push("\n")
 }
 
-/// The tables as text, one below the other.
+/// The answer, which is the last line of the working, and then the tables, one below the other.
 pub fn Statement.text(s: Statement, style: Style) -> str {
-    let out: str = "${s.title}\n"
+    let out: str = match statement_answer(s.worked) { .Some(a) => steps_text(s.title, [a], style), .None => "${s.title}\n" }
     for t in s.tables { out.push("\n${t.text(style)}") }
     out
+}
+
+/// The last line of the working without its formula, when it is the answer. Its note stays, but not what it says about rounding.
+priv fn statement_answer(w: Worked) -> Option<Step> {
+    if w.steps.len() == 0 || !same(w.steps[w.steps.len() - 1].value, w.value) { return .None }
+    let last: u64 = w.steps.len() - 1
+    let notes: Vec<str> = []
+    for part in w.steps[last].note.split("; ") { if !part.starts_with("rounded ") && !part.starts_with("before that it is ") { notes.push(part.clone()) } }
+    .Some(Step { name: w.steps[last].name.clone(), formula: "", shown: w.steps[last].shown.clone(), value: w.value, note: std.text.join(notes, "; ") })
 }
 
 /// The working of the main number as text.
