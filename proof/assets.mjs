@@ -17,7 +17,7 @@
 //   node proof/assets.mjs 7           other cases
 //   node proof/assets.mjs --spoil     changes every 50th reply, and must find all of these
 import { Q, R, sum, day, dayText } from "./kit.mjs";
-import { books, ZERO, rows, names } from "./books.mjs";
+import { books, ZERO, rows, names } from "./posting.mjs";
 
 const t = books("assets"), { way, money } = t;
 /** A cost and a residual value: most of the time a part of it, sometimes 0, sometimes the same. */

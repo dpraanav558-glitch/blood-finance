@@ -15,7 +15,7 @@
 //   node proof/revenue.mjs 7           other cases
 //   node proof/revenue.mjs --spoil     changes every 50th reply, and must find all of these
 import { Q, sum, day, dayText } from "./kit.mjs";
-import { books, ZERO, rows, names } from "./books.mjs";
+import { books, ZERO, rows, names } from "./posting.mjs";
 
 const t = books("revenue"), { way, money, some } = t, TINY = Q("0.000000000001");
 

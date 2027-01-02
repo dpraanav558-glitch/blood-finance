@@ -14,7 +14,7 @@
 //   node proof/equity.mjs 7           other cases
 //   node proof/equity.mjs --spoil     changes every 50th reply, and must find all of these
 import { Q, sum } from "./kit.mjs";
-import { books, ZERO, rows, names } from "./books.mjs";
+import { books, ZERO, rows, names } from "./posting.mjs";
 
 const t = books("equity"), { way, money, some } = t, TINY = Q("0.000000000001");
 
