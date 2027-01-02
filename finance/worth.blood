@@ -186,17 +186,17 @@ pub fn dcf(flows: [decimal.Decimal], percent: decimal.Decimal, ending: Ending, t
     put(mut w, "enterprise value", sum, a.enterprise, carried(a.enterprise))
     let share: decimal.Decimal = div(mul(a.ending_today, decimal.Decimal.ONE_HUNDRED)?, a.enterprise)?
     remark(mut w, "${fixed(share, 2)}% of it lies behind the last year${if share.gt(int(75)) { ", so this is mostly a guess about the far future" } else { "" }}")
-    put(mut w, "equity value", "${carried(a.enterprise)} - ${plain(claims.debt)} - ${plain(claims.others)} + ${plain(claims.cash)}", a.equity, carried(a.equity))
+    put(mut w, "equity value", "${carried(a.enterprise)} - ${plain(claims.debt)} - ${plain(claims.others)} + ${plain(claims.cash)}", a.equity, never_0(a.equity, 12))
     remark(mut w, "what is left for the shareholders: less the debt and what others get, plus the cash")
     let exact: decimal.Decimal = tidy(a.per_share)
-    put(mut w, "per share", "${carried(a.equity)} / ${plain(claims.shares)}", exact, never_0(exact, std.num.max(6, telling_places(exact, a.rounded, round))))
+    put(mut w, "per share", "${never_0(a.equity, 12)} / ${plain(claims.shares)}", exact, never_0(exact, std.num.max(6, telling_places(exact, a.rounded, round))))
     if a.equity.is_negative() { remark(mut w, "the debt is larger than the worth, so the shares are worth nothing") }
     put_rounded(mut w, a.rounded, round)
     Worth {
-        enterprise: cut(a.enterprise, 15).normalize(),
-        ending_today: cut(a.ending_today, 15).normalize(),
-        ending_share: cut(share, 15).normalize(),
-        equity: cut(a.equity, 15).normalize(),
+        enterprise: kept(a.enterprise),
+        ending_today: kept(a.ending_today),
+        ending_share: kept(share),
+        equity: kept(a.equity),
         per_share: a.rounded,
         worked: w,
     }
@@ -210,6 +210,11 @@ priv fn ending_words(ending: Ending) -> str {
     }
 }
 
+/// What the years and all that follows are worth today, when the last cash flow grows by `growth` percent without end.
+priv fn worth_growing(f: Forecast, last: decimal.Decimal, growth: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    add(f.first, discounted(kept_growing(last, f.percent, growth)?, f.part, parts_until(f, f.years.len()))?)?
+}
+
 /// The growth after the last year that a price expects: the one at which `dcf` gives exactly this enterprise value.
 pub fn implied_growth(flows: [decimal.Decimal], percent: decimal.Decimal, enterprise: decimal.Decimal, timing: Timing) -> Worked fails { Trouble } {
     let f: Forecast = forecast(flows, percent, timing)?
@@ -220,23 +225,31 @@ pub fn implied_growth(flows: [decimal.Decimal], percent: decimal.Decimal, enterp
     let left: decimal.Decimal = sub(enterprise, f.first)?
     if !left.is_positive() { fail Trouble.Input(if n == 1 { "the first year alone is worth more than that" } else { "the first $n years alone are worth more than that" }) }
     let w: Worked = start("What an enterprise value of ${plain(enterprise)} expects after ${count_of(n, "year")}, at ${plain(percent)}% a year")
-    put(mut w, first_years(n), all_of(n), f.first, carried(f.first))
-    put(mut w, "left for later", "${plain(enterprise)} - ${in_brackets(carried(f.first))}", left, carried(left))
+    // When little is left, the sum needs more decimals, or the line below would not come out right.
+    let first: str = if left.lt(decimal.Decimal.ONE) { show(f.first, places_for(left, 16)) } else { carried(f.first) }
+    put(mut w, first_years(n), all_of(n), f.first, first)
+    put(mut w, "left for later", "${plain(enterprise)} - ${in_brackets(first)}", left, carried(left))
     let parts: u32 = parts_until(f, n)
     let at_end: decimal.Decimal = mul(left, raised(f.part, parts)?)?
     put(mut w, "at the end", "${carried(left)} x ${grown_text(f, parts)}", at_end, carried(at_end))
     remark(mut w, "what all later years must be worth at that time")
     let top: decimal.Decimal = sub(mul(at_end, percent)?, mul(last, decimal.Decimal.ONE_HUNDRED)?)?
     let found: decimal.Decimal = div(top, add(at_end, last)?)?
-    let growth: decimal.Decimal = cut(found, 15).normalize()
-    // Just below the rate a tiny change of the growth moves the value a lot. Then all its digits stand there.
-    let g: str = if sub(percent, growth)?.lt(decimal.Decimal.ONE) { plain(found) } else { carried(growth) }
+    let growth: decimal.Decimal = kept(found)
+    // With large amounts, and just below the rate, a tiny change of the growth moves the value a lot. So as many digits
+    // stand there as the last line needs to come out right.
+    let places: u8 = 12
+    while places < 28 {
+        let near: decimal.Decimal = cut(found, places)
+        if near.lt(percent) && sub(worth_growing(f, last, near)?, enterprise)?.abs().le(one_at(8)) { break }
+        places += 2
+    }
+    let g: str = show(found, places)
     put(mut w, "implied growth", "(${carried(at_end)} x ${plain(percent)} / 100 - ${plain(last)}) / (${carried(at_end)} + ${plain(last)}) x 100", growth, "$g%")
     remark(mut w, "a year, without end")
     if !growth.lt(percent) { fail too_fast() }
     check_growth(growth)?
-    let again: decimal.Decimal = add(f.first, discounted(kept_growing(last, percent, growth)?, f.part, parts)?)?
-    put_check(mut w, "${carried(f.first)} + ${growing_formula(last, percent, in_brackets(g))} / ${grown_text(f, parts)}", enterprise, again)?
+    put_check(mut w, "$first + ${growing_formula(last, percent, in_brackets(g))} / ${grown_text(f, parts)}", enterprise, worth_growing(f, last, found)?)?
     w.value = growth
     w
 }
@@ -295,11 +308,12 @@ pub fn dividend_stages(dividends: [decimal.Decimal], cost_percent: decimal.Decim
 pub fn return_in_price(price: decimal.Decimal, next_dividend: decimal.Decimal, growth_percent: decimal.Decimal) -> Worked fails { Trouble } {
     if !price.is_positive() { fail Trouble.Input("a price must be above 0") }
     if next_dividend.is_negative() { fail Trouble.Input("a dividend must not be below 0") }
+    check_growth(growth_percent)?
     let w: Worked = start("Return in a price of ${plain(price)}, with a next dividend of ${plain(next_dividend)} that grows by ${plain(growth_percent)}% a year")
     let paid: decimal.Decimal = mul(next_dividend, decimal.Decimal.ONE_HUNDRED)?
     let part: decimal.Decimal = div(paid, price)?
     put(mut w, "dividend yield", "${plain(next_dividend)} / ${plain(price)} x 100", part, "${carried(part)}%")
-    let exact: decimal.Decimal = cut(div(add(paid, mul(growth_percent, price)?)?, price)?, 15).normalize()
+    let exact: decimal.Decimal = kept(div(add(paid, mul(growth_percent, price)?)?, price)?)
     put(mut w, "return in the price", "${carried(part)} + ${in_brackets(plain(growth_percent))}", exact, "${never_0(exact, 6)}%")
     w
 }
@@ -354,11 +368,13 @@ pub fn Sensitivity.text(s: Sensitivity, style: Style) -> str {
     for x in s.endings { heads.push("${group_text(plain(x), style)}$unit") }
     lines.push(heads)
     let gaps: bool = false
+    let worthless: bool = false
     for i in 0..s.rates.len() {
         let line: Vec<str> = ["${group_text(plain(s.rates[i]), style)}%"]
         for j in 0..s.endings.len() {
             if s.cells[i][j] is .Some(x) {
                 line.push(group_text(x.to_str(), style))
+                if x.is_negative() { worthless = true }
             } else {
                 line.push("-")
                 gaps = true
@@ -371,6 +387,7 @@ pub fn Sensitivity.text(s: Sensitivity, style: Style) -> str {
     let out: str = "${s.title}\n\n"
     for line in lines { push_line(mut out, line, widths) }
     if gaps { out.push("\n  - means that the growth is not below the discount rate, so there is no number\n") }
+    if worthless { out.push("\n  below 0 the debt is larger than the worth, so the shares are worth nothing\n") }
     out
 }
 

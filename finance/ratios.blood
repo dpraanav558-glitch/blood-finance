@@ -478,7 +478,7 @@ pub fn dupont(profit: decimal.Decimal, revenue: decimal.Decimal, assets: Held, e
     let leverage: decimal.Decimal = div(has, own)?
     put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, carried(leverage))
     put_dupont_end(mut w, profit, own, [margin, turns, leverage])?
-    DuPont { margin: cut(margin, 15).normalize(), turnover: cut(turns, 15).normalize(), leverage: cut(leverage, 15).normalize(), worked: w }
+    DuPont { margin: kept(margin), turnover: kept(turns), leverage: kept(leverage), worked: w }
 }
 
 /// Return on equity taken apart into five parts.
@@ -529,11 +529,11 @@ pub fn dupont_five(
     put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, carried(leverage))
     put_dupont_end(mut w, profit, own, [tax, interest, margin, turns, leverage])?
     DuPontFive {
-        tax_burden: cut(tax, 15).normalize(),
-        interest_burden: cut(interest, 15).normalize(),
-        margin: cut(margin, 15).normalize(),
-        turnover: cut(turns, 15).normalize(),
-        leverage: cut(leverage, 15).normalize(),
+        tax_burden: kept(tax),
+        interest_burden: kept(interest),
+        margin: kept(margin),
+        turnover: kept(turns),
+        leverage: kept(leverage),
         worked: w,
     }
 }
@@ -546,7 +546,7 @@ priv fn check_dupont(revenue: decimal.Decimal, assets: Held, equity: Held) fails
 
 /// The return straight from the profit, which has no rounding of the parts, and then as the product of the parts.
 priv fn put_dupont_end(mut w: Worked, profit: decimal.Decimal, equity: decimal.Decimal, parts: [decimal.Decimal]) fails { Trouble } {
-    let straight: decimal.Decimal = cut(div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, equity)?, 15).normalize()
+    let straight: decimal.Decimal = kept(div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, equity)?)
     let product: decimal.Decimal = decimal.Decimal.ONE
     let again: decimal.Decimal = decimal.Decimal.ONE
     let printed: Vec<str> = []
@@ -556,9 +556,9 @@ priv fn put_dupont_end(mut w: Worked, profit: decimal.Decimal, equity: decimal.D
         again = mul(again, number(text)?)?
         printed.push(text)
     }
-    // No more decimals than the printed parts give again. Only returns of millions of percent have fewer than six.
+    // No more decimals than the printed parts give again. Only returns far above 100,000% have fewer than six.
     let places: u8 = 6
-    while !same(cut(again, places), cut(straight, places)) {
+    while sub(again, straight)?.abs().gt(div(one_at(places), decimal.Decimal.TWO)?) {
         if places == 0 { fail Trouble.TooLarge }
         places -= 1
     }
@@ -579,7 +579,7 @@ priv fn ratio_not_below_0(x: decimal.Decimal, what: str) fails { Trouble } {
 
 /// A ratio, a percentage or a number of days: fifteen places are kept, and six are printed.
 priv fn ratio_put(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, unit: str) {
-    let value: decimal.Decimal = cut(exact, 15).normalize()
+    let value: decimal.Decimal = kept(exact)
     put(mut w, name, formula, value, "${never_0(value, 6)}$unit")
 }
 

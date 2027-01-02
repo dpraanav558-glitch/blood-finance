@@ -67,10 +67,10 @@ pub fn peers(what: str, peers: [Peer], metric: decimal.Decimal) -> Peers fails {
     put_worth(mut w, "average", mean, metric)?
     put_worth(mut w, "highest", high, metric)?
     put_worth(mut w, "median", median, metric)?
-    Peers { low: cut(low, 15).normalize(), median: cut(median, 15).normalize(), mean: cut(mean, 15).normalize(), high: cut(high, 15).normalize(), skipped, worked: w }
+    Peers { low: kept(low), median: kept(median), mean: kept(mean), high: kept(high), skipped, worked: w }
 }
 
 priv fn put_worth(mut w: Worked, which: str, multiple: decimal.Decimal, metric: decimal.Decimal) fails { Trouble } {
-    let worth: decimal.Decimal = cut(mul(multiple, metric)?, 15).normalize()
+    let worth: decimal.Decimal = kept(mul(multiple, metric)?)
     put(mut w, "worth at the $which", "${carried(multiple)} x ${plain(metric)}", worth, never_0(worth, 6))
 }

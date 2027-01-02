@@ -11,7 +11,7 @@ pub fn cost_of_equity(risk_free: decimal.Decimal, beta: decimal.Decimal, premium
     let for_risk: decimal.Decimal = mul(beta, premium)?
     put(mut w, "for the risk", "${plain(beta)} x ${plain(premium)}", for_risk, "${carried(for_risk)}%")
     remark(mut w, "beta says how much the share moves when the whole market moves: 1 is the same, 2 is twice as much")
-    let exact: decimal.Decimal = cut(add(add(risk_free, for_risk)?, extra)?, 15).normalize()
+    let exact: decimal.Decimal = kept(add(add(risk_free, for_risk)?, extra)?)
     let sum: str = "${plain(risk_free)} + ${in_brackets(carried(for_risk))}"
     if !extra.is_zero() { sum.push(" + ${plain(extra)}") }
     put(mut w, "cost of equity", sum, exact, "${never_0(exact, 6)}%")
@@ -41,7 +41,7 @@ priv fn levered(beta: decimal.Decimal, debt: decimal.Decimal, equity: decimal.De
     let factor: decimal.Decimal = div(all, whole)?
     put(mut w, "factor", "1 + (100 - ${plain(tax_percent)}) / 100 x ${carried(ratio)}", factor, carried(factor))
     remark(mut w, "how much the debt makes the risk of the owners larger; the tax saved on interest takes a part away")
-    let result: decimal.Decimal = cut(if without { div(mul(beta, whole)?, all)? } else { div(mul(beta, all)?, whole)? }, 15).normalize()
+    let result: decimal.Decimal = kept(if without { div(mul(beta, whole)?, all)? } else { div(mul(beta, all)?, whole)? })
     put(mut w, if without { "unlevered beta" } else { "beta" }, "${plain(beta)} ${if without { "/" } else { "x" }} ${carried(factor)}", result, never_0(result, 6))
     w
 }
@@ -69,7 +69,7 @@ pub fn cost_of_capital(equity: decimal.Decimal, cost_of_equity: decimal.Decimal,
     let after_tax: decimal.Decimal = div(mul(cost_of_debt, left)?, decimal.Decimal.ONE_HUNDRED)?
     put(mut w, "debt after tax", "${plain(cost_of_debt)} x (100 - ${plain(tax_percent)}) / 100", after_tax, "${carried(after_tax)}%")
     let both: decimal.Decimal = add(mul(mul(equity, cost_of_equity)?, decimal.Decimal.ONE_HUNDRED)?, mul(mul(debt, cost_of_debt)?, left)?)?
-    let exact: decimal.Decimal = cut(div(both, mul(all, decimal.Decimal.ONE_HUNDRED)?)?, 15).normalize()
+    let exact: decimal.Decimal = kept(div(both, mul(all, decimal.Decimal.ONE_HUNDRED)?)?)
     put(mut w, "cost of capital", "${carried(of_equity)} x ${plain(cost_of_equity)} / 100 + ${carried(of_debt)} x ${carried(after_tax)} / 100", exact, "${never_0(exact, 6)}%")
     w
 }
@@ -85,7 +85,7 @@ pub fn free_cash_flow(operating_profit: decimal.Decimal, tax_percent: decimal.De
     let after_tax: decimal.Decimal = div(mul(operating_profit, sub(decimal.Decimal.ONE_HUNDRED, tax)?)?, decimal.Decimal.ONE_HUNDRED)?
     put(mut w, "after tax", "${plain(operating_profit)} x (100 - ${plain(tax)}) / 100", after_tax, carried(after_tax))
     if !operating_profit.is_positive() { remark(mut w, "there is no profit, so no tax is taken and none is given back") }
-    let exact: decimal.Decimal = cut(sub(sub(add(after_tax, depreciation)?, capital_spending)?, more_working_capital)?, 15).normalize()
+    let exact: decimal.Decimal = kept(sub(sub(add(after_tax, depreciation)?, capital_spending)?, more_working_capital)?)
     put(mut w, "free cash flow", "${carried(after_tax)} + ${plain(depreciation)} - ${plain(capital_spending)} - ${in_brackets(plain(more_working_capital))}", exact, never_0(exact, 6))
     w
 }

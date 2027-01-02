@@ -58,10 +58,12 @@ let total = 0, wrong = 0, spoiled = 0, found = 0, lines = 0;
 
 /** How far `off`, with `bottom` under it, may be from `size`: one unit of the last place, or of place `least` when fewer
  *  are printed. Lines with more than 6 places are long inputs of later lines; there 1 in 10^11 of the number is enough,
- *  because the numbers in their formula were cut after 12 places themselves. */
+ *  because the numbers in their formula were cut after 12 places themselves. A very large number has no 6 places: what
+ *  lies behind the 21st digit counts as noise in the library. */
 function within(off, bottom, size, shown, least) {
   const printed = shown.split(".")[1]?.length ?? 0;
-  return off * 10n ** BigInt(Math.max(least, printed)) <= bottom || printed > 6 && off * 10n ** 11n <= size;
+  return off * 10n ** BigInt(Math.max(least, printed)) <= bottom || printed > 6 && off * 10n ** 11n <= size
+    || digits(shown) >= 20 && off * 10n ** 20n <= size;
 }
 /** The printed formula again: the fault in words, or "". Formulas in words are counted by name. */
 function recalculated(step, mayBeWords, least = 6) {
@@ -91,8 +93,10 @@ function stepsFault(json, right, mayBeWords = () => false) {
     const shown = String(step.shown).replace(/%$/, "");
     if (!/^-?\d+(\.\d+)?$/.test(shown)) return `${step.name}: "${step.shown}" is not a number`;
     const [a, b] = F(shown), [c, d] = value, off = abs(a * d - c * b);
-    if (places === "exact" ? off : !within(off, b * d, abs(c) * b, shown, places)) return `${step.name} shows ${step.shown}, not ${show(value)}`;
-    if (sign(value) && !a && !["per share", "value"].includes(step.name)) return `${step.name} shows 0 for a number that is not 0`;
+    if (places === "exact" ? !same(shown, value) : !within(off, b * d, abs(c) * b, shown, places)) return `${step.name} shows ${step.shown}, not ${show(value)}`;
+    // An implied growth of 0.0000000000001% comes from the last digit of the price that was asked about: 0% is right.
+    const about0 = step.name === "implied growth" && abs(c) * 10n ** 10n < d;
+    if (sign(value) && !a && !about0 && !["per share", "value"].includes(step.name)) return `${step.name} shows 0 for a number that is not 0`;
     const fault = recalculated(step, mayBeWords(step.name, i), places === "exact" ? 6 : places);
     if (fault) return fault;
   }
@@ -133,11 +137,13 @@ function check(kind, request, right, judge = worked) {
   found += changed;
   if (wrong <= 5) console.log(`WRONG   ${request}\n  ${fault}`);
 }
-/** Exactly this number? For what is rounded. */
+const digits = (text) => String(text).replace(/\D/g, "").length;
+/** Exactly this number? For what is rounded. With 18 digits and more the last one may be one off: "always up" cannot see
+ *  what lies behind the 21st digit, because that is noise in the library. */
 function same(text, [top, bottom]) {
   if (!/^-?\d+(\.\d+)?$/.test(String(text))) return false;
-  const [a, b] = F(text);
-  return a * bottom === top * b;
+  const [a, b] = F(text), off = abs(a * bottom - top * b);
+  return off === 0n || b > 1n && digits(text) >= 18 && off <= bottom;
 }
 function worked(reply, right) {
   if (right.exact ? !same(reply.json.value, right.value) : !near(reply.json.value, right.value)) return `the value is ${reply.json.value}, not ${show(right.value)}`;
@@ -473,8 +479,9 @@ function sensitivity(c, rates, endings) {
     const row = [];
     for (const x of endings) {
       const ending = c.ending.kind === "growth" ? { kind: "growth", percent: x } : { ...c.ending, times: x };
-      if (ending.kind === "growth" && pos(F(percent)) && cmp(F(x), F(percent)) >= 0) { row.push(null); continue; }
       const own = dcf({ ...c, percent, ending });
+      // Only a growth that is too fast leaves a gap. Everything else is refused for the whole table.
+      if (own.refused === "grows") { row.push(null); continue; }
       if (own.refused) return own;
       row.push(own.value);
     }

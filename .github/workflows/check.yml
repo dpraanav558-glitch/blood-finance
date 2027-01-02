@@ -65,6 +65,26 @@ jobs:
           blood pkg add "github:${{ github.repository }}@${{ github.sha }}" --path finance --name finance
           blood check
 
+  # New random cases every day: the number of the run decides which.
+  more:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
+      - name: The linker for the browser build
+        run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
+      - run: |
+          blood pkg fetch
+          blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
+          for s in steps rates loans days sums plans bonds leases late company worth broken; do
+            seq $((GITHUB_RUN_NUMBER * 20)) $((GITHUB_RUN_NUMBER * 20 + 19)) | xargs -P 4 -I {} sh -c 'node proof/'$s'.mjs {} > '$s'-{}.txt || touch red'
+            echo "$s: $(cat $s-*.txt | awk '/ cases, .* wrong$/ { cases += $1; wrong += $3 } END { print cases " cases, " wrong " wrong" }')"
+          done
+          grep -h -A 2 '^WRONG\|^wrong:' ./*-*.txt | head -40 || true
+          test ! -e red
+
   # Blood changes almost every day. This shows when its newest version breaks something here.
   newest:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

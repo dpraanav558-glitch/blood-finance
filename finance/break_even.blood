@@ -36,7 +36,7 @@ pub fn break_even(fixed: decimal.Decimal, price: decimal.Decimal, variable: deci
     let sales: decimal.Decimal = mul(whole, price)?
     put(mut w, "sales", "${plain(whole)} x ${plain(price)}", sales, never_0(sales, 6))
     w.value = whole
-    BreakEven { units: cut(units, 15).normalize(), whole_units: whole, sales: cut(sales, 15).normalize(), worked: w }
+    BreakEven { units: kept(units), whole_units: whole, sales: kept(sales), worked: w }
 }
 
 priv fn check_unit(price: decimal.Decimal, variable: decimal.Decimal) fails { Trouble } {
@@ -50,7 +50,7 @@ pub fn safety_margin(sales: decimal.Decimal, break_even_sales: decimal.Decimal) 
     if !sales.is_positive() { fail Trouble.Input("sales must be above 0") }
     if break_even_sales.is_negative() { fail Trouble.Input("break-even sales must not be below 0") }
     let w: Worked = start("Safety margin of sales of ${plain(sales)} over a break-even of ${plain(break_even_sales)}")
-    let exact: decimal.Decimal = cut(div(mul(sub(sales, break_even_sales)?, decimal.Decimal.ONE_HUNDRED)?, sales)?, 15).normalize()
+    let exact: decimal.Decimal = kept(div(mul(sub(sales, break_even_sales)?, decimal.Decimal.ONE_HUNDRED)?, sales)?)
     put(mut w, "safety margin", "(${plain(sales)} - ${plain(break_even_sales)}) / ${plain(sales)} x 100", exact, "${never_0(exact, 6)}%")
     if exact.is_negative() { remark(mut w, "below 0: the sales are under the break-even, so there is a loss") }
     w
@@ -68,7 +68,7 @@ pub fn operating_leverage(units: decimal.Decimal, price: decimal.Decimal, variab
     let profit: decimal.Decimal = sub(contribution, fixed)?
     if !profit.is_positive() { fail Trouble.Input("there is no operating profit here, so this number has no meaning") }
     put(mut w, "operating profit", "${carried(contribution)} - ${plain(fixed)}", profit, carried(profit))
-    let exact: decimal.Decimal = cut(div(contribution, profit)?, 15).normalize()
+    let exact: decimal.Decimal = kept(div(contribution, profit)?)
     put(mut w, "operating leverage", "${carried(contribution)} / ${carried(profit)}", exact, never_0(exact, 6))
     remark(mut w, "when the sales move by 1%, the operating profit moves by this many percent")
     w

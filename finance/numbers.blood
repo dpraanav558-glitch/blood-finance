@@ -153,6 +153,13 @@ priv fn never_0(x: decimal.Decimal, places: u8) -> str { if cut(x, places).is_ze
 /// A number that a later line uses again: twelve decimals, or sixteen digits that count when it is below 1.
 priv fn carried(x: decimal.Decimal) -> str { if x.abs().lt(decimal.Decimal.ONE) { telling(x) } else { show(x, 12) } }
 
+/// A ratio or a percentage as a value: fifteen places are kept, and the digits after them are noise. A number that would
+/// become 0 that way keeps all its digits.
+priv fn kept(x: decimal.Decimal) -> decimal.Decimal {
+    let short: decimal.Decimal = cut(x, 15)
+    if short.is_zero() { x.normalize() } else { short.normalize() }
+}
+
 /// `x` with all its digits.
 priv fn plain(x: decimal.Decimal) -> str { x.normalize().to_str() }
 

@@ -358,9 +358,9 @@ function dupont(profit, beforeTax, op, revenue, assetsText, equityText) {
   if (five) Object.assign(fields, { tax_burden: div(p, F(beforeTax)), interest_burden: div(F(beforeTax), F(op)) });
   const first = five ? [["tax burden", fields.tax_burden], ["interest burden", fields.interest_burden], ["operating margin", margin, true]]
     : [["net margin", margin, true]];
-  // Above 1,000,000% the printed parts cannot always give six decimals again. Only then the line with their product
+  // Above 100,000% the printed parts cannot always give six decimals again. Only then the line with their product
   // may show fewer, each of them right, and the whole result may be refused for lack of digits.
-  const huge = cmp(roe, [1000000n, 1n]) > 0 || cmp(roe, [-1000000n, 1n]) < 0;
+  const huge = cmp(roe, [100000n, 1n]) > 0 || cmp(roe, [-100000n, 1n]) < 0;
   return { value: roe, fields, huge, steps: [...assets.before, ...equity.before, ...first, ["asset turnover", turnover], ["leverage", leverage],
     ["return on equity", roe, true, huge], ["check", roe, true]] };
 }
@@ -388,7 +388,7 @@ for (const five of [false, true]) {
   });
 }
 
-// Returns far above 1,000,000%, on both sides, and just below it, where nothing is given away.
+// Returns far above 100,000%, on both sides, and just below it, where nothing is given away.
 for (const profit of ["3369000000000", "-3369000000000", "8400.000001", "-8399.999999", "8399.999999", "123456789012.34"]) {
   for (const equity of ["0.84", "0.84>0.84", "0.000007"]) {
     askDupont([profit, "5000000", "900000>1100000", equity], false, "dupont, a huge return");

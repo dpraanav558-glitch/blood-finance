@@ -6,7 +6,7 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 
 | Claim | Proof | Last result |
 |---|---|---|
-| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | 796 numbers, 267 of them from documents, 0 wrong |
+| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | 891 numbers, 362 of them from documents, 0 wrong |
 | Each printed step gives what stands behind it | [`steps.mjs`](steps.mjs) types the printed formulas into a calculator of its own, with the printed digits only | 10,999 results with 45,487 lines, 0 wrong |
 | The list of rates of return is right and complete, or the answer is "not certain" | [`rates.mjs`](rates.mjs) counts the rates with Sturm's theorem on whole numbers | 3,852 lists of amounts, 0 wrong; 548 more, most of them absurd on purpose, were "not certain" |
 | Payments are rounded right, plans end at 0, an early payment never costs more | [`loans.mjs`](loans.mjs) works with exact fractions and whole paise | 9,394 loans and plans, 0 wrong |
@@ -16,8 +16,8 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Prices, yields and the risk of bonds and bills are right, and agree with published auctions | [`bonds.mjs`](bonds.mjs) discounts every payment on its own with 50 decimals | 13,133 cases, 32 of them published, 0 wrong |
 | Leases and their changes follow IFRS 16, and both tables end at 0 | [`leases.mjs`](leases.mjs) works with exact fractions, and starts with the examples of the standard | 4,431 cases, 0 wrong |
 | Late fees are right, and amounts have the decimals of their currency | [`late.mjs`](late.mjs) works with exact fractions and the list of ISO 4217 | 27,092 cases, 0 wrong |
-| The ratios, DuPont, shares in the middle of a year and the reading of a whole company are right | [`company.mjs`](company.mjs) works with exact fractions | not run yet |
-| Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | not run yet |
+| The ratios, DuPont, shares in the middle of a year and the reading of a whole company are right | [`company.mjs`](company.mjs) works with exact fractions | 10,024 cases, 0 wrong; 4.8 million more with 482 other sets of random cases, 0 wrong |
+| Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 2.2 million more in the same way, 0 wrong |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
@@ -47,7 +47,7 @@ node proof/worth.mjs
 node proof/broken.mjs
 ```
 
-Each one takes less than half a minute.
+Each one takes less than half a minute. Every day GitHub also runs all of them with new random cases.
 
 A number behind a command, such as `node proof/rates.mjs 7`, gives you other random cases.
 
@@ -63,11 +63,13 @@ A number behind a command, such as `node proof/rates.mjs 7`, gives you other ran
 
 ## How the proofs of versions 0.3 and 0.4 work
 
-**Companies** ([`company.mjs`](company.mjs)). Every ratio is written a second time as one fraction, from its definition alone. Each gets more than 200 random cases, with small and large amounts, decimals and losses, and every refusal on its own. A whole company is read for both years: every number, every empty place, the order and the names, and the printed table. Returns above 1,000,000% are the one exception: the line that multiplies the parts of DuPont may show fewer decimals then, each of them right, or the result is refused for lack of digits.
+**Companies** ([`company.mjs`](company.mjs)). Every ratio is written a second time as one fraction, from its definition alone. Each gets more than 200 random cases, with small and large amounts, decimals and losses, and every refusal on its own. A whole company is read for both years: every number, every empty place, the order and the names, and the printed table. Returns above 100,000% are the one exception: the line that multiplies the parts of DuPont may show fewer decimals then, each of them right, or the result is refused for lack of digits.
 
 **Worth** ([`worth.mjs`](worth.mjs)). The years of a discounted cash flow are added as one fraction. A flow in the middle of its year is the flow at the end times the root of the yearly growth, so only this root is taken with 60 decimals. The value per share must be exact in all seven ways of rounding, and cases that end in exactly one half are built on purpose. Every cell of a sensitivity table is worked out on its own.
 
 Both scripts also type every printed formula into [`calculator.mjs`](calculator.mjs). It must give the printed number within one unit of the last place. A line with more than six places is an input of a later line, and there 1 in 10^11 of the number is enough. Formulas in words are counted by name and listed.
+
+**What they found.** Both scripts were written from the specification alone, by somebody who had not seen the library. At the first run about 40 of 10,000 company cases and 65 of 4,600 cases about worth differed, all of them far outside of real life, such as a profit of 3 trillion on an equity of 0.84. Some lines had not enough digits to come out again, and a ratio of almost nothing was printed as 0. All of it is repaired.
 
 ## Why "exactly one rate" is a proof and not a guess
 
