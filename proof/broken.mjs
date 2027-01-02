@@ -54,6 +54,25 @@ const make = {
   text: () => many(below(8), () => pick(letters)).join(""),
   part: () => `${make.text()}=${make.number()}=${make.number()}`,
   parts: () => many(below(6), make.part).join(";"),
+  // The words of 0.3 and 0.4. A Held is one amount or two; each request gets its parts now and then wrong.
+  held: () => (below(2) ? make.number() : below(8) ? `${make.number()}>${make.number()}` : pick([">", "1>", ">1", "1>2>3", "0>0", "-1>1"])),
+  timing: () => pick(["end", "mid", "end", "mid", "", "MID", "x"]),
+  ending: () => pick(["nothing", `growth ${make.percent()}`, `growth ${below(12)}`, `multiple ${make.number()} ${make.number()}`,
+    `multiple ${below(30)} ${ordinary()}`, pick(["", "growth", "multiple 8", "nothing 1", "growth 3 4", "x 1"])]),
+  claims: () => (below(6) ? `${ordinary()} ${ordinary()} ${pick(["0", ordinary()])} ${ordinary()}`
+    : many(below(6), make.number).join(" ")),
+  peers: () => many(pick([0, 1, 2, 3, below(8), below(60) ? 4 : 300]),
+    () => `${pick([make.text(), "3M", "A", "B"])}=${pick([ordinary(), ordinary(), make.number()])}=${pick([ordinary(), ordinary(), make.number()])}`).join(";"),
+  // The 15 numbers of a year. Mostly they fit together, so that whole companies are read.
+  year: () => {
+    if (below(4) === 0) return many(below(10) ? 15 : below(20), make.number).join(" ");
+    const size = pick([1, 1000, 1e9]), part = () => below(1000) * size;
+    const [inventory, receivables, cash, payables] = many(4, part), current = inventory + receivables + cash + part();
+    const year = [part(), part(), part() - part(), part(), part(), part() - part(), current + part(), current, inventory, receivables,
+      cash, payables + part(), payables, part(), part() - 100 * size].map(String);
+    if (below(4) === 0) year[below(15)] = make.number();
+    return year.join(" ");
+  },
   // A loan with a payment that fits, so that long plans come out too.
   loan: () => {
     const percent = pick(["9", "8.5", "0", "12", "36", "0.01", "120"]), months = pick([1, 2, 5, 12, 24, 60, 120, 360]);
@@ -71,7 +90,30 @@ const kinds = ["emi number percent count rounding", "plan number percent count n
   "cagr_dates number number date date", "payback numbers", "payback_discounted percent numbers",
   "straight_line number number count first rounding", "written_down number number percent count first rounding",
   "rate_from_life number number count", "adds_up numbers number number", "named parts part", "cite text text",
-  "number number", "number text", "grouped number", "power number count", "root number count", "text text text", ""];
+  "number number", "number text", "grouped number", "power number count", "root number count", "text text text", "",
+  // 0.3 and 0.4
+  "gross_margin number number", "ebitda_margin number number number", "operating_margin number number",
+  "net_margin number number", "return_on_equity number held", "return_on_assets number held",
+  "return_on_capital number held", "return_on_invested_capital number percent held", "debt_to_equity number number",
+  "debt_to_assets number number", "net_debt number number", "net_debt_to_ebitda number number number",
+  "interest_cover number number", "debt_service_cover number number number", "current_ratio number number",
+  "quick_ratio number number number", "cash_ratio number number", "working_capital number number",
+  "turnover number held", "inventory_days held number count", "receivable_days held number count",
+  "payable_days held number count", "cash_cycle number number number", "growth number number",
+  "earnings_per_share number number number", "diluted_earnings_per_share number number number number number",
+  "book_value_per_share number number number", "payout number number", "price_to_earnings number number",
+  "price_to_book number number", "price_to_sales number number", "dividend_yield number number", "peg number number",
+  "enterprise_value number number number number number", "ev_to_ebitda number number", "ev_to_sales number number",
+  "weighted_shares number dated date date", "dupont number number held held",
+  "dupont_five number number number number held held", "read_company text year year count",
+  "explain_company text year year count text", "cost_of_equity percent number percent percent",
+  "unlevered_beta number number number percent", "relevered_beta number number number percent",
+  "cost_of_capital number percent number percent percent", "free_cash_flow number percent number number number",
+  "dcf numbers percent ending timing claims rounding", "implied_growth numbers percent number timing",
+  "dividend_value number percent percent rounding", "dividend_stages numbers percent percent rounding",
+  "return_in_price number number percent", "sensitivity numbers numbers ending numbers timing claims rounding",
+  "peers text peers number", "break_even number number number number", "safety_margin number number",
+  "operating_leverage number number number number"];
 /** One request of a kind. Now and then a part gets lost, or a strange one comes in. */
 function request(kind) {
   const [name, ...parts] = kind.split(" ");

@@ -2,7 +2,7 @@
 //
 // published.csv has one number in each line: the request, which number of the reply is meant, the expected value, the
 // places to compare, and the source. A source that begins with a link is a document: the Reserve Bank of India,
-// Microsoft, QuantLib, LibreOffice, ACCA, Wikipedia. Where no document gives a number, or gives fewer places, the
+// Microsoft, QuantLib, LibreOffice, ACCA, Wikipedia, OpenStax, annual reports. Where no document gives a number, or gives fewer places, the
 // source begins with "worked out twice": two programs that share no code with the library or with each other got the
 // same value. "Our own rule" is something the library decided, such as what it refuses. Neither of them is official,
 // so they are counted apart.
@@ -60,10 +60,17 @@ const PLACES_IN_REPLY = {
   sum: (r) => step(r, "sum of the parts"),
   "rounding can make": (r) => step(r, "rounding can make"),
   "could be": (r) => r.json.could_be.join("; ") || "nothing",
+  margin: (r) => r.margin,
+  turnover: (r) => r.turnover,
+  leverage: (r) => r.leverage,
+  equity: (r) => r.equity,
+  "break-even sales": (r) => r.sales,
 };
 
 function pick(reply, what) {
   if (PLACES_IN_REPLY[what]) return `${PLACES_IN_REPLY[what](reply)}`;
+  // "step year 1" is the line of this name.
+  if (what.startsWith("step ")) return step(reply, what.slice(5));
   const [, name, number] = /^(.+) (\d+)$/.exec(what);
   if (name === "rate") return reply.json.rates[number - 1];
   if (name === "charge") return reply.rows[number - 1][2];
