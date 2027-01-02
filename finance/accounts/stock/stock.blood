@@ -1,0 +1,432 @@
+/// The value of stock and the cost of what was sold: first in first out, weighted average, last in first out, each item by itself.
+namespace finance
+
+/// Does it come in or go out?
+@derive(Copy, std.Eq)
+pub enum MoveKind { In, Out }
+
+/// Goods that come in or go out.
+@derive(Copy)
+pub struct StockMove {
+    pub on: std.time.Date
+    pub kind: MoveKind
+    pub quantity: decimal.Decimal
+    /// What one of them cost. Goods that go out need none.
+    pub price: Option<decimal.Decimal>
+}
+
+/// Which goods go out first.
+@derive(Copy, std.Eq)
+pub enum StockBy { Fifo, Average, Lifo }
+
+/// Is the cost worked out at every move, or once for the whole period?
+@derive(Copy, std.Eq)
+pub enum StockWhen { Moving, Period }
+
+priv const STOCK_MOST: u64 = 1000
+priv const STOCK_LARGEST: i64 = 10_000_000_000
+
+priv fn stock_check(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.is_negative() { fail Trouble.Input("$what must not be below 0") }
+    if x.gt(int(STOCK_LARGEST)) { fail Trouble.Input("$what is too large; $STOCK_LARGEST is the most") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("$what has more than 10 decimals; round it first") }
+}
+
+/// Money in a table, with the decimals of its rounding.
+priv fn stock_cell(x: decimal.Decimal, round: Rounded) -> Cell {
+    if round.places > 4 { .Number { value: x.normalize(), places: .None } } else { money_cell(x, round) }
+}
+
+/// Money rounded, without zeros at the end when it has many decimals.
+priv fn stock_round(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let rounded: decimal.Decimal = settle(x, round)?
+    if round.places > 4 { rounded.normalize() } else { rounded }
+}
+
+/// A rounded amount in the working. When the rounding changed something, a note has the number before it.
+priv fn stock_put(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let rounded: decimal.Decimal = stock_round(exact, round)?
+    put(mut w, name, formula, rounded, money(rounded, round))
+    if !same(rounded, tidy(exact)) { remark(mut w, "rounded ${round.words()}; before that it is ${show(tidy(exact), telling_places(tidy(exact), rounded, round))}") }
+    rounded
+}
+
+/// A ratio in a table, or nothing when it would be a division by 0.
+priv fn stock_ratio(top: decimal.Decimal, under: decimal.Decimal) -> Cell fails { Trouble } {
+    if !under.is_positive() { return .Empty }
+    .Number { value: kept(div(top, under)?), places: .Some(4) }
+}
+
+/// Goods that came in together, as far as they are still there.
+@derive(Copy)
+priv struct StockLayer {
+    on: std.time.Date
+    quantity: decimal.Decimal
+    price: decimal.Decimal
+}
+
+/// The stock after a move. What is not known at every move is left out.
+@derive(Copy)
+priv struct StockState {
+    cost: Option<decimal.Decimal>
+    quantity: decimal.Decimal
+    value: Option<decimal.Decimal>
+}
+
+/// Everything that a method says about a list of moves. Nothing in it is rounded.
+priv struct StockRun {
+    after: Vec<StockState>
+    layers: Vec<StockLayer>
+    came: decimal.Decimal
+    came_value: decimal.Decimal
+    left: decimal.Decimal
+    left_value: decimal.Decimal
+    /// The value and the quantity behind the last average.
+    mean_value: decimal.Decimal
+    mean_quantity: decimal.Decimal
+}
+
+/// What is asked of every list of moves, whatever the method is.
+priv fn stock_moves_check(moves: [StockMove]) fails { Trouble } {
+    if moves.len() == 0 || moves.len() > STOCK_MOST { fail Trouble.Input("there must be from 1 to $STOCK_MOST moves") }
+    for i in 0..moves.len() {
+        let m: StockMove = moves[i]
+        stock_check(m.quantity, "the quantity of ${date_text(m.on)}")?
+        if m.quantity.is_zero() { fail Trouble.Input("the quantity of ${date_text(m.on)} must be above 0") }
+        if m.price is .Some(p) { stock_check(p, "the price of ${date_text(m.on)}")? } else if m.kind == MoveKind.In { fail Trouble.Input("the goods that came in on ${date_text(m.on)} need a price") }
+        if i > 0 && std.time.days_from_civil(m.on) < std.time.days_from_civil(moves[i - 1].on) { fail Trouble.Input("${date_text(m.on)} stands after ${date_text(moves[i - 1].on)}; the moves must be in the order of time") }
+    }
+}
+
+/// Takes goods from the oldest or from the newest layers, and gives their cost. There must be enough of them.
+priv fn stock_take(mut layers: Vec<StockLayer>, quantity: decimal.Decimal, newest: bool) -> decimal.Decimal fails { Trouble } {
+    let open: decimal.Decimal = quantity
+    let cost: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..layers.len() {
+        if open.is_zero() { break }
+        let at: u64 = if newest { layers.len() - 1 - k } else { k }
+        let taken: decimal.Decimal = layers[at].quantity.min(open)
+        layers[at].quantity = sub(layers[at].quantity, taken)?
+        open = sub(open, taken)?
+        cost = add(cost, mul(taken, layers[at].price)?)?
+    }
+    layers.retain { l => !l.quantity.is_zero() }
+    cost
+}
+
+priv fn stock_value_of(layers: [StockLayer]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for l in layers { sum = add(sum, mul(l.quantity, l.price)?)? }
+    sum
+}
+
+/// Goes through the moves with one method.
+priv fn stock_run(moves: [StockMove], by: StockBy, when: StockWhen) -> StockRun fails { Trouble } {
+    stock_moves_check(moves)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let r: StockRun = StockRun { after: [], layers: [], came: zero, came_value: zero, left: zero, left_value: zero, mean_value: zero, mean_quantity: decimal.Decimal.ONE }
+    // First in, first out gives the same for both ways. The two others need all that came in when they look at a period.
+    let late: bool = when == StockWhen.Period && by != StockBy.Fifo
+    if late {
+        for m in moves {
+            if m.kind != MoveKind.In { continue }
+            r.mean_quantity = if r.mean_value.is_zero() && r.came.is_zero() { m.quantity } else { add(r.came, m.quantity)? }
+            r.came = r.mean_quantity
+            r.mean_value = add(r.mean_value, mul(m.quantity, m.price.unwrap_or(zero))?)?
+        }
+        r.came = zero
+    }
+    for m in moves {
+        let price: decimal.Decimal = m.price.unwrap_or(zero)
+        let cost: Option<decimal.Decimal> = .None
+        if m.kind == MoveKind.In {
+            let value: decimal.Decimal = mul(m.quantity, price)?
+            cost = .Some(value)
+            r.came = add(r.came, m.quantity)?
+            r.came_value = add(r.came_value, value)?
+            r.left = add(r.left, m.quantity)?
+            r.left_value = add(r.left_value, value)?
+            r.layers.push(StockLayer { on: m.on, quantity: m.quantity, price })
+            if by == StockBy.Average && !late {
+                r.mean_value = r.left_value
+                r.mean_quantity = r.left
+            }
+        } else {
+            if m.quantity.gt(r.left) { fail Trouble.Input("on ${date_text(m.on)} ${plain(m.quantity)} go out and only ${plain(r.left)} are there; stock_short shows what is missing") }
+            r.left = sub(r.left, m.quantity)?
+            if by == StockBy.Average {
+                let out: decimal.Decimal = div(mul(r.mean_value, m.quantity)?, r.mean_quantity)?
+                cost = .Some(out)
+                r.left_value = if r.left.is_zero() { zero } else { sub(r.left_value, out)? }
+            } else if !late {
+                let out: decimal.Decimal = stock_take(mut r.layers, m.quantity, by == StockBy.Lifo)?
+                cost = .Some(out)
+                r.left_value = sub(r.left_value, out)?
+            }
+        }
+        if late && by == StockBy.Average { r.left_value = div(mul(r.mean_value, r.left)?, r.mean_quantity)? }
+        r.after.push(StockState { cost, quantity: r.left, value: if late && by == StockBy.Lifo { .None } else { .Some(r.left_value) } })
+    }
+    if late && by == StockBy.Lifo {
+        let gone: decimal.Decimal = sub(r.came, r.left)?
+        let _ = stock_take(mut r.layers, gone, true)?
+        r.left_value = stock_value_of(r.layers)?
+    }
+    r
+}
+
+/// `100 x 10 + 200 x 12`, or a few words when there are many.
+priv fn stock_products(xs: [(decimal.Decimal, decimal.Decimal)]) -> str {
+    if xs.len() == 0 { return "0" }
+    if xs.len() > TIME_MOST_WRITTEN { return "quantity x price of all ${xs.len()} rows, added" }
+    let out: str = ""
+    for x in xs { out.push("${if out.len() > 0 { " + " } else { "" }}${plain(x.0)} x ${plain(x.1)}") }
+    out
+}
+
+/// The statement that all three methods give.
+priv fn stock_statement(title: str, moves: [StockMove], by: StockBy, when: StockWhen, round: Rounded) -> Statement fails { Trouble } {
+    let r: StockRun = stock_run(moves, by, when)?
+    let t: Table = new_table("Moves", ["date", "kind", "quantity", "price", "cost", "quantity left", "value left"])
+    let came: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    for i in 0..moves.len() {
+        let m: StockMove = moves[i]
+        let is_in: bool = m.kind == MoveKind.In
+        let price: decimal.Decimal = m.price.unwrap_or(decimal.Decimal.ZERO)
+        if is_in { came.push((m.quantity, price)) }
+        t.rows.push([
+            words_cell(date_text(m.on)), words_cell(if is_in { "in" } else { "out" }), number_cell(m.quantity.normalize()),
+            if is_in { number_cell(price.normalize()) } else { .Empty },
+            match r.after[i].cost { .Some(x) => stock_cell(stock_round(x, round)?, round), .None => .Empty },
+            number_cell(r.after[i].quantity.normalize()),
+            match r.after[i].value { .Some(x) => stock_cell(stock_round(x, round)?, round), .None => .Empty },
+        ])
+    }
+    let w: Worked = start(title)
+    let in_value: decimal.Decimal = stock_put(mut w, "came in", stock_products(came), r.came_value, round)?
+    let left: decimal.Decimal = decimal.Decimal.ZERO
+    let tables: Vec<Table> = [t]
+    if by == StockBy.Average {
+        let mean: decimal.Decimal = div(r.mean_value, r.mean_quantity)?
+        put(mut w, "average cost", "${plain(tidy(r.mean_value))} / ${plain(r.mean_quantity)}", kept(mean), carried(mean))
+        left = stock_put(mut w, "left", "${plain(r.left)} x ${carried(mean)}", r.left_value, round)?
+    } else {
+        let rows: Vec<(decimal.Decimal, decimal.Decimal)> = []
+        let layers: Table = new_table("Left", ["date", "quantity", "price", "value"])
+        for l in r.layers {
+            rows.push((l.quantity, l.price))
+            layers.rows.push([words_cell(date_text(l.on)), number_cell(l.quantity.normalize()), number_cell(l.price.normalize()), stock_cell(stock_round(mul(l.quantity, l.price)?, round)?, round)])
+        }
+        left = stock_put(mut w, "left", stock_products(rows), r.left_value, round)?
+        tables.push(layers)
+    }
+    let out: decimal.Decimal = sub(in_value, left)?
+    put(mut w, "cost of sales", "${money(in_value, round)} - ${money(left, round)}", out, money(out, round))
+    w.value = left
+    let totals: Table = new_table("Totals", ["what", "quantity", "cost"])
+    totals.rows.push([words_cell("came in"), number_cell(r.came.normalize()), stock_cell(in_value, round)])
+    totals.rows.push([words_cell("went out"), number_cell(sub(r.came, r.left)?.normalize()), stock_cell(out, round)])
+    totals.rows.push([words_cell("left"), number_cell(r.left.normalize()), stock_cell(left, round)])
+    tables.push(totals)
+    Statement { title: title.clone(), tables, worked: w }
+}
+
+/// What is my stock worth when the oldest goods go out first?
+///
+/// First in, first out, as in IAS 2, paragraph 27. It gives the same whether it is worked out at every move or once for a
+/// period. Returns are not known here: goods sent back by a customer come in at the cost that they went out with.
+pub fn stock_fifo(moves: [StockMove], round: Rounded) -> Statement fails { Trouble } {
+    stock_statement("Stock, first in, first out", moves, .Fifo, .Moving, round)?
+}
+
+/// What is my stock worth at its weighted average cost?
+///
+/// IAS 2, paragraph 27, allows both: an average for the period, and one that is worked out again whenever goods come in.
+pub fn stock_average(moves: [StockMove], when: StockWhen, round: Rounded) -> Statement fails { Trouble } {
+    stock_statement("Stock at ${if when == StockWhen.Moving { "its moving average cost" } else { "the average cost of the period" }}", moves, .Average, when, round)?
+}
+
+/// What is my stock worth when the newest goods go out first?
+///
+/// Last in, first out. US GAAP allows it and IAS 2 does not. When it is worked out once for a period, no single sale has a
+/// cost of its own, so these cells stay empty.
+pub fn stock_lifo(moves: [StockMove], when: StockWhen, round: Rounded) -> Statement fails { Trouble } {
+    let s: Statement = stock_statement("Stock, last in, first out", moves, .Lifo, when, round)?
+    remark(mut s.worked, "IAS 2 does not allow this method")
+    s
+}
+
+/// What did I earn on each sale?
+///
+/// The cost of the goods is found at every move with the chosen method.
+pub fn gross_profit_by_sale(moves: [StockMove], by: StockBy, round: Rounded) -> Statement fails { Trouble } {
+    let r: StockRun = stock_run(moves, by, .Moving)?
+    let t: Table = new_table("Sales", ["date", "quantity", "price", "sales", "cost", "profit", "margin in percent"])
+    let w: Worked = start("Gross profit of each sale")
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for i in 0..moves.len() {
+        let m: StockMove = moves[i]
+        if m.kind == MoveKind.In { continue }
+        let .Some(price) = m.price else { fail Trouble.Input("the goods that were sold on ${date_text(m.on)} need their sale price") }
+        let sales: decimal.Decimal = stock_round(mul(m.quantity, price)?, round)?
+        let cost: decimal.Decimal = stock_round(r.after[i].cost.unwrap_or(decimal.Decimal.ZERO), round)?
+        let profit: decimal.Decimal = sub(sales, cost)?
+        put(mut w, "sale of ${date_text(m.on)}", "${money(sales, round)} - ${money(cost, round)}", profit, money(profit, round))
+        t.rows.push([words_cell(date_text(m.on)), number_cell(m.quantity.normalize()), number_cell(price.normalize()), stock_cell(sales, round), stock_cell(cost, round), stock_cell(profit, round), accounts_percent(profit, sales)?])
+        sums[0] = add(sums[0], sales)?
+        sums[1] = add(sums[1], cost)?
+        sums[2] = add(sums[2], profit)?
+    }
+    if t.rows.len() == 0 { fail Trouble.Input("nothing was sold, so there is no profit of a sale") }
+    put(mut w, "gross profit", "${money(sums[0], round)} - ${money(sums[1], round)}", sums[2], money(sums[2], round))
+    t.rows.push([words_cell("total"), .Empty, .Empty, stock_cell(sums[0], round), stock_cell(sums[1], round), stock_cell(sums[2], round), accounts_percent(sums[2], sums[0])?])
+    t.total = true
+    Statement { title: "Gross profit of each sale", tables: [t], worked: w }
+}
+
+/// How do profit and ratios change with the method for stock?
+///
+/// When prices rise, LIFO shows the highest cost of sales and the lowest profit and stock. Nothing else about the company
+/// changes, only the tax where it follows the books.
+pub fn stock_method_effect(moves: [StockMove], sales: decimal.Decimal, expenses: decimal.Decimal, percent: decimal.Decimal, other_assets: Option<decimal.Decimal>, liabilities: Option<decimal.Decimal>, when: StockWhen, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(sales, "the sales")?
+    accounts_check(expenses, "the expenses")?
+    accounts_percent_range(percent)?
+    if other_assets is .Some(x) { accounts_not_below_0(x, "the other current assets")? }
+    if liabilities is .Some(x) {
+        accounts_check(x, "the current liabilities")?
+        if !x.is_positive() { fail Trouble.Input("the current liabilities must be above 0") }
+    }
+    let t: Table = new_table("Methods", ["method", "stock left", "cost of sales", "gross profit", "gross margin in percent", "tax", "profit after tax", "stock turned over", "current ratio"])
+    let w: Worked = start("The method for stock and the profit")
+    let ends: Vec<decimal.Decimal> = []
+    for m in [(StockBy.Fifo, "FIFO"), (StockBy.Average, "average"), (StockBy.Lifo, "LIFO")] {
+        let r: StockRun = stock_run(moves, m.0, when)?
+        let left: decimal.Decimal = stock_round(r.left_value, round)?
+        let cost: decimal.Decimal = sub(stock_round(r.came_value, round)?, left)?
+        put(mut w, "cost of sales, ${m.1}", "${money(stock_round(r.came_value, round)?, round)} - ${money(left, round)}", cost, money(cost, round))
+        let gross: decimal.Decimal = sub(sales, cost)?
+        let before: decimal.Decimal = accounts_put(mut w, "profit before tax, ${m.1}", [sales, minus(cost), minus(expenses)])?
+        let tax: decimal.Decimal = decimal.Decimal.ZERO
+        if before.is_positive() { tax = accounts_tax(mut w, "tax, ${m.1}", before, percent, round)? }
+        let after: decimal.Decimal = accounts_put(mut w, "profit after tax, ${m.1}", [before, minus(tax)])?
+        let ratio: Cell = match (other_assets, liabilities) { (.Some(a), .Some(b)) => stock_ratio(add(a, left)?, b)?, _ => .Empty }
+        t.rows.push([words_cell(m.1), stock_cell(left, round), stock_cell(cost, round), stock_cell(gross, round), accounts_percent(gross, sales)?, stock_cell(tax, round), stock_cell(after, round), stock_ratio(cost, left)?, ratio])
+        ends.push(after)
+    }
+    let _ = accounts_put(mut w, "FIFO less LIFO", [ends[0], minus(ends[2])])?
+    Statement { title: "The method for stock and the profit", tables: [t], worked: w }
+}
+
+/// How old is my stock?
+///
+/// Old stock is often worth less than it cost. Which goods are still there is found first in, first out.
+pub fn stock_age(moves: [StockMove], on: std.time.Date, bands: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } {
+    if bands.len() == 0 || bands.len() > 20 { fail Trouble.Input("there must be from 1 to 20 bands") }
+    for i in 0..bands.len() {
+        if !bands[i].is_integer() || bands[i].is_negative() || bands[i].gt(int(1_000_000)) { fail Trouble.Input("a band ends after a whole number of days, from 0 to 1000000") }
+        if i > 0 && !bands[i].gt(bands[i - 1]) { fail Trouble.Input("each band must end later than the one before, such as 30 60 90") }
+    }
+    stock_moves_check(moves)?
+    let today: i64 = std.time.days_from_civil(on)
+    let until: Vec<StockMove> = []
+    for m in moves { if std.time.days_from_civil(m.on) <= today { until.push(m) } }
+    if until.len() == 0 { fail Trouble.Input("no goods came in until ${date_text(on)}, so there is no age") }
+    let r: StockRun = stock_run(until, .Fifo, .Moving)?
+    if r.left.is_zero() { fail Trouble.Input("nothing is left on ${date_text(on)}, so there is no age") }
+    let quantities: Vec<decimal.Decimal> = Vec.filled(bands.len() + 1, decimal.Decimal.ZERO)
+    let values: Vec<decimal.Decimal> = Vec.filled(bands.len() + 1, decimal.Decimal.ZERO)
+    let parts: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    let days_all: decimal.Decimal = decimal.Decimal.ZERO
+    for l in r.layers {
+        let age: decimal.Decimal = int(today - std.time.days_from_civil(l.on))
+        let at: u64 = 0
+        while at < bands.len() && age.gt(bands[at]) { at += 1 }
+        quantities[at] = add(quantities[at], l.quantity)?
+        values[at] = add(values[at], mul(l.quantity, l.price)?)?
+        days_all = add(days_all, mul(l.quantity, age)?)?
+        parts.push((l.quantity, age))
+    }
+    let t: Table = new_table("Age", ["days", "quantity", "value", "percent"])
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..quantities.len() {
+        let from: str = if i == 0 { "0" } else { plain(add(bands[i - 1], decimal.Decimal.ONE)?) }
+        let name: str = if i == bands.len() { "over ${plain(bands[i - 1])}" } else { "$from to ${plain(bands[i])}" }
+        let value: decimal.Decimal = stock_round(values[i], round)?
+        total = add(total, value)?
+        t.rows.push([words_cell(name), number_cell(quantities[i].normalize()), stock_cell(value, round), accounts_percent(quantities[i], r.left)?])
+    }
+    t.rows.push([words_cell("total"), number_cell(r.left.normalize()), stock_cell(total, round), accounts_percent(r.left, r.left)?])
+    t.total = true
+    let w: Worked = start("Age of the stock on ${date_text(on)}")
+    let formula: str = if parts.len() > TIME_MOST_WRITTEN { plain(days_all) } else { "(${stock_products(parts)})" }
+    let mean: decimal.Decimal = kept(div(days_all, r.left)?)
+    put(mut w, "average age in days", "$formula / ${plain(r.left)}", mean, never_0(mean, 6))
+    remark(mut w, "each quantity times its days, divided by the whole quantity")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What happens when more goods go out than are there?
+///
+/// Goods cannot be less than nothing, so something was not written down, or too late: goods that came in, or a sale of
+/// another product. Until it is found, the missing goods get the last known price, and the next goods that come in fill the
+/// gap and put the cost right.
+pub fn stock_short(moves: [StockMove], round: Rounded) -> Statement fails { Trouble } {
+    stock_moves_check(moves)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let t: Table = new_table("Moves", ["date", "kind", "quantity", "price", "cost", "correction", "quantity left"])
+    let w: Worked = start("Stock with goods that are missing")
+    let layers: Vec<StockLayer> = []
+    let gaps: Vec<StockLayer> = []
+    let left: decimal.Decimal = zero
+    let last: decimal.Decimal = zero
+    let lowest: decimal.Decimal = zero
+    let lowest_on: str = ""
+    let costs: decimal.Decimal = zero
+    for m in moves {
+        let price: decimal.Decimal = m.price.unwrap_or(zero)
+        let correction: decimal.Decimal = zero
+        let cost: decimal.Decimal = zero
+        if m.kind == MoveKind.In {
+            let open: decimal.Decimal = m.quantity
+            for g in mut gaps {
+                if open.is_zero() { break }
+                let filled: decimal.Decimal = g.quantity.min(open)
+                g.quantity = sub(g.quantity, filled)?
+                open = sub(open, filled)?
+                correction = add(correction, mul(filled, sub(price, g.price)?)?)?
+            }
+            gaps.retain { g => !g.quantity.is_zero() }
+            if !open.is_zero() { layers.push(StockLayer { on: m.on, quantity: open, price }) }
+            cost = mul(m.quantity, price)?
+            left = add(left, m.quantity)?
+            last = price
+            costs = add(costs, correction)?
+        } else {
+            let there: decimal.Decimal = left.max(zero).min(m.quantity)
+            cost = stock_take(mut layers, there, false)?
+            let missing: decimal.Decimal = sub(m.quantity, there)?
+            if !missing.is_zero() {
+                gaps.push(StockLayer { on: m.on, quantity: missing, price: last })
+                cost = add(cost, mul(missing, last)?)?
+            }
+            left = sub(left, m.quantity)?
+            costs = add(costs, cost)?
+            if left.lt(lowest) { lowest = left; lowest_on = date_text(m.on) }
+        }
+        t.rows.push([
+            words_cell(date_text(m.on)), words_cell(if m.kind == MoveKind.In { "in" } else { "out" }), number_cell(m.quantity.normalize()),
+            if m.kind == MoveKind.In { number_cell(price.normalize()) } else { .Empty }, stock_cell(stock_round(cost, round)?, round),
+            if correction.is_zero() { .Empty } else { stock_cell(stock_round(correction, round)?, round) }, number_cell(left.normalize()),
+        ])
+    }
+    let worth: decimal.Decimal = sub(stock_value_of(layers)?, stock_value_of(gaps)?)?
+    put(mut w, "quantity left", "all that came in less all that went out", left.normalize(), plain(left))
+    if left.is_negative() { remark(mut w, "goods are still missing; they have the last known price for the time being") }
+    let _ = stock_put(mut w, "cost of sales", "the cost of all that went out, with all corrections", costs, round)?
+    let _ = stock_put(mut w, "value left", "quantity left at its cost", worth, round)?
+    let gap: decimal.Decimal = minus(lowest).normalize()
+    put(mut w, "largest gap", if gap.is_zero() { "0" } else { "0 - (${plain(lowest)})" }, gap, plain(gap))
+    remark(mut w, if gap.is_zero() { "there was always enough" } else { "on $lowest_on the stock was ${plain(lowest)}" })
+    Statement { title: "Stock with goods that are missing", tables: [t], worked: w }
+}

@@ -1,0 +1,182 @@
+/// Profit and loss: by the usual groups of IAS 1, by the groups of IFRS 18, with a stopped business, and for a part of the year.
+namespace finance
+
+/// Where a line stands in the profit and loss of IAS 1.
+@derive(Copy, std.Eq)
+pub enum IncomeGroup { Revenue, Cost, Income, Expense, FinanceIncome, FinanceCost, Associate, Tax, Discontinued, OtherComprehensive }
+
+/// What did a company earn in the year?
+/// 
+/// The subtotals are those that most companies show under IAS 1, with expenses by function or by nature as the caller
+/// names them. Nothing is rounded. Earnings per share are not worked out here.
+pub fn income_statement(lines: [AccountLine<IncomeGroup>]) -> Statement fails { Trouble } {
+    let places: u8 = accounts_lines(lines)?
+    let s: AccountSheet = accounts_sheet("Profit and loss", places)
+    let w: Worked = start("Profit and loss")
+    let revenue: decimal.Decimal = accounts_group(mut s, mut w, lines, .Revenue, "revenue", false)?
+    let cost: decimal.Decimal = accounts_group(mut s, mut w, lines, .Cost, "cost of sales", true)?
+    let gross: decimal.Decimal = accounts_total(mut s, mut w, "gross profit", [revenue, cost])?
+    let income: decimal.Decimal = accounts_group(mut s, mut w, lines, .Income, "other income", false)?
+    let expense: decimal.Decimal = accounts_group(mut s, mut w, lines, .Expense, "expenses", true)?
+    let operating: decimal.Decimal = accounts_total(mut s, mut w, "operating profit", [gross, income, expense])?
+    let received: decimal.Decimal = accounts_group(mut s, mut w, lines, .FinanceIncome, "finance income", false)?
+    let paid: decimal.Decimal = accounts_group(mut s, mut w, lines, .FinanceCost, "finance cost", true)?
+    let associates: decimal.Decimal = accounts_group(mut s, mut w, lines, .Associate, "associates", false)?
+    let before_tax: decimal.Decimal = accounts_total(mut s, mut w, "profit before tax", [operating, received, paid, associates])?
+    let tax: decimal.Decimal = accounts_group(mut s, mut w, lines, .Tax, "tax", true)?
+    let going_on: decimal.Decimal = accounts_total(mut s, mut w, "profit from continuing business", [before_tax, tax])?
+    let stopped: decimal.Decimal = accounts_group(mut s, mut w, lines, .Discontinued, "stopped business", false)?
+    let profit: decimal.Decimal = accounts_total(mut s, mut w, "profit for the year", [going_on, stopped])?
+    let has_other: bool = false
+    for l in lines { if l.group == IncomeGroup.OtherComprehensive { has_other = true } }
+    if has_other {
+        let other: decimal.Decimal = accounts_group(mut s, mut w, lines, .OtherComprehensive, "other comprehensive income", false)?
+        let _ = accounts_total(mut s, mut w, "total comprehensive income", [profit, other])?
+        w.value = profit
+    }
+    Statement { title: "Profit and loss", tables: [s.table.clone()], worked: w }
+}
+
+/// The five groups of IFRS 18.
+@derive(Copy, std.Eq)
+pub enum CategoryGroup { Operating, Investing, Financing, Tax, Discontinued }
+
+/// How does the profit and loss look in the groups of IFRS 18?
+/// 
+/// IFRS 18 replaces IAS 1 for years that begin on 1 January 2027 or later. Which line belongs to which group is the choice
+/// of the caller: for a bank or an investment company it is another one than for a shop.
+pub fn income_statement_groups(lines: [AccountLine<CategoryGroup>]) -> Statement fails { Trouble } {
+    let places: u8 = accounts_lines(lines)?
+    let s: AccountSheet = accounts_sheet("Profit and loss", places)
+    let w: Worked = start("Profit and loss in the groups of IFRS 18")
+    let own: Vec<decimal.Decimal> = []
+    for l in lines { if l.group == CategoryGroup.Operating { own.push(l.amount); accounts_line(mut s, l.name, l.amount) } }
+    let operating: decimal.Decimal = accounts_total(mut s, mut w, "operating profit", own)?
+    let investing: decimal.Decimal = accounts_group(mut s, mut w, lines, .Investing, "investing", false)?
+    let before_financing: decimal.Decimal = accounts_total(mut s, mut w, "profit before financing and income taxes", [operating, investing])?
+    let financing: decimal.Decimal = accounts_group(mut s, mut w, lines, .Financing, "financing", false)?
+    let before_tax: decimal.Decimal = accounts_total(mut s, mut w, "profit before income taxes", [before_financing, financing])?
+    let tax: decimal.Decimal = accounts_group(mut s, mut w, lines, .Tax, "tax", false)?
+    let going_on: decimal.Decimal = accounts_total(mut s, mut w, "profit from continuing business", [before_tax, tax])?
+    let stopped: decimal.Decimal = accounts_group(mut s, mut w, lines, .Discontinued, "stopped business", false)?
+    let _ = accounts_total(mut s, mut w, "profit for the year", [going_on, stopped])?
+    w.value = operating
+    Statement { title: "Profit and loss in the groups of IFRS 18", tables: [s.table.clone()], worked: w }
+}
+
+/// What a line does to the profit.
+@derive(Copy, std.Eq)
+pub enum ProfitGroup { Income, Expense, Tax }
+
+/// A line of the whole company, and the part of it that belongs to the stopped business.
+pub struct StoppedLine {
+    pub name: str
+    pub group: ProfitGroup
+    pub total: decimal.Decimal
+    pub stopped: decimal.Decimal
+}
+
+/// How is a stopped business shown apart from the rest?
+/// 
+/// IFRS 5 asks for one line: the result of the stopped business after tax, together with the gain or loss of its sale.
+/// Whether a business counts as stopped is not decided here.
+pub fn discontinued_part(lines: [StoppedLine], gain: decimal.Decimal, gain_tax: decimal.Decimal) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    accounts_check(gain, "the gain")?
+    accounts_check(gain_tax, "the tax on the gain")?
+    let places: u8 = accounts_places([gain, gain_tax])
+    for l in lines {
+        accounts_check(l.total, l.name)?
+        accounts_check(l.stopped, l.name)?
+        places = std.num.max(places, accounts_places([l.total, l.stopped]))
+    }
+    let t: Table = new_table("With and without the stopped business", ["line", "whole company", "stopped", "going on"])
+    let w: Worked = start("Stopped business")
+    let before: Vec<decimal.Decimal> = []
+    let taxes: Vec<decimal.Decimal> = []
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    let all_tax: decimal.Decimal = decimal.Decimal.ZERO
+    for tax_now in [false, true] {
+        for l in lines {
+            if (l.group == ProfitGroup.Tax) != tax_now { continue }
+            let total: decimal.Decimal = if l.group == ProfitGroup.Income { l.total } else { minus(l.total) }
+            let part: decimal.Decimal = if l.group == ProfitGroup.Income { l.stopped } else { minus(l.stopped) }
+            t.rows.push([words_cell(l.name), accounts_cell(total, places), accounts_cell(part, places), accounts_cell(sub(total, part)?, places)])
+            if tax_now { taxes.push(part); all_tax = add(all_tax, total)? } else { before.push(part); all = add(all, total)? }
+        }
+        if !tax_now {
+            let part: decimal.Decimal = accounts_put(mut w, "stopped business before tax", before)?
+            t.rows.push([words_cell("profit before tax"), accounts_cell(all, places), accounts_cell(part, places), accounts_cell(sub(all, part)?, places)])
+        }
+    }
+    let part: decimal.Decimal = sum_of(before)?
+    let tax: decimal.Decimal = if taxes.len() > 0 { accounts_put(mut w, "its tax", taxes)? } else { decimal.Decimal.ZERO }
+    let after: decimal.Decimal = accounts_put(mut w, "stopped business after tax", [part, tax])?
+    let whole_after: decimal.Decimal = add(all, all_tax)?
+    let going_on: decimal.Decimal = sub(whole_after, after)?
+    t.rows.push([words_cell("profit after tax"), accounts_cell(whole_after, places), accounts_cell(after, places), accounts_cell(going_on, places)])
+    let sale: decimal.Decimal = accounts_put(mut w, "gain of the sale after tax", [gain, minus(gain_tax)])?
+    let one: decimal.Decimal = accounts_put(mut w, "stopped business", [after, sale])?
+    remark(mut w, "one line after tax; its parts belong into the notes")
+    let year: decimal.Decimal = accounts_put(mut w, "profit for the year", [going_on, one])?
+    t.rows.push([words_cell("gain of the sale after tax"), accounts_cell(sale, places), accounts_cell(sale, places), .Empty])
+    t.rows.push([words_cell("stopped business"), .Empty, accounts_cell(one, places), accounts_cell(one, places)])
+    t.rows.push([words_cell("profit for the year"), accounts_cell(year, places), .Empty, accounts_cell(year, places)])
+    w.value = one
+    Statement { title: "Stopped business", tables: [t], worked: w }
+}
+
+/// A line from the start of the year until now, and until the last report.
+pub struct InterimLine {
+    pub name: str
+    pub group: ProfitGroup
+    pub to_date: decimal.Decimal
+    pub earlier: decimal.Decimal
+}
+
+/// What is the profit of a part of the year?
+/// 
+/// Income and expenses are those of the year so far less those of the last report. Income tax follows the average rate that
+/// is expected for the whole year (IAS 34, paragraphs 30(c) and B12). When that expectation changes, the tax of the earlier
+/// parts is not changed: the difference falls into this part.
+pub fn interim_report(lines: [InterimLine], percent: decimal.Decimal, earlier_tax: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    accounts_percent_range(percent)?
+    let places: u8 = if round.places > 10 { 10 } else { round.places }
+    for l in lines {
+        if l.group == ProfitGroup.Tax { fail Trouble.Input("income tax is worked out here and is no line: ${l.name}") }
+        accounts_check(l.to_date, l.name)?
+        accounts_check(l.earlier, l.name)?
+        places = std.num.max(places, accounts_places([l.to_date, l.earlier]))
+    }
+    let t: Table = new_table("Part of the year", ["line", "this part", "year to date"])
+    let w: Worked = start("Profit of a part of the year, with ${plain(percent)}% tax expected for the whole year")
+    let to_date: Vec<decimal.Decimal> = []
+    let earlier: Vec<decimal.Decimal> = []
+    for l in lines {
+        let off: bool = l.group == ProfitGroup.Expense
+        let now: decimal.Decimal = if off { minus(l.to_date) } else { l.to_date }
+        let old: decimal.Decimal = if off { minus(l.earlier) } else { l.earlier }
+        to_date.push(now)
+        earlier.push(old)
+        t.rows.push([words_cell(l.name), accounts_cell(sub(now, old)?, places), accounts_cell(now, places)])
+    }
+    let profit: decimal.Decimal = accounts_put(mut w, "profit before tax, year to date", to_date)?
+    let old_profit: decimal.Decimal = accounts_put(mut w, "profit before tax, earlier", earlier)?
+    let part: decimal.Decimal = accounts_put(mut w, "profit before tax", [profit, minus(old_profit)])?
+    let tax: decimal.Decimal = accounts_tax(mut w, "tax, year to date", profit, percent, round)?
+    let old_tax: decimal.Decimal = match earlier_tax {
+        .Some(x) => {
+            accounts_check(x, "the earlier tax")?
+            places = std.num.max(places, accounts_places([x]))
+            x
+        },
+        .None => accounts_tax(mut w, "tax, earlier", old_profit, percent, round)?,
+    }
+    let part_tax: decimal.Decimal = accounts_put(mut w, "tax", [tax, minus(old_tax)])?
+    let after: decimal.Decimal = accounts_put(mut w, "profit after tax", [part, minus(part_tax)])?
+    t.rows.push([words_cell("profit before tax"), accounts_cell(part, places), accounts_cell(profit, places)])
+    t.rows.push([words_cell("tax"), accounts_cell(minus(part_tax), places), accounts_cell(minus(tax), places)])
+    t.rows.push([words_cell("profit after tax"), accounts_cell(after, places), accounts_cell(sub(profit, tax)?, places)])
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

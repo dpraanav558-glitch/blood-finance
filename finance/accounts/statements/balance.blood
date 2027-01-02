@@ -1,0 +1,161 @@
+/// The balance sheet, the changes in equity, and years that are corrected afterwards.
+namespace finance
+
+/// Where a line stands in the balance sheet.
+@derive(Copy, std.Eq)
+pub enum BalanceGroup { LongAsset, CurrentAsset, Equity, LongLiability, CurrentLiability }
+
+/// What does a company own, what does it owe, and does it balance?
+///
+/// The groups are those of IAS 1. A sheet that does not balance is shown with its difference and is not refused.
+pub fn balance_sheet(lines: [AccountLine<BalanceGroup>]) -> Statement fails { Trouble } {
+    let places: u8 = accounts_lines(lines)?
+    let s: AccountSheet = accounts_sheet("Balance sheet", places)
+    let w: Worked = start("Balance sheet")
+    let groups: Vec<(BalanceGroup, str)> = [(.LongAsset, "long-term assets"), (.CurrentAsset, "current assets"), (.Equity, "equity"), (.LongLiability, "long-term liabilities"), (.CurrentLiability, "current liabilities")]
+    let sums: Vec<decimal.Decimal> = []
+    for g in groups {
+        let own: Vec<decimal.Decimal> = []
+        for l in lines { if l.group == g.0 { own.push(l.amount); accounts_line(mut s, l.name, l.amount) } }
+        sums.push(accounts_total(mut s, mut w, g.1, own)?)
+        if sums.len() == 2 { let _ = accounts_total(mut s, mut w, "total assets", [sums[0], sums[1]])? }
+    }
+    let assets: decimal.Decimal = add(sums[0], sums[1])?.normalize()
+    let other: decimal.Decimal = accounts_total(mut s, mut w, "equity and liabilities", [sums[2], sums[3], sums[4]])?
+    let off: decimal.Decimal = accounts_put(mut w, "difference", [assets, minus(other)])?
+    if off.is_zero() { remark(mut w, "the balance sheet balances") } else {
+        remark(mut w, "the balance sheet does not balance; something is missing, is there twice or has the wrong sign")
+        accounts_line(mut s, "difference", off)
+    }
+    let _ = accounts_put(mut w, "working capital", [sums[1], minus(sums[4])])?
+    w.value = assets
+    Statement { title: "Balance sheet", tables: [s.table.clone()], worked: w }
+}
+
+/// Why equity changes.
+@derive(Copy, std.Eq)
+pub enum EquityWhy { Correction, Profit, OtherIncome, Shares, Dividend, Transfer, Other }
+
+/// A change of one part of equity.
+pub struct EquityMove {
+    pub part: str
+    pub why: EquityWhy
+    pub amount: decimal.Decimal
+}
+
+/// A row with an amount for each part of equity, and their sum.
+priv fn equity_row(name: str, xs: [decimal.Decimal], places: u8) -> Vec<Cell> fails { Trouble } {
+    let row: Vec<Cell> = [words_cell(name)]
+    for x in xs { row.push(accounts_cell(x, places)) }
+    row.push(accounts_cell(sum_of(xs)?, places))
+    row
+}
+
+/// How did the owners' equity change in the year, part by part?
+///
+/// The rows follow IAS 1, paragraph 106: corrections of earlier years stand by themselves, and dividends stay apart from
+/// profit.
+pub fn equity_changes(opening: [NamedAmount], changes: [EquityMove]) -> Statement fails { Trouble } {
+    accounts_count(opening.len(), 20, "parts of equity")?
+    if changes.len() > ACCOUNTS_MOST { fail Trouble.Input("there must be $ACCOUNTS_MOST changes at most") }
+    let names: Vec<str> = []
+    let all: Vec<decimal.Decimal> = []
+    for o in opening {
+        accounts_check(o.amount, o.name)?
+        names.push(o.name.clone())
+        all.push(o.amount)
+    }
+    accounts_once(names, "part")?
+    for c in changes {
+        accounts_check(c.amount, c.part)?
+        if accounts_place(names, c.part) is .None { fail Trouble.Input("${c.part} is not among the parts of opening; give it there, with 0 when it is new") }
+        all.push(c.amount)
+    }
+    let places: u8 = accounts_places(all)
+    let heads: Vec<str> = ["what"]
+    for n in names { heads.push(n.clone()) }
+    heads.push("total")
+    let t: Table = new_table("Changes in equity", heads)
+    let w: Worked = start("Changes in equity")
+    let now: Vec<decimal.Decimal> = []
+    for o in opening { now.push(o.amount) }
+    let total: decimal.Decimal = accounts_put(mut w, "at the start", now)?
+    t.rows.push(equity_row("at the start", now, places)?)
+    let kinds: Vec<(EquityWhy, str)> = [(.Correction, "corrections"), (.Profit, "profit for the year"), (.OtherIncome, "other comprehensive income"), (.Shares, "shares"), (.Dividend, "dividends"), (.Transfer, "transfers"), (.Other, "other changes")]
+    for k in kinds {
+        let row: Vec<decimal.Decimal> = Vec.filled(names.len(), decimal.Decimal.ZERO)
+        let used: bool = false
+        for c in changes {
+            if c.why != k.0 { continue }
+            used = true
+            let at: u64 = accounts_place(names, c.part).unwrap_or(0)
+            row[at] = add(row[at], c.amount)?
+        }
+        if !used { continue }
+        for i in 0..row.len() { now[i] = add(now[i], row[i])? }
+        t.rows.push(equity_row(k.1, row, places)?)
+        let change: decimal.Decimal = accounts_put(mut w, k.1, row)?
+        if k.0 == EquityWhy.Transfer && !change.is_zero() { fail Trouble.Input("transfers between parts must add up to 0, and these add up to ${plain(change)}") }
+        total = add(total, change)?
+        if k.0 == EquityWhy.Correction {
+            put(mut w, "at the start corrected", "${plain(sub(total, change)?)} + ${typed(change)}", total.normalize(), plain(total))
+            t.rows.push(equity_row("at the start corrected", now, places)?)
+        }
+    }
+    let end: decimal.Decimal = accounts_put(mut w, "at the end", now)?
+    remark(mut w, "the parts of equity added")
+    if !same(end, total) { fail Trouble.TooLarge }
+    t.rows.push(equity_row("at the end", now, places)?)
+    Statement { title: "Changes in equity", tables: [t], worked: w }
+}
+
+/// A period as it was reported, and what was wrong in it.
+pub struct ReportedPeriod {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub equity: decimal.Decimal
+    /// What the correction adds to the profit before tax.
+    pub correction: decimal.Decimal
+}
+
+/// A correction after tax. The tax is rounded.
+priv fn restate_effect(mut w: Worked, name: str, x: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let tax: decimal.Decimal = accounts_tax(mut w, "tax, $name", x, percent, round)?
+    accounts_put(mut w, "effect, $name", [x, minus(tax)])?
+}
+
+/// How do earlier years look after a mistake is put right or a method is changed?
+///
+/// IAS 8 wants the earlier periods shown as if it had always been done right, and what belongs to the time before them
+/// added to the equity at their start. Where that cannot be done for a period, IAS 8 has other rules, which are not here.
+pub fn restate_earlier(periods: [ReportedPeriod], before: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(periods.len(), 100, "periods")?
+    accounts_percent_range(percent)?
+    accounts_check(before, "before")?
+    let names: Vec<str> = []
+    let places: u8 = if round.places > 10 { 10 } else { round.places }
+    for p in periods {
+        names.push(p.name.clone())
+        accounts_check(p.profit, p.name)?
+        accounts_check(p.equity, p.name)?
+        accounts_check(p.correction, p.name)?
+        places = std.num.max(places, accounts_places([p.profit, p.equity]))
+    }
+    accounts_once(names, "period")?
+    let t: Table = new_table("Restated", ["period", "profit reported", "effect on profit", "profit restated", "equity reported", "effect on equity", "equity restated"])
+    let w: Worked = start("Earlier periods put right")
+    let effect: decimal.Decimal = restate_effect(mut w, "before ${names[0]}", before, percent, round)?
+    let at_start: decimal.Decimal = effect
+    let parts: Vec<decimal.Decimal> = [effect]
+    for i in 0..periods.len() {
+        let p: ReportedPeriod = periods[i].clone()
+        at_start = effect
+        if i + 1 == periods.len() { let _ = accounts_put(mut w, "equity at the start of ${p.name}", parts)? }
+        let own: decimal.Decimal = restate_effect(mut w, p.name, p.correction, percent, round)?
+        parts.push(own)
+        effect = add(effect, own)?
+        t.rows.push([words_cell(p.name), accounts_cell(p.profit, places), accounts_cell(own, places), accounts_cell(add(p.profit, own)?, places), accounts_cell(p.equity, places), accounts_cell(effect, places), accounts_cell(add(p.equity, effect)?, places)])
+    }
+    w.value = at_start
+    Statement { title: "Earlier periods put right", tables: [t], worked: w }
+}

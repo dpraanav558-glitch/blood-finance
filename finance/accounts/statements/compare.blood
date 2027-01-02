@@ -1,0 +1,140 @@
+/// Numbers side by side: in percent of a total, over years, by month, quarter and year.
+namespace finance
+
+/// What is every line in percent of sales, or of all assets?
+///
+/// Numbers of a large and of a small company can be compared that way.
+pub fn common_size(lines: [NamedAmount], base: str) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    let names: Vec<str> = []
+    let all: Vec<decimal.Decimal> = []
+    for l in lines {
+        accounts_check(l.amount, l.name)?
+        names.push(l.name.clone())
+        all.push(l.amount)
+    }
+    accounts_once(names, "line")?
+    let .Some(at) = accounts_place(names, base) else { fail Trouble.Input("there is no line $base, which should be 100%") }
+    let under: decimal.Decimal = all[at]
+    if !under.is_positive() { fail Trouble.Input("the amount of $base must be above 0") }
+    let places: u8 = accounts_places(all)
+    let t: Table = new_table("Common size", ["line", "amount", "percent"])
+    let w: Worked = start("Every line in percent of $base")
+    for l in lines {
+        t.rows.push([words_cell(l.name), accounts_cell(l.amount, places), accounts_percent(l.amount, under)?])
+        put_percent(mut w, l.name, "${typed(l.amount)} / ${plain(under)} x 100", div(mul(l.amount, decimal.Decimal.ONE_HUNDRED)?, under)?)
+    }
+    Statement { title: "Every line in percent of $base", tables: [t], worked: w }
+}
+
+/// An amount of one line in one period.
+pub struct LinePeriod {
+    pub line: str
+    pub period: str
+    pub amount: decimal.Decimal
+}
+
+/// How did the lines of a statement develop over several years?
+///
+/// The change against the year before shows jumps, and the trend in percent of the first year shows the direction. Against an
+/// amount of 0 or below a percentage has no meaning, so its cell stays empty.
+pub fn trend_table(amounts: [LinePeriod]) -> Statement fails { Trouble } {
+    accounts_count(amounts.len(), ACCOUNTS_MOST, "amounts")?
+    let lines: Vec<str> = []
+    let periods: Vec<str> = []
+    let all: Vec<decimal.Decimal> = []
+    for a in amounts {
+        accounts_check(a.amount, a.line)?
+        all.push(a.amount)
+        if accounts_place(lines, a.line) is .None { lines.push(a.line.clone()) }
+        if accounts_place(periods, a.period) is .None { periods.push(a.period.clone()) }
+    }
+    if periods.len() < 2 { fail Trouble.Input("there must be at least 2 periods") }
+    if periods.len() > 100 { fail Trouble.Input("there must be 100 periods at most") }
+    let places: u8 = accounts_places(all)
+    let cells: Vec<Option<decimal.Decimal>> = Vec.filled(lines.len() * periods.len(), .None)
+    for a in amounts {
+        let at: u64 = accounts_place(lines, a.line).unwrap_or(0) * periods.len() + accounts_place(periods, a.period).unwrap_or(0)
+        if cells[at] is .Some(_) { fail Trouble.Input("${a.line} has two amounts in ${a.period}") }
+        cells[at] = .Some(a.amount)
+    }
+    let heads: Vec<str> = ["line"]
+    for p in periods { heads.push(p.clone()) }
+    let plain_table: Table = new_table("Amounts", heads)
+    let changes: Table = new_table("Change in percent", heads)
+    let trend: Table = new_table("Trend", heads)
+    for l in 0..lines.len() {
+        let row: Vec<Cell> = [words_cell(lines[l])]
+        let change: Vec<Cell> = [words_cell(lines[l])]
+        let index: Vec<Cell> = [words_cell(lines[l])]
+        let first: Option<decimal.Decimal> = cells[l * periods.len()]
+        let old: Option<decimal.Decimal> = .None
+        for p in 0..periods.len() {
+            let now: Option<decimal.Decimal> = cells[l * periods.len() + p]
+            row.push(match now { .Some(x) => accounts_cell(x, places), .None => .Empty })
+            change.push(match (now, old) { (.Some(x), .Some(y)) => accounts_percent(sub(x, y)?, y)?, _ => .Empty })
+            index.push(match (now, first) { (.Some(x), .Some(y)) => accounts_percent(x, y)?, _ => .Empty })
+            old = now
+        }
+        plain_table.rows.push(row)
+        changes.rows.push(change)
+        trend.rows.push(index)
+    }
+    let .Some(first) = cells[0] else { fail Trouble.Input("${lines[0]}, the first line, has no amount in ${periods[0]}, the first period") }
+    let .Some(last) = cells[periods.len() - 1] else { fail Trouble.Input("${lines[0]}, the first line, has no amount in ${periods[periods.len() - 1]}, the last period") }
+    if !first.is_positive() { fail Trouble.Input("${lines[0]}, the first line, must have an amount above 0 in ${periods[0]}") }
+    let w: Worked = start("${lines[0]}, the last period against the first one")
+    put_percent(mut w, "trend", "${typed(last)} / ${plain(first)} x 100", div(mul(last, decimal.Decimal.ONE_HUNDRED)?, first)?)
+    remark(mut w, "the first period is 100%")
+    Statement { title: "Several periods side by side", tables: [plain_table, changes, trend], worked: w }
+}
+
+/// Months since the year 0.
+priv fn compare_month(d: std.time.Date) -> i64 { d.year.to_i64() * 12 + d.month.to_i64() - 1 }
+
+priv fn compare_sum(mut w: Worked, name: str, amounts: [Dated], from: i64, to: i64) -> decimal.Decimal fails { Trouble } {
+    let own: Vec<decimal.Decimal> = []
+    for a in amounts {
+        let m: i64 = compare_month(a.on)
+        if m >= from && m <= to { own.push(a.amount) }
+    }
+    let sum: decimal.Decimal = accounts_put(mut w, name, own)?
+    if own.len() == 0 { remark(mut w, "no amount lies in this time") }
+    sum
+}
+
+/// How does this month, quarter and year so far compare with the one before and with last year?
+///
+/// Only whole months are compared, and always as many of them on both sides: April and May with January and February, and
+/// not with the whole quarter before.
+pub fn compare_periods(amounts: [Dated], on: std.time.Date, first_month: u32) -> Statement fails { Trouble } {
+    accounts_count(amounts.len(), 10_000, "amounts")?
+    if first_month < 1 || first_month > 12 { fail Trouble.Input("the first month of the year must be from 1 to 12; 4 is April") }
+    let all: Vec<decimal.Decimal> = []
+    for a in amounts {
+        accounts_check(a.amount, date_text(a.on))?
+        all.push(a.amount)
+    }
+    let places: u8 = accounts_places(all)
+    let month: i64 = compare_month(on)
+    let into_year: i64 = (month - (first_month.to_i64() - 1)) % 12
+    if into_year < 0 { into_year += 12 }
+    let t: Table = new_table("Comparison", ["period", "now", "before", "change", "change in percent", "a year ago", "change in a year", "change in a year in percent"])
+    let w: Worked = start("Compared at the end of ${date_text(on)[0..7]}")
+    for p in [("month", 0i64, 1i64), ("quarter to date", into_year % 3, 3i64), ("year to date", into_year, 0i64)] {
+        let from: i64 = month - p.1
+        let now: decimal.Decimal = compare_sum(mut w, p.0, amounts, from, month)?
+        let row: Vec<Cell> = [words_cell(p.0), accounts_cell(now, places)]
+        for back in [p.2, 12i64] {
+            if back == 0 { for _ in 0..3 { row.push(.Empty) }; continue }
+            let old: decimal.Decimal = compare_sum(mut w, "${p.0}, ${if back == 12 { "a year ago" } else { "before" }}", amounts, from - back, month - back)?
+            let change: decimal.Decimal = sub(now, old)?
+            row.push(accounts_cell(old, places))
+            row.push(accounts_cell(change, places))
+            row.push(accounts_percent(change, old)?)
+        }
+        w.value = now
+        t.rows.push(row)
+    }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
