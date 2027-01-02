@@ -11,6 +11,9 @@ Everything from here to 2.0 is published together. [What is built and what is st
 
 **For everybody**
 
+- **You choose how much comes back**, with one switch called `show`: `answer` (the number), `steps` (the working as text) or `full` (every step as data). A program that says nothing gets the number. In 1.1 JavaScript and Python always gave everything, and so did the web API: write `show: "full"` for that. In the web API `show=value` and `show=text` still work.
+- **A link to the working** comes with `steps` and `full`. It opens the calculation on a page, and the numbers stay in the browser. `link: false` turns it off, for one call or for all.
+- **Short names** that people know from Excel and from work open the same functions: `pmt`, `wacc`, `roe`, `swp` and others.
 - The licence is Apache 2.0. Versions up to 1.1.0 stay under the MIT licence.
 - The rates and limits of India's income tax stand in [a file for each year](packs/india/rules/income-tax/2026-27.csv), each with its official page.
 - [How this library is made](docs/make/style.md): names, inputs, results, rounding and errors, the same everywhere.

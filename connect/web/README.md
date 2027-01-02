@@ -9,27 +9,27 @@ nothing. An address with its numbers can still stay in your browser's history. I
 ## Ask with an address
 
 ```sh
-curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&show=value"
+curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=10,00,000&percent=9&months=12"
+```
+
+```text
+{"ok":true,"do":"emi","value":"87451.48"}
+```
+
+Only the number, as plain text:
+
+```sh
+curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&as=text"
 ```
 
 ```text
 87451.48
 ```
 
-Without `show=value` you get everything as JSON:
+The working, as a person reads it:
 
 ```sh
-curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=10,00,000&percent=9&months=12"
-```
-
-```text
-{"ok":true,"do":"emi","value":"87451.48",...
-```
-
-With `show=text` you get the working, as a person reads it:
-
-```sh
-curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&show=text"
+curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&show=steps&as=text"
 ```
 
 ```text
@@ -41,12 +41,20 @@ EMI for a loan of 10,00,000 at 9% a year, 12 months
   rounded          to 2 places, half up                                       = 87,451.48
 ```
 
+| In the address | What you get |
+|---|---|
+| `show=answer`, or nothing | the number. When there is no single number, the result as data |
+| `show=steps` | also `text`, `steps` and `link` |
+| `show=full` | also `answer`: every step as data, for an app that draws the working itself |
+| `as=text` | plain text in place of JSON, with `show=answer` and `show=steps` |
+| `link=no` | no link to the page with the working. An address puts your own page there |
+
 Add `style=international` for 1,000,000 in place of 10,00,000.
 
 ## Send JSON
 
 ```sh
-curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?show=value" -d '{"loan":"10,00,000","percent":9,"months":12}'
+curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?as=text" -d '{"loan":"10,00,000","percent":9,"months":12}'
 ```
 
 ```text

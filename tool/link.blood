@@ -1,0 +1,77 @@
+/// How much of a result comes back, and the link that opens its working on the website.
+namespace tool
+
+/// Where the working is shown. Somebody else's page can stand in its place.
+pub const SITE: str = "https://blood-finance.pranavdhabale.workers.dev/see"
+
+/// How much comes back.
+@derive(Copy, Eq)
+pub enum Show {
+    /// The number. When there is no single one, the result as data.
+    Answer
+    /// The working as text.
+    Steps
+    /// Everything as data.
+    Full
+}
+
+fn show_of(word: str) -> Option<Show> {
+    match word { "answer" => .Some(.Answer), "steps" => .Some(.Steps), "full" => .Some(.Full), _ => .None }
+}
+
+/// The page for links: that of the library, somebody's own, or "" for no link. `.None` when it is none of these.
+fn site_of(word: str) -> Option<str> {
+    match word {
+        "yes" | "true" => .Some(SITE.clone()),
+        "no" | "false" => .Some(""),
+        _ => if (word.starts_with("https://") || word.starts_with("http://")) && !word.contains("#") && !word.contains(" ") { .Some(word.clone()) } else { .None },
+    }
+}
+
+const SAFE: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+const HEX: str = "0123456789ABCDEF"
+
+/// Letters that mean something in an address, as `%20`.
+fn address_text(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        let b: u8 = text.byte(i)
+        let safe: bool = false
+        for k in 0..SAFE.len() { if SAFE.byte(k) == b { safe = true; break } }
+        if safe { out.push(text[i..i + 1]); continue }
+        let high: u64 = (b / 16).to_u64()
+        let low: u64 = (b % 16).to_u64()
+        out.push("%${HEX[high..high + 1]}${HEX[low..low + 1]}")
+    }
+    out
+}
+
+/// The longest address that every browser and every chat takes.
+const LONGEST: u64 = 2000
+
+/// The address of this working, or nothing when it would be too long. The inputs stand behind `#`, and a browser sends
+/// that part to nobody.
+fn link_of(site: str, f: Fun, given: Vec<Given>, style: finance.Style) -> Option<str> {
+    if site == "" { return .None }
+    let out: str = "$site#${f.name}"
+    let first: bool = true
+    for g in given {
+        let value: str = match g.raw { .Text(s) => s.clone(), .Json(s) => s.clone() }
+        if value.len() > LONGEST { return .None }
+        out.push(if first { "?" } else { "&" })
+        first = false
+        out.push("${address_text(g.name)}=${address_text(value)}")
+    }
+    if style is .Western { out.push("${if first { "?" } else { "&" }}style=international") }
+    if out.len() > LONGEST { .None } else { .Some(out) }
+}
+
+/// The reply to a request that worked.
+fn told(name: str, out: Out, show: Show, link: Option<str>) -> str {
+    let head: str = "{\"ok\":true,\"do\":${quoted(name)},\"value\":${match out.value { .Some(v) => quoted(v), .None => "null" }}"
+    if show is .Answer { return if out.value is .None { "$head,\"answer\":${out.answer}}" } else { "$head}" } }
+    let steps: str = match out.steps { .Some(s) => quoted(s), .None => "null" }
+    let at: str = match link { .Some(l) => ",\"link\":${quoted(l)}", .None => "" }
+    if show is .Steps { return "$head,\"text\":${quoted(out.text)},\"steps\":$steps$at}" }
+    "$head,\"text\":${quoted(out.text)},\"steps\":$steps,\"answer\":${out.answer}$at}"
+}

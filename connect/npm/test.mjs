@@ -63,10 +63,17 @@ await check("page/get/blood-finance.tgz holds the same files as a fresh pack", (
 await check("import: every function's example, by name, by position and as a method", () => {
   const out = script(`
     import assert from "node:assert/strict";
-    import { finance, calculate, catalog, version } from "blood-finance";
+    import { configure, finance, calculate, catalog, version } from "blood-finance";
     const all = await catalog();
     assert.equal(version, "1.1.0");
-    assert.deepEqual(Object.keys(finance), all.map((f) => f.name));
+    assert.deepEqual(Object.keys(finance), [...all.map((f) => f.name), ...all.flatMap((f) => f.also ?? [])]);
+    for (const f of all) {
+      const bare = await finance[f.name](f.example);
+      if (f.example_value !== null) assert.equal(bare, f.example_value, f.name);
+      else assert.equal(typeof bare, "object", f.name);
+      for (const short of f.also ?? []) assert.deepEqual(await finance[short](f.example), bare, short);
+    }
+    configure({ show: "full" });
     const wrong = [];
     for (const f of all) {
       const done = await finance[f.name](f.example);
@@ -84,7 +91,20 @@ await check("import: refusals, values that JSON cannot carry, load, many calls",
   script(`
     import assert from "node:assert/strict";
     import { readFileSync } from "node:fs";
-    import { finance, calculate, load, request, FinanceError } from "blood-finance";
+    import { configure, finance, calculate, load, request, FinanceError } from "blood-finance";
+    {
+      const inputs = { loan: 1000000, percent: 9, months: 12 };
+      const site = "https://blood-finance.pranavdhabale.workers.dev/see#emi?loan=1000000&percent=9&months=12";
+      const steps = await finance.emi(inputs, { show: "steps" });
+      assert.deepEqual(Object.keys(steps), ["value", "text", "steps", "link"]);
+      assert.equal(steps.link, site);
+      assert.equal((await finance.emi(inputs, { show: "steps", link: false })).link, null);
+      assert.equal((await finance.emi(inputs, { show: "full", link: "https://my.example/w" })).link, "https://my.example/w#emi?loan=1000000&percent=9&months=12");
+      configure({ show: "full", link: false });
+      assert.equal((await finance.emi(inputs)).link, null);
+      assert.throws(() => configure({ show: "all" }), /answer, steps or full/);
+      await assert.rejects(finance.emi(inputs, { show: "some" }), /answer, steps or full/);
+    }
     const emi = { loan: "1000000", percent: "9", months: "12" };
     const refused = (work, input, words) =>
       assert.rejects(work, (e) => e instanceof FinanceError && e.input === input && words.test(e.message));
@@ -265,7 +285,7 @@ await check("every example of the guide", () => {
       assert.equal(guide[i + 1]?.lang, "text", `no output is shown for: ${text}`);
       const done = run(words.slice(2));
       assert.equal(done.status, 0, done.stderr);
-      assert.equal(done.stdout.trimEnd(), guide[i + 1].text);
+      assert.equal(unlinked(done.stdout), guide[i + 1].text);
     } else if (lang === "json") {
       const server = JSON.parse(text).mcpServers["blood-finance"];
       assert.deepEqual(server.args.slice(-2), ["blood-finance", "mcp"]);
@@ -279,6 +299,11 @@ await check("every example of the guide", () => {
 });
 
 /** A program that is on this computer, or nothing. */
+/** What the command prints without the link at its end, which the guide speaks of once. */
+function unlinked(text) {
+  return text.replace(/\n\n  https:\/\/\S+\/see#\S+\s*$/, "").trimEnd();
+}
+
 function found(names) {
   for (const name of names) {
     if (name.includes("/") || name.includes("\\")) {
@@ -292,7 +317,7 @@ function found(names) {
   }
 }
 
-const EXAMPLE = 'import { finance } from "blood-finance";\nconsole.log((await finance.emi([1000000, 9, 12])).value);\n';
+const EXAMPLE = 'import { finance } from "blood-finance";\nconsole.log(await finance.emi([1000000, 9, 12]));\n';
 writeFileSync(join(app, "example.mjs"), EXAMPLE);
 
 for (const [name, words] of [

@@ -134,3 +134,23 @@ test "mcp answers at any time" {
     assert found.contains("xirr")
     assert ask("{\"mcp\":\"{oops\"}").contains("-32700")
 }
+
+test "how much comes back, and the link" {
+    let asked: str = "{\"do\":\"emi\",\"with\":{\"loan\":\"10,00,000\",\"percent\":9,\"months\":12}"
+    assert ask("$asked,\"show\":\"answer\"}") == "{\"ok\":true,\"do\":\"emi\",\"value\":\"87451.48\"}"
+    let steps: str = ask("$asked,\"show\":\"steps\",\"link\":\"yes\"}")
+    assert steps.contains("\"text\":\"EMI for a loan") && !steps.contains("\"answer\"")
+    assert steps.ends_with("\"link\":\"$SITE#emi?loan=10%2C00%2C000&percent=9&months=12\"}")
+    assert !ask("$asked,\"show\":\"steps\",\"link\":\"no\"}").contains("\"link\"")
+    assert !ask("$asked}").contains("\"link\"")
+    assert ask("$asked,\"link\":\"https://my.example/work\",\"style\":\"international\"}").ends_with("\"link\":\"https://my.example/work#emi?loan=10%2C00%2C000&percent=9&months=12&style=international\"}")
+    assert ask("$asked,\"show\":\"all\"}").contains("show must be answer, steps or full")
+    assert ask("$asked,\"link\":\"ftp://x\"}").contains("link must be yes, no")
+    // A result without a single number comes as data.
+    assert ask("{\"do\":\"prepay\",\"show\":\"answer\",\"with\":{\"loan\":1000000,\"percent\":9,\"months\":60,\"payment\":\"20758.36\",\"extra\":100000,\"after\":12}}").contains("\"value\":null,\"answer\":{")
+}
+
+test "a short name opens the same function" {
+    assert ask("{\"do\":\"pmt\",\"with\":{\"loan\":1000000,\"percent\":9,\"count\":12},\"show\":\"answer\"}") == "{\"ok\":true,\"do\":\"payment\",\"value\":\"87451.48\"}"
+    assert ask("{\"do\":\"WACC\"}").contains("is missing")
+}

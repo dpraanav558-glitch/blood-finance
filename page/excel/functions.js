@@ -235,7 +235,7 @@
 
   async function calculate(name, values, addresses) {
     const inputs = await inputsOf(name, await withoutFalseZeros(values, addresses));
-    const reply = await ask({ do: name, with: inputs, style: STYLE });
+    const reply = await ask({ link: "yes", do: name, with: inputs, style: STYLE });
     if (!reply.ok) throw new Refusal(reply.error);
     return reply;
   }
@@ -279,6 +279,21 @@
     return text.split("\n").map((line) => [line]);
   });
 
+  /** =FINANCE.LINK("emi", ...): the address of a page with the working. Nothing is sent: the numbers stand in the link. */
+  const link = (first, rest, invocation) => guarded(async () => {
+    const name = String(first === null ? "" : first).trim().toLowerCase();
+    if (!own(TABLE, name)) {
+      const reply = await ask({ do: name });
+      throw new Refusal(reply.error || "there is no such function");
+    }
+    const values = (rest || []).map((m) => (Array.isArray(m) && m.length === 1 && m[0].length === 1 ? m[0][0] : m));
+    const all = invocation && invocation.parameterAddresses;
+    const addresses = all && (Array.isArray(all[1]) ? all[1] : all.slice(1));
+    const reply = await calculate(name, values, addresses);
+    if (!reply.link) throw new Refusal("these inputs are too long for a link; use FINANCE.STEPS");
+    return [[reply.link]];
+  });
+
   /** =FINANCE.LIST(words): the functions, or the inputs of one. */
   const list = (words) => guarded(async () => {
     const wanted = String(words === undefined || words === null ? "" : words).trim().toLowerCase();
@@ -300,5 +315,6 @@
 
   for (const name of Object.keys(TABLE)) CustomFunctions.associate(excelName(name), one(name));
   CustomFunctions.associate("STEPS", steps);
+  CustomFunctions.associate("LINK", link);
   CustomFunctions.associate("LIST", list);
 })();

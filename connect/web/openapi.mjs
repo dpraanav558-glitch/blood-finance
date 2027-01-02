@@ -100,6 +100,8 @@ function parameterOf(input, example) {
 
 const COMMON = [
   { $ref: "#/components/parameters/show" },
+  { $ref: "#/components/parameters/as" },
+  { $ref: "#/components/parameters/link" },
   { $ref: "#/components/parameters/style" },
 ];
 
@@ -162,8 +164,22 @@ export function openapi(version, functions) {
           name: "show",
           in: "query",
           required: false,
-          description: "json: the whole reply. value: only the value, as plain text. text: the working, as plain text.",
-          schema: { type: "string", enum: ["json", "value", "text"], default: "json" },
+          description: "answer: the number, or the result as data when there is no single number. steps: the working as text, too. full: every step as data, too.",
+          schema: { type: "string", enum: ["answer", "steps", "full"], default: "answer" },
+        },
+        as: {
+          name: "as",
+          in: "query",
+          required: false,
+          description: "text: plain text in place of JSON, with show=answer and show=steps.",
+          schema: { type: "string", enum: ["json", "text"], default: "json" },
+        },
+        link: {
+          name: "link",
+          in: "query",
+          required: false,
+          description: "no: without the link to a page with the working. An address puts your own page there.",
+          schema: { type: "string", default: "yes" },
         },
         style: {
           name: "style",
@@ -176,14 +192,15 @@ export function openapi(version, functions) {
       schemas: {
         Result: {
           type: "object",
-          required: ["ok", "do", "value", "text", "steps", "answer"],
+          required: ["ok", "do", "value"],
           properties: {
             ok: { const: true },
             do: { type: "string" },
             value: { type: ["string", "null"], description: "The one number that the question asks for." },
-            text: { type: "string", description: "What a person reads first: a table or a working." },
+            text: { type: "string", description: "With show=steps and show=full. What a person reads first: a table or a working." },
             steps: { type: ["string", "null"], description: "The working, when text is a table." },
-            answer: { description: "Everything, as data. Numbers in it are text." },
+            answer: { description: "With show=full, and when there is no single number. Everything, as data. Numbers in it are text." },
+            link: { type: "string", description: "With show=steps and show=full. Opens this working on a page. The numbers stand behind #, which a browser sends to nobody." },
           },
         },
         Refusal: {
@@ -199,14 +216,14 @@ export function openapi(version, functions) {
       },
       responses: {
         Result: {
-          description: "Worked out. With show=value or show=text the reply is plain text.",
+          description: "Worked out. With as=text the reply is plain text.",
           content: {
             "application/json": { schema: { $ref: "#/components/schemas/Result" } },
             "text/plain": { schema: { type: "string" } },
           },
         },
         Refused: {
-          description: "Refused, with the reason. With show=value or show=text the reason is plain text.",
+          description: "Refused, with the reason. With as=text the reason is plain text.",
           content: { ...refusal, "text/plain": { schema: { type: "string" } } },
         },
         TooLarge: { description: "The request is too large.", content: refusal },

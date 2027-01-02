@@ -27,29 +27,63 @@ package it needs is `wasmtime`, which pip installs by itself.
 ```python
 from blood_finance import finance
 
-loan = finance.emi(loan="10,00,000", percent=9, months=12)
-print(loan.value)
-print(loan)
+print(finance.emi(loan="10,00,000", percent=9, months=12))
+print(finance.pmt(loan=1000000, percent=9, count=12))  # names from Excel work too
 ```
 
 ```text
 87451.48
+87451.48
+```
+
+You get the number, as a `Decimal`. Ask for more with `show`:
+
+| `show` | What you get |
+|---|---|
+| `"answer"`, when you say nothing | the number. When there is no single number, as for a payment plan, the result as dicts and lists. A few functions answer in words, and then it is a `str` |
+| `"steps"` | a `Result` with the working as text. It prints as its working, in a notebook too |
+| `"full"` | the same with every step as data |
+
+```python
+loan = finance.emi(loan="10,00,000", percent=9, months=12, show="full")
+print(loan)
+print(loan.link)
+print(loan.answer["steps"][0]["formula"])
+```
+
+```text
 EMI for a loan of 10,00,000 at 9% a year, 12 months
 
   rate per month   9 / 1,200                                                  = 0.0075
   growth           (1 + 0.0075)^12                                            = 1.093806897671
   EMI              10,00,000 x 0.0075 x 1.093806897671 / (1.093806897671 - 1) = 87,451.4768
   rounded          to 2 places, half up                                       = 87,451.48
+
+https://blood-finance.pranavdhabale.workers.dev/see#emi?loan=10%2C00%2C000&percent=9&months=12
+9 / 1200
 ```
 
-A result prints as its working. In a notebook it shows the same way.
-
-| Part | What it is |
+| Part of a `Result` | What it is |
 |---|---|
-| `.value` | the one number, as a `Decimal`. `None` when there is no single one. A few functions answer in words, and then it is a `str` |
+| `.value` | the one number, or `None` when there is no single one |
 | `.text` | what a person reads: the table or the working |
 | `.steps` | the working, when `.text` is a table |
-| `.answer` | all the parts, as dicts and lists. Numbers in it are strings |
+| `.answer` | with `"full"`: all the parts, as dicts and lists. Numbers in it are strings |
+| `.link` | opens this working on the website. The numbers stand behind `#`, and a browser sends that part to nobody |
+
+You don't want the link? `finance.emi(..., link=False)` leaves it out once, `configure(link=False)` always, and so does
+`BLOOD_FINANCE_LINK=no` in the environment. An address in its place puts your own page there.
+
+```python
+from blood_finance import configure
+
+configure(link=False)
+print(finance.emi(1000000, 9, 12, show="steps").link)
+```
+
+```text
+None
+```
 
 ## Finding a function
 
@@ -59,7 +93,7 @@ from blood_finance import catalog
 names = [f["name"] for f in catalog()]
 print(len(names))
 print([f["name"] for f in catalog() if f["group"] == "Startups"][:4])
-print(finance.cap_table("Asha=6000000;Ravi=4000000"))
+print(finance.cap_table("Asha=6000000;Ravi=4000000", show="steps"))
 ```
 
 ```text
@@ -84,10 +118,10 @@ Numbers may be `int`, `Decimal` or `str` (with separators, such as
 from datetime import date
 
 returns = finance.xirr([(date(2026, 4, 10), -50000), (date(2027, 4, 10), 60000)])
-print(returns.value)
+print(returns)
 
-print(finance.irr("-1000 400 400 400", style="international").value)
-print(finance.emi(1000000, 9, 12, round="0 up").value)
+print(finance.irr("-1000 400 400 400", style="international"))
+print(finance.emi(1000000, 9, 12, round="0 up"))
 ```
 
 ```text
@@ -104,8 +138,8 @@ You can also call a function by its name:
 ```python
 from blood_finance import calculate
 
-print(calculate("emi", [1000000, 9, 12]).value)
-print(calculate("emi", {"loan": "10,00,000", "percent": 9, "months": 12}).value)
+print(calculate("emi", [1000000, 9, 12]))
+print(calculate("emi", {"loan": "10,00,000", "percent": 9, "months": 12}))
 ```
 
 ```text

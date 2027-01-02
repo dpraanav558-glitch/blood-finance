@@ -1,7 +1,7 @@
 /// Words as on a command line, so that every command is the same: native, npx and python -m.
 namespace tool
 
-const SHORT_HELP: str = "blood-finance: finance that shows its work.\n\n  blood-finance emi 1000000 9 12\n  blood-finance xirr \"2026-04-10=-50000 2027-04-10=60000\"\n  blood-finance emi --loan 10,00,000 --percent 9 --months 240 --value\n  blood-finance cap_table \"Asha=6000000;Ravi=4000000\"\n  blood-finance irr \"-1000 400 400 400\" --style international\n\n  blood-finance list [words]    the functions, by group\n  blood-finance help emi        the inputs of one function\n  blood-finance mcp             for an assistant that speaks MCP\n\n  --json       the whole reply as JSON\n  --value      only the value\n  --style      indian (10,00,000) or international (1,000,000)\n  --version\n\nAn input can be read from a file with @name, and from standard input with @-.\n"
+const SHORT_HELP: str = "blood-finance: finance that shows its work.\n\n  blood-finance emi 1000000 9 12\n  blood-finance xirr \"2026-04-10=-50000 2027-04-10=60000\"\n  blood-finance emi --loan 10,00,000 --percent 9 --months 240 --value\n  blood-finance cap_table \"Asha=6000000;Ravi=4000000\"\n  blood-finance irr \"-1000 400 400 400\" --style international\n\n  blood-finance list [words]    the functions, by group\n  blood-finance help emi        the inputs of one function\n  blood-finance mcp             for an assistant that speaks MCP\n\n  --json       the whole reply as JSON\n  --value      only the value\n  --link       no leaves out the link to the working on the website; an address puts your own page there\n  --style      indian (10,00,000) or international (1,000,000)\n  --version\n\nAn input can be read from a file with @name, and from standard input with @-.\n"
 
 priv fn cli_out(out: str, err: str, code: u32) -> str { "{\"out\":${quoted(out)},\"err\":${quoted(err)},\"code\":$code}" }
 
@@ -28,6 +28,7 @@ fn cli_answer(args_json: str, files_json: Option<str>) -> str {
     let whole_json: bool = false
     let only_value: bool = false
     let style_name: str = "indian"
+    let link_name: str = "yes"
     let wants_help: bool = false
     let at: u64 = 0
     while at < words.len() {
@@ -47,12 +48,13 @@ fn cli_answer(args_json: str, files_json: Option<str>) -> str {
                     at += 1
                 }
             }
-            if name == "style" { style_name = value } else { named.push((name.replace("-", "_"), value)) }
+            if name == "style" { style_name = value } else if name == "link" { link_name = value } else { named.push((name.replace("-", "_"), value)) }
         } else {
             plain_words.push(word)
         }
     }
     let .Some(style) = style_of(style_name) else { return cli_wrong("style must be indian or international, and not \"$style_name\"") }
+    let .Some(site) = site_of(link_name) else { return cli_wrong("link must be yes, no, or the address of a page that starts with https://") }
 
     if plain_words.len() == 0 {
         if named.len() > 0 { return cli_wrong("say which function; \"list\" shows them") }
@@ -125,9 +127,10 @@ fn cli_answer(args_json: str, files_json: Option<str>) -> str {
         return "{\"need\":[${std.text.join(paths, ",")}],\"args\":$args_json}"
     }
 
+    let link: Option<str> = link_of(site, groups[g].funs[i], values, style)
     match call(groups[g].funs[i], move values, style) {
         .Ok(out) => {
-            if whole_json { return cli_said(succeeded(name, out)) }
+            if whole_json { return cli_said(told(groups[g].funs[i].name, out, .Full, link)) }
             if only_value {
                 return match out.value {
                     .Some(v) => cli_said(v),
@@ -139,6 +142,7 @@ fn cli_answer(args_json: str, files_json: Option<str>) -> str {
                 if !text.ends_with("\n") { text.push("\n") }
                 text.push("\n$steps")
             }
+            if link is .Some(l) { text.push("${if text.ends_with("\n") { "" } else { "\n" }}\n  $l\n") }
             cli_said(text)
         }
         .Err(r) => {

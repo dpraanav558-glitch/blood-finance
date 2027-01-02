@@ -42,7 +42,11 @@ EMI for a loan of 10,00,000 at 9% a year, 12 months
   growth           (1 + 0.0075)^12                                            = 1.093806897671
   EMI              10,00,000 x 0.0075 x 1.093806897671 / (1.093806897671 - 1) = 87,451.4768
   rounded          to 2 places, half up                                       = 87,451.48
+
+  https://blood-finance.pranavdhabale.workers.dev/see#emi?loan=1000000&percent=9&months=12
 ```
+
+The last line is a link that opens this working on a page. The numbers stand behind `#`, and a browser sends that part to nobody. `--link no` leaves it out.
 
 The words after the name are its inputs, in order. You can also give them by name, in any order. `--value` prints the one number and nothing else.
 
@@ -66,6 +70,8 @@ Cap table of 2 owners
   all shares   60,00,000 + 40,00,000         = 1,00,00,000
   Asha         60,00,000 / 1,00,00,000 x 100 = 60%
   Ravi         40,00,000 / 1,00,00,000 x 100 = 40%
+
+  https://blood-finance.pranavdhabale.workers.dev/see#cap_table?holders=Asha%3D6000000%3BRavi%3D4000000
 ```
 
 Numbers are grouped as 10,00,000. For 1,000,000 add `--style international`.
@@ -80,6 +86,8 @@ Rate of return of 4 amounts, one period apart
   check             -1,000 + 400/1.09701^1 + 400/1.09701^2 + 400/1.09701^3 = 0.00
 
   Answer: 9.70102574%
+
+  https://blood-finance.pranavdhabale.workers.dev/see#irr?flows=-1000%20400%20400%20400&style=international
 ```
 
 ### Find a function
@@ -228,7 +236,7 @@ The tests connect the official MCP client, over the command and over the web. No
 
 ```js
 import { finance } from "blood-finance";
-const { value, text } = await finance.emi({ loan: "10,00,000", percent: 9, months: 12 }); // value is "87451.48"
+const emi = await finance.emi({ loan: "10,00,000", percent: 9, months: 12 }); // "87451.48"
 ```
 
 For Node, Deno, Bun and the browser, with types, and without any other package. [How to install and use it](../connect/npm/README.md)
@@ -237,23 +245,23 @@ For Node, Deno, Bun and the browser, with types, and without any other package. 
 
 ```python
 from blood_finance import finance
-finance.emi(loan="10,00,000", percent=9, months=12).value  # Decimal("87451.48")
+finance.emi(loan="10,00,000", percent=9, months=12)  # Decimal("87451.48")
 ```
 
 For Python 3.9 and newer, also in a notebook. [How to install and use it](../connect/python/README.md)
 
 ## Excel
 
-`=FINANCE.EMI(1000000, 9, 12)` gives the answer, and `=FINANCE.STEPS("emi", 1000000, 9, 12)` the working. It is an add-in that works out everything inside Excel. It was not tried in Excel itself yet. [How to add it](../connect/excel/README.md)
+`=FINANCE.EMI(1000000, 9, 12)` gives the answer, `=FINANCE.STEPS("emi", 1000000, 9, 12)` the working, and `=FINANCE.LINK(...)` a link to it. It is an add-in that works out everything inside Excel. It was not tried in Excel itself yet. [How to add it](../connect/excel/README.md)
 
 ## Google Sheets
 
-`=FINANCE("emi", 1000000, 9, 12)` gives the answer, and `=FINANCE_STEPS(...)` the working. It asks the web API, so the numbers leave your sheet. It was not tried in Google Sheets itself yet. [How to add it](../connect/sheets/README.md)
+`=FINANCE("emi", 1000000, 9, 12)` gives the answer, `=FINANCE_STEPS(...)` the working, and `=FINANCE_LINK(...)` a link to it. It asks the web API, so the numbers leave your sheet. It was not tried in Google Sheets itself yet. [How to add it](../connect/sheets/README.md)
 
 ## Web API
 
 ```sh
-curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&show=value"
+curl "https://blood-finance.pranavdhabale.workers.dev/api/emi?loan=1000000&percent=9&months=12&as=text"
 ```
 
 Every function has an address, without an account. [`/openapi.json`](https://blood-finance.pranavdhabale.workers.dev/openapi.json) describes all of them for tools that can import it. [Everything about it](../connect/web/README.md)

@@ -105,7 +105,7 @@ const byId = new Map(meta.functions.map((f) => [f.id, f]));
 async function excel(id, args, addresses = []) {
   const declared = byId.get(id).parameters;
   const invocation = { parameterAddresses: addresses };
-  if (id === "STEPS") {
+  if (id === "STEPS" || id === "LINK") {
     const [first, ...rest] = args;
     const matrices = rest.map((a) => (a === null || Array.isArray(a) ? a : [[a]]));
     return plain(await associated.get(id)(first, matrices, invocation));
@@ -132,7 +132,7 @@ async function refused(work, part, code = "#VALUE!") {
 
 /* ---------- every function ---------- */
 
-check(associated.size === catalogue.length + 2 && meta.functions.length === catalogue.length + 2, "the files are older than the core: run connect/generate.mjs");
+check(associated.size === catalogue.length + 3 && meta.functions.length === catalogue.length + 3, "the files are older than the core: run connect/generate.mjs");
 check(JSON.stringify(meta) === JSON.stringify(metadata(catalogue)), "functions.json is older than the core");
 for (const entry of catalogue) {
   const id = excelName(entry.name);
@@ -177,6 +177,7 @@ check((await value("EMI", [1000000, "0.5%", 12])) > 0, "a low rate as text");
 await refused(() => value("EMI", [1000000, 9]), "months is missing");
 await refused(() => value("EMI", [[[1], [2]], 9, 12]), "one cell");
 await refused(() => excel("STEPS", ["emii", 1]), "did you mean emi");
+check((await excel("LINK", ["emi", 1000000, 9, 12]))[0][0] === "https://blood-finance.pranavdhabale.workers.dev/see#emi?loan=1000000&percent=9&months=12", "LINK");
 await refused(() => excel("STEPS", ["emi", 1, 2, 3, 2, 5]), "inputs at most");
 
 // A blank cell that arrives as 0 is read as blank, and a real 0 stays 0.

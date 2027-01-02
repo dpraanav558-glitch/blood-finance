@@ -57,6 +57,7 @@ fn tool_result(tool: str, arguments: str) -> mcp.Tool.Result fails { mcp.Error }
     if tool == "finance_help" { return tool_said(help_text(groups[g].name, groups[g].funs[i], false)) }
     let style_name: str = text_of(fields, "style")
     let .Some(style) = style_of(if style_name == "" { "indian" } else { style_name }) else { return tool_refused("style must be indian or international") }
+    let .Some(site) = site_of(option_of(fields, "link", "yes")) else { return tool_refused("link must be yes, no, or the address of a page that starts with https://") }
     let inputs: str = field(fields, "inputs") ?? "{}"
     // Some send the object as text.
     if inputs.starts_with("\"") { inputs = scalar(std.json.Cursor.new(inputs)) ?? "{}" }
@@ -66,6 +67,7 @@ fn tool_result(tool: str, arguments: str) -> mcp.Tool.Result fails { mcp.Error }
     for one in all {
         if raw_of(one.1) is .Some(raw) { given.push(Given { name: one.0.clone(), raw: raw.clone() }) }
     }
+    let link: Option<str> = link_of(site, groups[g].funs[i], given, style)
     match call(groups[g].funs[i], move given, style) {
         .Ok(out) => {
             let text: str = out.text.clone()
@@ -73,7 +75,8 @@ fn tool_result(tool: str, arguments: str) -> mcp.Tool.Result fails { mcp.Error }
                 if !text.ends_with("\n") { text.push("\n") }
                 text.push("\n$steps")
             }
-            let structured: mcp.JsonValue = mcp.JsonValue.parse(succeeded(name, out))?
+            if link is .Some(l) { text.push("${if text.ends_with("\n") { "" } else { "\n" }}\nThe working on a page: $l\n") }
+            let structured: mcp.JsonValue = mcp.JsonValue.parse(told(groups[g].funs[i].name, out, .Full, link))?
             mcp.Tool.Result { content: [.Text(text)], structured: .Some(structured) }
         }
         .Err(r) => {

@@ -4,6 +4,7 @@ Three new formulas for your sheet:
 
 - `=FINANCE("emi", 1000000, 9, 12)` gives the answer.
 - `=FINANCE_STEPS("emi", 1000000, 9, 12)` shows how it was worked out.
+- `=FINANCE_LINK("emi", 1000000, 9, 12)` gives a link that opens the working on a page, for somebody who does not have your sheet.
 - `=FINANCE_LIST("loan")` shows which functions there are.
 
 **Your numbers leave the sheet.** These formulas send the inputs over the

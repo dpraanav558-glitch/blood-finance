@@ -86,29 +86,37 @@ async function calculation(request, url, name) {
   if (method !== "GET" && method !== "HEAD" && method !== "POST") return notAllowed("GET, HEAD, POST, OPTIONS");
   const reading = method !== "POST";
 
-  let show = "json";
-  let style;
+  let show = "answer";
+  let as = "json";
+  let style, link;
   const given = [];
   const seen = new Set();
   for (const [key, value] of url.searchParams) {
     if (seen.has(key)) return reply(refusal(`"${key}" is given twice`, key, name), 400);
     seen.add(key);
     if (key === "show") show = value;
+    else if (key === "as") as = value;
+    else if (key === "link") link = value;
     else if (key === "style") style = value;
     else given.push(`${JSON.stringify(key)}:${JSON.stringify(value)}`);
   }
-  if (!["json", "value", "text"].includes(show)) {
-    return reply(refusal(`show must be json, value or text, and not "${show}"`, "show", name), 400);
+  // As in version 1.1: show=value and show=text.
+  if (show === "value") [show, as] = ["answer", "text"];
+  if (show === "text") [show, as] = ["steps", "text"];
+  if (!["answer", "steps", "full"].includes(show)) {
+    return reply(refusal(`show must be answer, steps or full, and not "${show}"`, "show", name), 400);
   }
+  if (as !== "json" && as !== "text") return reply(refusal(`as must be json or text, and not "${as}"`, "as", name), 400);
+  if (as === "text" && show === "full") return reply(refusal("as=text goes with show=answer or show=steps", "as", name), 400);
   const refuse = (why, input, status = 400) =>
-    show === "json" ? reply(refusal(why, input, name), status) : plain(why, status, "no-store");
+    as === "json" ? reply(refusal(why, input, name), status) : plain(why, status, "no-store");
 
   // An unknown function: the core says which names are near.
   if (!names.has(name)) return refuse(JSON.parse(ask(JSON.stringify({ do: name }))).error, undefined, 404);
 
   let inputs = `{${given.join(",")}}`;
   if (method === "POST") {
-    if (given.length) return refuse("with POST the inputs go into the body; only show and style go into the address");
+    if (given.length) return refuse("with POST the inputs go into the body; only show, as, link and style go into the address");
     const limit = fileFunctions.has(name) ? FILE_LIMIT : LIMIT;
     let body;
     try {
@@ -128,21 +136,21 @@ async function calculation(request, url, name) {
     inputs = body;
   }
 
-  const tail = style === undefined ? "" : `,"style":${JSON.stringify(style)}`;
+  const tail = `,"show":"${show}","link":${JSON.stringify(link ?? "yes")}${style === undefined ? "" : `,"style":${JSON.stringify(style)}`}`;
   const answer = ask(`{"do":${JSON.stringify(name)},"with":${inputs}${tail}}`);
   const done = answer.startsWith('{"ok":true');
   const cache = done && reading ? ONE_HOUR : "no-store";
-  if (show === "json") return reply(answer, done ? 200 : 400, undefined, cache);
+  if (as === "json") return reply(answer, done ? 200 : 400, undefined, cache);
 
   const result = JSON.parse(answer);
   if (!done) return plain(result.error, 400, cache);
-  if (show === "value") {
-    if (result.value === null) return refuse(`${name} has no single value here; leave show away to see the result`);
+  if (show === "answer") {
+    if (result.value === null) return refuse(`${name} has no single value here; use show=steps, or leave as=text away`);
     return plain(result.value, 200, cache);
   }
   let text = result.text;
   if (result.steps !== null) text += `${text.endsWith("\n") ? "" : "\n"}\n${result.steps}`;
-  return plain(text, 200, cache);
+  return reply(text, 200, "text/plain; charset=utf-8", cache, result.link ? { Link: `<${result.link}>; rel="alternate"` } : {});
 }
 
 /* ---------- /mcp: MCP over streamable HTTP, without sessions ---------- */

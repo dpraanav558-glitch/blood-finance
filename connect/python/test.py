@@ -67,7 +67,7 @@ def inside(source):
 
     started = time.perf_counter()
     import blood_finance
-    from blood_finance import FinanceError, Result, calculate, catalog, finance
+    from blood_finance import FinanceError, Result, calculate, catalog, configure, finance
 
     import_time = time.perf_counter() - started
     assert "site-packages" in blood_finance.__file__, blood_finance.__file__
@@ -89,8 +89,23 @@ def inside(source):
             check(False, "not refused: %s" % part)
 
     started = time.perf_counter()
-    check(finance.emi(loan="10,00,000", percent=9, months=12).value == Decimal("87451.48"), "emi")
+    check(finance.emi(loan="10,00,000", percent=9, months=12) == Decimal("87451.48"), "emi")
     first_call = time.perf_counter() - started
+
+    # How much comes back, and the link.
+    site = "https://blood-finance.pranavdhabale.workers.dev/see#emi?loan=1000000&percent=9&months=12"
+    steps = finance.emi(1000000, 9, 12, show="steps")
+    check(steps.link == site and steps.answer is None and steps.text.startswith("EMI for"), steps.link)
+    check(finance.emi(1000000, 9, 12, show="steps", link=False).link is None, "no link")
+    check(finance.emi(1000000, 9, 12, show="full", link="https://my.example/w").link == site.replace(site.split("#")[0], "https://my.example/w"), "own page")
+    check(isinstance(finance.prepay(1000000, 9, 60, "20758.36", 100000, 12), dict), "data when there is no single number")
+    refused(lambda: finance.emi(1000000, 9, 12, show="all"), "show must be", "show")
+    for entry in catalog():
+        bare = calculate(entry["name"], entry["example"])
+        check(entry["example_value"] is None or str(bare) == entry["example_value"], entry["name"])
+        for short in entry.get("also", ()):
+            check(getattr(finance, short).__name__ == entry["name"], short)
+    configure(show="full")
 
     # Every function: its example through calculate and through its method.
     functions = catalog()
@@ -108,7 +123,7 @@ def inside(source):
         check(two.text == one.text and two.value == one.value, name)
         check(entry["asks"] in getattr(finance, name).__doc__, name)
         signature = inspect.signature(getattr(finance, name))
-        check(len(signature.parameters) == len(entry["inputs"]) + 1, name)
+        check(len(signature.parameters) == len(entry["inputs"]) + 3, name)
     check(sorted(f["name"] for f in functions) == dir(finance), "dir")
 
     # Python values go in, as text.
@@ -159,7 +174,10 @@ def inside(source):
     with open(os.path.join(source, "README.md"), encoding="utf-8") as file:
         blocks = re.findall(r"^```(\w+)\n(.*?)^```$", file.read(), re.M | re.S)
     command = os.path.join(os.path.dirname(sys.executable), "blood-finance")
+    configure(show="answer")
     space, seen = {}, 0
+    # What the command prints, without the link at its end.
+    unlinked = lambda text: re.sub(r"\n\n  https://\S+/see#\S+\s*$", "", text).rstrip()
     for index, (kind, body) in enumerate(blocks):
         after = blocks[index + 1] if index + 1 < len(blocks) else ("", "")
         expected = after[1] if after[0] == "text" else None
@@ -172,7 +190,7 @@ def inside(source):
             seen += 1
         elif kind == "sh" and body.startswith("blood-finance"):
             done = subprocess.run([command] + shlex.split(body)[1:], capture_output=True)
-            check(done.stdout.decode().rstrip() == expected.rstrip(), "README: " + body)
+            check(unlinked(done.stdout.decode()) == expected.rstrip(), "README: " + body)
             seen += 1
         elif kind == "json":
             json.loads(body)
@@ -240,7 +258,7 @@ def inside(source):
             "used = []\n"
             "old = wasmtime.Module.deserialize\n"
             "wasmtime.Module.deserialize = classmethod(lambda c, e, b: (used.append(1), old(e, b))[1])\n"
-            "print(blood_finance.finance.emi(1000000, 9, 12).value, len(used))\n"
+            "print(blood_finance.finance.emi(1000000, 9, 12), len(used))\n"
         )
         ask = lambda: subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, check=True).stdout.decode().split()
         check(ask() == ["87451.48", "1"], "the kept copy is used")

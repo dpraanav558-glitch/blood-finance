@@ -3,7 +3,7 @@ namespace tool
 
 const FIND_SCHEMA: str = r#"{"type":"object","properties":{"words":{"type":"string","description":"What you look for, in a few words such as: loan, return on dates, cap table. Leave empty for all names by group."}}}"#
 const HELP_SCHEMA: str = r#"{"type":"object","properties":{"function":{"type":"string","description":"The name of the function, such as emi."}},"required":["function"]}"#
-const CALCULATE_SCHEMA: str = r#"{"type":"object","properties":{"function":{"type":"string","description":"The name of the function, such as emi."},"inputs":{"type":"object","description":"The inputs by name, as finance_help names them, such as {\"loan\":\"10,00,000\",\"percent\":\"9\",\"months\":\"12\"}. Give numbers as text."},"style":{"type":"string","enum":["indian","international"],"description":"How large numbers are grouped in the text: 10,00,000 or 1,000,000."}},"required":["function","inputs"]}"#
+const CALCULATE_SCHEMA: str = r#"{"type":"object","properties":{"function":{"type":"string","description":"The name of the function, such as emi."},"inputs":{"type":"object","description":"The inputs by name, as finance_help names them, such as {\"loan\":\"10,00,000\",\"percent\":\"9\",\"months\":\"12\"}. Give numbers as text."},"style":{"type":"string","enum":["indian","international"],"description":"How large numbers are grouped in the text: 10,00,000 or 1,000,000."},"link":{"type":"string","description":"The result ends with a link that opens the working on a page. no leaves it out."}},"required":["function","inputs"]}"#
 
 priv fn tool_of(name: str, description: str, schema: str) -> mcp.Tool fails { mcp.Error } {
     let reads: mcp.Tool.Annotations = mcp.Tool.Annotations { read_only_hint: .Some(true), destructive_hint: .Some(false), idempotent_hint: .Some(true), open_world_hint: .Some(false) }
@@ -14,7 +14,7 @@ priv fn session() -> mcp.Session fails { mcp.Error } {
     let tools: Vec<mcp.Tool> = [
         tool_of("finance_find", "Finds a function for a question about money, loans, interest, returns, bonds, leases, saving, risk, company numbers, valuation, startups, tax of India or sums that must add up. Returns the names that fit, with their inputs. Without words it returns all names by group. Use it before finance_calculate when you do not know the name.", FIND_SCHEMA)?,
         tool_of("finance_help", "Shows what one function takes: its inputs, the choices of each, the defaults, and an example.", HELP_SCHEMA)?,
-        tool_of("finance_calculate", "Works out one function exactly, in decimals, and shows the working line by line. Never do such a sum yourself: call this. Show the person the working, not only the number, and say which choices were made (rounding, day count, timing). If it refuses, its text says what to change.", CALCULATE_SCHEMA)?,
+        tool_of("finance_calculate", "Works out one function exactly, in decimals, and shows the working line by line. Never do such a sum yourself: call this. Show the person the working, not only the number, give them the link at its end, and say which choices were made (rounding, day count, timing). If it refuses, its text says what to change.", CALCULATE_SCHEMA)?,
     ]
     mcp.Session.new(mcp.Session.Config.new("blood-finance", VERSION.clone()), mcp.Catalog.new(tools: move tools)?)?
 }

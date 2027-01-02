@@ -3,6 +3,7 @@
  *
  *   =FINANCE("emi", 1000000, 9, 12)        the answer
  *   =FINANCE_STEPS("emi", 1000000, 9, 12)  the working, one line in each row
+ *   =FINANCE_LINK("emi", 1000000, 9, 12)   a link that opens the working on a page
  *   =FINANCE_LIST("loan")                  the functions and their inputs
  *
  * The numbers of these formulas are SENT over the internet to the blood-finance
@@ -63,6 +64,23 @@ function FINANCE_STEPS(name, input) {
   var text = reply.text.replace(/\n+$/, "");
   if (reply.steps !== null) text += "\n\n" + reply.steps.replace(/\n+$/, "");
   return text.split("\n").map(function (line) { return [line]; });
+}
+
+/**
+ * Gives a link that opens the working of a calculation on a page.
+ *
+ * @param {"emi"} name The function.
+ * @param {1000000} input The inputs, in their order.
+ * @return The address.
+ * @customfunction
+ */
+function FINANCE_LINK(name, input) {
+  var call = prepare_(name, Array.prototype.slice.call(arguments, 1));
+  if (call.spread) throw new Error("FINANCE_LINK links to one calculation; give single cells, not a column");
+  var reply = ask_([call.inputs[0]], call.name)[0];
+  if (!reply.ok) throw new Error(reply.error);
+  if (!reply.link) throw new Error("these inputs are too long for a link; use FINANCE_STEPS");
+  return reply.link;
 }
 
 /**
@@ -287,7 +305,7 @@ function replyOf_(response) {
 /** One reply for each object of inputs. Kept answers are not asked for again. */
 function ask_(inputs, name) {
   var cache = CacheService.getUserCache();
-  var url = API + "/api/" + encodeURIComponent(name) + "?style=" + encodeURIComponent(STYLE);
+  var url = API + "/api/" + encodeURIComponent(name) + "?show=steps&style=" + encodeURIComponent(STYLE);
   var replies = new Array(inputs.length);
   var waiting = [];
   inputs.forEach(function (one, i) {

@@ -2,7 +2,7 @@
 // replies back. It does no arithmetic, and numbers travel as text.
 
 import { bind } from "./core.js";
-import { names, version } from "./names.js";
+import { names, short, version } from "./names.js";
 
 export { version };
 
@@ -101,19 +101,41 @@ function checked(value, where, name) {
   return value;
 }
 
+const SHOWS = ["answer", "steps", "full"];
+const usual = { show: "answer", style: "indian", link: true };
+
+function options_(given, name) {
+  const all = { ...usual };
+  for (const [key, value] of Object.entries(given ?? {})) {
+    if (!(key in usual)) throw new FinanceError(`there is no option "${key}"; there are show, link and style`, null, name);
+    if (value !== undefined) all[key] = value;
+  }
+  if (!SHOWS.includes(all.show)) throw new FinanceError(`show must be answer, steps or full, and not "${all.show}"`, "show", name);
+  return all;
+}
+
+/** Sets what every call uses that says nothing else: configure({ show: "steps", link: false, style: "international" }). */
+export function configure(options) {
+  Object.assign(usual, options_(options));
+}
+
 /**
  * Works out one function.
  * `inputs` is an object with the inputs by name, or an array in the order of the catalogue.
- * Gives { value, text, steps, answer }. Throws FinanceError when the calculation is refused.
+ *
+ * `options.show` says how much comes back:
+ *   "answer" (the default)  the number as text; when there is no single number, the result as data
+ *   "steps"                 { value, text, steps, link }: the working as text
+ *   "full"                  { value, text, steps, answer, link }: every step as data, too
+ * `options.link: false` leaves the link to the working on the website out. An address puts your own page there.
+ * Throws FinanceError when the calculation is refused.
  */
 export async function calculate(name, inputs = {}, options = {}) {
   if (typeof name !== "string") throw new FinanceError("the name of the function must be text");
   if (inputs === null || typeof inputs !== "object") {
     throw new FinanceError("the inputs must be an object with the inputs by name, or an array", null, name);
   }
-  for (const key of Object.keys(options)) {
-    if (key !== "style") throw new FinanceError(`there is no option "${key}"; there is style`, null, name);
-  }
+  const { show, style, link } = options_(options, name);
   const given = Array.isArray(inputs)
     ? inputs.map((one, i) => checked(one, `input ${i + 1}`, name) ?? null)
     : Object.fromEntries(
@@ -121,16 +143,18 @@ export async function calculate(name, inputs = {}, options = {}) {
           .filter(([, one]) => one !== undefined)
           .map(([key, one]) => [key, checked(one, key, name)]),
       );
-  const message = { do: name, with: given };
-  if (options.style !== undefined) message.style = options.style;
+  const message = { do: name, with: given, show, style };
+  if (show !== "answer") message.link = link === true ? "yes" : link === false || link === null ? "no" : String(link);
   const reply = JSON.parse(await request(JSON.stringify(message)));
   if (!reply.ok) throw new FinanceError(reply.error, reply.input ?? null, name);
-  return { value: reply.value, text: reply.text, steps: reply.steps, answer: reply.answer };
+  if (show === "answer") return reply.value ?? reply.answer;
+  const shown = { value: reply.value, text: reply.text, steps: reply.steps, link: reply.link ?? null };
+  return show === "full" ? { ...shown, answer: reply.answer } : shown;
 }
 
-/** Every function of the catalogue as a method: finance.emi({...}). */
+/** Every function of the catalogue as a method: finance.emi({...}). Short names work too: finance.pmt({...}). */
 export const finance = Object.freeze(
-  Object.fromEntries(names.map((name) => [name, (inputs, options) => calculate(name, inputs, options)])),
+  Object.fromEntries([...names, ...Object.keys(short)].map((name) => [name, (inputs, options) => calculate(name, inputs, options)])),
 );
 
 /** The catalogue: what each function asks, takes and gives, with an example. */

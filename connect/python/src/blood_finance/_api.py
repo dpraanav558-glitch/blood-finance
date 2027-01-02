@@ -10,6 +10,7 @@ import json
 import keyword
 import numbers
 import operator
+import os
 import pkgutil
 import re
 from collections.abc import Mapping
@@ -74,17 +75,20 @@ class Result:
             such as an amount with its currency sign.
     text    what a person reads first: the table or the working.
     steps   the working, when text is a table. Else None.
-    answer  all the parts, as dicts and lists. Numbers in it are strings.
+    answer  all the parts, as dicts and lists, with show="full". Numbers in it
+            are strings.
+    link    opens this working on the website, or None.
     """
 
-    __slots__ = ("function", "value", "text", "steps", "answer")
+    __slots__ = ("function", "value", "text", "steps", "answer", "link")
 
-    def __init__(self, function, value, text, steps, answer):
+    def __init__(self, function, value, text, steps, answer, link=None):
         self.function = function
         self.value = value
         self.text = text
         self.steps = steps
         self.answer = answer
+        self.link = link
 
     def __str__(self):
         return self.text
@@ -98,7 +102,34 @@ class Result:
         printer.text(self.text)
 
 
-def _result(reply):
+_SHOWS = ("answer", "steps", "full")
+_usual = {
+    "show": "answer",
+    "style": "indian",
+    "link": os.environ.get("BLOOD_FINANCE_LINK") or True,
+}
+
+
+def _option(name, value):
+    if value is None:
+        return _usual[name]
+    if name == "show" and value not in _SHOWS:
+        raise FinanceError('show must be "answer", "steps" or "full", and not %r' % (value,), "show")
+    return value
+
+
+def configure(*, show=None, style=None, link=None):
+    """Sets what every call uses that says nothing else.
+
+    configure(link=False)        # no links to the website
+    configure(show="steps")      # always with the working
+    """
+    _usual.update(
+        show=_option("show", show), style=_option("style", style), link=_option("link", link)
+    )
+
+
+def _result(reply, show):
     # Numbers in the answer stay text, so that no digit is lost.
     data = json.loads(reply, parse_int=str, parse_float=str)
     if not data.get("ok"):
@@ -108,17 +139,25 @@ def _result(reply):
     value = data["value"]
     if value is not None and _PLAIN_NUMBER.match(value):
         value = decimal.Decimal(value)
-    return Result(data["do"], value, data["text"], data["steps"], data["answer"])
+    if show == "answer":
+        return data["answer"] if value is None else value
+    return Result(
+        data["do"], value, data["text"], data["steps"], data.get("answer"), data.get("link")
+    )
 
 
-def calculate(name, inputs=None, *, style="indian"):
+def calculate(name, inputs=None, *, show=None, style=None, link=None):
     """Works out one function by its name.
 
     calculate("emi", {"loan": "10,00,000", "percent": 9, "months": 12})
     calculate("emi", [1000000, 9, 12])    # in the order of the catalogue
 
+    show says how much comes back: "answer" (the number as a Decimal, or the
+    result as data when there is no single number), "steps" (a Result with the
+    working as text) or "full" (a Result with every step as data, too).
     style is "indian" (10,00,000) or "international" (1,000,000) and is only for
-    the text. A refusal raises FinanceError.
+    the text. link=False leaves the link to the website out of a Result, and an
+    address puts your own page there. A refusal raises FinanceError.
     """
     if inputs is None:
         inputs = {}
@@ -132,7 +171,12 @@ def calculate(name, inputs=None, *, style="indian"):
         given = [_text_of(v, "input %d" % (i + 1)) for i, v in enumerate(inputs)]
     else:
         raise FinanceError("inputs must be a dict by name, or a list in order")
-    return _result(run({"do": str(name), "with": given, "style": str(style)}))
+    show = _option("show", show)
+    request = {"do": str(name), "with": given, "style": str(_option("style", style)), "show": show}
+    if show != "answer":
+        link = _option("link", link)
+        request["link"] = "yes" if link is True else "no" if link is False else str(link)
+    return _result(run(request), show)
 
 
 _by_name = None
@@ -144,6 +188,14 @@ def _functions():
         data = json.loads(pkgutil.get_data(__package__, "catalog.json").decode("utf-8"))
         _by_name = {f["name"]: f for f in data["functions"]}
     return _by_name
+
+
+def _short(name):
+    """The function with this well-known short name, such as pmt, or None."""
+    for entry in _functions().values():
+        if name.lower() in entry.get("also", ()):
+            return entry
+    return None
 
 
 def catalog():
@@ -189,7 +241,7 @@ def _make(entry):
     required = [i["name"] for i in entry["inputs"] if i["required"]]
 
     def function(*args, **given):
-        style = given.pop("style", "indian")
+        options = {key: given.pop(key, None) for key in ("show", "style", "link")}
         if len(args) > len(required):
             raise FinanceError(
                 "%s takes %d values without names (%s); give the others by name"
@@ -207,7 +259,7 @@ def _make(entry):
             if key in values:
                 raise FinanceError("%s is given twice" % key, key, name)
             values[key] = value
-        return calculate(name, values, style=style)
+        return calculate(name, values, **options)
 
     parameter = inspect.Parameter
     signature = [
@@ -218,12 +270,14 @@ def _make(entry):
         for n in inputs
         if n not in required
     ]
-    signature.append(parameter("style", parameter.KEYWORD_ONLY, default="indian"))
+    signature += [
+        parameter(n, parameter.KEYWORD_ONLY, default=None) for n in ("show", "style", "link")
+    ]
     function.__name__ = name
     function.__qualname__ = "finance.%s" % name
     function.__module__ = __package__
     function.__doc__ = _docstring(entry)
-    function.__signature__ = inspect.Signature(signature, return_annotation=Result)
+    function.__signature__ = inspect.Signature(signature)
     return function
 
 
@@ -234,7 +288,7 @@ class _Finance:
     """
 
     def __getattr__(self, name):
-        entry = None if name.startswith("_") else _functions().get(name)
+        entry = None if name.startswith("_") else _functions().get(name) or _short(name)
         if entry is None:
             raise AttributeError(
                 "there is no function %r; dir(finance) lists all of them" % name

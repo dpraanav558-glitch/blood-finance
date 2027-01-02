@@ -111,19 +111,32 @@ await check("every function's example: GET and POST give its value", async () =>
 
 const EMI = "/api/emi?loan=1000000&percent=9&months=12";
 
-await check("show=value, show=text, style, HEAD", async () => {
+await check("how much comes back: show, as, link, style, HEAD", async () => {
+  assert.deepEqual((await json(EMI)).body, { ok: true, do: "emi", value: "87451.48" });
+  const link = `${PUBLIC}/see#emi?loan=1000000&percent=9&months=12`;
+  const steps = (await json(`${EMI}&show=steps`)).body;
+  assert.equal(steps.link, link);
+  assert.equal(steps.answer, undefined);
+  assert.equal((await json(`${EMI}&show=full`)).body.answer.steps.length, 4);
+  assert.equal((await json(`${EMI}&show=steps&link=no`)).body.link, undefined);
+  const text = await fetch(`${base}${EMI}&show=steps&as=text`);
+  assert.equal(text.headers.get("link"), `<${link}>; rel="alternate"`);
+  assert(!(await text.text()).includes("http"));
+  assert.equal(await (await fetch(`${base}${EMI}&as=text`)).text(), "87451.48");
+  assert.equal((await json(`${EMI}&as=pdf`)).status, 400);
+  assert.equal((await json("/api/pmt?loan=1000000&percent=9&count=12")).body.value, "87451.48");
   const value = await fetch(`${base}${EMI}&show=value`);
   assert.equal(value.headers.get("content-type"), "text/plain; charset=utf-8");
   assert.equal(await value.text(), "87451.48");
   assert.match(await (await fetch(`${base}${EMI}&show=text`)).text(), /rounded +to 2 places/);
-  assert.match((await json(`${EMI}&style=international`)).body.text, /1,000,000/);
+  assert.match((await json(`${EMI}&show=steps&style=international`)).body.text, /1,000,000/);
   const head = await fetch(base + EMI, { method: "HEAD" });
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
 });
 
 await check("a number in a JSON body keeps all its digits", async () => {
-  const reply = await (await post("/api/emi", '{"loan":1000000.000000000000001,"percent":9,"months":12}')).json();
+  const reply = await (await post("/api/emi?show=steps", '{"loan":1000000.000000000000001,"percent":9,"months":12}')).json();
   assert.match(reply.text, /10,00,000\.000000000000001/);
 });
 

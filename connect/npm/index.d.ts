@@ -6,21 +6,36 @@ export type Num = string | number | bigint;
 /** The inputs in the order of the catalogue. */
 export type Positional = ReadonlyArray<unknown>;
 
-export interface Options {
+/** How much comes back: the number, the working as text, or every step as data. */
+export type Show = "answer" | "steps" | "full";
+
+export interface Options<S extends Show = Show> {
+  /** How much comes back. Left out: "answer". */
+  show?: S;
+  /** The link to the working on the website, with "steps" and "full". false: none. An address: your own page. */
+  link?: boolean | string;
   /** How large numbers are grouped in the text: 10,00,000 (the default) or 1,000,000. */
   style?: "indian" | "international";
 }
 
-export interface Result {
+export interface Working {
   /** The one number that the question asks for, as text, or null when there is no single one. */
   value: string | null;
   /** What a person reads first: a table or a working. */
   text: string;
   /** The working, when `text` is a table, and otherwise null. */
   steps: string | null;
+  /** Opens this working on the website, or null. */
+  link: string | null;
+}
+
+export interface Result extends Working {
   /** Everything, as data. Numbers in it are text. */
   answer: any;
 }
+
+/** What a call gives: the number as text, or data when there is no single number; a working; or everything. */
+export type Shown<S extends Show, A = any> = S extends "answer" ? A : S extends "steps" ? Working : Result;
 
 /** A calculation that was refused. */
 export class FinanceError extends Error {
@@ -3062,1179 +3077,1246 @@ export interface Finance {
    * Loans. Gives the payment each month.
    * Example: `finance.emi({ loan: "1000000", percent: "9", months: "12" })` gives the value "87451.48".
    */
-  emi(inputs: EmiInputs | Positional, options?: Options): Promise<Result>;
+  emi<S extends Show = "answer">(inputs: EmiInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do I pay every week, quarter or half-year, also with a sum left for the end?
    * Loans. Gives the payment each time.
    * Example: `finance.payment({ loan: "1000000", percent: "9", count: "20", every: "quarter", when: "end", last: "100000" })` gives the value "58627.86".
    */
-  payment(inputs: PaymentInputs | Positional, options?: Options): Promise<Result>;
+  payment<S extends Show = "answer">(inputs: PaymentInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much of each payment is interest, month by month?
    * Loans. Gives all interest of the loan together.
    * Example: `finance.plan({ loan: "1000000", percent: "9", months: "12", payment: "87451.48" })` gives the value "49417.73".
    */
-  plan(inputs: PlanInputs | Positional, options?: Options): Promise<Result>;
+  plan<S extends Show = "answer">(inputs: PlanInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How long does it take when I keep paying this much, and what is the plan?
    * Loans. Gives all interest of the loan together.
    * Example: `finance.plan_until_paid({ loan: "500000", percent: "10", payment: "25000" })` gives the value "49243.61".
    */
-  plan_until_paid(inputs: PlanUntilPaidInputs | Positional, options?: Options): Promise<Result>;
+  plan_until_paid<S extends Show = "answer">(inputs: PlanUntilPaidInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How is one payment of a monthly plan worked out?
    * Loans. Gives what is still owed after that payment.
    * Example: `finance.explain({ loan: "12000", percent: "12", months: "3", payment: "4080.27", number: "2" })` gives the value "4039.86".
    */
-  explain(inputs: ExplainInputs | Positional, options?: Options): Promise<Result>;
+  explain<S extends Show = "answer">(inputs: ExplainInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do I save when I pay something early: fewer months, or a smaller payment?
    * Loans. Gives no single value; the text has both ways.
    */
-  prepay(inputs: PrepayInputs | Positional, options?: Options): Promise<Result>;
+  prepay<S extends Show = "answer">(inputs: PrepayInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * What does a loan really cost a year, with all its fees?
    * Loans. Gives the yearly cost in percent (APR), as the Reserve Bank of India works it out.
    * Example: `finance.apr({ received: "980000", payments: "87451.48 87451.48 87451.48 87451.48 87451.48 87451.48 874..." })` gives the value "12.827156961876648".
    */
-  apr(inputs: AprInputs | Positional, options?: Options): Promise<Result>;
+  apr<S extends Show = "answer">(inputs: AprInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * On which days are the payments due?
    * Loans with real dates. Gives no single value; the dates.
    */
-  due_dates(inputs: DueDatesInputs | Positional, options?: Options): Promise<Result>;
+  due_dates<S extends Show = "answer">(inputs: DueDatesInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * What is the interest for the days before the first normal period?
    * Loans with real dates. Gives the interest for those days.
    * Example: `finance.broken_interest({ loan: "1000000", percent: "9", from: "2026-01-12", to: "2026-01-31", rule: "act365" })` gives the value "4684.93".
    */
-  broken_interest(inputs: BrokenInterestInputs | Positional, options?: Options): Promise<Result>;
+  broken_interest<S extends Show = "answer">(inputs: BrokenInterestInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the payment plan with real due dates?
    * Loans with real dates. Gives all interest of the loan together.
    * Example: `finance.plan_dates({ loan: "1000000", percent: "9", payment: "87451.48", paid_out: "2026-01-12", first_due: "2026-02-28", interest: "period", rule: "act365", extra_days: "apart", day: "last", count: "12" })` gives the value "54102.66".
    */
-  plan_dates(inputs: PlanDatesInputs | Positional, options?: Options): Promise<Result>;
+  plan_dates<S extends Show = "answer">(inputs: PlanDatesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the dated plan when I pay something early between two due dates?
    * Loans with real dates. Gives all interest of the loan together.
    * Example: `finance.plan_dates_early({ loan: "1000000", percent: "9", payment: "87451.48", paid_out: "2026-01-12", first_due: "2026-02-28", interest: "days", rule: "act365", extra_days: "apart", early: "2026-05-15=100000", day: "last", count: "12" })` gives the value "47255.91".
    */
-  plan_dates_early(inputs: PlanDatesEarlyInputs | Positional, options?: Options): Promise<Result>;
+  plan_dates_early<S extends Show = "answer">(inputs: PlanDatesEarlyInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How is one payment of a plan with due dates worked out?
    * Loans with real dates. Gives what is still owed after that payment.
    * Example: `finance.plan_dates_explain({ loan: "1000000", percent: "9", payment: "87451.48", paid_out: "2026-01-12", first_due: "2026-02-28", interest: "period", rule: "act365", extra_days: "apart", number: "3", day: "last", count: "12" })` gives the value "758342.15".
    */
-  plan_dates_explain(inputs: PlanDatesExplainInputs | Positional, options?: Options): Promise<Result>;
+  plan_dates_explain<S extends Show = "answer">(inputs: PlanDatesExplainInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the interest at the next due date when I pay something between two due dates?
    * Loans with real dates. Gives the interest at the next due date.
    * Example: `finance.prepay_between({ owed: "500000", percent: "9", last_due: "2026-03-05", on: "2026-03-20", next_due: "2026-04-05", extra: "100000", rule: "act365" })` gives the value "3427.40".
    */
-  prepay_between(inputs: PrepayBetweenInputs | Positional, options?: Options): Promise<Result>;
+  prepay_between<S extends Show = "answer">(inputs: PrepayBetweenInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do I pay to close the loan on this day?
    * Loans with real dates. Gives everything that is owed, with the interest since the last due date.
    * Example: `finance.close_on({ owed: "500000", percent: "9", last_due: "2026-03-05", on: "2026-03-20", rule: "act365" })` gives the value "501849.32".
    */
-  close_on(inputs: CloseOnInputs | Positional, options?: Options): Promise<Result>;
+  close_on<S extends Show = "answer">(inputs: CloseOnInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does a late payment cost?
    * Loans with real dates. Gives interest, penal charge and tax together.
    * Example: `finance.late_charge({ overdue: "87451.48", loan_percent: "9", from: "2026-06-05", to: "2026-06-25", percent: "24", rule: "act365" })` gives the value "1581.32".
    */
-  late_charge(inputs: LateChargeInputs | Positional, options?: Options): Promise<Result>;
+  late_charge<S extends Show = "answer">(inputs: LateChargeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much simple interest is there between two dates?
    * Interest and days. Gives the interest.
    * Example: `finance.simple_interest({ amount: "100000", percent: "8", from: "2026-01-01", to: "2026-07-01", rule: "act365" })` gives the value "3967.12".
    */
-  simple_interest(inputs: SimpleInterestInputs | Positional, options?: Options): Promise<Result>;
+  simple_interest<S extends Show = "answer">(inputs: SimpleInterestInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does an amount grow to with interest on interest?
    * Interest and days. Gives the amount at the end.
    * Example: `finance.compound_interest({ amount: "100000", percent: "8", times_a_year: "4", periods: "20" })` gives the value "148594.74".
    */
-  compound_interest(inputs: CompoundInterestInputs | Positional, options?: Options): Promise<Result>;
+  compound_interest<S extends Show = "answer">(inputs: CompoundInterestInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the real yearly rate behind a stated rate?
    * Interest and days. Gives the effective yearly rate in percent.
    * Example: `finance.effective({ percent: "12", times_a_year: "12" })` gives the value "12.682503013196972".
    */
-  effective(inputs: EffectiveInputs | Positional, options?: Options): Promise<Result>;
+  effective<S extends Show = "answer">(inputs: EffectiveInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which stated yearly rate gives this real yearly rate?
    * Interest and days. Gives the nominal yearly rate in percent.
    * Example: `finance.nominal({ percent: "12.682503", times_a_year: "12" })` gives the value "11.99999998817124".
    */
-  nominal(inputs: NominalInputs | Positional, options?: Options): Promise<Result>;
+  nominal<S extends Show = "answer">(inputs: NominalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many days lie between two dates, by a day rule?
    * Interest and days. Gives the number of days.
    * Example: `finance.days({ from: "2026-01-31", to: "2026-03-31", rule: "euro" })` gives the value "60".
    */
-  days(inputs: DaysInputs | Positional, options?: Options): Promise<Result>;
+  days<S extends Show = "answer">(inputs: DaysInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which part of a year lies between two dates?
    * Interest and days. Gives the part of a year, such as 0.5.
    * Example: `finance.year_fraction({ from: "2026-01-01", to: "2026-07-01", rule: "act365" })` gives the value "0.4958904109589041095890410959".
    */
-  year_fraction(inputs: YearFractionInputs | Positional, options?: Options): Promise<Result>;
+  year_fraction<S extends Show = "answer">(inputs: YearFractionInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What are future amounts worth today, when the first amount is today?
    * Returns. Gives the net present value.
    * Example: `finance.npv({ percent: "10", flows: "-1000 400 400 400" })` gives the value "-5.26".
    */
-  npv(inputs: NpvInputs | Positional, options?: Options): Promise<Result>;
+  npv<S extends Show = "answer">(inputs: NpvInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does NPV in a spreadsheet give, where the first amount is one period away?
    * Returns. Gives the present value as a spreadsheet works it out.
    * Example: `finance.npv_excel({ percent: "10", flows: "-1000 400 400 400" })` gives the value "-4.78".
    */
-  npv_excel(inputs: NpvExcelInputs | Positional, options?: Options): Promise<Result>;
+  npv_excel<S extends Show = "answer">(inputs: NpvExcelInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What are amounts on dates worth on the day of the first one?
    * Returns. Gives the present value.
    * Example: `finance.xnpv({ percent: "10", flows: "2026-01-01=-1000 2026-07-01=400 2027-01-01=800" })` gives the value "108.81".
    */
-  xnpv(inputs: XnpvInputs | Positional, options?: Options): Promise<Result>;
+  xnpv<S extends Show = "answer">(inputs: XnpvInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the rate of return of these amounts, one period apart?
    * Returns. Gives the rate in percent for one period; no value when there are several rates or none.
    * Example: `finance.irr({ flows: "-1000 400 400 400" })` gives the value "9.701025740327293".
    */
-  irr(inputs: IrrInputs | Positional, options?: Options): Promise<Result>;
+  irr<S extends Show = "answer">(inputs: IrrInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the yearly rate of return of amounts on dates?
    * Returns. Gives the rate in percent a year; no value when there are several rates or none.
    * Example: `finance.xirr({ flows: "2026-04-10=-50000 2027-04-10=60000" })` gives the value "20".
    */
-  xirr(inputs: XirrInputs | Positional, options?: Options): Promise<Result>;
+  xirr<S extends Show = "answer">(inputs: XirrInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * By how much did it grow a year, over whole years (CAGR)?
    * Returns. Gives the growth in percent a year.
    * Example: `finance.cagr({ begin: "100000", end: "161051", years: "5" })` gives the value "10".
    */
-  cagr(inputs: CagrInputs | Positional, options?: Options): Promise<Result>;
+  cagr<S extends Show = "answer">(inputs: CagrInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * By how much did it grow a year, between two dates?
    * Returns. Gives the growth in percent a year.
    * Example: `finance.cagr_dates({ begin: "100000", end: "150000", from: "2023-04-01", to: "2026-10-01" })` gives the value "12.267172034217691".
    */
-  cagr_dates(inputs: CagrDatesInputs | Positional, options?: Options): Promise<Result>;
+  cagr_dates<S extends Show = "answer">(inputs: CagrDatesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * When do I have my money back?
    * Returns. Gives the years until it is paid back, with money coming in evenly; no value when never.
    * Example: `finance.payback({ flows: "-1000 400 400 400" })` gives the value "2.5".
    */
-  payback(inputs: PaybackInputs | Positional, options?: Options): Promise<Result>;
+  payback<S extends Show = "answer">(inputs: PaybackInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * When do I have my money back, if later money counts for less?
    * Returns. Gives the years until it is paid back; no value when never.
    * Example: `finance.payback_discounted({ percent: "10", flows: "-1000 400 400 400 400" })` gives the value "3.01925".
    */
-  payback_discounted(inputs: PaybackDiscountedInputs | Positional, options?: Options): Promise<Result>;
+  payback_discounted<S extends Show = "answer">(inputs: PaybackDiscountedInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do my regular savings (such as a SIP) grow to?
    * Saving and inflation. Gives the value at the end.
    * Example: `finance.savings_plan({ payment: "5000", percent: "12", count: "120", split: "divided", when: "beginning" })` gives the value "1161695.38".
    */
-  savings_plan(inputs: SavingsPlanInputs | Positional, options?: Options): Promise<Result>;
+  savings_plan<S extends Show = "answer">(inputs: SavingsPlanInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do my savings grow to when the payment rises every year?
    * Saving and inflation. Gives the value at the end.
    * Example: `finance.rising_savings({ payment: "5000", rise_percent: "10", percent: "12", years: "10", split: "divided", when: "beginning" })` gives the value "1687163.26".
    */
-  rising_savings(inputs: RisingSavingsInputs | Positional, options?: Options): Promise<Result>;
+  rising_savings<S extends Show = "answer">(inputs: RisingSavingsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much must I save each time to reach a goal?
    * Saving and inflation. Gives the payment in every period.
    * Example: `finance.savings_needed({ goal: "5000000", percent: "12", count: "120", split: "divided" })` gives the value "21735.47".
    */
-  savings_needed(inputs: SavingsNeededInputs | Positional, options?: Options): Promise<Result>;
+  savings_needed<S extends Show = "answer">(inputs: SavingsNeededInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How long does it take to reach a goal?
    * Saving and inflation. Gives the number of payments.
    * Example: `finance.payments_to_goal({ goal: "1000000", payment: "10000", percent: "10", split: "divided" })` gives the value "74".
    */
-  payments_to_goal(inputs: PaymentsToGoalInputs | Positional, options?: Options): Promise<Result>;
+  payments_to_goal<S extends Show = "answer">(inputs: PaymentsToGoalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much can I take out each time so that the money lasts?
    * Saving and inflation. Gives the amount of each withdrawal.
    * Example: `finance.withdrawal({ amount: "5000000", percent: "8", count: "240", split: "divided" })` gives the value "41822.00".
    */
-  withdrawal(inputs: WithdrawalInputs | Positional, options?: Options): Promise<Result>;
+  withdrawal<S extends Show = "answer">(inputs: WithdrawalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How long does my money last?
    * Saving and inflation. Gives how many full withdrawals there are; 0 when it lasts for ever.
    * Example: `finance.how_long({ amount: "1000000", takes: "10000", percent: "7", split: "divided" })` gives the value "150".
    */
-  how_long(inputs: HowLongInputs | Positional, options?: Options): Promise<Result>;
+  how_long<S extends Show = "answer">(inputs: HowLongInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is left of a return after inflation?
    * Saving and inflation. Gives the return after inflation in percent.
    * Example: `finance.real_return({ percent: "12", inflation: "6" })` gives the value "5.660377358490566".
    */
-  real_return(inputs: RealReturnInputs | Positional, options?: Options): Promise<Result>;
+  real_return<S extends Show = "answer">(inputs: RealReturnInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What will something cost after some years of inflation?
    * Saving and inflation. Gives the price after those years.
    * Example: `finance.future_cost({ amount: "100000", inflation: "6", years: "10" })` gives the value "179084.77".
    */
-  future_cost(inputs: FutureCostInputs | Positional, options?: Options): Promise<Result>;
+  future_cost<S extends Show = "answer">(inputs: FutureCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What can money that comes later buy, in the money of today?
    * Saving and inflation. Gives the value in money of today.
    * Example: `finance.todays_money({ amount: "1000000", inflation: "6", years: "10" })` gives the value "558394.78".
    */
-  todays_money(inputs: TodaysMoneyInputs | Positional, options?: Options): Promise<Result>;
+  todays_money<S extends Show = "answer">(inputs: TodaysMoneyInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much interest has built up since the last coupon?
    * Bonds and bills. Gives the accrued interest for a face value of 100.
    * Example: `finance.accrued_interest({ bond: "indian", maturity: "2034-10-07", coupon: "6.79", settle: "2025-07-24" })` gives the value "2.018138888888889".
    */
-  accrued_interest(inputs: AccruedInterestInputs | Positional, options?: Options): Promise<Result>;
+  accrued_interest<S extends Show = "answer">(inputs: AccruedInterestInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is a bond worth at this yield?
    * Bonds and bills. Gives the quoted price for a face value of 100, without accrued interest.
    * Example: `finance.bond_price({ bond: "indian", maturity: "2034-10-07", coupon: "6.79", settle: "2025-07-24", percent: "6.4" })` gives the value "102.67".
    */
-  bond_price(inputs: BondPriceInputs | Positional, options?: Options): Promise<Result>;
+  bond_price<S extends Show = "answer">(inputs: BondPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does a bond yield at this price?
    * Bonds and bills. Gives the yield in percent a year, compounded as often as the coupon is paid.
    * Example: `finance.bond_yield({ bond: "indian", maturity: "2034-10-07", coupon: "6.79", settle: "2025-07-24", clean: "102.5" })` gives the value "6.424072073234995".
    */
-  bond_yield(inputs: BondYieldInputs | Positional, options?: Options): Promise<Result>;
+  bond_yield<S extends Show = "answer">(inputs: BondYieldInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much does a bond price move when the yield moves (duration)?
    * Bonds and bills. Gives the modified duration.
    * Example: `finance.bond_risk({ bond: "indian", maturity: "2034-10-07", coupon: "6.79", settle: "2025-07-24", percent: "6.4" })` gives the value "6.67802349427476784484".
    */
-  bond_risk(inputs: BondRiskInputs | Positional, options?: Options): Promise<Result>;
+  bond_risk<S extends Show = "answer">(inputs: BondRiskInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the coupon as a part of the price?
    * Bonds and bills. Gives the current yield in percent.
    * Example: `finance.current_yield({ coupon: "6.79", clean: "102.5" })` gives the value "6.624390243902439".
    */
-  current_yield(inputs: CurrentYieldInputs | Positional, options?: Options): Promise<Result>;
+  current_yield<S extends Show = "answer">(inputs: CurrentYieldInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does an Indian treasury bill yield at this price?
    * Bonds and bills. Gives the yield in percent a year.
    * Example: `finance.bill_yield({ price: "98.65", days_left: "91" })` gives the value "5.488935798109645".
    */
-  bill_yield(inputs: BillYieldInputs | Positional, options?: Options): Promise<Result>;
+  bill_yield<S extends Show = "answer">(inputs: BillYieldInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the price of an Indian treasury bill at this yield?
    * Bonds and bills. Gives the price for a face value of 100.
    * Example: `finance.bill_price({ percent: "5.5", days_left: "91" })` gives the value "98.65".
    */
-  bill_price(inputs: BillPriceInputs | Positional, options?: Options): Promise<Result>;
+  bill_price<S extends Show = "answer">(inputs: BillPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the discount rate of a United States treasury bill at this price?
    * Bonds and bills. Gives the discount rate in percent.
    * Example: `finance.bill_discount({ price: "98.65", days_left: "91" })` gives the value "5.340659340659341".
    */
-  bill_discount(inputs: BillDiscountInputs | Positional, options?: Options): Promise<Result>;
+  bill_discount<S extends Show = "answer">(inputs: BillDiscountInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the price of a United States treasury bill at this discount rate?
    * Bonds and bills. Gives the price for a face value of 100.
    * Example: `finance.bill_price_from_discount({ percent: "5.25", days_left: "91" })` gives the value "98.67".
    */
-  bill_price_from_discount(inputs: BillPriceFromDiscountInputs | Positional, options?: Options): Promise<Result>;
+  bill_price_from_discount<S extends Show = "answer">(inputs: BillPriceFromDiscountInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How does a lease stand in the books (IFRS 16)?
    * Leases and depreciation. Gives the lease liability on the first day.
    * Example: `finance.lease({ payments: "120000 120000 120000 120000 120000", percent: "9", split: "divided", asset_periods: "5", every: "year", when: "beginning" })` gives the value "388766.39".
    */
-  lease(inputs: LeaseInputs | Positional, options?: Options): Promise<Result>;
+  lease<S extends Show = "answer">(inputs: LeaseInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What happens to a lease when its length or its payments change?
    * Leases and depreciation. Gives the lease liability after the change.
    * Example: `finance.lease_change({ payments: "120000 120000 120000", percent: "9", split: "divided", asset_periods: "3", after: "2", new_payments: "130000 130000 130000", change: "longer", new_asset_periods: "3", new_percent: "10", every: "year" })` gives the value "323290.76".
    */
-  lease_change(inputs: LeaseChangeInputs | Positional, options?: Options): Promise<Result>;
+  lease_change<S extends Show = "answer">(inputs: LeaseChangeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much value does an asset lose each year, in equal parts?
    * Leases and depreciation. Gives no single value; the table of the years.
    */
-  straight_line(inputs: StraightLineInputs | Positional, options?: Options): Promise<Result>;
+  straight_line<S extends Show = "answer">(inputs: StraightLineInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * How much value does an asset lose each year, as a percentage of what is left?
    * Leases and depreciation. Gives no single value; the table of the years.
    */
-  written_down(inputs: WrittenDownInputs | Positional, options?: Options): Promise<Result>;
+  written_down<S extends Show = "answer">(inputs: WrittenDownInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * Which yearly percentage writes an asset down to its residual value?
    * Leases and depreciation. Gives the percentage for written_down.
    * Example: `finance.rate_from_life({ cost: "100000", residual: "10000", life: "5" })` gives the value "36.904265551980675".
    */
-  rate_from_life(inputs: RateFromLifeInputs | Positional, options?: Options): Promise<Result>;
+  rate_from_life<S extends Show = "answer">(inputs: RateFromLifeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How is a company doing? All its ratios for two years.
    * Company numbers. Gives no single value; the table of ratios.
    */
-  read_company(inputs: ReadCompanyInputs | Positional, options?: Options): Promise<Result>;
+  read_company<S extends Show = "answer">(inputs: ReadCompanyInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * How is one ratio of read_company worked out for this year?
    * Company numbers. Gives that ratio.
    * Example: `finance.explain_company({ revenue: "1000 1200", operating_profit: "150 200", profit: "90 130", assets: "800 900", equity: "400 500", days: "365", ratio: "net margin" })` gives the value "10.833333333333333".
    */
-  explain_company(inputs: ExplainCompanyInputs | Positional, options?: Options): Promise<Result>;
+  explain_company<S extends Show = "answer">(inputs: ExplainCompanyInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is left of sales after the cost of the goods?
    * Ratios. Gives the gross margin in percent.
    * Example: `finance.gross_margin({ revenue: "1200", cost_of_sales: "700" })` gives the value "41.666666666666667".
    */
-  gross_margin(inputs: GrossMarginInputs | Positional, options?: Options): Promise<Result>;
+  gross_margin<S extends Show = "answer">(inputs: GrossMarginInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the EBITDA margin?
    * Ratios. Gives operating profit before depreciation, in percent of sales.
    * Example: `finance.ebitda_margin({ revenue: "1200", operating_profit: "200", depreciation: "50" })` gives the value "20.833333333333333".
    */
-  ebitda_margin(inputs: EbitdaMarginInputs | Positional, options?: Options): Promise<Result>;
+  ebitda_margin<S extends Show = "answer">(inputs: EbitdaMarginInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the operating margin?
    * Ratios. Gives operating profit in percent of sales.
    * Example: `finance.operating_margin({ revenue: "1200", operating_profit: "200" })` gives the value "16.666666666666667".
    */
-  operating_margin(inputs: OperatingMarginInputs | Positional, options?: Options): Promise<Result>;
+  operating_margin<S extends Show = "answer">(inputs: OperatingMarginInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much of each sale is profit?
    * Ratios. Gives profit in percent of sales.
    * Example: `finance.net_margin({ revenue: "1200", profit: "130" })` gives the value "10.833333333333333".
    */
-  net_margin(inputs: NetMarginInputs | Positional, options?: Options): Promise<Result>;
+  net_margin<S extends Show = "answer">(inputs: NetMarginInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the company earn on the owners' money (ROE)?
    * Ratios. Gives the return on equity in percent.
    * Example: `finance.return_on_equity({ profit: "130", equity: "400 500" })` gives the value "28.888888888888889".
    */
-  return_on_equity(inputs: ReturnOnEquityInputs | Positional, options?: Options): Promise<Result>;
+  return_on_equity<S extends Show = "answer">(inputs: ReturnOnEquityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the company earn on everything it has (ROA)?
    * Ratios. Gives the return on assets in percent.
    * Example: `finance.return_on_assets({ profit: "130", assets: "900" })` gives the value "14.444444444444444".
    */
-  return_on_assets(inputs: ReturnOnAssetsInputs | Positional, options?: Options): Promise<Result>;
+  return_on_assets<S extends Show = "answer">(inputs: ReturnOnAssetsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the business earn on the capital at work (ROCE)?
    * Ratios. Gives the return on capital employed in percent, before tax.
    * Example: `finance.return_on_capital({ operating_profit: "200", capital: "700" })` gives the value "28.571428571428571".
    */
-  return_on_capital(inputs: ReturnOnCapitalInputs | Positional, options?: Options): Promise<Result>;
+  return_on_capital<S extends Show = "answer">(inputs: ReturnOnCapitalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the business earn on the money put into it, after tax (ROIC)?
    * Ratios. Gives the return on invested capital in percent.
    * Example: `finance.return_on_invested_capital({ operating_profit: "200", tax_percent: "25", invested: "700" })` gives the value "21.428571428571429".
    */
-  return_on_invested_capital(inputs: ReturnOnInvestedCapitalInputs | Positional, options?: Options): Promise<Result>;
+  return_on_invested_capital<S extends Show = "answer">(inputs: ReturnOnInvestedCapitalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How large is the debt next to the owners' money?
    * Ratios. Gives debt divided by equity.
    * Example: `finance.debt_to_equity({ debt: "300", equity: "500" })` gives the value "0.6".
    */
-  debt_to_equity(inputs: DebtToEquityInputs | Positional, options?: Options): Promise<Result>;
+  debt_to_equity<S extends Show = "answer">(inputs: DebtToEquityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which part of the assets is paid for with debt?
    * Ratios. Gives debt in percent of the assets.
    * Example: `finance.debt_to_assets({ debt: "300", assets: "900" })` gives the value "33.333333333333333".
    */
-  debt_to_assets(inputs: DebtToAssetsInputs | Positional, options?: Options): Promise<Result>;
+  debt_to_assets<S extends Show = "answer">(inputs: DebtToAssetsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What debt is left after paying with all the cash?
    * Ratios. Gives the net debt.
    * Example: `finance.net_debt({ debt: "300", cash: "80" })` gives the value "220".
    */
-  net_debt(inputs: NetDebtInputs | Positional, options?: Options): Promise<Result>;
+  net_debt<S extends Show = "answer">(inputs: NetDebtInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many years of EBITDA would pay the net debt?
    * Ratios. Gives the number of years.
    * Example: `finance.net_debt_to_ebitda({ debt: "300", cash: "80", ebitda: "250" })` gives the value "0.88".
    */
-  net_debt_to_ebitda(inputs: NetDebtToEbitdaInputs | Positional, options?: Options): Promise<Result>;
+  net_debt_to_ebitda<S extends Show = "answer">(inputs: NetDebtToEbitdaInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many times does the profit pay the interest?
    * Ratios. Gives the interest cover, in times.
    * Example: `finance.interest_cover({ operating_profit: "200", interest: "30" })` gives the value "6.666666666666667".
    */
-  interest_cover(inputs: InterestCoverInputs | Positional, options?: Options): Promise<Result>;
+  interest_cover<S extends Show = "answer">(inputs: InterestCoverInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many times is a year of interest and repayments covered (DSCR)?
    * Ratios. Gives the debt service cover, in times.
    * Example: `finance.debt_service_cover({ available: "250", interest: "30", principal: "70" })` gives the value "2.5".
    */
-  debt_service_cover(inputs: DebtServiceCoverInputs | Positional, options?: Options): Promise<Result>;
+  debt_service_cover<S extends Show = "answer">(inputs: DebtServiceCoverInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Can the company pay what is due within a year?
    * Ratios. Gives the current ratio, in times.
    * Example: `finance.current_ratio({ current_assets: "500", current_liabilities: "250" })` gives the value "2".
    */
-  current_ratio(inputs: CurrentRatioInputs | Positional, options?: Options): Promise<Result>;
+  current_ratio<S extends Show = "answer">(inputs: CurrentRatioInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Can it pay without selling its goods first?
    * Ratios. Gives the quick ratio, in times.
    * Example: `finance.quick_ratio({ current_assets: "500", inventory: "200", current_liabilities: "250" })` gives the value "1.2".
    */
-  quick_ratio(inputs: QuickRatioInputs | Positional, options?: Options): Promise<Result>;
+  quick_ratio<S extends Show = "answer">(inputs: QuickRatioInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Can it pay with its cash alone?
    * Ratios. Gives the cash ratio, in times.
    * Example: `finance.cash_ratio({ cash: "80", current_liabilities: "250" })` gives the value "0.32".
    */
-  cash_ratio(inputs: CashRatioInputs | Positional, options?: Options): Promise<Result>;
+  cash_ratio<S extends Show = "answer">(inputs: CashRatioInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the working capital?
    * Ratios. Gives current assets less current liabilities.
    * Example: `finance.working_capital({ current_assets: "500", current_liabilities: "250" })` gives the value "250".
    */
-  working_capital(inputs: WorkingCapitalInputs | Positional, options?: Options): Promise<Result>;
+  working_capital<S extends Show = "answer">(inputs: WorkingCapitalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many times a year do the sales turn over what is held, such as the assets?
    * Ratios. Gives the turnover, in times.
    * Example: `finance.turnover({ revenue: "1200", held: "800 900" })` gives the value "1.411764705882353".
    */
-  turnover(inputs: TurnoverInputs | Positional, options?: Options): Promise<Result>;
+  turnover<S extends Show = "answer">(inputs: TurnoverInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many days do the goods lie in store?
    * Ratios. Gives the days.
    * Example: `finance.inventory_days({ inventory: "200", cost_of_sales: "700", days: "365" })` gives the value "104.285714285714286".
    */
-  inventory_days(inputs: InventoryDaysInputs | Positional, options?: Options): Promise<Result>;
+  inventory_days<S extends Show = "answer">(inputs: InventoryDaysInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many days do customers take to pay?
    * Ratios. Gives the days.
    * Example: `finance.receivable_days({ receivables: "150", revenue: "1200", days: "365" })` gives the value "45.625".
    */
-  receivable_days(inputs: ReceivableDaysInputs | Positional, options?: Options): Promise<Result>;
+  receivable_days<S extends Show = "answer">(inputs: ReceivableDaysInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many days does the company take to pay its suppliers?
    * Ratios. Gives the days.
    * Example: `finance.payable_days({ payables: "100", purchases: "720", days: "365" })` gives the value "50.694444444444444".
    */
-  payable_days(inputs: PayableDaysInputs | Positional, options?: Options): Promise<Result>;
+  payable_days<S extends Show = "answer">(inputs: PayableDaysInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many days pass from paying a supplier to being paid by a customer?
    * Ratios. Gives the days of the cash cycle.
    * Example: `finance.cash_cycle({ inventory_days: "104", receivable_days: "46", payable_days: "51" })` gives the value "99".
    */
-  cash_cycle(inputs: CashCycleInputs | Positional, options?: Options): Promise<Result>;
+  cash_cycle<S extends Show = "answer">(inputs: CashCycleInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * By how many percent did a number grow?
    * Ratios. Gives the growth in percent.
    * Example: `finance.growth({ before: "1000", now: "1200" })` gives the value "20".
    */
-  growth(inputs: GrowthInputs | Positional, options?: Options): Promise<Result>;
+  growth<S extends Show = "answer">(inputs: GrowthInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What profit belongs to one share (EPS)?
    * Ratios. Gives the earnings per share.
    * Example: `finance.earnings_per_share({ profit: "1300000", shares: "100000" })` gives the value "13".
    */
-  earnings_per_share(inputs: EarningsPerShareInputs | Positional, options?: Options): Promise<Result>;
+  earnings_per_share<S extends Show = "answer">(inputs: EarningsPerShareInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the profit for one share if more shares existed already?
    * Ratios. Gives the diluted earnings per share.
    * Example: `finance.diluted_earnings_per_share({ profit: "1300000", shares: "100000", added_shares: "20000" })` gives the value "10.833333333333333".
    */
-  diluted_earnings_per_share(inputs: DilutedEarningsPerShareInputs | Positional, options?: Options): Promise<Result>;
+  diluted_earnings_per_share<S extends Show = "answer">(inputs: DilutedEarningsPerShareInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many shares earned the profit, when shares were issued or bought back in the year?
    * Ratios. Gives the weighted number of shares.
    * Example: `finance.weighted_shares({ at_start: "100000", from: "2025-04-01", to: "2026-03-31", changes: "2025-10-01=20000" })` gives the value "109972.602739726027397".
    */
-  weighted_shares(inputs: WeightedSharesInputs | Positional, options?: Options): Promise<Result>;
+  weighted_shares<S extends Show = "answer">(inputs: WeightedSharesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What equity belongs to one share?
    * Ratios. Gives the book value of one share.
    * Example: `finance.book_value_per_share({ equity: "5000000", shares: "100000" })` gives the value "50".
    */
-  book_value_per_share(inputs: BookValuePerShareInputs | Positional, options?: Options): Promise<Result>;
+  book_value_per_share<S extends Show = "answer">(inputs: BookValuePerShareInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which part of the profit was paid out as dividends?
    * Ratios. Gives the payout in percent.
    * Example: `finance.payout({ dividends: "40", profit: "130" })` gives the value "30.769230769230769".
    */
-  payout(inputs: PayoutInputs | Positional, options?: Options): Promise<Result>;
+  payout<S extends Show = "answer">(inputs: PayoutInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many years of earnings does a share cost (P/E)?
    * Ratios. Gives the price to earnings ratio.
    * Example: `finance.price_to_earnings({ price: "260", earnings_per_share: "13" })` gives the value "20".
    */
-  price_to_earnings(inputs: PriceToEarningsInputs | Positional, options?: Options): Promise<Result>;
+  price_to_earnings<S extends Show = "answer">(inputs: PriceToEarningsInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many times the book value does a share cost?
    * Ratios. Gives the price to book ratio.
    * Example: `finance.price_to_book({ price: "260", book_value_per_share: "50" })` gives the value "5.2".
    */
-  price_to_book(inputs: PriceToBookInputs | Positional, options?: Options): Promise<Result>;
+  price_to_book<S extends Show = "answer">(inputs: PriceToBookInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many years of sales do all shares cost?
    * Ratios. Gives the price to sales ratio.
    * Example: `finance.price_to_sales({ market_value: "2600", revenue: "1200" })` gives the value "2.166666666666667".
    */
-  price_to_sales(inputs: PriceToSalesInputs | Positional, options?: Options): Promise<Result>;
+  price_to_sales<S extends Show = "answer">(inputs: PriceToSalesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the dividend bring on the price?
    * Ratios. Gives the dividend yield in percent.
    * Example: `finance.dividend_yield({ dividend: "4", price: "260" })` gives the value "1.538461538461538".
    */
-  dividend_yield(inputs: DividendYieldInputs | Positional, options?: Options): Promise<Result>;
+  dividend_yield<S extends Show = "answer">(inputs: DividendYieldInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Is the price high for the growth (PEG)?
    * Ratios. Gives the P/E divided by the growth.
    * Example: `finance.peg({ price_to_earnings: "20", growth_percent: "16" })` gives the value "1.25".
    */
-  peg(inputs: PegInputs | Positional, options?: Options): Promise<Result>;
+  peg<S extends Show = "answer">(inputs: PegInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the whole business cost?
    * Ratios. Gives the enterprise value.
    * Example: `finance.enterprise_value({ market_value: "2600", debt: "300", cash: "80" })` gives the value "2820".
    */
-  enterprise_value(inputs: EnterpriseValueInputs | Positional, options?: Options): Promise<Result>;
+  enterprise_value<S extends Show = "answer">(inputs: EnterpriseValueInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many years of EBITDA does the whole business cost?
    * Ratios. Gives EV / EBITDA.
    * Example: `finance.ev_to_ebitda({ enterprise_value: "2820", ebitda: "250" })` gives the value "11.28".
    */
-  ev_to_ebitda(inputs: EvToEbitdaInputs | Positional, options?: Options): Promise<Result>;
+  ev_to_ebitda<S extends Show = "answer">(inputs: EvToEbitdaInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How many years of sales does the whole business cost?
    * Ratios. Gives EV / sales.
    * Example: `finance.ev_to_sales({ enterprise_value: "2820", revenue: "1200" })` gives the value "2.35".
    */
-  ev_to_sales(inputs: EvToSalesInputs | Positional, options?: Options): Promise<Result>;
+  ev_to_sales<S extends Show = "answer">(inputs: EvToSalesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Where does the return on equity come from (DuPont)?
    * Ratios. Gives the return on equity in percent.
    * Example: `finance.dupont({ profit: "130", revenue: "1200", assets: "900", equity: "500" })` gives the value "26".
    */
-  dupont(inputs: DupontInputs | Positional, options?: Options): Promise<Result>;
+  dupont<S extends Show = "answer">(inputs: DupontInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Where does the return on equity come from, in five parts?
    * Ratios. Gives the return on equity in percent.
    * Example: `finance.dupont_five({ profit: "130", before_tax: "170", operating_profit: "200", revenue: "1200", assets: "900", equity: "500" })` gives the value "26".
    */
-  dupont_five(inputs: DupontFiveInputs | Positional, options?: Options): Promise<Result>;
+  dupont_five<S extends Show = "answer">(inputs: DupontFiveInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What return do owners expect (CAPM)?
    * Worth of a company. Gives the cost of equity in percent a year.
    * Example: `finance.cost_of_equity({ risk_free: "7", beta: "1.2", premium: "6" })` gives the value "14.2".
    */
-  cost_of_equity(inputs: CostOfEquityInputs | Positional, options?: Options): Promise<Result>;
+  cost_of_equity<S extends Show = "answer">(inputs: CostOfEquityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What would the beta be without debt?
    * Worth of a company. Gives the beta without debt.
    * Example: `finance.unlevered_beta({ beta: "1.2", debt: "300", equity: "700", tax_percent: "25" })` gives the value "0.908108108108108".
    */
-  unlevered_beta(inputs: UnleveredBetaInputs | Positional, options?: Options): Promise<Result>;
+  unlevered_beta<S extends Show = "answer">(inputs: UnleveredBetaInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the beta with this much debt?
    * Worth of a company. Gives the beta with the debt.
    * Example: `finance.relevered_beta({ unlevered: "0.9", debt: "300", equity: "700", tax_percent: "25" })` gives the value "1.189285714285714".
    */
-  relevered_beta(inputs: ReleveredBetaInputs | Positional, options?: Options): Promise<Result>;
+  relevered_beta<S extends Show = "answer">(inputs: ReleveredBetaInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the money of a company cost (WACC)?
    * Worth of a company. Gives the weighted average cost of capital in percent a year.
    * Example: `finance.cost_of_capital({ equity: "700", cost_of_equity: "14.2", debt: "300", cost_of_debt: "10", tax_percent: "25" })` gives the value "12.19".
    */
-  cost_of_capital(inputs: CostOfCapitalInputs | Positional, options?: Options): Promise<Result>;
+  cost_of_capital<S extends Show = "answer">(inputs: CostOfCapitalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What cash does a year of business leave for owners and lenders?
    * Worth of a company. Gives the free cash flow.
    * Example: `finance.free_cash_flow({ operating_profit: "200", tax_percent: "25", depreciation: "50", capital_spending: "80", more_working_capital: "20" })` gives the value "100".
    */
-  free_cash_flow(inputs: FreeCashFlowInputs | Positional, options?: Options): Promise<Result>;
+  free_cash_flow<S extends Show = "answer">(inputs: FreeCashFlowInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is a company and one share worth (discounted cash flow)?
    * Worth of a company. Gives the worth of one share.
    * Example: `finance.dcf({ flows: "100 112 125 138 150", percent: "11", ending: "growth", shares: "100", debt: "200", cash: "50", growth: "3" })` gives the value "14.48".
    */
-  dcf(inputs: DcfInputs | Positional, options?: Options): Promise<Result>;
+  dcf<S extends Show = "answer">(inputs: DcfInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What growth does a price expect?
    * Worth of a company. Gives the growth after the last year in percent, for ever.
    * Example: `finance.implied_growth({ flows: "100 112 125 138 150", percent: "11.22", enterprise: "2400" })` gives the value "6.411064902900413".
    */
-  implied_growth(inputs: ImpliedGrowthInputs | Positional, options?: Options): Promise<Result>;
+  implied_growth<S extends Show = "answer">(inputs: ImpliedGrowthInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is a share worth from its growing dividend (Gordon)?
    * Worth of a company. Gives the worth of one share.
    * Example: `finance.dividend_value({ next_dividend: "5", cost_percent: "12", growth_percent: "7" })` gives the value "100.00".
    */
-  dividend_value(inputs: DividendValueInputs | Positional, options?: Options): Promise<Result>;
+  dividend_value<S extends Show = "answer">(inputs: DividendValueInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is a share worth from the dividends of coming years and a steady growth after?
    * Worth of a company. Gives the worth of one share.
    * Example: `finance.dividend_stages({ dividends: "5 6 7", cost_percent: "12", growth_percent: "7" })` gives the value "120.85".
    */
-  dividend_stages(inputs: DividendStagesInputs | Positional, options?: Options): Promise<Result>;
+  dividend_stages<S extends Show = "answer">(inputs: DividendStagesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What yearly return can a buyer expect at this share price?
    * Worth of a company. Gives the return in percent a year.
    * Example: `finance.return_in_price({ price: "100", next_dividend: "5", growth_percent: "7" })` gives the value "12".
    */
-  return_in_price(inputs: ReturnInPriceInputs | Positional, options?: Options): Promise<Result>;
+  return_in_price<S extends Show = "answer">(inputs: ReturnInPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How does the worth of a share move with the rate and the ending?
    * Worth of a company. Gives no single value; a table.
    */
-  sensitivity(inputs: SensitivityInputs | Positional, options?: Options): Promise<Result>;
+  sensitivity<S extends Show = "answer">(inputs: SensitivityInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * What is a company worth next to others like it?
    * Worth of a company. Gives the worth at the median multiple.
    * Example: `finance.peers({ what: "EBITDA", peers: "A=900=100;B=1500=150;C=800=100", metric: "120" })` gives the value "1080".
    */
-  peers(inputs: PeersInputs | Positional, options?: Options): Promise<Result>;
+  peers<S extends Show = "answer">(inputs: PeersInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much must I sell to lose nothing?
    * Worth of a company. Gives the number of whole units.
    * Example: `finance.break_even({ fixed: "500000", price: "250", variable: "150" })` gives the value "5000".
    */
-  break_even(inputs: BreakEvenInputs | Positional, options?: Options): Promise<Result>;
+  break_even<S extends Show = "answer">(inputs: BreakEvenInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How far can sales fall before there is a loss?
    * Worth of a company. Gives the fall in percent.
    * Example: `finance.safety_margin({ sales: "2000000", break_even_sales: "1250000" })` gives the value "37.5".
    */
-  safety_margin(inputs: SafetyMarginInputs | Positional, options?: Options): Promise<Result>;
+  safety_margin<S extends Show = "answer">(inputs: SafetyMarginInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * By how much does profit move when sales move by 1%?
    * Worth of a company. Gives the operating leverage.
    * Example: `finance.operating_leverage({ units: "8000", price: "250", variable: "150", fixed: "500000" })` gives the value "2.666666666666667".
    */
-  operating_leverage(inputs: OperatingLeverageInputs | Positional, options?: Options): Promise<Result>;
+  operating_leverage<S extends Show = "answer">(inputs: OperatingLeverageInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What are the returns behind a list of prices?
    * Risk and portfolios. Gives no single value; the returns in percent.
    */
-  returns_of(inputs: ReturnsOfInputs | Positional, options?: Options): Promise<Result>;
+  returns_of<S extends Show = "answer">(inputs: ReturnsOfInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * What is the plain average of the returns?
    * Risk and portfolios. Gives the average in percent.
    * Example: `finance.average_return({ returns: "12 -5 8 10" })` gives the value "6.25".
    */
-  average_return(inputs: AverageReturnInputs | Positional, options?: Options): Promise<Result>;
+  average_return<S extends Show = "answer">(inputs: AverageReturnInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which return a year gives the same growth as all periods together?
    * Risk and portfolios. Gives the return in percent a year.
    * Example: `finance.yearly_return({ returns: "2 -1 3 1", a_year: "12" })` gives the value "15.926278581289462".
    */
-  yearly_return(inputs: YearlyReturnInputs | Positional, options?: Options): Promise<Result>;
+  yearly_return<S extends Show = "answer">(inputs: YearlyReturnInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much do the returns jump around?
    * Risk and portfolios. Gives the volatility in percent a year.
    * Example: `finance.volatility({ returns: "2 -1 3 1 -2", a_year: "12", spread: "sample" })` gives the value "7.183313998427188".
    */
-  volatility(inputs: VolatilityInputs | Positional, options?: Options): Promise<Result>;
+  volatility<S extends Show = "answer">(inputs: VolatilityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How far do the returns move away from a benchmark?
    * Risk and portfolios. Gives the tracking error in percent a year.
    * Example: `finance.tracking_error({ returns: "2 -1 3 1 -2", benchmark: "1 -1 2 2 -1", a_year: "12", spread: "sample" })` gives the value "3.464101615137755".
    */
-  tracking_error(inputs: TrackingErrorInputs | Positional, options?: Options): Promise<Result>;
+  tracking_error<S extends Show = "answer">(inputs: TrackingErrorInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How large is the risk of falling below a target?
    * Risk and portfolios. Gives the downside risk in percent a year.
    * Example: `finance.downside_risk({ returns: "2 -1 3 1 -2", a_year: "12" })` gives the value "3.464101615137755".
    */
-  downside_risk(inputs: DownsideRiskInputs | Positional, options?: Options): Promise<Result>;
+  downside_risk<S extends Show = "answer">(inputs: DownsideRiskInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Was the return worth the risk (Sharpe ratio)?
    * Risk and portfolios. Gives the Sharpe ratio.
    * Example: `finance.sharpe({ returns: "2 -1 3 1 -2 4", risk_free: "6", a_year: "12", split: "divided", spread: "sample" })` gives the value "0.996889572558454".
    */
-  sharpe(inputs: SharpeInputs | Positional, options?: Options): Promise<Result>;
+  sharpe<S extends Show = "answer">(inputs: SharpeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Was the return worth the risk of losses (Sortino ratio)?
    * Risk and portfolios. Gives the Sortino ratio.
    * Example: `finance.sortino({ returns: "2 -1 3 1 -2 4", risk_free: "6", a_year: "12", split: "divided" })` gives the value "1.940285000290664".
    */
-  sortino(inputs: SortinoInputs | Positional, options?: Options): Promise<Result>;
+  sortino<S extends Show = "answer">(inputs: SortinoInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Do two lists of returns move together?
    * Risk and portfolios. Gives the correlation, from -1 to 1.
    * Example: `finance.correlation({ a: "2 -1 3 1 -2", b: "1 -1 2 2 -1" })` gives the value "0.890348201048451".
    */
-  correlation(inputs: CorrelationInputs | Positional, options?: Options): Promise<Result>;
+  correlation<S extends Show = "answer">(inputs: CorrelationInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How did the returns move with the market (beta and alpha)?
    * Risk and portfolios. Gives the beta.
    * Example: `finance.market_risk({ returns: "2 -1 3 1 -2", market: "1 -1 2 2 -1", risk_free: "6", a_year: "12", split: "divided" })` gives the value "1.217391304347826".
    */
-  market_risk(inputs: MarketRiskInputs | Positional, options?: Options): Promise<Result>;
+  market_risk<S extends Show = "answer">(inputs: MarketRiskInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What did the money grow by, whatever was paid in or taken out?
    * Risk and portfolios. Gives the time-weighted return in percent.
    * Example: `finance.time_weighted({ stretches: "100000=110000;160000=152000" })` gives the value "4.5".
    */
-  time_weighted(inputs: TimeWeightedInputs | Positional, options?: Options): Promise<Result>;
+  time_weighted<S extends Show = "answer">(inputs: TimeWeightedInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How deep did it fall from a high to a later low?
    * Risk and portfolios. Gives the deepest fall in percent.
    * Example: `finance.drawdown({ values: "100 120 90 105 130 125" })` gives the value "25".
    */
-  drawdown(inputs: DrawdownInputs | Positional, options?: Options): Promise<Result>;
+  drawdown<S extends Show = "answer">(inputs: DrawdownInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do my holdings bring together, and how much do they move?
    * Risk and portfolios. Gives the volatility of the whole in percent a year.
    * Example: `finance.portfolio({ holdings: "Shares=600000=12=18;Bonds=400000=7=5", correlations: "1 0.2;0.2 1" })` gives the value "11.370136322841516".
    */
-  portfolio(inputs: PortfolioInputs | Positional, options?: Options): Promise<Result>;
+  portfolio<S extends Show = "answer">(inputs: PortfolioInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which mix of two holdings moves least?
    * Risk and portfolios. Gives the share of the first holding in percent.
    * Example: `finance.least_risk({ volatility_a: "18", volatility_b: "5", correlation: "0.2" })` gives the value "2.236421725239617".
    */
-  least_risk(inputs: LeastRiskInputs | Positional, options?: Options): Promise<Result>;
+  least_risk<S extends Show = "answer">(inputs: LeastRiskInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * To how many holdings of equal size does my portfolio compare?
    * Risk and portfolios. Gives that number of holdings.
    * Example: `finance.concentration({ amounts: "500000 200000 200000 100000" })` gives the value "2.941176470588235".
    */
-  concentration(inputs: ConcentrationInputs | Positional, options?: Options): Promise<Result>;
+  concentration<S extends Show = "answer">(inputs: ConcentrationInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What must I buy or sell to get back to my plan?
    * Risk and portfolios. Gives no single value; the trades.
    */
-  rebalance(inputs: RebalanceInputs | Positional, options?: Options): Promise<Result>;
+  rebalance<S extends Show = "answer">(inputs: RebalanceInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * Who owns how much of the company?
    * Startups. Gives all shares together.
    * Example: `finance.cap_table({ holders: "Asha=6000000;Ravi=4000000" })` gives the value "10000000".
    */
-  cap_table(inputs: CapTableInputs | Positional, options?: Options): Promise<Result>;
+  cap_table<S extends Show = "answer">(inputs: CapTableInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does each owner have after a funding round, with SAFEs, notes and an option pool?
    * Startups. Gives the price of one new share.
    * Example: `finance.funding_round({ holders: "Asha=6000000;Ravi=4000000", pre_money: "40000000", investment: "10000000", convertibles: "Seed=2000000=20000000", pool: "10" })` gives the value "3.15".
    */
-  funding_round(inputs: FundingRoundInputs | Positional, options?: Options): Promise<Result>;
+  funding_round<S extends Show = "answer">(inputs: FundingRoundInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is left of my share after more funding rounds?
    * Startups. Gives the share in percent.
    * Example: `finance.diluted_share({ percent: "60", sold: "20 15 10" })` gives the value "36.72".
    */
-  diluted_share(inputs: DilutedShareInputs | Positional, options?: Options): Promise<Result>;
+  diluted_share<S extends Show = "answer">(inputs: DilutedShareInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Who gets what when the company is sold?
    * Startups. Gives what one common share gets.
    * Example: `finance.exit_payout({ amount: "100000000", common: "Asha=6000000;Ravi=4000000", preferred: "Series A=2500000=20000000=1=plain" })` gives the value "8".
    */
-  exit_payout(inputs: ExitPayoutInputs | Positional, options?: Options): Promise<Result>;
+  exit_payout<S extends Show = "answer">(inputs: ExitPayoutInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How long does the cash last?
    * Startups. Gives the full months before the cash is gone; no value when it never runs out.
    * Example: `finance.runway({ cash: "5000000", income: "200000", costs: "800000", income_growth: "10", cost_growth: "2" })` gives the value "8".
    */
-  runway(inputs: RunwayInputs | Positional, options?: Options): Promise<Result>;
+  runway<S extends Show = "answer">(inputs: RunwayInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much money is burned for each 1 of new yearly revenue?
    * Startups. Gives the burn multiple.
    * Example: `finance.burn_multiple({ burned: "6000000", new_yearly_revenue: "4000000" })` gives the value "1.5".
    */
-  burn_multiple(inputs: BurnMultipleInputs | Positional, options?: Options): Promise<Result>;
+  burn_multiple<S extends Show = "answer">(inputs: BurnMultipleInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does it cost to win one customer (CAC)?
    * Startups. Gives the cost for one customer.
    * Example: `finance.acquisition_cost({ spent: "1000000", customers: "400" })` gives the value "2500.00".
    */
-  acquisition_cost(inputs: AcquisitionCostInputs | Positional, options?: Options): Promise<Result>;
+  acquisition_cost<S extends Show = "answer">(inputs: AcquisitionCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does one customer bring while they stay (LTV)?
    * Startups. Gives the lifetime value.
    * Example: `finance.lifetime_value({ revenue: "1000", margin_percent: "70", churn_percent: "5" })` gives the value "14000.00".
    */
-  lifetime_value(inputs: LifetimeValueInputs | Positional, options?: Options): Promise<Result>;
+  lifetime_value<S extends Show = "answer">(inputs: LifetimeValueInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does a customer bring for each 1 that it costs to win them?
    * Startups. Gives lifetime value divided by acquisition cost.
    * Example: `finance.value_to_cost({ lifetime_value: "14000", acquisition_cost: "2500" })` gives the value "5.6".
    */
-  value_to_cost(inputs: ValueToCostInputs | Positional, options?: Options): Promise<Result>;
+  value_to_cost<S extends Show = "answer">(inputs: ValueToCostInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * After how many months has a customer earned back what they cost?
    * Startups. Gives the months.
    * Example: `finance.cost_back({ acquisition_cost: "2500", revenue: "1000", margin_percent: "70" })` gives the value "3.571428571428571".
    */
-  cost_back(inputs: CostBackInputs | Positional, options?: Options): Promise<Result>;
+  cost_back<S extends Show = "answer">(inputs: CostBackInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much of the revenue from the same customers is still there (net revenue retention)?
    * Startups. Gives the revenue kept in percent.
    * Example: `finance.revenue_kept({ start_revenue: "1000000", more: "150000", less: "30000", lost: "70000" })` gives the value "105".
    */
-  revenue_kept(inputs: RevenueKeptInputs | Positional, options?: Options): Promise<Result>;
+  revenue_kept<S extends Show = "answer">(inputs: RevenueKeptInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What growth a month leads from one number to another?
    * Startups. Gives the growth a month in percent.
    * Example: `finance.monthly_growth({ before: "100000", now: "200000", months: "12" })` gives the value "5.946309435929526".
    */
-  monthly_growth(inputs: MonthlyGrowthInputs | Positional, options?: Options): Promise<Result>;
+  monthly_growth<S extends Show = "answer">(inputs: MonthlyGrowthInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What do growth and margin add up to (rule of 40)?
    * Startups. Gives growth plus margin, in percent.
    * Example: `finance.rule_of_40({ growth_percent: "30", margin_percent: "15" })` gives the value "45".
    */
-  rule_of_40(inputs: RuleOf40Inputs | Positional, options?: Options): Promise<Result>;
+  rule_of_40<S extends Show = "answer">(inputs: RuleOf40Inputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is an option worth (Black-Scholes-Merton)?
    * Options. Gives the price of an option that can be used on the last day only.
    * Example: `finance.option_price({ kind: "call", spot: "100", strike: "95", years: "0.5", percent: "5", volatility: "20" })` gives the value "9.87".
    */
-  option_price(inputs: OptionPriceInputs | Positional, options?: Options): Promise<Result>;
+  option_price<S extends Show = "answer">(inputs: OptionPriceInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How does an option price move (delta, gamma, vega, theta, rho)?
    * Options. Gives the delta; the text has all five.
    * Example: `finance.option_risks({ kind: "call", spot: "100", strike: "95", years: "0.5", percent: "5", volatility: "20" })` gives the value "0.729130611328804".
    */
-  option_risks(inputs: OptionRisksInputs | Positional, options?: Options): Promise<Result>;
+  option_risks<S extends Show = "answer">(inputs: OptionRisksInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is an option worth by a tree, also when it can be used early?
    * Options. Gives the price of the option.
    * Example: `finance.option_tree({ kind: "put", spot: "100", strike: "105", years: "1", percent: "5", volatility: "20", early: "yes", count: "50" })` gives the value "8.74".
    */
-  option_tree(inputs: OptionTreeInputs | Positional, options?: Options): Promise<Result>;
+  option_tree<S extends Show = "answer">(inputs: OptionTreeInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which volatility does an option price stand for?
    * Options. Gives the volatility in percent a year.
    * Example: `finance.implied_volatility({ kind: "call", spot: "100", strike: "95", years: "0.5", price: "9.87", percent: "5" })` gives the value "19.988288247365884".
    */
-  implied_volatility(inputs: ImpliedVolatilityInputs | Positional, options?: Options): Promise<Result>;
+  implied_volatility<S extends Show = "answer">(inputs: ImpliedVolatilityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Do a call price and a put price fit each other (put-call parity)?
    * Options. Gives the gap; above 0 the call is too dear next to the put.
    * Example: `finance.parity({ call: "9.87", put_price: "2.52", spot: "100", strike: "95", years: "0.5", percent: "5" })` gives the value "0.004441642691604".
    */
-  parity(inputs: ParityInputs | Positional, options?: Options): Promise<Result>;
+  parity<S extends Show = "answer">(inputs: ParityInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the profit of a bought option when the share ends at this price?
    * Options. Gives the profit for one share.
    * Example: `finance.at_the_end({ kind: "call", strike: "95", paid: "9.87", later: "120" })` gives the value "15.13".
    */
-  at_the_end(inputs: AtTheEndInputs | Positional, options?: Options): Promise<Result>;
+  at_the_end<S extends Show = "answer">(inputs: AtTheEndInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which continuous rate gives the same growth as a yearly rate?
    * Options. Gives the continuous rate in percent a year.
    * Example: `finance.continuous_rate({ percent: "5" })` gives the value "4.8790164169432".
    */
-  continuous_rate(inputs: ContinuousRateInputs | Positional, options?: Options): Promise<Result>;
+  continuous_rate<S extends Show = "answer">(inputs: ContinuousRateInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the GST on an amount without tax?
    * GST. Gives the total with tax.
    * Example: `finance.gst({ value: "10000", percent: "18", place: "same" })` gives the value "11800.00".
    */
-  gst(inputs: GstInputs | Positional, options?: Options): Promise<Result>;
+  gst<S extends Show = "answer">(inputs: GstInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much GST is inside a price that already has it?
    * GST. Gives the tax that is inside.
    * Example: `finance.gst_inside({ total: "11800", percent: "18", place: "same" })` gives the value "1800.00".
    */
-  gst_inside(inputs: GstInsideInputs | Positional, options?: Options): Promise<Result>;
+  gst_inside<S extends Show = "answer">(inputs: GstInsideInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does a bill come to with GST?
    * GST. Gives the grand total of the bill.
    * Example: `finance.gst_bill({ lines: "Chairs=10000=18;Books=500=0", place: "same" })` gives the value "12300".
    */
-  gst_bill(inputs: GstBillInputs | Positional, options?: Options): Promise<Result>;
+  gst_bill<S extends Show = "answer">(inputs: GstBillInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How much income tax do I pay in India?
    * Income tax of India. Gives the tax to pay.
    * Example: `finance.income_tax({ year: "2026", normal: "1500000", regime: "new" })` gives the value "109200".
    */
-  income_tax(inputs: IncomeTaxInputs | Positional, options?: Options): Promise<Result>;
+  income_tax<S extends Show = "answer">(inputs: IncomeTaxInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which is cheaper for me, the new or the old tax regime?
    * Income tax of India. Gives what is saved with the cheaper one.
    * Example: `finance.both_regimes({ year: "2026", normal: "1500000", old_normal: "1200000" })` gives the value "70200".
    */
-  both_regimes(inputs: BothRegimesInputs | Positional, options?: Options): Promise<Result>;
+  both_regimes<S extends Show = "answer">(inputs: BothRegimesInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is left of a salary after the standard deduction?
    * Income tax of India. Gives the salary after the deduction.
    * Example: `finance.salary_after_standard({ year: "2026", salary: "1500000", regime: "new" })` gives the value "1425000".
    */
-  salary_after_standard(inputs: SalaryAfterStandardInputs | Positional, options?: Options): Promise<Result>;
+  salary_after_standard<S extends Show = "answer">(inputs: SalaryAfterStandardInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the tax by slabs, for slabs that I give?
    * Income tax of India. Gives the tax.
    * Example: `finance.slab_tax({ income: "1500000", slabs: "0=0;400000=5;800000=10;1200000=15" })` gives the value "105000".
    */
-  slab_tax(inputs: SlabTaxInputs | Positional, options?: Options): Promise<Result>;
+  slab_tax<S extends Show = "answer">(inputs: SlabTaxInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the tax on selling land or a house bought before 23 July 2024?
    * Income tax of India. Gives the smaller tax of the two ways, without surcharge and cess.
    * Example: `finance.land_tax({ sold_for: "10000000", cost_of_sale: "100000", bought_for: "3000000", index_then: "200", index_now: "376" })` gives the value "852000".
    */
-  land_tax(inputs: LandTaxInputs | Positional, options?: Options): Promise<Result>;
+  land_tax<S extends Show = "answer">(inputs: LandTaxInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the cost of a share bought before 1 February 2018, for the tax on its sale?
    * Income tax of India. Gives the cost that counts.
    * Example: `finance.share_cost_2018({ bought_for: "100", price_2018: "250", sold_for: "400" })` gives the value "250".
    */
-  share_cost_2018(inputs: ShareCost2018Inputs | Positional, options?: Options): Promise<Result>;
+  share_cost_2018<S extends Show = "answer">(inputs: ShareCost2018Inputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the wage limit of the provident fund (EPF) on a day?
    * Provident funds of India. Gives the monthly wage limit.
    * Example: `finance.epf_limit({ on: "2026-10-01" })` gives the value "25000".
    */
-  epf_limit(inputs: EpfLimitInputs | Positional, options?: Options): Promise<Result>;
+  epf_limit<S extends Show = "answer">(inputs: EpfLimitInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What goes into my provident fund (EPF) in one month?
    * Provident funds of India. Gives what goes into the member's own account.
    * Example: `finance.epf_month({ wage: "40000", limit: "25000", paid_on: "up_to_limit", pension_member: "yes" })` gives the value "3917".
    */
-  epf_month(inputs: EpfMonthInputs | Positional, options?: Options): Promise<Result>;
+  epf_month<S extends Show = "answer">(inputs: EpfMonthInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is in my provident fund (EPF) after a year?
    * Provident funds of India. Gives the balance at the end of the year.
    * Example: `finance.epf_year({ opening: "500000", paid: "5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000", percent: "8.25" })` gives the value "603519".
    */
-  epf_year(inputs: EpfYearInputs | Positional, options?: Options): Promise<Result>;
+  epf_year<S extends Show = "answer">(inputs: EpfYearInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is in my public provident fund (PPF) after a financial year?
    * Provident funds of India. Gives the balance at the end of the year.
    * Example: `finance.ppf_year({ opening: "100000", first_year: "2026", percent: "7.1", deposits: "2026-04-04=50000 2026-10-10=20000" })` gives the value "181242".
    */
-  ppf_year(inputs: PpfYearInputs | Positional, options?: Options): Promise<Result>;
+  ppf_year<S extends Show = "answer">(inputs: PpfYearInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What does the same PPF deposit every year grow to?
    * Provident funds of India. Gives the balance at the end.
    * Example: `finance.ppf_plan({ yearly: "150000", years: "15", percent: "7.1" })` gives the value "4068208".
    */
-  ppf_plan(inputs: PpfPlanInputs | Positional, options?: Options): Promise<Result>;
+  ppf_plan<S extends Show = "answer">(inputs: PpfPlanInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Do these numbers give this total, or is it more than rounding?
    * Sums and reports. Gives the total less the sum of the parts.
    * Example: `finance.adds_up({ parts: "1250 3400 980", total: "4650", unit: "0" })` gives the value "-980".
    */
-  adds_up(inputs: AddsUpInputs | Positional, options?: Options): Promise<Result>;
+  adds_up<S extends Show = "answer">(inputs: AddsUpInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Do these named parts give this total, or is it more than rounding?
    * Sums and reports. Gives the total less the sum of the parts.
    * Example: `finance.adds_up_named({ parts: "Cash=120=1;Stock=80=1", total: "201", total_unit: "1" })` gives the value "1".
    */
-  adds_up_named(inputs: AddsUpNamedInputs | Positional, options?: Options): Promise<Result>;
+  adds_up_named<S extends Show = "answer">(inputs: AddsUpNamedInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Do the sums of a company report in XBRL add up?
    * Sums and reports. Gives no single value.
    */
-  check_report(inputs: CheckReportInputs | Positional, options?: Options): Promise<Result>;
+  check_report<S extends Show = "answer">(inputs: CheckReportInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * Do the sums that I write myself hold in a company report in XBRL?
    * Sums and reports. Gives no single value.
    */
-  check_report_own(inputs: CheckReportOwnInputs | Positional, options?: Options): Promise<Result>;
+  check_report_own<S extends Show = "answer">(inputs: CheckReportOwnInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * How is one sum of a report worked out?
    * Sums and reports. Gives no single value; the working of that sum.
    */
-  report_sum(inputs: ReportSumInputs | Positional, options?: Options): Promise<Result>;
+  report_sum<S extends Show = "answer">(inputs: ReportSumInputs | Positional, options?: Options<S>): Promise<Shown<S, any>>;
 
   /**
    * What number is this text, as people write it?
    * Numbers and currencies. Gives the number without separators.
    * Example: `finance.number({ text: "10,00,000" })` gives the value "1000000".
    */
-  number(inputs: NumberInputs | Positional, options?: Options): Promise<Result>;
+  number<S extends Show = "answer">(inputs: NumberInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How is an amount of money written in its currency?
    * Numbers and currencies. Gives the amount as text.
    * Example: `finance.amount({ x: "1234567.89", code: "INR" })` gives the value "₹12,34,567.89".
    */
-  amount(inputs: AmountInputs | Positional, options?: Options): Promise<Result>;
+  amount<S extends Show = "answer">(inputs: AmountInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * How is an amount written after rounding it to the decimals of its currency?
    * Numbers and currencies. Gives the amount as text.
    * Example: `finance.rounded_amount({ x: "1234.5675", code: "KWD" })` gives the value "KWD 1,234.568".
    */
-  rounded_amount(inputs: RoundedAmountInputs | Positional, options?: Options): Promise<Result>;
+  rounded_amount<S extends Show = "answer">(inputs: RoundedAmountInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is e to this power?
    * Numbers and currencies. Gives e to the power of x.
    * Example: `finance.exp({ x: "1" })` gives the value "2.718281828459045235360287471".
    */
-  exp(inputs: ExpInputs | Positional, options?: Options): Promise<Result>;
+  exp<S extends Show = "answer">(inputs: ExpInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * What is the natural logarithm?
    * Numbers and currencies. Gives the natural logarithm of x.
    * Example: `finance.ln({ x: "10" })` gives the value "2.3025850929940456840179914545".
    */
-  ln(inputs: LnInputs | Positional, options?: Options): Promise<Result>;
+  ln<S extends Show = "answer">(inputs: LnInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
 
   /**
    * Which part of the normal distribution lies below this number?
    * Numbers and currencies. Gives a part from 0 to 1.
    * Example: `finance.normal({ x: "1.96" })` gives the value "0.9750021048517795658634157309".
    */
-  normal(inputs: NormalInputs | Positional, options?: Options): Promise<Result>;
+  normal<S extends Show = "answer">(inputs: NormalInputs | Positional, options?: Options<S>): Promise<Shown<S, string>>;
+
+  /** The same as `payment`. */
+  pmt: Finance["payment"];
+  /** The same as `effective`. */
+  effect: Finance["effective"];
+  /** The same as `year_fraction`. */
+  yearfrac: Finance["year_fraction"];
+  /** The same as `savings_plan`. */
+  fv: Finance["savings_plan"];
+  /** The same as `savings_plan`. */
+  sip: Finance["savings_plan"];
+  /** The same as `withdrawal`. */
+  swp: Finance["withdrawal"];
+  /** The same as `straight_line`. */
+  sln: Finance["straight_line"];
+  /** The same as `written_down`. */
+  wdv: Finance["written_down"];
+  /** The same as `return_on_equity`. */
+  roe: Finance["return_on_equity"];
+  /** The same as `return_on_assets`. */
+  roa: Finance["return_on_assets"];
+  /** The same as `return_on_capital`. */
+  roce: Finance["return_on_capital"];
+  /** The same as `return_on_invested_capital`. */
+  roic: Finance["return_on_invested_capital"];
+  /** The same as `interest_cover`. */
+  icr: Finance["interest_cover"];
+  /** The same as `debt_service_cover`. */
+  dscr: Finance["debt_service_cover"];
+  /** The same as `earnings_per_share`. */
+  eps: Finance["earnings_per_share"];
+  /** The same as `book_value_per_share`. */
+  bvps: Finance["book_value_per_share"];
+  /** The same as `price_to_earnings`. */
+  pe: Finance["price_to_earnings"];
+  /** The same as `price_to_book`. */
+  pb: Finance["price_to_book"];
+  /** The same as `price_to_sales`. */
+  ps: Finance["price_to_sales"];
+  /** The same as `enterprise_value`. */
+  ev: Finance["enterprise_value"];
+  /** The same as `cost_of_equity`. */
+  capm: Finance["cost_of_equity"];
+  /** The same as `cost_of_capital`. */
+  wacc: Finance["cost_of_capital"];
+  /** The same as `free_cash_flow`. */
+  fcf: Finance["free_cash_flow"];
+  /** The same as `dividend_value`. */
+  ddm: Finance["dividend_value"];
+  /** The same as `volatility`. */
+  stdev: Finance["volatility"];
+  /** The same as `correlation`. */
+  correl: Finance["correlation"];
+  /** The same as `market_risk`. */
+  beta: Finance["market_risk"];
+  /** The same as `time_weighted`. */
+  twr: Finance["time_weighted"];
+  /** The same as `drawdown`. */
+  mdd: Finance["drawdown"];
+  /** The same as `acquisition_cost`. */
+  cac: Finance["acquisition_cost"];
+  /** The same as `lifetime_value`. */
+  ltv: Finance["lifetime_value"];
+  /** The same as `epf_month`. */
+  epf: Finance["epf_month"];
+  /** The same as `ppf_plan`. */
+  ppf: Finance["ppf_plan"];
 }
 
 export type FunctionName = keyof Finance;
@@ -4243,7 +4325,10 @@ export type FunctionName = keyof Finance;
 export const finance: Readonly<Finance>;
 
 /** Works out one function by its name. Throws FinanceError when the calculation is refused. */
-export function calculate(name: FunctionName | (string & {}), inputs?: object | Positional, options?: Options): Promise<Result>;
+export function calculate<S extends Show = "answer">(name: FunctionName | (string & {}), inputs?: object | Positional, options?: Options<S>): Promise<Shown<S>>;
+
+/** Sets what every call uses that says nothing else, such as { link: false }. */
+export function configure(options: Options): void;
 
 /** What each function asks, takes and gives, with an example. */
 export function catalog(): Promise<CatalogFunction[]>;

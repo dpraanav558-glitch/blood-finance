@@ -19,10 +19,13 @@ pub fn answer(request: [u8]) -> str {
     let .Some(name_json) = field(fields, "do") else { return failed("", "the request needs \"do\", \"catalog\", \"args\" or \"mcp\"", "") }
     let .Some(name) = scalar(std.json.Cursor.new(name_json)) else { return failed("", "\"do\" must be the name of a function", "") }
     for f in fields {
-        if f.0 != "do" && f.0 != "with" && f.0 != "style" { return failed(name, "a request has no \"${f.0}\"; it has do, with and style", "") }
+        if f.0 != "do" && f.0 != "with" && f.0 != "style" && f.0 != "show" && f.0 != "link" { return failed(name, "a request has no \"${f.0}\"; it has do, with, show, link and style", "") }
     }
     let style_name: str = match field(fields, "style") { .Some(s) => scalar(std.json.Cursor.new(s)) ?? s.clone(), .None => "indian" }
     let .Some(style) = style_of(style_name) else { return failed(name, "style must be indian or international, and not \"$style_name\"", "style") }
+    let show_name: str = option_of(fields, "show", "full")
+    let .Some(show) = show_of(show_name) else { return failed(name, "show must be answer, steps or full, and not \"$show_name\"", "show") }
+    let .Some(site) = site_of(option_of(fields, "link", "no")) else { return failed(name, "link must be yes, no, or the address of a page that starts with https://", "link") }
     let groups: Vec<Group> = catalogue()
     let .Some((g, i)) = find(groups, name) else { return failed(name, no_such(groups, name), "") }
     let with_json: str = match field(fields, "with") { .Some(w) => w.clone(), .None => "{}" }
@@ -42,8 +45,9 @@ pub fn answer(request: [u8]) -> str {
             if raw_of(one.1) is .Some(raw) { given.push(Given { name: one.0.clone(), raw: raw.clone() }) }
         }
     }
+    let link: Option<str> = link_of(site, groups[g].funs[i], given, style)
     match call(groups[g].funs[i], move given, style) {
-        .Ok(out) => succeeded(name, out),
+        .Ok(out) => told(groups[g].funs[i].name, out, show, link),
         .Err(r) => failed(name, r.why, r.input),
     }
 }
@@ -54,16 +58,15 @@ fn field(fields: Vec<(str, str)>, name: str) -> Option<str> {
     found
 }
 
+/// One of the options of a request as text, or what holds when it is not there.
+fn option_of(fields: Vec<(str, str)>, name: str, otherwise: str) -> str {
+    match field(fields, name) { .Some(s) => scalar(std.json.Cursor.new(s)) ?? s.clone(), .None => otherwise.clone() }
+}
+
 fn style_of(name: str) -> Option<finance.Style> {
     if name == "indian" { return .Some(.Indian) }
     if name == "international" { return .Some(.Western) }
     .None
-}
-
-fn succeeded(name: str, out: Out) -> str {
-    let value: str = match out.value { .Some(v) => quoted(v), .None => "null" }
-    let steps: str = match out.steps { .Some(s) => quoted(s), .None => "null" }
-    "{\"ok\":true,\"do\":${quoted(name)},\"value\":$value,\"text\":${quoted(out.text)},\"steps\":$steps,\"answer\":${out.answer}}"
 }
 
 fn failed(name: str, why: str, input: str) -> str {

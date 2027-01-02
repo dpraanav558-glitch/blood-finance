@@ -70,22 +70,24 @@ def stub(entry):
     inputs = entry["inputs"]
     required = [i for i in inputs if i["required"]]
     optional = [i for i in inputs if not i["required"]]
-    lines = ["    def %s(" % entry["name"], "        self,"]
-    lines += ["        %s: %s," % (python_name(i["name"]), type_of(i)) for i in required]
-    lines.append("        *,")
-    lines += ["        %s: Optional[%s] = ..." % (python_name(i["name"]), type_of(i)) + "," for i in optional]
-    lines.append("        style: Style = ...,")
+    given = ["        %s: %s," % (python_name(i["name"]), type_of(i)) for i in required] + ["        *,"]
+    given += ["        %s: Optional[%s] = ...," % (python_name(i["name"]), type_of(i)) for i in optional]
     value = entry["example_value"]
     words = value is not None and not re.match(r"-?[0-9]+(\.[0-9]+)?\Z", value)
-    lines.append("    ) -> %s:" % ("TextResult" if words else "Result"))
-    lines.append('        """%s\n        """' % docstring(entry))
-    return "\n".join(lines) + "\n"
+    answer = "Any" if value is None else "str" if words else "Decimal"
+    first = ["    @overload", "    def %s(" % entry["name"], "        self,"] + given
+    first += ['        show: Optional[Literal["answer"]] = ...,', "        style: Optional[Style] = ...,", "        link: Link = ...,"]
+    first += ["    ) -> %s:" % answer, '        """%s\n        """' % docstring(entry)]
+    more = ["    @overload", "    def %s(" % entry["name"], "        self,"] + given
+    more += ['        show: Literal["steps", "full"],', "        style: Optional[Style] = ...,", "        link: Link = ...,"]
+    more += ["    ) -> %s: ..." % ("TextResult" if words else "Result")]
+    return "\n".join(first + more) + "\n"
 
 
 HEAD = '''# Made by generate.py from the catalogue of the core. Do not edit.
 import datetime
 from decimal import Decimal
-from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Union, overload
 
 Number = Union[str, int, float, Decimal]
 Date = Union[str, datetime.date]
@@ -93,6 +95,8 @@ Numbers = Union[str, Sequence[Number]]
 Dated = Union[str, Sequence[Union[str, Tuple[Date, Number], List[Any], Mapping[str, Any]]]]
 Rows = Union[str, Sequence[Union[Sequence[Any], Mapping[str, Any]]]]
 Style = Literal["indian", "international"]
+Show = Literal["answer", "steps", "full"]
+Link = Union[bool, str, None]
 
 __version__: str
 
@@ -107,6 +111,7 @@ class Result:
     text: str
     steps: Optional[str]
     answer: Any
+    link: Optional[str]
     def _repr_html_(self) -> str: ...
 
 class TextResult:
@@ -115,14 +120,20 @@ class TextResult:
     text: str
     steps: Optional[str]
     answer: Any
+    link: Optional[str]
     def _repr_html_(self) -> str: ...
 
 def calculate(
     name: str,
     inputs: Union[Mapping[str, Any], Sequence[Any], None] = ...,
     *,
-    style: Style = ...,
-) -> Result: ...
+    show: Optional[Show] = ...,
+    style: Optional[Style] = ...,
+    link: Link = ...,
+) -> Any: ...
+def configure(
+    *, show: Optional[Show] = ..., style: Optional[Style] = ..., link: Link = ...
+) -> None: ...
 def catalog() -> List[Dict[str, Any]]: ...
 
 class _Finance:

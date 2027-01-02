@@ -47,6 +47,10 @@ const names = `${HEAD}export const version = ${JSON.stringify(version)};
 export const names = [
 ${functions.map((f) => `  ${JSON.stringify(f.name)},`).join("\n")}
 ];
+/** Short names that people in finance know, and the functions that they open. */
+export const short = {
+${functions.flatMap((f) => (f.also ?? []).map((one) => `  ${one}: ${JSON.stringify(f.name)},`)).join("\n")}
+};
 `;
 
 /* ---------- index.d.ts ---------- */
@@ -106,7 +110,8 @@ const methods = functions.map((f) => {
     .join(", ");
   const lines = [f.asks, `${f.group}. Gives ${f.gives}.`];
   if (f.example_value !== null) lines.push(`Example: \`finance.${f.name}({ ${example} })\` gives the value "${f.example_value}".`);
-  return `${comment("  ", lines)}  ${f.name}(inputs${optional}: ${pascal(f.name)}Inputs | Positional, options?: Options): Promise<Result>;\n`;
+  const answer = f.example_value === null ? "any" : "string";
+  return `${comment("  ", lines)}  ${f.name}<S extends Show = "answer">(inputs${optional}: ${pascal(f.name)}Inputs | Positional, options?: Options<S>): Promise<Shown<S, ${answer}>>;\n`;
 });
 
 const types = `${HEAD}
@@ -116,21 +121,36 @@ export type Num = string | number | bigint;
 /** The inputs in the order of the catalogue. */
 export type Positional = ReadonlyArray<unknown>;
 
-export interface Options {
+/** How much comes back: the number, the working as text, or every step as data. */
+export type Show = "answer" | "steps" | "full";
+
+export interface Options<S extends Show = Show> {
+  /** How much comes back. Left out: "answer". */
+  show?: S;
+  /** The link to the working on the website, with "steps" and "full". false: none. An address: your own page. */
+  link?: boolean | string;
   /** How large numbers are grouped in the text: 10,00,000 (the default) or 1,000,000. */
   style?: "indian" | "international";
 }
 
-export interface Result {
+export interface Working {
   /** The one number that the question asks for, as text, or null when there is no single one. */
   value: string | null;
   /** What a person reads first: a table or a working. */
   text: string;
   /** The working, when \`text\` is a table, and otherwise null. */
   steps: string | null;
+  /** Opens this working on the website, or null. */
+  link: string | null;
+}
+
+export interface Result extends Working {
   /** Everything, as data. Numbers in it are text. */
   answer: any;
 }
+
+/** What a call gives: the number as text, or data when there is no single number; a working; or everything. */
+export type Shown<S extends Show, A = any> = S extends "answer" ? A : S extends "steps" ? Working : Result;
 
 /** A calculation that was refused. */
 export class FinanceError extends Error {
@@ -164,7 +184,8 @@ export interface CatalogFunction {
 
 ${interfaces.join("\n")}
 export interface Finance {
-${methods.join("\n")}}
+${methods.join("\n")}
+${functions.flatMap((f) => (f.also ?? []).map((one) => `  /** The same as \`${f.name}\`. */\n  ${one}: Finance["${f.name}"];\n`)).join("")}}
 
 export type FunctionName = keyof Finance;
 
@@ -172,7 +193,10 @@ export type FunctionName = keyof Finance;
 export const finance: Readonly<Finance>;
 
 /** Works out one function by its name. Throws FinanceError when the calculation is refused. */
-export function calculate(name: FunctionName | (string & {}), inputs?: object | Positional, options?: Options): Promise<Result>;
+export function calculate<S extends Show = "answer">(name: FunctionName | (string & {}), inputs?: object | Positional, options?: Options<S>): Promise<Shown<S>>;
+
+/** Sets what every call uses that says nothing else, such as { link: false }. */
+export function configure(options: Options): void;
 
 /** What each function asks, takes and gives, with an example. */
 export function catalog(): Promise<CatalogFunction[]>;
@@ -193,8 +217,9 @@ const index = JSON.stringify({
   about: "blood-finance: finance that shows its work. Every function works out one question and shows every step.",
   how: {
     ask: `${PUBLIC}/api/emi?loan=1000000&percent=9&months=12`,
-    only_the_value: "add &show=value",
-    only_the_working: "add &show=text",
+    how_much: "show=answer (the number, the default), show=steps (the working as text) or show=full (every step as data)",
+    plain_text: "add &as=text",
+    no_link: "add &link=no",
     post: "POST /api/<function> with the inputs as a JSON object",
     openapi: `${PUBLIC}/openapi.json`,
     mcp: `${PUBLIC}/mcp`,
@@ -204,7 +229,7 @@ const index = JSON.stringify({
   functions,
 });
 
-const gen = `${HEAD}export const names = new Set(${JSON.stringify(functions.map((f) => f.name))});
+const gen = `${HEAD}export const names = new Set(${JSON.stringify(functions.flatMap((f) => [f.name, ...(f.also ?? [])]))});
 // The functions that take a whole file as text. Their requests may be larger.
 export const fileFunctions = new Set(${JSON.stringify(
   functions.filter((f) => f.inputs.some((input) => input.file)).map((f) => f.name),

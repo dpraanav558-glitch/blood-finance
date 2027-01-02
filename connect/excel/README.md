@@ -4,6 +4,7 @@ New formulas for Excel, one for each function:
 
 - `=FINANCE.EMI(1000000, 9, 12)` gives the answer.
 - `=FINANCE.STEPS("emi", 1000000, 9, 12)` shows how it was worked out.
+- `=FINANCE.LINK("emi", 1000000, 9, 12)` gives a link that opens the working on a page, for somebody who does not have your sheet.
 - `=FINANCE.LIST("loan")` shows which functions there are.
 
 The sums are done **inside Excel, on your computer**. Excel loads the add-in's

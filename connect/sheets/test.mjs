@@ -29,7 +29,7 @@ const answer = (request) => {
   const url = new URL(request.url);
   check(url.origin === "https://blood-finance.pranavdhabale.workers.dev", url.origin);
   check(request.method === "post" && request.muteHttpExceptions && request.contentType === "application/json", "request");
-  check([...url.searchParams.keys()].join() === "style", "only the style is in the address");
+  check([...url.searchParams.keys()].join() === "show,style", "only show and style are in the address");
   const name = decodeURIComponent(url.pathname.slice("/api/".length));
   let code = 200;
   let body;
@@ -37,7 +37,7 @@ const answer = (request) => {
     code = broken;
     body = "<html>not well</html>";
   } else {
-    body = ask(`{"do":${JSON.stringify(name)},"with":${request.payload},"style":${JSON.stringify(url.searchParams.get("style"))}}`);
+    body = ask(`{"do":${JSON.stringify(name)},"with":${request.payload},"show":${JSON.stringify(url.searchParams.get("show"))},"link":"yes","style":${JSON.stringify(url.searchParams.get("style"))}}`);
     if (!JSON.parse(body).ok) code = /^there is no "/.test(JSON.parse(body).error) ? 404 : 400;
   }
   return { getResponseCode: () => code, getContentText: () => body };
@@ -75,7 +75,7 @@ const context = vm.createContext({
   },
 });
 vm.runInContext(readFileSync(`${root}connect/sheets/Code.gs`, "utf8"), context, { filename: "Code.gs" });
-const { FINANCE, FINANCE_STEPS, FINANCE_LIST } = context;
+const { FINANCE, FINANCE_STEPS, FINANCE_LINK, FINANCE_LIST } = context;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 function refused(work, part) {
@@ -149,6 +149,7 @@ refused(() => FINANCE(""), "name of a function");
 refused(() => FINANCE("__proto__"), "there is no");
 refused(() => FINANCE("irr", "-100 -100"), "");
 refused(() => FINANCE_STEPS("emi", [[1], [2]], 9, 12), "not a column");
+check(FINANCE_LINK("emi", 1000000, 9, 12) === "https://blood-finance.pranavdhabale.workers.dev/see#emi?loan=1000000&percent=9&months=12", "a link");
 
 // A column of loans: one request each, sent together, and blank rows stay blank.
 kept.clear();

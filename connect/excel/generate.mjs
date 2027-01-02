@@ -52,6 +52,18 @@ export function metadata(list) {
         options: { requiresParameterAddresses: true },
       },
       {
+        id: "LINK",
+        name: "LINK",
+        description: "A link that opens the working of a calculation on a page.",
+        helpUrl: `${SITE}/excel/`,
+        parameters: [
+          { name: "function", description: 'the name of the function, such as "emi"', type: "string" },
+          { name: "values", description: "the inputs, in their order", type: "any", dimensionality: "matrix", repeating: true },
+        ],
+        result: matrix,
+        options: { requiresParameterAddresses: true },
+      },
+      {
         id: "LIST",
         name: "LIST",
         description: "The functions of blood-finance, or the inputs of one.",

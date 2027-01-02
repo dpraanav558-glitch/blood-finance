@@ -25,25 +25,45 @@ npm install https://blood-finance.pranavdhabale.workers.dev/get/blood-finance.tg
 import { finance, calculate } from "blood-finance";
 
 const emi = await finance.emi({ loan: "10,00,000", percent: 9, months: 12 });
-console.log(emi.value); // prints 87451.48
+console.log(emi); // prints 87451.48
 
 // The same by name, with the inputs in the order of the catalogue:
-console.log((await calculate("emi", [1000000, 9, 12])).value); // prints 87451.48
+console.log(await calculate("emi", [1000000, 9, 12])); // prints 87451.48
+
+// Names from Excel work too:
+console.log(await finance.pmt({ loan: 1000000, percent: 9, count: 12 })); // prints 87451.48
 
 const rate = await finance.xirr({ flows: [["2026-04-10", -50000], ["2027-04-10", 60000]] });
-console.log(rate.value); // prints 20
+console.log(rate); // prints 20
 ```
 
-A result has four parts:
+You choose how much comes back:
 
-| Part | What it is |
+| `show` | What you get |
 |---|---|
-| `value` | the one number that the question asks for, as text, or `null` when there is no single one |
-| `text` | what a person reads first: a table or the working |
-| `steps` | the working, when `text` is a table |
-| `answer` | everything as data |
+| `"answer"`, when you say nothing | the number as text. When there is no single number, as for a payment plan, the result as data |
+| `"steps"` | `{ value, text, steps, link }`. `text` is what a person reads first: a table or the working. `steps` is the working, when `text` is a table |
+| `"full"` | the same with `answer`: every step as data, with its name, formula, value and note. For an app that draws the working itself |
 
-Add `{ style: "international" }` as the second argument for 1,000,000 in place of 10,00,000.
+```js
+import { finance } from "blood-finance";
+
+const shown = await finance.emi({ loan: 1000000, percent: 9, months: 12 }, { show: "full" });
+console.log(shown.answer.steps[0].formula); // prints 9 / 1200
+console.log(shown.link); // prints https://blood-finance.pranavdhabale.workers.dev/see#emi?loan=1000000&percent=9&months=12
+```
+
+**The link** opens this working on the website. The numbers stand behind `#`, and a browser sends that part to nobody. You never get it with `"answer"`. Turn it off for one call with `{ link: false }`, or for all of them:
+
+```js
+import { configure, finance } from "blood-finance";
+
+configure({ link: false });
+const quiet = await finance.emi({ loan: 1000000, percent: 9, months: 12 }, { show: "steps" });
+console.log(quiet.link); // prints null
+```
+
+`link: "https://your-site.com/working"` puts your own page there. `style: "international"` gives 1,000,000 in place of 10,00,000. Both work in a call and in `configure`.
 
 Give large or very exact numbers as text. A JavaScript number cannot hold all of them.
 
@@ -79,8 +99,8 @@ Your editor knows them too. The package has TypeScript types for every function,
 ```ts
 import { finance, type Result } from "blood-finance";
 
-const result: Result = await finance.cap_table({ holders: [{ name: "Asha", shares: "6000000" }] });
-const value: string | null = result.value;
+const shares: string = await finance.cap_table({ holders: [{ name: "Asha", shares: "6000000" }] });
+const all: Result = await finance.cap_table({ holders: [{ name: "Asha", shares: "6000000" }] }, { show: "full" });
 ```
 
 ## On the command line
@@ -148,7 +168,7 @@ Serve the files of the package from your own site. No bundler is needed.
 <script type="module">
   import { finance } from "./node_modules/blood-finance/index.js";
   const emi = await finance.emi({ loan: "10,00,000", percent: 9, months: 12 });
-  document.getElementById("out").textContent = emi.value; // 87451.48
+  document.getElementById("out").textContent = emi; // 87451.48
 </script>
 ```
 
@@ -167,7 +187,7 @@ export default {
   async fetch() {
     await load(wasm);
     const emi = await finance.emi({ loan: "1000000", percent: "9", months: "12" });
-    return new Response(emi.value);
+    return new Response(emi);
   },
 };
 ```
