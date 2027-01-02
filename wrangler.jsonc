@@ -1,7 +1,16 @@
 {
-  // The settings for Cloudflare. A push to `main` puts the folder `page` online. There is no program on the server.
+  // The settings for Cloudflare. A push to `main` puts this online. The folder `page` is static files. The program
+  // `connect/web/worker.js` runs only for the paths in `run_worker_first` (and for an address where no file is),
+  // so a static file never costs a call of it.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "blood-finance",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./page" }
+  "main": "connect/web/worker.js",
+  "assets": {
+    "directory": "./page",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*", "/mcp", "/openapi.json"]
+  },
+  // No logs of requests.
+  "observability": { "enabled": false }
 }
