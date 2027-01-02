@@ -33,9 +33,43 @@ pub struct ChanceTree {
     pub worked: Worked
 }
 
-pub fn ChanceTree.text(t: ChanceTree, style: Style) -> str { t.worked.text(style) }
+/// The ends as a table, each with its chance.
+pub fn ChanceTree.text(t: ChanceTree, style: Style) -> str {
+    let cells: Vec<Vec<str>> = []
+    let valued: bool = t.expected is .Some(_)
+    for e in t.ends {
+        let row: Vec<str> = [e.path.clone(), chance_text(e.percent)]
+        if e.value is .Some(v) { row.push(grouped(v.normalize(), style)) }
+        cells.push(row)
+    }
+    let last: Vec<str> = ["all ${t.ends.len()} ends", "100%"]
+    if t.expected is .Some(x) { last.push("${group_text(chance_number(x), style)} expected") }
+    cells.push(last)
+    if valued { table_text(["end", "chance", "value"], cells) } else { table_text(["end", "chance"], cells) }
+}
+
+/// The workings as text.
 pub fn ChanceTree.steps_text(t: ChanceTree, style: Style) -> str { t.worked.text(style) }
-pub fn ChanceTree.json(t: ChanceTree) -> str { t.worked.json() }
+
+/// The ends and the workings as JSON, with every number as a string.
+pub fn ChanceTree.json(t: ChanceTree) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"ends\":[")
+    for i in 0..t.ends.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"path\":")
+        quote(mut out, t.ends[i].path)
+        out.push_str(",\"percent\":\"${t.ends[i].percent.to_str()}\"")
+        if t.ends[i].value is .Some(v) { out.push_str(",\"value\":\"${v.to_str()}\"") }
+        out.push_str("}")
+    }
+    out.push_str("]")
+    if t.expected is .Some(x) { out.push_str(",\"expected\":\"${x.to_str()}\"") }
+    out.push_str(",\"steps\":")
+    push_steps(mut out, t.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
 
 /// What a sample should tell.
 @derive(Copy)
@@ -46,11 +80,321 @@ pub enum SampleFor {
     Share { percent: decimal.Decimal }
 }
 
-priv fn not_yet() -> Trouble { Trouble.Input("not built yet") }
+/// The most outcomes and the most branches.
+priv const CHANCE_MOST_ROWS: u64 = 1000
+/// The most branches on one way.
+priv const CHANCE_DEEPEST: u64 = 20
 
-pub fn expected_value(outcomes: [Outcome]) -> Worked fails { Trouble } { fail not_yet() }
-pub fn bayes(before: decimal.Decimal, if_true: decimal.Decimal, if_false: decimal.Decimal) -> Worked fails { Trouble } { fail not_yet() }
-pub fn chance_tree(branches: [Branch]) -> ChanceTree fails { Trouble } { fail not_yet() }
-pub fn permutations(things: u32, taken: u32, again: bool) -> Worked fails { Trouble } { fail not_yet() }
-pub fn combinations(things: u32, taken: u32, again: bool) -> Worked fails { Trouble } { fail not_yet() }
-pub fn sample_size(of: SampleFor, margin: decimal.Decimal, confidence: decimal.Decimal, population: Option<u32>) -> Worked fails { Trouble } { fail not_yet() }
+priv fn check_chance(percent: decimal.Decimal, what: str) fails { Trouble } {
+    if percent.is_negative() || percent.gt(int(100)) { fail Trouble.Input("$what must be from 0% to 100%") }
+}
+
+priv fn check_outcome(x: decimal.Decimal) fails { Trouble } {
+    if x.abs().gt(int(TAIL_FARTHEST)) { fail Trouble.Input("a value can be $TAIL_FARTHEST at most, above or below 0") }
+}
+
+// Expected value ----------------------------------------------------------------------------------------------------
+
+/// What comes out on average, when every outcome is weighed with its chance. The variance is the average of the squared
+/// differences from it, weighed in the same way, and the standard deviation is its root.
+pub fn expected_value(outcomes: [Outcome]) -> Worked fails { Trouble } {
+    let n: u64 = outcomes.len()
+    if n == 0 { fail Trouble.Input("at least 1 outcome is needed") }
+    if n > CHANCE_MOST_ROWS { fail Trouble.Input("there can be $CHANCE_MOST_ROWS outcomes at most") }
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    let mean: decimal.Decimal = decimal.Decimal.ZERO
+    for o in outcomes {
+        check_chance(o.percent, "every chance")?
+        check_outcome(o.value)?
+        all = add(all, o.percent)?
+        mean = add(mean, mul(o.value, chance_part(o.percent)?)?)?
+    }
+    if !same(all, int(100)) { fail not_100("the chances", all) }
+    mean = tidy(mean)
+    let variance: decimal.Decimal = decimal.Decimal.ZERO
+    for o in outcomes {
+        let off: decimal.Decimal = sub(o.value, mean)?
+        variance = add(variance, mul(mul(off, off)?, chance_part(o.percent)?)?)?
+    }
+    let w: Worked = start("Expected value of ${count_of(n, "outcome")}")
+    let parts: str = sum_text(n, { i => "${in_brackets(plain(outcomes[i].value))} x ${chance_part_text(outcomes[i].percent)}" }, "each of the $n values x its chance, added")
+    put(mut w, "expected value", parts, mean, chance_number(mean))
+    variance = tidy(variance)
+    let m: str = in_brackets(plain(mean))
+    let squares: str = sum_text(n, { i => "(${plain(outcomes[i].value)} - $m)^2 x ${chance_part_text(outcomes[i].percent)}" }, "each squared difference from $m x its chance, added")
+    let printed: str = carried(variance)
+    w.steps.push(step_of("variance", squares, variance, printed, ""))
+    let deviation: decimal.Decimal = chance_kept(root(variance, 2)?)
+    w.steps.push(step_of("standard deviation", "$printed^(1/2)", deviation, chance_number(deviation), "how far an outcome is typically off"))
+    w
+}
+
+priv fn not_100(what: str, all: decimal.Decimal) -> Trouble {
+    let off: decimal.Decimal = int(100).saturating_sub(all)
+    let how: str = if off.is_positive() { "${plain(off)}% is missing" } else { "that is ${plain(off.neg())}% too much" }
+    Trouble.Input("$what must give exactly 100% together, and they give ${plain(all)}%; $how")
+}
+
+// Bayes -------------------------------------------------------------------------------------------------------------
+
+/// A chance after some news, by the rule of Bayes: the cases with the news in which it is true, divided by all cases with
+/// the news. All three chances are in percent.
+pub fn bayes(before: decimal.Decimal, if_true: decimal.Decimal, if_false: decimal.Decimal) -> Worked fails { Trouble } {
+    check_chance(before, "the chance before")?
+    check_chance(if_true, "the chance of the news when it is true")?
+    check_chance(if_false, "the chance of the news when it is not true")?
+    let hundred: decimal.Decimal = int(100)
+    let b: str = plain(before)
+    let t: str = plain(if_true)
+    let f: str = plain(if_false)
+    let true_news: decimal.Decimal = div(mul(before, if_true)?, hundred)?
+    let false_news: decimal.Decimal = div(mul(sub(hundred, before)?, if_false)?, hundred)?
+    let news: decimal.Decimal = add(true_news, false_news)?
+    if news.is_zero() { fail Trouble.Input("with these chances the news never comes, so it cannot say anything") }
+    let w: Worked = start("Chance after the news: $b% before, news in $t% of the cases when true and in $f% when not")
+    put(mut w, "true, with the news", "$b x $t / 100", true_news, "${plain(true_news)}%")
+    put(mut w, "not true, with the news", "(100 - $b) x $f / 100", false_news, "${plain(false_news)}%")
+    put(mut w, "all with the news", "${plain(true_news)} + ${plain(false_news)}", news, "${plain(news)}%")
+    remark(mut w, "how often the news comes at all")
+    let after: decimal.Decimal = chance_percent(div(true_news, news)?)?
+    put(mut w, "chance", "${plain(true_news)} / ${plain(news)} x 100", after, chance_text(after))
+    let none: decimal.Decimal = sub(hundred, news)?
+    if none.is_zero() {
+        remark(mut w, "the news always comes")
+    } else {
+        let without: decimal.Decimal = chance_percent(div(sub(before, true_news)?, none)?)?
+        w.steps.push(step_of("without the news", "($b - ${plain(true_news)}) / (100 - ${plain(news)}) x 100", without, chance_text(without), "how likely it is when the news does not come"))
+    }
+    w
+}
+
+// Trees -------------------------------------------------------------------------------------------------------------
+
+/// The names on a way.
+priv fn tree_names(path: str) -> Vec<str> fails { Trouble } {
+    let out: Vec<str> = []
+    for one in path.split(">") {
+        let name: str = one.trim().clone()
+        if name == "" { fail Trouble.Input("\"$path\" has a place without a name; write the names with > between them, such as up > down") }
+        out.push(name)
+    }
+    if out.len() > CHANCE_DEEPEST { fail Trouble.Input("there can be $CHANCE_DEEPEST branches on one way at most") }
+    out
+}
+
+/// A tree of chances: the chance of an end is the product of all chances on its way, and the expected value weighs the value
+/// of each end with it.
+pub fn chance_tree(branches: [Branch]) -> ChanceTree fails { Trouble } {
+    let n: u64 = branches.len()
+    if n == 0 { fail Trouble.Input("at least 1 branch is needed") }
+    if n > CHANCE_MOST_ROWS { fail Trouble.Input("there can be $CHANCE_MOST_ROWS branches at most") }
+    let paths: Vec<str> = []
+    // The path of the place where each branch begins. It is empty at the root.
+    let parents: Vec<str> = []
+    let row_of: std.Map<str, u64> = std.Map.new()
+    for i in 0..n {
+        check_chance(branches[i].percent, "the chance of \"${branches[i].path}\"")?
+        if branches[i].value is .Some(v) { check_outcome(v)? }
+        let names: Vec<str> = tree_names(branches[i].path)?
+        let path: str = std.text.join(names, " > ")
+        if row_of.contains_str(path) { fail Trouble.Input("\"$path\" stands there twice") }
+        row_of.insert(path.clone(), i)
+        names.truncate(names.len() - 1)
+        parents.push(std.text.join(names, " > "))
+        paths.push(path)
+    }
+    // For each row: where it begins, whether other branches begin there, and what those give together.
+    let has_more: Vec<bool> = Vec.filled(n, false)
+    let sums: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let at_root: decimal.Decimal = decimal.Decimal.ZERO
+    let begins: Vec<Option<u64>> = []
+    for i in 0..n {
+        if parents[i] == "" {
+            at_root = add(at_root, branches[i].percent)?
+            begins.push(.None)
+            continue
+        }
+        let .Some(k) = row_of.get_view_str(parents[i]) else { fail Trouble.Input("\"${paths[i]}\" begins at \"${parents[i]}\", which has no row of its own") }
+        let at: u64 = k
+        has_more[at] = true
+        sums[at] = add(sums[at], branches[i].percent)?
+        begins.push(.Some(at))
+    }
+    if !same(at_root, int(100)) { fail not_100("the branches from the start", at_root) }
+    let ends: u64 = 0
+    let valued: u64 = 0
+    for i in 0..n {
+        let has_value: bool = branches[i].value is .Some(_)
+        if has_more[i] {
+            if !same(sums[i], int(100)) { fail not_100("the branches from \"${paths[i]}\"", sums[i]) }
+            if has_value { fail Trouble.Input("\"${paths[i]}\" goes on, so it has no value of its own; only ends have one") }
+        } else {
+            ends += 1
+            if has_value { valued += 1 }
+        }
+    }
+    if valued > 0 && valued < ends { fail Trouble.Input("$valued of $ends ends have a value; give one to all of them, or to none") }
+    let largest: u8 = 1
+    for b in branches { if b.value is .Some(v) { largest = std.num.max(largest, chance_whole(v)) } }
+    let places: u8 = std.num.min(12 + largest, 26)
+    let w: Worked = start("Tree with ${count_of(ends, "end")}")
+    let list: Vec<TreeEnd> = []
+    let expected: decimal.Decimal = decimal.Decimal.ZERO
+    let sum: str = ""
+    for i in 0..n {
+        if has_more[i] { continue }
+        // From the end back to the start.
+        let on_way: Vec<str> = []
+        let part: decimal.Decimal = decimal.Decimal.ONE
+        let at: u64 = i
+        loop {
+            part = mul(part, chance_part(branches[at].percent)?)?
+            on_way.push(chance_part_text(branches[at].percent))
+            let .Some(before) = begins[at] else { break }
+            at = before
+        }
+        on_way.reverse()
+        let percent: decimal.Decimal = mul(part, decimal.Decimal.ONE_HUNDRED)?.normalize()
+        let text: str = show(percent, std.num.max(places, std.num.min(places_for(percent, 12), 26)))
+        put(mut w, paths[i], "${std.text.join(on_way, " x ")} x 100", percent, "$text%")
+        if branches[i].value is .Some(v) {
+            expected = add(expected, mul(v, part)?)?
+            if ends <= MOST_TERMS {
+                if sum.len() > 0 { sum.push(" + ") }
+                sum.push("${in_brackets(plain(v))} x $text / 100")
+            }
+        }
+        list.push(TreeEnd { path: paths[i].clone(), percent: chance_kept(percent), value: branches[i].value })
+    }
+    if valued == 0 {
+        w.value = decimal.Decimal.ZERO
+        return ChanceTree { ends: list, expected: .None, worked: w }
+    }
+    expected = tidy(expected)
+    if ends > MOST_TERMS { sum = "the value of each of the $ends ends x its chance, added" }
+    put(mut w, "expected value", sum, expected, chance_number(expected))
+    ChanceTree { ends: list, expected: .Some(expected), worked: w }
+}
+
+// The number of ways ------------------------------------------------------------------------------------------------
+
+/// A number of ways with more digits than this is refused.
+priv fn too_many_ways() -> Trouble { Trouble.Input("there are so many ways that their number has more than 24 digits") }
+
+priv fn check_things(things: u32, taken: u32, again: bool) fails { Trouble } {
+    if things == 0 || things > CHANCE_MOST { fail Trouble.Input("there must be from 1 to $CHANCE_MOST things") }
+    if taken > CHANCE_MOST { fail Trouble.Input("$CHANCE_MOST things can be taken at most") }
+    if !again && taken > things { fail Trouble.Input("nobody can take $taken of ${count_of(things.to_u64(), "thing")}, unless the same thing can be taken again") }
+}
+
+/// `10 x 9 x 8`: `many` numbers from `first` down.
+priv fn falling_text(first: u32, many: u32) -> str {
+    let out: str = "$first"
+    for i in 1..many { out.push(" x ${first - i}") }
+    out
+}
+
+/// In how many ways can `taken` of `things` be put in an order? With `again` the same thing can come more than once.
+pub fn permutations(things: u32, taken: u32, again: bool) -> Worked fails { Trouble } {
+    check_things(things, taken, again)?
+    let w: Worked = start("Orders of $taken out of ${count_of(things.to_u64(), "thing")}${if again { ", each as often as wanted" } else { "" }}")
+    let most: decimal.Decimal = curve_number("1000000000000000000000000")
+    let ways: decimal.Decimal = decimal.Decimal.ONE
+    if again && things > 1 {
+        for _ in 0..taken {
+            ways = (try mul(ways, count_int(things))).ok() ?? most
+            if !ways.lt(most) { fail too_many_ways() }
+        }
+    } else if !again {
+        for i in 0..taken {
+            ways = (try mul(ways, count_int(things - i))).ok() ?? most
+            if !ways.lt(most) { fail too_many_ways() }
+        }
+    }
+    let formula: str = if again { "$things^$taken" } else if taken == 0 { "1" } else if taken <= 12 { falling_text(things, taken) } else { "$things! / ${things - taken}!" }
+    put(mut w, "ways", formula, ways, plain(ways))
+    if taken == 0 {
+        remark(mut w, "there is one way to take nothing")
+    } else {
+        remark(mut w, if again { "each of the $taken places can have any of the $things" } else { "$things! / ${things - taken}!: one thing less is left for each place" })
+    }
+    w
+}
+
+/// In how many ways can `taken` of `things` be chosen, when their order does not count? With `again` the same thing can be
+/// chosen more than once.
+pub fn combinations(things: u32, taken: u32, again: bool) -> Worked fails { Trouble } {
+    check_things(things, taken, again)?
+    let w: Worked = start("Choices of $taken out of ${count_of(things.to_u64(), "thing")}${if again { ", each as often as wanted" } else { "" }}")
+    // With repeats it is the same as choosing from things + taken - 1 without them.
+    let from: u32 = if again && taken > 0 { things + taken - 1 } else { things }
+    let .Some(ways) = ways_exact(from, taken) else { fail too_many_ways() }
+    let few: u32 = std.num.min(taken, from - taken)
+    let under: str = "1"
+    for i in 2u32..=std.num.min(few, 12) { under.push(" x $i") }
+    let whole_text: str = "$from! / ($taken! x ${from - taken}!)"
+    let formula: str = if few == 0 { "1" } else if few == 1 { "$from" } else if few <= 12 { "${falling_text(from, few)} / ($under)" } else { whole_text.clone() }
+    put(mut w, "ways", formula, ways, plain(ways))
+    if again && taken > 0 { remark(mut w, "with repeats it is the same as $taken out of $from = $things + $taken - 1") }
+    if few > 0 && few <= 12 { remark(mut w, whole_text) }
+    if few == 0 { remark(mut w, if taken == 0 { "there is one way to take nothing" } else { "there is one way to take all" }) }
+    w
+}
+
+// How large a sample must be ----------------------------------------------------------------------------------------
+
+/// How many must be asked or measured so that the answer is at most `margin` off, with this confidence in percent. By the
+/// normal distribution. For a few in all (`population`) fewer are enough. The result is always rounded up.
+pub fn sample_size(of: SampleFor, margin: decimal.Decimal, confidence: decimal.Decimal, population: Option<u32>) -> Worked fails { Trouble } {
+    check_confidence(confidence)?
+    if !margin.is_positive() { fail Trouble.Input("the margin must be above 0") }
+    let z: decimal.Decimal = normal_value(confidence_part(confidence)?)?
+    let e: str = plain(margin)
+    let what: str = ""
+    let exact: decimal.Decimal = decimal.Decimal.ZERO
+    match of {
+        .Mean(deviation) => {
+            if !deviation.is_positive() { fail Trouble.Input("the standard deviation must be above 0") }
+            let ratio: decimal.Decimal = div(mul(z, deviation)?, margin)?
+            exact = mul(ratio, ratio)?
+            what = "an average, $e off at most, with a standard deviation of ${plain(deviation)}"
+        }
+        .Share(percent) => {
+            if !percent.is_positive() || !percent.lt(int(100)) { fail Trouble.Input("the share must be above 0% and below 100%; 50% is the careful choice") }
+            if !margin.lt(int(100)) { fail Trouble.Input("the margin must be below 100 percentage points") }
+            let ratio: decimal.Decimal = div(z, margin)?
+            exact = mul(mul(ratio, ratio)?, mul(percent, sub(int(100), percent)?)?)?
+            what = "a share of about ${plain(percent)}%, $e percentage points off at most"
+        }
+    }
+    if exact.gt(int(TAIL_FARTHEST)) { fail Trouble.Input("more than $TAIL_FARTHEST would be needed; allow a larger margin") }
+    let w: Worked = start("Sample for $what, with ${plain(confidence)}% confidence")
+    let printed: str = put_z(mut w, confidence, z, chance_whole(exact))?
+    let many: str = carried(exact)
+    match of {
+        .Mean(deviation) => put(mut w, "needed", "($printed x ${plain(deviation)} / $e)^2", exact, many),
+        .Share(percent) => put(mut w, "needed", "$printed^2 x ${chance_part_text(percent)} x (1 - ${chance_part_text(percent)}) / ($e / 100)^2", exact, many),
+    }
+    if population is .Some(n) {
+        if n == 0 { fail Trouble.Input("there must be at least 1 in all") }
+        exact = div(exact, add(decimal.Decimal.ONE, div(sub(exact, decimal.Decimal.ONE)?, count_int(n))?)?)?
+        put(mut w, "needed of $n", "$many / (1 + ($many - 1) / $n)", exact, carried(exact))
+        remark(mut w, "fewer are enough, because there are only $n in all")
+    }
+    put_rounded(mut w, settle(exact, whole_up())?, whole_up())
+    w
+}
+
+/// A range leaves half of the rest on each side: 95% has 97.5% below its upper end.
+priv fn confidence_part(confidence: decimal.Decimal) -> decimal.Decimal fails { Trouble } { div(add(int(100), confidence)?, int(200))? }
+
+priv fn check_confidence(confidence: decimal.Decimal) fails { Trouble } {
+    if confidence.lt(decimal.Decimal.ONE) || confidence.gt(sub(int(100), one_at(6))?) { fail Trouble.Input("the confidence must be from 1% to 99.999999%; 95 means 95%") }
+}
+
+/// Adds the line with the number of standard deviations, and gives back how it is printed.
+priv fn put_z(mut w: Worked, confidence: decimal.Decimal, z: decimal.Decimal, whole: u8) -> str fails { Trouble } {
+    let printed: str = chance_carried(z, whole)
+    put(mut w, "z", "the number of standard deviations with ${plain(mul(confidence_part(confidence)?, int(100))?)}% of the normal distribution below it", z, printed)
+    printed
+}
