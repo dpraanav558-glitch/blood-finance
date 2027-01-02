@@ -12,37 +12,314 @@ pub struct Found {
 /// The workings as text.
 pub fn Found.text(x: Found, style: Style) -> str { x.worked.text(style) }
 
-/// The workings as JSON. `found` is `null` when there is no single number.
-pub fn Found.json(x: Found) -> str { x.worked.json() }
+/// The workings as JSON. `value` is `null` when there is no single number.
+pub fn Found.json(x: Found) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"title\":")
+    quote(mut out, x.worked.title)
+    out.push_str(",\"value\":")
+    match x.value { .Some(v) => quote(mut out, v.to_str()), .None => out.push_str("null") }
+    out.push_str(",\"steps\":")
+    push_steps(mut out, x.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// A rate that is smaller than this leaves too few digits to find a time with it.
+priv fn time_least_rate() -> decimal.Decimal { one_at(12) }
+
+/// Adds a line that does not change the result.
+priv fn put_beside(mut w: Worked, name: str, formula: str, value: decimal.Decimal, shown: str) { w.steps.push(step_of(name, formula, value, shown, "")) }
+
+/// `-x`, and never `-0`.
+priv fn minus(x: decimal.Decimal) -> decimal.Decimal { if x.is_zero() { decimal.Decimal.ZERO } else { x.neg() } }
+
+/// A number in the middle of a formula, with all its digits.
+priv fn typed(x: decimal.Decimal) -> str { in_brackets(plain(x)) }
+
+/// Which one of five numbers belongs to the other four? One of them is left out, and that one comes out.
+///
+/// Money that you get is above 0 and money that you pay is below 0. Then all of it together is 0 at the end:
+/// `value_now x g^count + payment x (g^count - 1) / i + value_later = 0`, and with `.Beginning` the part with the
+/// payments times `g`. It is the sum and the sign rule behind PV, FV, PMT, NPER and RATE of spreadsheets.
+///
+/// Only money is rounded. A number of periods can have a part; no payment falls on that part, so it says how far away the
+/// goal is and not when to pay. The rate is found by the search of `irr`, which knows when there are several or none.
+pub fn time_value(payment: Option<decimal.Decimal>, value_now: Option<decimal.Decimal>, value_later: Option<decimal.Decimal>, percent_period: Option<decimal.Decimal>, count: Option<u32>, when: When, round: Rounded) -> Found fails { Trouble } {
+    let missing: u32 = 0
+    for there in [payment is .Some(_), value_now is .Some(_), value_later is .Some(_), percent_period is .Some(_), count is .Some(_)] { if !there { missing += 1 } }
+    if missing == 0 { fail Trouble.Input("nothing is left to find; leave out one of payment, value_now, value_later, percent_period and count") }
+    if missing > 1 { fail Trouble.Input("$missing of payment, value_now, value_later, percent_period and count are missing, and only one can be found; give 0 for an amount that is not there") }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let pays: decimal.Decimal = payment.unwrap_or(zero)
+    let now: decimal.Decimal = value_now.unwrap_or(zero)
+    let later: decimal.Decimal = value_later.unwrap_or(zero)
+    let .Some(percent) = percent_period else { return time_rate(pays, now, later, count.unwrap_or(0), when)? }
+    let i: decimal.Decimal = div(percent, int(100))?
+    let g: decimal.Decimal = add(decimal.Decimal.ONE, i)?
+    if !g.is_positive() { fail Trouble.Input("the rate of a period must be above -100%") }
+    let .Some(n) = count else {
+        let w: Worked = time_count(pays, now, later, percent, i, g, when)?
+        return Found { value: .Some(w.value), worked: w }
+    }
+    check_saving_count(n, "period")?
+    let r: SavingRate = SavingRate { every: .Year, i, g, is_root: false }
+    let growth: decimal.Decimal = saving_raised(g, n)?
+    if growth.is_zero() { fail too_small() }
+    let back: decimal.Decimal = div(decimal.Decimal.ONE, g)?
+    let factor: decimal.Decimal = equal_payments(g, n, when)?
+    let exact: decimal.Decimal = zero
+    if payment is .None {
+        exact = minus(div(add(saving_grown(now, g, n, growth)?, later)?, factor)?)
+    } else if value_now is .None {
+        let flipped: When = if when is .End { .Beginning } else { .End }
+        let last: decimal.Decimal = if growth.lt(decimal.Decimal.ONE) { mul(later, raised(back, n)?)? } else { div(later, growth)? }
+        exact = minus(add(mul(pays, equal_payments(back, n, flipped)?)?, last)?)
+    } else {
+        exact = minus(add(saving_grown(now, g, n, growth)?, mul(pays, factor)?)?)
+    }
+    let largest: decimal.Decimal = zero
+    for x in [pays, now, later, exact, mul(pays, factor)?, mul(now, growth)?] { largest = std.num.max(largest, x.abs()) }
+    let digits: u8 = saving_digits(largest, saving_places(exact, round)?)?
+    let what: str = if payment is .None { "Payment" } else if value_now is .None { "Value now" } else { "Value later" }
+    let w: Worked = start("$what at ${plain(percent)}% a period, ${count_of(n.to_u64(), "period")}, payments at the ${when_word(when)} of each period")
+    put(mut w, "rate per period", "${typed(percent)} / 100", i, plain(i))
+    let text: RateText = RateText { value: in_brackets(plain(i)), divisor: in_brackets(plain(i)) }
+    let power: str = put_saving_growth(mut w, "growth", text, r, n, growth, digits)
+    let each: str = saving_factor(text, r, n, when, power)
+    let top: str = ""
+    if payment is .Some(_) && !pays.is_zero() { top = "${typed(pays)} x $each" }
+    if value_now is .Some(_) && !now.is_zero() { top = time_plus("${typed(now)} x $power", top) }
+    if value_later is .Some(_) && !later.is_zero() { top = time_plus(top, typed(later)) }
+    if top.len() == 0 { top = "0" }
+    let formula: str = if payment is .None { "-($top) / ($each)" } else if value_now is .None { "-($top) / $power" } else { "-($top)" }
+    let _ = put_money(mut w, what.replace("P", "p").replace("V", "v"), formula, exact, round)?
+    remark(mut w, if exact.is_negative() { "below 0, so it is money that you pay" } else if exact.is_zero() { "nothing is missing" } else { "above 0, so it is money that you get" })
+    Found { value: .Some(w.value), worked: w }
+}
+
+priv fn time_plus(a: str, b: str) -> str { if a.len() == 0 { b.clone() } else if b.len() == 0 { a.clone() } else { "$a + $b" } }
+
+/// The number of periods: `ln((p - later x i) / (p + now x i)) / ln(1 + i)`, where p is the payment, times `1 + i` at the
+/// start of a period.
+priv fn time_count(pays: decimal.Decimal, now: decimal.Decimal, later: decimal.Decimal, percent: decimal.Decimal, i: decimal.Decimal, g: decimal.Decimal, when: When) -> Worked fails { Trouble } {
+    let w: Worked = start("Number of periods at ${plain(percent)}% a period, payments at the ${when_word(when)} of each period")
+    let count: decimal.Decimal = decimal.Decimal.ZERO
+    let formula: str = ""
+    if i.is_zero() {
+        if pays.is_zero() { fail Trouble.Input("without a payment and without a rate nothing ever changes, so there is no number of periods") }
+        count = minus(div(add(now, later)?, pays)?)
+        formula = "-(${typed(now)} + ${typed(later)}) / ${typed(pays)}"
+    } else {
+        if i.abs().lt(time_least_rate()) { fail Trouble.Input("the rate is too small to find a number of periods with 28 digits") }
+        let each: decimal.Decimal = if when is .End { pays } else { mul(pays, g)? }
+        let top: decimal.Decimal = sub(each, mul(later, i)?)?
+        let bottom: decimal.Decimal = add(each, mul(now, i)?)?
+        if top.is_zero() || bottom.is_zero() { fail Trouble.Input("the payment is exactly the interest, so the amounts never come to 0 together") }
+        if top.is_negative() != bottom.is_negative() { fail Trouble.Input("there is no number of periods after which these amounts come to 0 together; look at the signs: money that you pay is below 0") }
+        count = div(time_ln(top.abs(), bottom.abs())?, ln(g)?)?
+        let paid: str = if pays.is_zero() { "0" } else if when is .End { typed(pays) } else { "${typed(pays)} x ${plain(g)}" }
+        formula = "ln(($paid - ${typed(later)} x ${typed(i)}) / ($paid + ${typed(now)} x ${typed(i)})) / ln(${plain(g)})"
+        put(mut w, "rate per period", "${typed(percent)} / 100", i, plain(i))
+    }
+    if kept(count).is_negative() { fail Trouble.Input("these amounts would have come to 0 together ${show(count.abs(), 6)} periods ago, and never will; look at the signs: money that you pay is below 0") }
+    put(mut w, "number of periods", formula, kept(count), never_0(kept(count), 12))
+    let whole: decimal.Decimal = kept(count).trunc()
+    if !same(whole, kept(count)) { remark(mut w, "${count_of(whole.to_u64_trunc() catch { std.Overflow {} => 0 }, "whole period")}, and a part of one more") }
+    w
+}
+
+/// `ln(a / b)`. The larger one is divided by the smaller one, which keeps all digits.
+priv fn time_ln(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if a.lt(b) { minus(ln(div(b, a)?)?) } else { ln(div(a, b)?)? }
+}
+
+priv fn time_flows(pays: decimal.Decimal, now: decimal.Decimal, later: decimal.Decimal, n: u32, when: When) -> Vec<Flow> fails { Trouble } {
+    check_saving_count(n, "period")?
+    let flows: Vec<Flow> = [Flow { when: 0, amount: now }]
+    let first: i64 = if when is .End { 1 } else { 0 }
+    for k in 0..n { flows.push(Flow { when: first + k.to_i64(), amount: pays }) }
+    flows.push(Flow { when: n.to_i64(), amount: later })
+    flows
+}
+
+/// The rate of a period, with the lines of the search.
+priv fn time_found(title: str, flows: [Flow]) -> Found fails { Trouble } {
+    let r: Rates = rates(title, flows, 1, "period")?
+    if r.steps.len() == 0 { fail Trouble.Input("there is no rate: ${r.words().replace("no rate: ", "")}") }
+    let w: Worked = start(title)
+    w.steps = r.steps.clone()
+    match r.answer {
+        .One(percent) => {
+            w.value = percent
+            Found { value: .Some(percent), worked: w }
+        },
+        _ => {
+            remark(mut w, r.words())
+            Found { value: .None, worked: w }
+        },
+    }
+}
+
+priv fn time_rate(pays: decimal.Decimal, now: decimal.Decimal, later: decimal.Decimal, n: u32, when: When) -> Found fails { Trouble } {
+    time_found("Rate of a period, ${count_of(n.to_u64(), "period")}, payments at the ${when_word(when)} of each period", time_flows(pays, now, later, n, when)?)?
+}
 
 /// Is it a loan that is paid back, or money that is saved up?
 @derive(Copy)
-pub enum PaidFor { Loan, Saving }
-
-pub fn time_value(payment: Option<decimal.Decimal>, value_now: Option<decimal.Decimal>, value_later: Option<decimal.Decimal>, percent_period: Option<decimal.Decimal>, count: Option<u32>, when: When, round: Rounded) -> Found fails { Trouble } {
-    fail Trouble.Input("not built yet")
+pub enum PaidFor {
+    /// You get `amount`, and then you pay `payment` each time and `last` at the end.
+    Loan
+    /// You pay `amount` and `payment`, and you get `last` at the end.
+    Saving
 }
 
+/// The rate behind the payments of a loan or a saving plan, for a period and for a year (RATE in spreadsheets).
+///
+/// It is the rate at which all amounts are worth 0 together. An amount below 0 goes the other way, and then there can be
+/// two rates or none; then there is no value, and the workings show what was found.
 pub fn rate_of_payments(amount: decimal.Decimal, payment: decimal.Decimal, last: decimal.Decimal, count: u32, what: PaidFor, every: Every, when: When) -> Found fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    let of: str = if what is .Loan { "a loan of ${plain(amount)}" } else if amount.is_zero() { "saving" } else { "saving with ${plain(amount)} at the start" }
+    let title: str = "Rate of $of, ${count_of(count.to_u64(), "payment")} of ${plain(payment)}, one at the ${when_word(when)} of each ${every.words()}${if last.is_zero() { "" } else { ", and ${plain(last)} at the end" }}"
+    let flows: Vec<Flow> = if what is .Loan { time_flows(minus(payment), amount, minus(last), count, when)? } else { time_flows(minus(payment), minus(amount), last, count, when)? }
+    let x: Found = time_found(title, flows)?
+    let m: u32 = every.a_year()
+    if x.value is .Some(percent) && m > 1 {
+        let stated: decimal.Decimal = mul(percent, int(m.to_i64()))?
+        put_beside(mut x.worked, "rate a year", "${typed(percent)} x $m", stated, "${never_0(stated, 8)}%")
+        // A very high rate for a week has no yearly rate that anybody could print.
+        if quoted(as_growth(percent)?, m) is .Some(compounded) {
+            put_beside(mut x.worked, "with interest on interest", "((1 + ${typed(percent)} / 100)^$m - 1) x 100", compounded, "${never_0(compounded, 8)}%")
+        }
+    }
+    x
 }
 
+/// How many years it takes until `amount` has become `goal`: `ln(goal / amount) / ln(1 + percent / 100)` (PDURATION).
 pub fn time_to_reach(amount: decimal.Decimal, goal: decimal.Decimal, percent: decimal.Decimal) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    if !amount.is_positive() { fail Trouble.Input("the amount must be above 0") }
+    if !goal.is_positive() { fail Trouble.Input("the goal must be above 0") }
+    let g: decimal.Decimal = as_growth(percent)?
+    let level: bool = same(amount, goal)
+    if !level {
+        if percent.is_zero() { fail Trouble.Input("without growth the goal is never reached") }
+        if percent.is_positive() != goal.gt(amount) { fail Trouble.Input(if percent.is_positive() { "the amount grows, and the goal is below it" } else { "the amount gets smaller, and the goal is above it" }) }
+        if percent.abs().lt(time_least_rate()) { fail Trouble.Input("the rate is too small to find a time with 28 digits") }
+    }
+    let w: Worked = start("Time until ${plain(amount)} has become ${plain(goal)}, at ${plain(percent)}% a year")
+    let years: decimal.Decimal = decimal.Decimal.ZERO
+    if level {
+        put(mut w, "years", "it is there already", years, "0")
+    } else {
+        years = kept(div(time_ln(goal, amount)?, ln(g)?)?)
+        put(mut w, "years", "ln(${plain(goal)} / ${plain(amount)}) / ln(${plain(g)})", years, never_0(years, 12))
+    }
+    let whole: decimal.Decimal = round_to(years, Rounded { places: 0, how: .Ceiling })?
+    put_beside(mut w, "whole years", "the first end of a year at which it is reached", whole, plain(whole))
+    w
 }
 
+/// More factors than this are not written out.
+priv const TIME_MOST_WRITTEN: u64 = 12
+
+/// What an amount grows to when every period has a rate of its own (FVSCHEDULE).
 pub fn growth_by_rates(amount: decimal.Decimal, rates: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    let n: u64 = rates.len()
+    if n == 0 || n > MOST_PAYMENTS.to_u64() { fail Trouble.Input("there must be from 1 to $MOST_PAYMENTS rates") }
+    let growth: decimal.Decimal = decimal.Decimal.ONE
+    // The amount is multiplied rate by rate, which keeps its digits when the growth gets small.
+    let exact: decimal.Decimal = amount
+    let factors: Vec<str> = []
+    for r in rates {
+        let factor: decimal.Decimal = as_growth(r)?
+        growth = mul(growth, factor)?
+        exact = mul(exact, factor)?
+        if n <= TIME_MOST_WRITTEN { factors.push(plain(factor)) }
+    }
+    if growth.lt(one_at(10)) { fail too_small() }
+    if saving_whole(growth) > MOST_GROWTH_WHOLE { fail Trouble.TooLarge }
+    let digits: u8 = saving_digits(exact, saving_places(exact, round)?)?
+    let w: Worked = start("${plain(amount)} over ${count_of(n, "year")}, each with its own rate")
+    put(mut w, "growth", multiplied(factors, n), growth, saving_text(growth, digits))
+    let _ = put_money(mut w, "amount at the end", "${typed(amount)} x ${saving_text(growth, digits)}", exact, round)?
+    let level: decimal.Decimal = as_percent(root(growth, n.to_u32())?)?
+    let sharp_growth: str = show(growth, std.num.min(places_for(growth, 20), 28))
+    put_beside(mut w, "the same rate every year", "($sharp_growth^(1/$n) - 1) x 100", level, "${never_all(level, 8)}%")
+    w
 }
 
 /// Which of the two rates is known?
 @derive(Copy)
-pub enum KnownRate { Interest, Discount }
-
-pub fn discount_rate_of(percent: decimal.Decimal, known: KnownRate) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+pub enum KnownRate {
+    /// Interest that is paid at the end, on what was received.
+    Interest
+    /// A discount that is taken off at the start, from what is paid back.
+    Discount
 }
 
+/// The discount rate that belongs to an interest rate, `i / (1 + i)`, and the other way round, `d / (1 - d)`.
+pub fn discount_rate_of(percent: decimal.Decimal, known: KnownRate) -> Worked fails { Trouble } {
+    let part: decimal.Decimal = div(percent, int(100))?
+    if known is .Interest {
+        let g: decimal.Decimal = as_growth(percent)?
+        let w: Worked = start("Discount rate that is the same as ${plain(percent)}% interest")
+        put(mut w, "growth", "1 + ${typed(percent)} / 100", g, plain(g))
+        put_percent(mut w, "discount rate", "${typed(percent)} / ${plain(g)}", div(percent, g)?)
+        remark(mut w, "of 100 that is paid back at the end, this much is taken off at the start")
+        return w
+    }
+    let left: decimal.Decimal = sub(decimal.Decimal.ONE, part)?
+    if !left.is_positive() { fail Trouble.Input("a discount must be below 100%, because something has to be paid out") }
+    let w: Worked = start("Interest rate that is the same as a discount of ${plain(percent)}%")
+    put(mut w, "paid out of 1", "1 - ${typed(percent)} / 100", left, plain(left))
+    put_percent(mut w, "interest rate", "${typed(percent)} / ${plain(left)}", div(percent, left)?)
+    remark(mut w, "on what is paid out, for the same time")
+    w
+}
+
+/// More changes of a rate than this are refused.
+priv const TIME_MOST_RATES: u64 = 1000
+
+/// Simple interest from `from` to `to` with a rate that changes on the way. Each rate holds from its day on.
+///
+/// Every part of the time is counted by itself with the day rule, and all parts are rounded together, once.
 pub fn interest_by_rates(amount: decimal.Decimal, rates: [Dated], from: std.time.Date, to: std.time.Date, rule: DayRule, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    if rates.len() == 0 || rates.len() > TIME_MOST_RATES { fail Trouble.Input("there must be from 1 to $TIME_MOST_RATES rates") }
+    let sorted: Vec<Dated> = rates.to_vec()
+    sorted.sort_by { a, b => std.time.days_from_civil(a.on).cmp(std.time.days_from_civil(b.on)) }
+    for k in 1..sorted.len() { if !is_before(sorted[k - 1].on, sorted[k].on) { fail Trouble.Input("there are two rates from ${date_text(sorted[k].on)} on") } }
+    if is_before(from, sorted[0].on) { fail Trouble.Input("there is no rate for ${date_text(from)}; the first one holds from ${date_text(sorted[0].on)} on") }
+    if is_before(to, from) { fail Trouble.Input("the end ${date_text(to)} lies before the start ${date_text(from)}") }
+    let w: Worked = start("Simple interest on ${plain(amount)} from ${date_text(from)} to ${date_text(to)} with changing rates, ${rule.words()}")
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    if !is_before(from, to) {
+        let _ = put_money(mut w, "interest", "0", total, round)?
+        remark(mut w, "there is no day between the two dates")
+        return w
+    }
+    let parts: Vec<decimal.Decimal> = []
+    for k in 0..sorted.len() {
+        let begin: std.time.Date = if is_before(sorted[k].on, from) { from } else { sorted[k].on }
+        let end: std.time.Date = if k + 1 < sorted.len() && is_before(sorted[k + 1].on, to) { sorted[k + 1].on } else { to }
+        // A rate that ended before the first day or begins after the last one.
+        if !is_before(begin, end) { continue }
+        let c: Counted = days(begin, end, rule)?
+        let part: decimal.Decimal = div(mul(mul(amount, sorted[k].amount)?, int(c.top))?, int(100 * c.bottom))?
+        put(mut w, "from ${date_text(begin)} to ${date_text(end)}", "${typed(amount)} x ${typed(sorted[k].amount)} / 100 x ${if c.bottom == 365 * 366 { "(${c.fraction()})" } else { c.fraction() }}", part, carried(part))
+        remark(mut w, "${count_of(c.days.to_u64(), "day")} at ${plain(sorted[k].amount)}%")
+        total = add(total, part)?
+        parts.push(part)
+    }
+    let _ = put_money(mut w, "interest", if parts.len() <= TIME_MOST_WRITTEN { time_sum(parts) } else { "all ${parts.len()} parts together" }, total, round)?
+    w
+}
+
+/// Numbers with `+` between them, each one with enough digits.
+priv fn time_sum(xs: [decimal.Decimal]) -> str {
+    let out: str = ""
+    for x in xs {
+        if out.len() > 0 { out.push(" + ") }
+        out.push(in_brackets(carried(x)))
+    }
+    if out.len() == 0 { "0" } else { out }
 }

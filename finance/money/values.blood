@@ -1,25 +1,110 @@
 /// Amounts at different times, brought to one day: what is still missing, what they are worth on any date, and at the end.
+///
+/// An amount that is brought forward is multiplied with the growth, and one that is brought back is divided by it.
 namespace finance
 
 /// An amount after a number of whole periods.
 @derive(Copy)
 pub struct Due {
+    /// 0 is today.
     pub period: u32
     pub amount: decimal.Decimal
 }
 
+/// More amounts than this are refused.
+priv const VALUES_MOST: u64 = 5200
+
+priv fn values_check(n: u64) fails { Trouble } {
+    if n == 0 { fail Trouble.Input("there are no amounts") }
+    if n > VALUES_MOST { fail Trouble.Input("there can be $VALUES_MOST amounts at most") }
+}
+
+/// An amount `after` periods later, or earlier when `after` is below 0, and how that is written.
+priv fn values_moved(amount: decimal.Decimal, growth: decimal.Decimal, after: i64) -> (decimal.Decimal, str) fails { Trouble } {
+    if after == 0 { return (amount, typed(amount)) }
+    if after > 0 { return (mul(amount, raised(growth, after.to_u32())?)?, "${typed(amount)} x ${plain(growth)}^$after") }
+    (discounted(amount, growth, (-after).to_u32())?, "${typed(amount)} / ${plain(growth)}^${-after}")
+}
+
+/// Which one payment after `settle_at` periods settles what is owed, when other payments are agreed already?
+///
+/// All amounts are brought to the same day, and on that day both sides must be worth the same. That is the equation of
+/// value. With interest on interest it does not matter which day is taken; here it is the day of the missing payment.
 pub fn equation_of_value(owed: [Due], percent_period: decimal.Decimal, settle_at: u32, paid: [Due], round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    values_check(owed.len())?
+    if paid.len() > 0 { values_check(paid.len())? }
+    if settle_at > MOST_PAYMENTS { fail Trouble.Input("there can be $MOST_PAYMENTS periods at most") }
+    let growth: decimal.Decimal = as_growth(percent_period)?
+    let w: Worked = start("Payment after ${count_of(settle_at.to_u64(), "period")} that settles ${count_of(owed.len(), "debt")}, at ${plain(percent_period)}% a period")
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    let sum: str = ""
+    for side in [true, false] {
+        for d in if side { owed } else { paid } {
+            if d.amount.is_negative() { fail Trouble.Input("an amount must not be below 0; write it on the other side") }
+            if d.period > MOST_PAYMENTS { fail Trouble.Input("there can be $MOST_PAYMENTS periods at most") }
+            let (worth, formula) = values_moved(d.amount, growth, settle_at.to_i64() - d.period.to_i64())?
+            put(mut w, "${if side { "owed" } else { "paid" }} after ${d.period}", formula, worth, carried(worth))
+            total = if side { add(total, worth)? } else { sub(total, worth)? }
+            if sum.len() > 0 || !side { sum.push(if side { " + " } else { " - " }) }
+            sum.push(carried(worth))
+        }
+    }
+    if owed.len() + paid.len() > TIME_MOST_WRITTEN { sum = "all that is owed, less all that is paid" }
+    let rounded: decimal.Decimal = put_money(mut w, "missing payment", sum, total, round)?
+    if rounded.is_negative() { remark(mut w, "more is paid than is owed, so this much comes back") }
+    w
 }
 
+/// Each amount brought to `on`, with a year of 365 days as in `xnpv`, and all of them added.
+priv fn values_on(title: str, percent: decimal.Decimal, flows: [Dated], on: std.time.Date, round: Rounded) -> Worked fails { Trouble } {
+    values_check(flows.len())?
+    let growth: decimal.Decimal = as_growth(percent)?
+    let daily: decimal.Decimal = root(growth, 365)?
+    let day: i64 = std.time.days_from_civil(on)
+    let w: Worked = start(title)
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for f in flows {
+        let after: i64 = day - std.time.days_from_civil(f.on)
+        if after > MOST_PERIODS || after < -MOST_PERIODS { fail Trouble.Input("${date_text(f.on)} and ${date_text(on)} lie more than $MOST_PERIODS days apart") }
+        // Whole years need no root, and so no digit is lost.
+        let years: bool = after % 365 == 0
+        let (worth, _) = values_moved(f.amount, if years { growth } else { daily }, if years { after / 365 } else { after })?
+        total = add(total, worth)?
+        let formula: str = if after == 0 { typed(f.amount) } else if after > 0 { "${typed(f.amount)} x ${plain(growth)}^($after/365)" } else { "${typed(f.amount)} / ${plain(growth)}^(${-after}/365)" }
+        put(mut w, date_text(f.on), formula, worth, never_0(worth, 6))
+    }
+    let rounded: decimal.Decimal = settle(total, round)?
+    put(mut w, "sum", all_of(flows.len()), total, show(total, std.num.max(6, telling_places(total, rounded, round))))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+/// What amounts on dates are worth on any day, before, between or after them.
 pub fn value_at(percent: decimal.Decimal, flows: [Dated], on: std.time.Date, round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    values_on("Value on ${date_text(on)} of ${count_of(flows.len(), "amount")}, at ${plain(percent)}% a year", percent, flows, on, round)?
 }
 
+/// What amounts come to on the day of the last one, when they are one period apart (net future value).
 pub fn future_value_of_flows(percent: decimal.Decimal, flows: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    values_check(flows.len())?
+    let growth: decimal.Decimal = as_growth(percent)?
+    let w: Worked = start("Value of ${count_of(flows.len(), "amount")} on the day of the last one, at ${plain(percent)}% a period")
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..flows.len() {
+        let (worth, formula) = values_moved(flows[i], growth, (flows.len() - 1 - i).to_i64())?
+        total = add(total, worth)?
+        put(mut w, "period $i", formula, worth, never_0(worth, 6))
+    }
+    let rounded: decimal.Decimal = settle(total, round)?
+    put(mut w, "sum", all_of(flows.len()), total, show(total, std.num.max(6, telling_places(total, rounded, round))))
+    put_rounded(mut w, rounded, round)
+    w
 }
 
+/// What amounts on dates come to on the latest of these dates.
 pub fn future_value_on_dates(percent: decimal.Decimal, flows: [Dated], round: Rounded) -> Worked fails { Trouble } {
-    fail Trouble.Input("not built yet")
+    values_check(flows.len())?
+    let last: std.time.Date = flows[0].on
+    for f in flows { if is_before(last, f.on) { last = f.on } }
+    values_on("Value of ${count_of(flows.len(), "amount")} on the last date, ${date_text(last)}, at ${plain(percent)}% a year", percent, flows, last, round)?
 }
