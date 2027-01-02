@@ -1,0 +1,42 @@
+/// The accounts of a whole group (IFRS 10): a parent and its subsidiaries line by line, with everything inside taken out.
+namespace finance
+
+/// A line of the closing accounts of one company.
+pub struct GroupLine {
+    pub company: str
+    pub line: str
+    pub kind: BookKind
+    pub amount: decimal.Decimal
+}
+
+/// A company that the parent owns, with what was found on the day of the purchase.
+pub struct Subsidiary {
+    pub name: str
+    pub percent: decimal.Decimal
+    pub cost: decimal.Decimal
+    pub equity_then: decimal.Decimal
+    /// How much more the net assets were worth than in the books.
+    pub difference: decimal.Decimal
+    /// The share of the outside owners at fair value, for full goodwill.
+    pub others_value: Option<decimal.Decimal>
+    pub written_before: decimal.Decimal
+    pub written_now: decimal.Decimal
+    pub impaired_before: decimal.Decimal
+    pub impaired_now: decimal.Decimal
+    pub dividends: decimal.Decimal
+}
+
+/// The name of the parent, and the names of the lines from which something is taken out.
+pub struct GroupNames {
+    pub parent: str
+    pub investment: str
+    pub sales: str
+    pub cost: str
+    pub receivable: str
+    pub payable: str
+    pub stock: str
+    pub dividend: str
+}
+
+/// Not built yet.
+pub fn group_accounts(lines: [GroupLine], owned: [Subsidiary], deals: [InsideDeal], names: GroupNames, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

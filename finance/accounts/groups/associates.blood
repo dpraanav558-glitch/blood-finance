@@ -1,0 +1,29 @@
+/// Shares in companies that are not controlled: associates, joint ventures and joint operations (IAS 28, IFRS 11).
+namespace finance
+
+/// A year of an associate. All amounts are those of the whole company, but the impairment is that of the owner.
+pub struct AssociateYear {
+    pub name: str
+    pub profit: decimal.Decimal
+    pub other_income: decimal.Decimal
+    pub dividends: decimal.Decimal
+    pub impairment: decimal.Decimal
+}
+
+/// A line of the own books with the amount that the joint operation has in it.
+pub struct JointLine {
+    pub name: str
+    pub kind: BookKind
+    pub own: decimal.Decimal
+    pub joint: decimal.Decimal
+    pub percent: Option<decimal.Decimal>
+}
+
+/// Not built yet.
+pub fn equity_method(cost: decimal.Decimal, percent: decimal.Decimal, net_assets: decimal.Decimal, years: [AssociateYear], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn joint_venture(percent: decimal.Decimal, cash: decimal.Decimal, profit: decimal.Decimal, dividends: decimal.Decimal, asset_book: decimal.Decimal, asset_fair: decimal.Decimal, life: u32, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn joint_operation(percent: decimal.Decimal, lines: [JointLine], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

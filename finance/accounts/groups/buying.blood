@@ -1,0 +1,62 @@
+/// What is paid and found when a company is bought, and what changes when the share in it changes (IFRS 3 and IFRS 10).
+namespace finance
+
+/// Everything that a buyer gives for a company.
+@derive(Copy)
+pub struct PaidForCompany {
+    pub cash: decimal.Decimal
+    pub shares: decimal.Decimal
+    pub share_price: decimal.Decimal
+    pub later: decimal.Decimal
+    pub later_percent: decimal.Decimal
+    pub later_years: u32
+    /// At its fair value.
+    pub earn_out: decimal.Decimal
+    pub other: decimal.Decimal
+    /// The costs of the deal. They are no part of the price.
+    pub costs: decimal.Decimal
+}
+
+/// Something that the bought company has (above 0) or owes (below 0).
+pub struct FairItem {
+    pub name: str
+    pub book: decimal.Decimal
+    pub fair: decimal.Decimal
+}
+
+/// Shares that the buyer had before.
+@derive(Copy)
+pub struct OldShare {
+    pub percent: decimal.Decimal
+    pub book: decimal.Decimal
+    pub fair: decimal.Decimal
+    /// Earlier gains in equity that now go to the profit.
+    pub recycled: decimal.Decimal
+}
+
+/// Not built yet.
+pub fn purchase_price(paid: PaidForCompany, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn fair_value_allocation(price: decimal.Decimal, items: [FairItem], others_value: decimal.Decimal, tax_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn goodwill(price: decimal.Decimal, net_assets: decimal.Decimal, owned_percent: decimal.Decimal, others_value: Option<decimal.Decimal>, old_share: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn bargain_purchase(price: decimal.Decimal, net_assets: decimal.Decimal, others: decimal.Decimal, old_share: decimal.Decimal, corrections: [NamedSum]) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn minority_interest(owned_percent: decimal.Decimal, opening: decimal.Decimal, profit: decimal.Decimal, corrections: decimal.Decimal, other_income: decimal.Decimal, dividends: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn step_acquisition(old: OldShare, new_percent: decimal.Decimal, price: decimal.Decimal, net_assets: decimal.Decimal, others_value: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn part_disposal(price: decimal.Decimal, net_assets: decimal.Decimal, goodwill: decimal.Decimal, others: decimal.Decimal, kept_value: decimal.Decimal, recycled: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn ownership_change(before_percent: decimal.Decimal, after_percent: decimal.Decimal, price: decimal.Decimal, others: decimal.Decimal, net_assets: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn reverse_acquisition(parent_shares: decimal.Decimal, new_shares: decimal.Decimal, target_shares: decimal.Decimal, target_price: decimal.Decimal, net_assets: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

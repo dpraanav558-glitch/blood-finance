@@ -1,0 +1,50 @@
+/// Companies that become one, and a company that cuts its capital to get rid of old losses.
+namespace finance
+
+/// Where a line stands in a merger.
+@derive(Copy, std.Eq)
+pub enum MergeKind { Asset, Liability, Capital, Reserve }
+
+/// A line of both balance sheets.
+pub struct MergeLine {
+    pub name: str
+    pub kind: MergeKind
+    pub buyer: decimal.Decimal
+    pub merged: decimal.Decimal
+}
+
+/// What is given for the merged company, and what the two owe each other. A line that is not needed is an empty text.
+pub struct MergeTerms {
+    pub new_capital: decimal.Decimal
+    pub cash: decimal.Decimal
+    pub cash_line: str
+    pub between: decimal.Decimal
+    pub receivable_line: str
+    pub payable_line: str
+}
+
+/// A company that is merged into a new one.
+pub struct MergedCompany {
+    pub name: str
+    pub value: decimal.Decimal
+    pub net_assets: decimal.Decimal
+    pub shares: u32
+    pub cash: decimal.Decimal
+}
+
+/// A class of shares whose face value is cut.
+pub struct CutClass {
+    pub name: str
+    pub shares: u32
+    pub face: decimal.Decimal
+    pub new_face: decimal.Decimal
+}
+
+/// Not built yet.
+pub fn common_control_merger(lines: [MergeLine], terms: MergeTerms) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn amalgamation(companies: [MergedCompany], share_price: decimal.Decimal, face: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn capital_reduction(classes: [CutClass], writeoffs: [NamedSum], sources: [NamedSum]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

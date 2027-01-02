@@ -1,0 +1,31 @@
+/// Deals between companies of one group: they are taken out of sales, costs, debts and stock (IFRS 10, B86).
+namespace finance
+
+/// A company of a group with what it sold and what it is owed.
+pub struct TradingCompany {
+    pub name: str
+    pub sales: decimal.Decimal
+    pub costs: decimal.Decimal
+    pub receivables: decimal.Decimal
+    pub payables: decimal.Decimal
+}
+
+/// A deal between two companies of one group. The profit is that of the seller in goods which the buyer still has.
+pub struct InsideDeal {
+    pub seller: str
+    pub buyer: str
+    pub sales: decimal.Decimal
+    pub unpaid: decimal.Decimal
+    pub in_stock: decimal.Decimal
+    pub in_opening: decimal.Decimal
+}
+
+/// What a percentage of profit is taken of.
+@derive(Copy)
+pub enum ProfitOf { Price, Cost }
+
+/// Not built yet.
+pub fn intragroup_removal(companies: [TradingCompany], deals: [InsideDeal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn unrealised_profit(in_stock: decimal.Decimal, percent: decimal.Decimal, of: ProfitOf, parent_sells: bool, owned_percent: decimal.Decimal, opening_stock: decimal.Decimal, tax_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

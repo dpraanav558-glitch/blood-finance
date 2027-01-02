@@ -1,0 +1,37 @@
+/// Investments at fair value and at cost, and which price is the fair value (IFRS 9, IFRS 13).
+namespace finance
+
+/// Where the changes of a fair value go.
+@derive(Copy)
+pub enum FairKind { Profit, Shares, Debt }
+
+/// What happened to an investment.
+@derive(Copy)
+pub enum InvestmentKind { Buy, Bonus, Sell, Income, Back }
+
+@derive(Copy)
+pub struct InvestmentMove {
+    pub what: InvestmentKind
+    pub quantity: decimal.Decimal
+    pub amount: decimal.Decimal
+    pub interest: decimal.Decimal
+}
+
+/// A price that is known, and how good the source is: 1, 2 or 3.
+pub struct PriceSource {
+    pub name: str
+    pub level: u32
+    pub price: decimal.Decimal
+    pub transport: decimal.Decimal
+    pub costs: decimal.Decimal
+    pub volume: Option<decimal.Decimal>
+}
+
+/// Not built yet.
+pub fn fair_value_changes(values: [decimal.Decimal], kind: FairKind, costs: decimal.Decimal, amortised: [decimal.Decimal], sold: bool) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn investment_accounts(moves: [InvestmentMove], oldest_first: bool, worth: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// Not built yet.
+pub fn fair_value_level(sources: [PriceSource], quantity: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
