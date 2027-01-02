@@ -8,13 +8,95 @@ pub struct StockItem {
     pub sold_for: Option<decimal.Decimal>
 }
 
-pub fn stock_by_item(items: [StockItem]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is my stock worth when each thing has its own cost?
+///
+/// IAS 2, paragraph 23: things that cannot be exchanged for each other, such as cars, jewels and houses, keep their own
+/// cost.
+pub fn stock_by_item(items: [StockItem]) -> Statement fails { Trouble } {
+    accounts_count(items.len(), ACCOUNTS_MOST, "things")?
+    let names: Vec<str> = []
+    let all: Vec<decimal.Decimal> = []
+    for i in items {
+        names.push(i.name.clone())
+        accounts_not_below_0(i.cost, "the cost of ${i.name}")?
+        all.push(i.cost)
+        if i.sold_for is .Some(x) { accounts_not_below_0(x, "the sale price of ${i.name}")?; all.push(x) }
+    }
+    accounts_once(names, "thing")?
+    let places: u8 = accounts_places(all)
+    let t: Table = new_table("Items", ["item", "cost", "sold for", "profit", "left"])
+    let costs: Vec<decimal.Decimal> = []
+    let prices: Vec<decimal.Decimal> = []
+    let open: Vec<decimal.Decimal> = []
+    for i in items {
+        match i.sold_for {
+            .Some(x) => {
+                costs.push(i.cost)
+                prices.push(x)
+                t.rows.push([words_cell(i.name), accounts_cell(i.cost, places), accounts_cell(x, places), accounts_cell(sub(x, i.cost)?, places), .Empty])
+            },
+            .None => {
+                open.push(i.cost)
+                t.rows.push([words_cell(i.name), accounts_cell(i.cost, places), .Empty, .Empty, accounts_cell(i.cost, places)])
+            },
+        }
+    }
+    let w: Worked = start("Stock, each thing by itself")
+    let sales: decimal.Decimal = accounts_put(mut w, "sales", prices)?
+    let cost: decimal.Decimal = accounts_put(mut w, "cost of sales", costs)?
+    let profit: decimal.Decimal = accounts_put(mut w, "profit", [sales, minus(cost)])?
+    let left: decimal.Decimal = accounts_put(mut w, "left", open)?
+    t.rows.push([words_cell("total"), accounts_cell(add(cost, left)?, places), accounts_cell(sales, places), accounts_cell(profit, places), accounts_cell(left, places)])
+    t.total = true
+    Statement { title: "Stock, each thing by itself", tables: [t], worked: w }
+}
 
 /// Which share of cost in the sale price counts.
 @derive(Copy, std.Eq)
 pub enum RetailBy { Average, Conventional, Fifo }
 
-pub fn stock_retail(cost: decimal.Decimal, retail: decimal.Decimal, sales: decimal.Decimal, opening_cost: decimal.Decimal, opening_retail: decimal.Decimal, markups: decimal.Decimal, markdowns: decimal.Decimal, by: RetailBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What did the stock of a shop cost, when only its sale prices are known?
+///
+/// A shop with many goods counts at sale prices and takes the share that cost has in them (IAS 2, paragraph 22). It is an
+/// estimate: it takes for granted that the goods left have the same share of cost as all goods.
+pub fn stock_retail(cost: decimal.Decimal, retail: decimal.Decimal, sales: decimal.Decimal, opening_cost: decimal.Decimal, opening_retail: decimal.Decimal, markups: decimal.Decimal, markdowns: decimal.Decimal, by: RetailBy, round: Rounded) -> Statement fails { Trouble } {
+    for x in [(cost, "the cost of the goods bought"), (retail, "their sale prices"), (sales, "the sales"), (opening_cost, "the cost of the opening stock"), (opening_retail, "the sale prices of the opening stock"), (markups, "the markups"), (markdowns, "the markdowns")] { accounts_not_below_0(x.0, x.1)? }
+    let w: Worked = start("Stock by the retail method")
+    let end: decimal.Decimal = accounts_put(mut w, "stock at sale prices", [opening_retail, retail, markups, minus(markdowns), minus(sales)])?
+    if end.is_negative() { fail Trouble.Input("more was sold than was there at sale prices: ${plain(minus(end))} too much") }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let new_retail: decimal.Decimal = sub(add(retail, markups)?, markdowns)?
+    let all_cost: decimal.Decimal = add(opening_cost, cost)?
+    let top: decimal.Decimal = if by == RetailBy.Fifo { cost } else { all_cost }
+    let under: decimal.Decimal = match by {
+        .Fifo => new_retail,
+        .Average => add(opening_retail, new_retail)?,
+        .Conventional => add(add(opening_retail, retail)?, markups)?,
+    }
+    if !under.is_positive() { fail Trouble.Input("the goods at sale prices are 0 or less, so cost has no share in them") }
+    let share: decimal.Decimal = div(mul(top, hundred)?, under)?
+    put(mut w, "share of cost", "${plain(top)} / ${plain(under)} x 100", kept(share), "${carried(share)}%")
+    remark(mut w, match by {
+        .Fifo => "only the goods bought this year",
+        .Average => "all goods, after the markdowns",
+        .Conventional => "all goods, without taking off the markdowns; so lowered prices make the stock worth less",
+    })
+    let left: decimal.Decimal = decimal.Decimal.ZERO
+    if by == RetailBy.Fifo && end.gt(new_retail) {
+        let old: decimal.Decimal = sub(end, new_retail)?
+        left = stock_put(mut w, "stock at cost", "${plain(cost)} + ${plain(old)} x ${plain(opening_cost)} / ${plain(opening_retail)}", add(cost, div(mul(old, opening_cost)?, opening_retail)?)?, round)?
+        remark(mut w, "all goods bought this year are still there, and ${plain(old)} at sale prices from the opening stock")
+    } else {
+        left = stock_put(mut w, "stock at cost", "${plain(end)} x ${plain(top)} / ${plain(under)}", div(mul(end, top)?, under)?, round)?
+    }
+    put(mut w, "cost of sales", "${plain(all_cost)} - ${money(left, round)}", sub(all_cost, left)?, plain(sub(all_cost, left)?))
+    w.value = left
+    let t: Table = new_table("Stock", ["what", "amount"])
+    t.rows.push([words_cell("stock at sale prices"), number_cell(end)])
+    t.rows.push([words_cell("stock at cost"), stock_cell(left, round)])
+    t.rows.push([words_cell("cost of sales"), number_cell(sub(all_cost, left)?.normalize())])
+    Statement { title: "Stock by the retail method", tables: [t], worked: w }
+}
 
 /// Goods with their cost and with what they will bring, each for one piece.
 pub struct StockValued {
@@ -30,7 +112,69 @@ pub struct StockValued {
 @derive(Copy, std.Eq)
 pub enum LowerBy { Item, Group, All }
 
-pub fn stock_lower_value(items: [StockValued], by: LowerBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Must my stock be written down, because it will bring less than it cost?
+///
+/// IAS 2, paragraphs 9 and 28 to 33: stock stands at cost or at net realisable value, whichever is lower. That value is the
+/// usual sale price less what it still costs to finish and to sell. When prices recover, the write-down is taken back, but
+/// never above cost; then the function gives the new value again from the original cost.
+pub fn stock_lower_value(items: [StockValued], by: LowerBy, round: Rounded) -> Statement fails { Trouble } {
+    if items.len() == 0 || items.len() > STOCK_MOST { fail Trouble.Input("there must be from 1 to $STOCK_MOST items") }
+    let names: Vec<str> = []
+    let costs: Vec<decimal.Decimal> = []
+    let brings: Vec<decimal.Decimal> = []
+    let below: Vec<str> = []
+    for i in items {
+        for x in [(i.quantity, "the quantity"), (i.cost, "the cost"), (i.price, "the sale price"), (i.selling, "the cost to finish and sell")] { stock_check(x.0, "${x.1} of ${i.name}")? }
+        let one: decimal.Decimal = sub(i.price, i.selling)?
+        if one.is_negative() {
+            one = decimal.Decimal.ZERO
+            below.push(i.name.clone())
+        }
+        let cost: decimal.Decimal = stock_round(mul(i.quantity, i.cost)?, round)?
+        let bring: decimal.Decimal = stock_round(mul(i.quantity, one)?, round)?
+        let key: str = match by {
+            .Item => i.name.clone(),
+            .All => "all stock",
+            .Group => {
+                let .Some(g) = i.group else { fail Trouble.Input("${i.name} needs a group") }
+                g.clone()
+            },
+        }
+        let at: Option<u64> = if by == LowerBy.Item { .None } else { accounts_place(names, key) }
+        if at is .Some(k) {
+            costs[k] = add(costs[k], cost)?
+            brings[k] = add(brings[k], bring)?
+        } else {
+            names.push(key)
+            costs.push(cost)
+            brings.push(bring)
+        }
+    }
+    let t: Table = new_table("Stock", ["item", "cost", "will bring", "value", "write-down"])
+    let w: Worked = start("Stock at cost or at what it will bring, whichever is lower")
+    let sums: Vec<decimal.Decimal> = Vec.filled(4, decimal.Decimal.ZERO)
+    for i in 0..names.len() {
+        let value: decimal.Decimal = costs[i].min(brings[i])
+        let xs: Vec<decimal.Decimal> = [costs[i], brings[i], value, sub(costs[i], value)?]
+        let row: Vec<Cell> = [words_cell(names[i])]
+        for k in 0..4 {
+            row.push(stock_cell(xs[k], round))
+            sums[k] = add(sums[k], xs[k])?
+        }
+        t.rows.push(row)
+        put(mut w, names[i], "the smaller one of ${money(costs[i], round)} and ${money(brings[i], round)}", value, money(value, round))
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for x in sums { last.push(stock_cell(x, round)) }
+    t.rows.push(last)
+    t.total = true
+    put(mut w, "cost", accounts_terms(costs), sums[0], money(sums[0], round))
+    put(mut w, "write-down", "${money(sums[0], round)} - ${money(sums[2], round)}", sums[3], money(sums[3], round))
+    put(mut w, "value", "${money(sums[0], round)} - ${money(sums[3], round)}", sums[2], money(sums[2], round))
+    if by == LowerBy.All { remark(mut w, "IAS 2 does not allow to compare all stock together") }
+    for b in below { remark(mut w, "$b costs more to finish and sell than it brings, and counts as 0") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// How much there should be and how much there is.
 pub struct CountedItem {
@@ -40,6 +184,58 @@ pub struct CountedItem {
     pub cost: decimal.Decimal
 }
 
-pub fn stock_count(items: [CountedItem], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How far is the stock that was counted from the stock in the books?
+pub fn stock_count(items: [CountedItem], round: Rounded) -> Statement fails { Trouble } {
+    if items.len() == 0 || items.len() > STOCK_MOST { fail Trouble.Input("there must be from 1 to $STOCK_MOST items") }
+    let t: Table = new_table("Count", ["item", "books", "counted", "difference", "cost", "value"])
+    let w: Worked = start("Count of the stock against the books")
+    let more: Vec<decimal.Decimal> = []
+    let less: Vec<decimal.Decimal> = []
+    let books: Vec<decimal.Decimal> = []
+    let fit: i64 = 0
+    for i in items {
+        stock_check(i.books, "the quantity of ${i.name} in the books")?
+        stock_check(i.counted, "the quantity of ${i.name} counted")?
+        stock_check(i.cost, "the cost of ${i.name}")?
+        let off: decimal.Decimal = sub(i.counted, i.books)?.normalize()
+        let value: decimal.Decimal = stock_round(mul(off, i.cost)?, round)?
+        if off.is_zero() { fit += 1 }
+        if value.is_negative() { less.push(value) } else if value.is_positive() { more.push(value) }
+        books.push(stock_round(mul(i.books, i.cost)?, round)?)
+        t.rows.push([words_cell(i.name), number_cell(i.books.normalize()), number_cell(i.counted.normalize()), number_cell(off), number_cell(i.cost.normalize()), stock_cell(value, round)])
+    }
+    put(mut w, "books", accounts_terms(books), sum_of(books)?, money(sum_of(books)?, round))
+    remark(mut w, "the quantity in the books x cost, rounded for each item")
+    put_percent(mut w, "items that fit", "$fit / ${items.len()} x 100", div(int(fit * 100), int(items.len().to_i64()))?)
+    let much: decimal.Decimal = accounts_put(mut w, "too much", more)?
+    let missing: decimal.Decimal = accounts_put(mut w, "missing", less)?
+    let all: decimal.Decimal = stock_round(add(much, missing)?, round)?
+    put(mut w, "difference", "${plain(much)} + ${typed(missing)}", all, money(all, round))
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, stock_cell(all, round)])
+    t.total = true
+    Statement { title: "Count of the stock against the books", tables: [t], worked: w }
+}
 
-pub fn lifo_reserve(lifo: decimal.Decimal, fifo: decimal.Decimal, before: decimal.Decimal, cost: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How do LIFO numbers become FIFO numbers?
+///
+/// Companies in the United States that use LIFO tell the reserve, so that they can be compared with others. Cost of sales
+/// differs by what the reserve changed in the year, and equity by the whole reserve after tax.
+pub fn lifo_reserve(lifo: decimal.Decimal, fifo: decimal.Decimal, before: decimal.Decimal, cost: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    for x in [(lifo, "the stock by LIFO"), (fifo, "the stock by FIFO")] { accounts_not_below_0(x.0, x.1)? }
+    accounts_check(before, "the reserve at the start")?
+    accounts_check(cost, "the cost of sales")?
+    accounts_percent_range(percent)?
+    let w: Worked = start("LIFO reserve")
+    let reserve: decimal.Decimal = accounts_put(mut w, "reserve", [fifo, minus(lifo)])?
+    if reserve.is_negative() { remark(mut w, "below 0, as it happens when prices fall") }
+    let change: decimal.Decimal = accounts_put(mut w, "change of the reserve", [reserve, minus(before)])?
+    let by_fifo: decimal.Decimal = accounts_put(mut w, "cost of sales by FIFO", [cost, minus(change)])?
+    let tax: decimal.Decimal = accounts_tax(mut w, "tax on the reserve", reserve, percent, round)?
+    let equity: decimal.Decimal = accounts_put(mut w, "equity by FIFO is higher by", [reserve, minus(tax)])?
+    w.value = reserve
+    let places: u8 = accounts_places([lifo, fifo, before, cost, equity])
+    let t: Table = new_table("LIFO and FIFO", ["what", "LIFO", "FIFO", "difference"])
+    t.rows.push([words_cell("stock"), accounts_cell(lifo, places), accounts_cell(fifo, places), accounts_cell(reserve, places)])
+    t.rows.push([words_cell("cost of sales"), accounts_cell(cost, places), accounts_cell(by_fifo, places), accounts_cell(minus(change), places)])
+    Statement { title: "LIFO reserve", tables: [t], worked: w }
+}
