@@ -1,0 +1,34 @@
+/// Loans that are not paid in equal payments from the first to the last: equal principal, interest only, a balloon or a drop
+/// payment at the end, rising payments, several payouts, and rates that change.
+namespace finance
+
+/// By what each level of payments is higher than the one before it.
+@derive(Copy, std.Eq)
+pub enum StepBy { Percent, Amount }
+
+/// Money that is paid out at the start of a period. Period 1 starts on the first day.
+@derive(Copy)
+pub struct PaidOut {
+    pub period: u32
+    pub amount: decimal.Decimal
+}
+
+/// A rate that holds from the period of payment `number` on.
+@derive(Copy)
+pub struct RateChange {
+    pub number: u32
+    pub percent: decimal.Decimal
+}
+
+/// What stays as it is when the rate changes.
+@derive(Copy, std.Eq)
+pub enum KeepWhat { Time, Payment }
+
+pub fn equal_principal(x: EvenLoan, number: Option<u32>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn interest_only(x: EvenLoan, only: Option<u32>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn balloon_payment(loan: decimal.Decimal, percent: decimal.Decimal, payment: decimal.Decimal, count: Option<u32>, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn drop_payment(loan: decimal.Decimal, percent: decimal.Decimal, payment: decimal.Decimal, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn step_payments(x: EvenLoan, step: decimal.Decimal, by: StepBy, each: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn staged_loan(payouts: [PaidOut], percent: decimal.Decimal, count: u32, starts: Option<u32>, added: bool, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn floating_loan(x: EvenLoan, changes: [RateChange], keep: KeepWhat, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn hybrid_loan(x: EvenLoan, fixed: u32, later_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

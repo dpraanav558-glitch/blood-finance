@@ -1,0 +1,38 @@
+/// Loans whose interest is counted day by day: overdrafts, lines of credit, limits that change, and early payments on any day.
+namespace finance
+
+/// A time in which interest is counted day by day.
+@derive(Copy)
+pub struct DailyTerms {
+    pub percent: decimal.Decimal
+    pub from: std.time.Date
+    /// This day does not count any more.
+    pub to: std.time.Date
+    pub rule: DayRule
+    /// Interest is charged at the end of every month. Otherwise once, at the end.
+    pub monthly: bool
+    /// What is above the limit costs this much more, in percent a year.
+    pub over_percent: decimal.Decimal
+    /// The fee on what is not used, in percent a year.
+    pub fee_percent: decimal.Decimal
+    /// What is charged is added to the debt. Otherwise it is paid at once.
+    pub added: bool
+}
+
+/// A loan with interest for every day.
+@derive(Copy)
+pub struct DailyRest {
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub payment: decimal.Decimal
+    pub from: std.time.Date
+    pub first_due: std.time.Date
+    pub every: Every
+    pub day: DayOfMonth
+    pub rule: DayRule
+}
+
+pub fn overdraft(opening: decimal.Decimal, moves: [Dated], limit: Option<decimal.Decimal>, x: DailyTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn credit_line(limit: decimal.Decimal, used: decimal.Decimal, moves: [Dated], x: DailyTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn changing_limit(limits: [Dated], used: decimal.Decimal, moves: [Dated], x: DailyTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn daily_rest_loan(x: DailyRest, early: [Dated], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

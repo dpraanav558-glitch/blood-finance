@@ -1,0 +1,107 @@
+/// Choosing between loans, and how much can be borrowed: another bank, more money, one loan for several, offers side by side,
+/// income and security as limits.
+namespace finance
+
+/// What another bank offers for the same debt.
+@derive(Copy)
+pub struct OtherBank {
+    pub percent: decimal.Decimal
+    pub count: Option<u32>
+    pub fee: decimal.Decimal
+    /// A fee of the new bank in percent of the loan.
+    pub fee_percent: decimal.Decimal
+    /// What the old bank asks for, in percent of what is owed.
+    pub exit_percent: decimal.Decimal
+    /// The rate for today's money, or `.None` for the new rate.
+    pub discount_percent: Option<decimal.Decimal>
+}
+
+/// More money on a loan that runs.
+@derive(Copy)
+pub struct TopUp {
+    pub extra: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub count: u32
+    pub fee: decimal.Decimal
+    /// The rate of a second loan for the extra money, to compare with.
+    pub other_percent: Option<decimal.Decimal>
+    pub other_count: Option<u32>
+}
+
+/// A loan that is paid off with a new one.
+pub struct OldLoan {
+    pub name: str
+    pub loan: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub count: u32
+    pub payment: Option<decimal.Decimal>
+}
+
+/// The one loan that takes the place of several.
+@derive(Copy)
+pub struct OneLoan {
+    pub percent: decimal.Decimal
+    pub count: u32
+    pub every: Every
+    pub fee: decimal.Decimal
+    /// The fee is borrowed too.
+    pub fee_added: bool
+}
+
+pub struct LoanOffer {
+    pub name: str
+    pub percent: decimal.Decimal
+    pub count: u32
+    pub fee: decimal.Decimal
+    pub fee_percent: decimal.Decimal
+}
+
+/// What limits a loan.
+@derive(Copy)
+pub struct LoanLimits {
+    /// The income of one period.
+    pub income: decimal.Decimal
+    /// How much of it may go into all loans together, in percent.
+    pub income_percent: decimal.Decimal
+    /// Payments for other loans.
+    pub other: decimal.Decimal
+    /// How much of the income may go into this loan alone, in percent.
+    pub own_percent: Option<decimal.Decimal>
+    pub security: Option<decimal.Decimal>
+    /// The part of the security that is lent, in percent.
+    pub value_percent: Option<decimal.Decimal>
+}
+
+/// How a loan against a security is paid back.
+@derive(Copy, std.Eq)
+pub enum SecuredPay { End, Interest, Equal }
+
+/// A loan against gold, shares, deposits or a house.
+@derive(Copy)
+pub struct SecuredTerms {
+    pub security: decimal.Decimal
+    pub value_percent: decimal.Decimal
+    pub pay: SecuredPay
+    /// What is really borrowed, or `.None` for the most that is possible.
+    pub loan: Option<decimal.Decimal>
+    /// The change of the worth of the security in each period, in percent.
+    pub change_percent: decimal.Decimal
+    /// Above this loan to value the lender asks for more security.
+    pub call_percent: Option<decimal.Decimal>
+}
+
+/// Something that secures a loan.
+pub struct SecuredBy {
+    pub name: str
+    pub worth: decimal.Decimal
+    /// The part of the worth that counts, in percent.
+    pub percent: decimal.Decimal
+}
+
+pub fn switch_loan(x: EvenLoan, payment: Option<decimal.Decimal>, to: OtherBank, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn top_up_loan(x: EvenLoan, t: TopUp, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn merge_loans(loans: [OldLoan], to: OneLoan, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn compare_loans(loan: decimal.Decimal, offers: [LoanOffer], yearly: bool, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn loan_i_can_afford(x: LoanLimits, percent: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn secured_loan(x: SecuredTerms, percent: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn security_shortfall(loan: decimal.Decimal, securities: [SecuredBy], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

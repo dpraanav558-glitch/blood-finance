@@ -1,0 +1,60 @@
+/// What happens to a loan when payments stop for a while, are missed or cannot go on as agreed.
+namespace finance
+
+/// A time without normal payments.
+@derive(Copy)
+pub struct Holiday {
+    /// How many payments are made before it.
+    pub made: u32
+    pub periods: u32
+    /// The interest is added to the debt in every period. Otherwise it is paid in every period.
+    pub added: bool
+    pub after: AfterHoliday
+}
+
+/// How a loan goes on after a holiday.
+@derive(Copy, std.Eq)
+pub enum AfterHoliday { Longer, SameEnd, SamePayment }
+
+/// What is done for the borrower in some periods.
+@derive(Copy)
+pub struct InterestPause {
+    pub first: u32
+    pub periods: u32
+    /// The interest of these periods is never paid. Otherwise it is set apart, costs no interest itself, and is paid at the end.
+    pub waived: bool
+    /// The payments go on in these periods.
+    pub goes_on: bool
+}
+
+/// Where a missed payment goes.
+@derive(Copy, std.Eq)
+pub enum MovedTo { Next, End, Spread }
+
+/// A loan after trouble.
+@derive(Copy)
+pub struct NewShape {
+    pub count: u32
+    pub percent: Option<decimal.Decimal>
+    /// What is overdue and goes into the new loan.
+    pub overdue: decimal.Decimal
+    pub write_off: decimal.Decimal
+}
+
+/// A time in which the interest is not paid, or not all of it.
+@derive(Copy)
+pub struct UnpaidInterest {
+    pub periods: u32
+    /// The unpaid interest is added in every period. Otherwise once, at the end.
+    pub each: bool
+    /// What is paid in every period all the same.
+    pub pays: decimal.Decimal
+    /// How many equal payments follow.
+    pub count: Option<u32>
+}
+
+pub fn payment_holiday(x: EvenLoan, h: Holiday, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn waive_interest(x: EvenLoan, p: InterestPause, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn move_payment(x: EvenLoan, number: u32, missed: u32, to: MovedTo, fee: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn restructure_loan(x: EvenLoan, shape: NewShape, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn capitalise_interest(loan: decimal.Decimal, percent: decimal.Decimal, u: UnpaidInterest, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

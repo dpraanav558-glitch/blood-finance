@@ -1,0 +1,23 @@
+/// Parts of a loan with equal payments: the interest and the principal in one payment or in several, and flat rates.
+namespace finance
+
+/// A loan that is paid in equal periods.
+@derive(Copy)
+pub struct EvenLoan {
+    pub loan: decimal.Decimal
+    /// The rate in percent a year.
+    pub percent: decimal.Decimal
+    /// How many payments there are.
+    pub count: u32
+    pub every: Every
+}
+
+/// Which rate is known when a flat rate is compared with a reducing one.
+@derive(Copy, std.Eq)
+pub enum RateGiven { Flat, Reducing }
+
+pub fn interest_part(x: EvenLoan, number: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn principal_part(x: EvenLoan, number: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn interest_of_payments(x: EvenLoan, first: u32, until: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn principal_of_payments(x: EvenLoan, first: u32, until: u32, when: When, last: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn flat_rate(x: EvenLoan, given: RateGiven, after: Option<u32>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
