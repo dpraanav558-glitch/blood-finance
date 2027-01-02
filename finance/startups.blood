@@ -382,7 +382,7 @@ pub fn funding_round(
         let (own, by, why): (decimal.Decimal, str, str) = match best {
             .Cap => (cap_price, "cap", "the cap price counts"),
             .Discount => (discount_price, "discount", "the discount price counts"),
-            .AtRound => (price, "round price", "the price of the round counts"),
+            .AtRound => (price, "round price", "the round price counts"),
         }
         if own.is_zero() { fail Trouble.TooLarge }
         let rounded: decimal.Decimal = settle(shares, round_shares)?
@@ -682,6 +682,8 @@ pub fn exit_payout(amount: decimal.Decimal, common: [Holder], preferred: [Prefer
             }
         }
         exact.push(gets)
+        // Exactly at its cap a class gets the same in both ways. It is called the cap.
+        if enough && preferred[i].kind is .Capped(_) && same(tidy(gets), tidy(startup_most(preferred[i])?)) { ways[i] = .Cap }
     }
     let amounts: Vec<decimal.Decimal> = []
     for e in exact { amounts.push(settle(e, round)?) }

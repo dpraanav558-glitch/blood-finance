@@ -141,3 +141,10 @@ test "odd input to ownership gives a reason and never a crash" (seed: u64) {
     }
     assert results > 0 && reasons > 0
 }
+
+test "a class exactly at its cap is called so" {
+    // 8.52 for each share: the class gets 7,100,000 + 1,900,000 x 8.52 = 23,288,000, which is 3.28 times its money.
+    let kind: Preference = .Capped { times: d("3.28")? }
+    let x: Exit = exit_payout(int(28400000), [Holder { name: "Founder", shares: int(600000) }], [Preferred { name: "B", shares: int(1900000), invested: int(7100000), times: int(1), kind }], paise())?
+    assert x.per_share.to_str() == "8.52" && x.payouts[1].how == "cap" && x.payouts[1].amount.to_str() == "23288000.00"
+}
