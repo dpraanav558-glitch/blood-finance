@@ -20,9 +20,9 @@ test "a card is paid off, or never" {
     assert is_value(s, "3")? && has_step(s, "interest", "15.25")? && has_step(s, "last payment", "15.25")? && has_cell(s, "Months", "2", "still owed", "15.10")?
     assert why_not(try card_payoff(int(1000), int(12), .Fixed(int(10)), paise())).contains("never gets smaller")
     assert is_value(card_payoff(int(1000), int(0), .Fixed(int(1000)), paise())?, "1")?
-    let least: CardPays = .Least { percent: int(5), least: int(0), interest_on_top: false }
+    let least: CardPays = .Least { part: int(5), least: int(0), interest_on_top: false }
     assert why_not(try card_payoff(int(1000), int(24), least, paise())).contains("least payment")
-    let on_top: Statement = card_payoff(int(1000), int(12), .Least { percent: int(50), least: int(400), interest_on_top: true }, whole())?
+    let on_top: Statement = card_payoff(int(1000), int(12), .Least { part: int(50), least: int(400), interest_on_top: true }, whole())?
     assert has_cell(on_top, "Months", "1", "paid", "510")? && has_cell(on_top, "Months", "2", "paid", "400")? && is_value(on_top, "3")?
 }
 

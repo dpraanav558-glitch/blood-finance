@@ -19,7 +19,7 @@ pub enum CardPart { Rest, All }
 pub enum CardPays {
     Fixed { payment: decimal.Decimal }
     /// The lowest payment: a percentage, and at least `least`.
-    Least { percent: decimal.Decimal, least: decimal.Decimal, interest_on_top: bool }
+    Least { part: decimal.Decimal, least: decimal.Decimal, interest_on_top: bool }
 }
 
 /// A debt with its own payment for a month.
@@ -87,8 +87,8 @@ pub fn card_payoff(balance: decimal.Decimal, percent: decimal.Decimal, pays: Car
             home_above_0(payment, "the payment")?
             fixed = stock_round(payment, round)?
         }
-        .Least { percent, least, .. } => {
-            home_part(percent, "the percentage of the lowest payment")?
+        .Least { part, least, .. } => {
+            home_part(part, "the percentage of the lowest payment")?
             accounts_not_below_0(least, "the least payment")?
             fixed = stock_round(least, round)?
         }
@@ -106,9 +106,9 @@ pub fn card_payoff(balance: decimal.Decimal, percent: decimal.Decimal, pays: Car
         let bill: decimal.Decimal = add(owed, interest)?
         paid = match pays {
             .Fixed { .. } => fixed,
-            .Least { percent, interest_on_top, .. } => {
-                let part: decimal.Decimal = stock_round(costing_hundred(if interest_on_top { owed } else { bill }, percent)?, round)?
-                fixed.max(if interest_on_top { add(part, interest)? } else { part })
+            .Least { part, interest_on_top, .. } => {
+                let asked: decimal.Decimal = stock_round(costing_hundred(if interest_on_top { owed } else { bill }, part)?, round)?
+                fixed.max(if interest_on_top { add(asked, interest)? } else { asked })
             }
         }
         paid = paid.min(bill)
