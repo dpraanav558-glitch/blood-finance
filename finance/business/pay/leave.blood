@@ -12,7 +12,6 @@ pub struct LeaveTerms {
 }
 
 /// Leave that is paid out.
-@derive(Copy)
 pub struct LeavePaid {
     pub days: decimal.Decimal
     pub pay: decimal.Decimal
@@ -27,7 +26,6 @@ pub struct LeavePaid {
 pub enum NoticeBy { Employer, Employee }
 
 /// What somebody gets who leaves.
-@derive(Copy)
 pub struct LastPay {
     pub pay: decimal.Decimal
     pub days: decimal.Decimal
@@ -71,16 +69,296 @@ pub struct Expense {
     pub receipt: bool
 }
 
-pub fn leave_balance(x: LeaveTerms, used: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How many days of leave do I have left?
+pub fn leave_balance(x: LeaveTerms, used: [decimal.Decimal]) -> Statement fails { Trouble } {
+    stock_check(x.opening, "the days at the start")?
+    stock_check(x.earned, "the days that are earned")?
+    if x.months == 0 || x.months > 600 { fail Trouble.Input("there must be from 1 to 600 months") }
+    let n: u64 = x.months.to_u64()
+    if used.len() > n { fail Trouble.Input("used has ${used.len()} months, and there are only $n") }
+    for u in used { stock_check(u, "the days that were taken")? }
+    if x.most is .Some(m) {
+        stock_check(m, "the most days that can be kept")?
+        if x.opening.gt(m) { fail Trouble.Input("the days at the start are more than can be kept") }
+    }
+    let t: Table = new_table("Months", ["month", "at the start", "earned", "taken", "not paid", "lost", "at the end"])
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let sums: Vec<decimal.Decimal> = [zero, zero, zero, zero]
+    let left: decimal.Decimal = x.opening
+    for i in 0..n {
+        let before: decimal.Decimal = left
+        let taken: decimal.Decimal = if i < used.len() { used[i] } else { zero }
+        if x.at_start { left = add(left, x.earned)? }
+        let unpaid: decimal.Decimal = sub(taken, taken.min(left))?
+        left = sub(left, taken.min(left))?
+        if !x.at_start { left = add(left, x.earned)? }
+        let lost: decimal.Decimal = zero
+        if x.most is .Some(m) { lost = left.max(m).saturating_sub(m) }
+        left = sub(left, lost)?
+        let xs: Vec<decimal.Decimal> = [x.earned, taken, unpaid, lost]
+        let row: Vec<Cell> = [number_cell(int(i.to_i64() + 1)), number_cell(before.normalize())]
+        for k in 0..4 {
+            sums[k] = add(sums[k], xs[k])?
+            row.push(number_cell(xs[k].normalize()))
+        }
+        row.push(number_cell(left.normalize()))
+        t.rows.push(row)
+    }
+    t.rows.push([words_cell("total"), .Empty, number_cell(sums[0].normalize()), number_cell(sums[1].normalize()), number_cell(sums[2].normalize()), number_cell(sums[3].normalize()), .Empty])
+    t.total = true
+    let w: Worked = start("Leave after ${count_of(n, "month")}")
+    let earned: decimal.Decimal = budget_exact(mut w, "earned", "$n x ${plain(x.earned)}", sums[0])
+    put(mut w, "taken without pay", "what was taken while nothing was left", sums[2].normalize(), plain(sums[2]))
+    let paid: decimal.Decimal = accounts_put(mut w, "taken with pay", [sums[1], minus(sums[2])])?
+    put(mut w, "lost", if x.most is .Some(m) { "what was above ${plain(m)} at the end of a month" } else { "0" }, sums[3].normalize(), plain(sums[3]))
+    let _ = accounts_put(mut w, "left", [x.opening, earned, minus(paid), minus(sums[3])])?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn leave_encashment(x: LeavePaid, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much money do I get for leave that I did not take?
+///
+/// Which pay counts, by how many days it is divided and how many days are paid out differs by law and by contract, so all
+/// of it is an input.
+pub fn leave_encashment(x: LeavePaid, round: Rounded) -> Worked fails { Trouble } {
+    stock_check(x.days, "the days")?
+    budget_money_above_0(x.pay, "the pay")?
+    budget_above_0(x.month_days, "the days of a month")?
+    if x.most_days is .Some(m) { stock_check(m, "the most days")? }
+    pay_limit(x.most, "the highest amount")?
+    accounts_not_below_0(x.free, "the part that is free of tax")?
+    let w: Worked = start("Leave that is paid out")
+    let days: decimal.Decimal = pay_least(x.days, x.most_days).normalize()
+    put(mut w, "days that count", if x.most_days is .Some(m) { "the lower one of ${plain(x.days)} and ${plain(m)}" } else { plain(x.days) }, days, plain(days))
+    let _ = budget_exact(mut w, "pay for a day", "${plain(x.pay)} / ${plain(x.month_days)}", div(x.pay, x.month_days)?)
+    let amount: decimal.Decimal = stock_put(mut w, "leave pay", "${plain(days)} x ${plain(x.pay)} / ${plain(x.month_days)}", div(mul(days, x.pay)?, x.month_days)?, round)?
+    let paid: decimal.Decimal = pay_least(amount, x.most).normalize()
+    if x.free.is_positive() {
+        let taxed: decimal.Decimal = sub(paid, x.free.min(paid))?
+        put(mut w, "taxed part", "${plain(paid)} - the lower one of ${plain(x.free)} and ${plain(paid)}", taxed.normalize(), plain(taxed))
+    }
+    put(mut w, "paid out", if x.most is .Some(m) { "the lower one of ${plain(amount)} and ${plain(m)}" } else { plain(amount) }, paid, plain(paid))
+    w
+}
 
-pub fn final_settlement(x: LastPay, others: [NamedAmount], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What do I get on my last day: pay, leave, notice and gratuity?
+pub fn final_settlement(x: LastPay, others: [NamedAmount], round: Rounded) -> Statement fails { Trouble } {
+    budget_money_above_0(x.pay, "the pay")?
+    for c in [(x.days, "the days of the last month"), (x.leave_days, "the days of leave"), (x.notice_days, "the days of notice"), (x.years, "the years"), (x.gratuity_days, "the days of gratuity")] { stock_check(c.0, c.1)? }
+    for c in [(x.month_days, "month_days"), (x.leave_month_days, "leave_month_days"), (x.gratuity_month_days, "gratuity_month_days")] { budget_above_0(c.0, c.1)? }
+    pay_limit(x.gratuity_most, "the highest gratuity")?
+    let base: decimal.Decimal = x.gratuity_pay.unwrap_or(x.pay)
+    accounts_not_below_0(base, "the pay for gratuity")?
+    if others.len() > 0 { let _ = budget_names(others, { o => o.name.clone() }, 100, "other amount")? }
+    let w: Worked = start("Final settlement")
+    let last: decimal.Decimal = stock_put(mut w, "last pay", "${plain(x.pay)} x ${plain(x.days)} / ${plain(x.month_days)}", div(mul(x.pay, x.days)?, x.month_days)?, round)?
+    let leave: decimal.Decimal = stock_put(mut w, "leave", "${plain(x.pay)} x ${plain(x.leave_days)} / ${plain(x.leave_month_days)}", div(mul(x.pay, x.leave_days)?, x.leave_month_days)?, round)?
+    let notice: decimal.Decimal = stock_put(mut w, "notice", "${plain(x.pay)} x ${plain(x.notice_days)} / ${plain(x.month_days)}", div(mul(x.pay, x.notice_days)?, x.month_days)?, round)?
+    if !notice.is_zero() { remark(mut w, if x.notice_by == NoticeBy.Employee { "taken off, because the employee leaves too early" } else { "paid, because the employer ends the work too early" }) }
+    let gratuity: decimal.Decimal = stock_put(mut w, "gratuity", "${plain(base)} x ${plain(x.gratuity_days)} / ${plain(x.gratuity_month_days)} x ${plain(x.years)}", div(mul(mul(base, x.gratuity_days)?, x.years)?, x.gratuity_month_days)?, round)?
+    if x.gratuity_most is .Some(m) { if gratuity.gt(m) { gratuity = m.normalize(); put(mut w, "gratuity that is paid", "the most that is paid", gratuity, plain(gratuity)) } }
+    let rows: Vec<(str, decimal.Decimal)> = [("last pay", last), ("leave", leave), ("notice", if x.notice_by == NoticeBy.Employee { minus(notice) } else { notice }), ("gratuity", gratuity)]
+    for o in others {
+        accounts_check(o.amount, o.name)?
+        rows.push((o.name.clone(), o.amount))
+    }
+    let t: Table = new_table("Settlement", ["line", "amount"])
+    let paid: Vec<decimal.Decimal> = []
+    let off: Vec<decimal.Decimal> = []
+    for i in 0..rows.len() {
+        let r: decimal.Decimal = rows[i].1
+        if i < 4 && r.is_zero() { continue }
+        if r.is_negative() { off.push(r.abs()) } else { paid.push(r) }
+        t.rows.push([words_cell(rows[i].0), budget_cell(r, round)])
+    }
+    let more: decimal.Decimal = accounts_put(mut w, "all that is paid", paid)?
+    let less: decimal.Decimal = accounts_put(mut w, "all that is taken off", off)?
+    let end: decimal.Decimal = accounts_put(mut w, "paid at the end", [more, minus(less)])?
+    if end.is_negative() { remark(mut w, "below 0: the employee owes this") }
+    t.rows.push([words_cell("paid at the end"), budget_cell(end, round)])
+    t.total = true
+    Statement { title: "Final settlement", tables: [t], worked: w }
+}
 
-pub fn pay_arrears(parts: [PayRise], from: std.time.Date, to: std.time.Date, deduction_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much pay do I still get, when a rise holds from a day in the past?
+pub fn pay_arrears(parts: [PayRise], from: std.time.Date, to: std.time.Date, deduction_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let names: Vec<str> = budget_names(parts, { p => p.name.clone() }, 30, "part")?
+    budget_percent(deduction_percent, 100, "the deduction")?
+    let first: i64 = compare_month(from)
+    let last: i64 = compare_month(to)
+    if std.time.days_from_civil(to) < std.time.days_from_civil(from) { fail Trouble.Input("to must not be before from") }
+    if last - first >= 120 { fail Trouble.Input("from and to are more than 120 months apart") }
+    let heads: Vec<str> = ["month", "days"]
+    let gaps: Vec<decimal.Decimal> = []
+    for p in parts {
+        accounts_not_below_0(p.before, "${p.name} before")?
+        accounts_not_below_0(p.after, "${p.name} after")?
+        gaps.push(sub(p.after, p.before)?)
+        heads.push(p.name.clone())
+    }
+    heads.push("total")
+    let t: Table = new_table("Months", heads)
+    let w: Worked = start("Arrears of pay")
+    let sums: Vec<Vec<decimal.Decimal>> = []
+    for i in 0..parts.len() {
+        put(mut w, "rise of ${names[i]}", "${plain(parts[i].after)} - ${plain(parts[i].before)}", gaps[i].normalize(), plain(gaps[i]))
+        sums.push([])
+    }
+    for m in first..last + 1 {
+        let here: std.time.Date = date_after(from, m - first, .Month, .SameDay)?.on
+        let long: i64 = std.time.days_in_month(here.year, here.month).to_i64()
+        let begin: i64 = if m == first { from.day.to_i64() } else { 1 }
+        let end: i64 = if m == last { to.day.to_i64() } else { long }
+        let days: i64 = end - begin + 1
+        let name: str = date_text(here)[0..7].clone()
+        let row: Vec<Cell> = [words_cell(name), number_cell(int(days))]
+        let all: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..parts.len() {
+            let x: decimal.Decimal = gaps[i].normalize()
+            if days != long { x = stock_put(mut w, "${names[i]} in $name", "${typed(gaps[i])} x $days / $long", div(mul(gaps[i], int(days))?, int(long))?, round)? }
+            sums[i].push(x)
+            all = add(all, x)?
+            row.push(budget_cell(x, round))
+        }
+        row.push(budget_cell(all, round))
+        t.rows.push(row)
+    }
+    let totals: Vec<decimal.Decimal> = []
+    let end: Vec<Cell> = [words_cell("total"), .Empty]
+    for i in 0..parts.len() {
+        totals.push(accounts_put(mut w, names[i], sums[i])?)
+        end.push(budget_cell(totals[i], round))
+    }
+    let arrears: decimal.Decimal = accounts_put(mut w, "arrears", totals)?
+    end.push(budget_cell(arrears, round))
+    t.rows.push(end)
+    t.total = true
+    let less: decimal.Decimal = budget_part(mut w, "deductions", arrears, deduction_percent, round)?
+    let _ = accounts_put(mut w, "paid out", [arrears, minus(less)])?
+    Statement { title: "Arrears of pay", tables: [t], worked: w }
+}
 
-pub fn pay_deductions(pay: decimal.Decimal, loans: [PayLoan], most_percent: decimal.Decimal, months: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How are loans and advances taken from my pay, and what is left of both?
+///
+/// Laws often say how much of a pay may be taken at most, so a part of an instalment can wait for the next month.
+pub fn pay_deductions(pay: decimal.Decimal, loans: [PayLoan], most_percent: decimal.Decimal, months: u32, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(pay, "the pay")?
+    let _ = budget_names(loans, { l => l.name.clone() }, 30, "loan")?
+    budget_percent(most_percent, 100, "the part that may be taken")?
+    if months == 0 || months > 600 { fail Trouble.Input("months must be from 1 to 600") }
+    let owed: Vec<decimal.Decimal> = []
+    for l in loans {
+        budget_money_above_0(l.left, "what is owed for ${l.name}")?
+        budget_money_above_0(l.instalment, "the instalment of ${l.name}")?
+        budget_percent(l.percent, 1000, "the interest of ${l.name}")?
+        owed.push(l.left)
+    }
+    let w: Worked = start("Loans taken from the pay")
+    let most: decimal.Decimal = budget_part(mut w, "most that may be taken", pay, most_percent, round)?
+    let t: Table = new_table("Months", ["month", "loan", "owed before", "interest", "taken", "owed after"])
+    let p: Table = new_table("Pay", ["month", "pay", "taken", "paid out"])
+    let first: Vec<decimal.Decimal> = []
+    let stuck: Vec<str> = []
+    let done: u32 = 0
+    for m in 1..months + 1 {
+        if sum_of(owed)?.is_zero() { break }
+        done = m
+        let open: decimal.Decimal = most
+        for i in 0..loans.len() {
+            if owed[i].is_zero() { continue }
+            let l: PayLoan = PayLoan { name: loans[i].name.clone(), left: owed[i], instalment: loans[i].instalment, percent: loans[i].percent }
+            let interest: decimal.Decimal = stock_round(div(mul(l.left, l.percent)?, int(1200))?, round)?
+            let all: decimal.Decimal = add(l.left, interest)?
+            let taken: decimal.Decimal = l.instalment.min(all).min(open)
+            open = sub(open, taken)?
+            owed[i] = sub(all, taken)?
+            if m == 1 {
+                if !l.percent.is_zero() { let _ = stock_put(mut w, "interest of ${l.name}", "${plain(l.left)} x ${plain(l.percent)} / 1200", div(mul(l.left, l.percent)?, int(1200))?, round)? }
+                put(mut w, l.name, "the lowest of ${plain(l.instalment)}, ${plain(all)} and ${plain(add(open, taken)?)}", taken.normalize(), plain(taken))
+                remark(mut w, "the instalment, what is owed, and what may still be taken")
+                first.push(taken)
+                if owed[i].ge(l.left) { stuck.push(l.name.clone()) }
+            }
+            t.rows.push([number_cell(int(m.to_i64())), words_cell(l.name), budget_cell(l.left, round), budget_cell(interest, round), budget_cell(taken, round), budget_cell(owed[i], round)])
+        }
+        let gone: decimal.Decimal = sub(most, open)?
+        p.rows.push([number_cell(int(m.to_i64())), budget_cell(pay, round), budget_cell(gone, round), budget_cell(sub(pay, gone)?, round)])
+    }
+    let _ = accounts_put(mut w, "owed after month $done", owed)?
+    let gone: decimal.Decimal = sum_of(first)?
+    let _ = accounts_put(mut w, "paid out", [pay, minus(gone)])?
+    let _ = accounts_put(mut w, "taken in the first month", first)?
+    for s in stuck { remark(mut w, "$s does not get smaller in the first month") }
+    Statement { title: "Loans taken from the pay", tables: [t, p], worked: w }
+}
 
-pub fn retention_bonus(amount: decimal.Decimal, months: u32, stayed: u32, by: StayBy, steps: [RateStep], paid_ahead: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much of a bonus for staying have I earned, when I leave early?
+///
+/// IFRS would spread the cost over the months in any case; here it is only about what belongs to the employee.
+pub fn retention_bonus(amount: decimal.Decimal, months: u32, stayed: u32, by: StayBy, steps: [RateStep], paid_ahead: bool, round: Rounded) -> Worked fails { Trouble } {
+    budget_money_above_0(amount, "the bonus")?
+    if months == 0 || months > 600 { fail Trouble.Input("months must be from 1 to 600") }
+    let w: Worked = start("Bonus for staying ${count_of(months.to_u64(), "month")}")
+    let count: u32 = std.num.min(stayed, months)
+    put(mut w, "months that count", "the lower one of $stayed and $months", int(count.to_i64()), "$count")
+    let percent: decimal.Decimal = decimal.Decimal.ZERO
+    let earned: decimal.Decimal = decimal.Decimal.ZERO
+    let formula: str = ""
+    if by == StayBy.Steps {
+        steps_check(steps, 100, "the part")?
+        for i in 0..steps.len() {
+            if !steps[i].from.is_integer() || steps[i].from.gt(int(months.to_i64())) { fail Trouble.Input("from in row ${i + 1} must be a whole number of months, $months at most") }
+            if i > 0 && steps[i].percent.lt(steps[i - 1].percent) { fail Trouble.Input("the part in row ${i + 1} is below the one before it, but what is earned stays earned") }
+        }
+        if steps_reached(steps, int(count.to_i64())) is .Some(s) { percent = s.percent }
+        put(mut w, "earned in percent", "the highest step that is reached", percent.normalize(), "${plain(percent)}%")
+        earned = budget_of(amount, percent)?
+        formula = "${plain(amount)} x ${plain(percent)} / 100"
+    } else if by == StayBy.Monthly {
+        let _ = budget_share(mut w, "earned in percent", int(count.to_i64()), int(months.to_i64()))?
+        earned = div(mul(amount, int(count.to_i64()))?, int(months.to_i64()))?
+        formula = "${plain(amount)} x $count / $months"
+    } else {
+        if count == months { percent = int(100) }
+        put(mut w, "earned in percent", if count == months { "all of it, because the time is over" } else { "nothing before the time is over" }, percent, "${plain(percent)}%")
+        earned = budget_of(amount, percent)?
+        formula = "${plain(amount)} x ${plain(percent)} / 100"
+    }
+    let x: decimal.Decimal = stock_round(earned, round)?
+    let _ = accounts_put(mut w, if paid_ahead { "to pay back" } else { "lost" }, [amount, minus(x)])?
+    let _ = stock_put(mut w, "earned", formula, earned, round)?
+    w
+}
 
-pub fn expense_claim(advance: decimal.Decimal, expenses: [Expense], free_of_receipt: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much do I get back for my expenses, or must I give back of an advance?
+pub fn expense_claim(advance: decimal.Decimal, expenses: [Expense], free_of_receipt: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(advance, "the advance")?
+    accounts_count(expenses.len(), ACCOUNTS_MOST, "expenses")?
+    accounts_not_below_0(free_of_receipt, "the amount without a receipt")?
+    let t: Table = new_table("Expenses", ["expense", "amount", "rate", "in own currency", "allowed", "not allowed"])
+    let w: Worked = start("Claim for expenses")
+    let spent: Vec<decimal.Decimal> = []
+    let good: Vec<decimal.Decimal> = []
+    for e in expenses {
+        accounts_not_below_0(e.amount, "the amount of ${e.name}")?
+        budget_above_0(e.rate, "the rate of ${e.name}")?
+        pay_limit(e.most, "the limit of ${e.name}")?
+        let own: decimal.Decimal = stock_put(mut w, e.name, "${plain(e.amount)} x ${plain(e.rate)}", mul(e.amount, e.rate)?, round)?
+        let allowed: decimal.Decimal = pay_least(own, e.most)
+        if !e.receipt && own.gt(free_of_receipt) {
+            allowed = decimal.Decimal.ZERO
+            remark(mut w, "no receipt, so nothing is allowed")
+        } else if !same(allowed, own) { remark(mut w, "${plain(allowed)} are allowed at most") }
+        spent.push(own)
+        good.push(allowed)
+        t.rows.push([words_cell(e.name), number_cell(e.amount.normalize()), number_cell(e.rate.normalize()), budget_cell(own, round), budget_cell(allowed, round), budget_cell(sub(own, allowed)?, round)])
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "expenses", spent)?
+    let allowed: decimal.Decimal = accounts_put(mut w, "allowed", good)?
+    let refused: decimal.Decimal = accounts_put(mut w, "not allowed", [all, minus(allowed)])?
+    t.rows.push([words_cell("total"), .Empty, .Empty, budget_cell(all, round), budget_cell(allowed, round), budget_cell(refused, round)])
+    t.total = true
+    put(mut w, "advance", plain(advance), advance.normalize(), plain(advance))
+    let end: decimal.Decimal = accounts_put(mut w, "still to pay", [allowed, minus(advance)])?
+    remark(mut w, if end.is_negative() { "below 0: the employee gives this back" } else { "the company pays this to the employee" })
+    Statement { title: "Claim for expenses", tables: [t], worked: w }
+}

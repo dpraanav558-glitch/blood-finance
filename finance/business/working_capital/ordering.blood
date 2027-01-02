@@ -2,7 +2,6 @@
 namespace finance
 
 /// What goods need in a year, and what ordering and keeping them costs.
-@derive(Copy)
 pub struct OrderTerms {
     pub demand: decimal.Decimal
     pub order_cost: decimal.Decimal
@@ -20,7 +19,6 @@ pub struct PriceBreak {
 }
 
 /// How much is used and how long a delivery takes: the most, the normal, the least.
-@derive(Copy)
 pub struct StockLimits {
     pub use_normal: decimal.Decimal
     pub use_most: decimal.Decimal
@@ -32,7 +30,6 @@ pub struct StockLimits {
 }
 
 /// How safety stock is found.
-@derive(Copy)
 pub enum SafetyBy {
     Limits { x: StockLimits }
     Chance { use_normal: decimal.Decimal, days_normal: decimal.Decimal, use_deviation: decimal.Decimal, days_deviation: decimal.Decimal, percent: decimal.Decimal }
@@ -51,7 +48,6 @@ pub struct SortedItem {
 }
 
 /// The stock of a year.
-@derive(Copy)
 pub struct StockYear {
     pub opening: decimal.Decimal
     pub closing: decimal.Decimal
@@ -96,7 +92,8 @@ priv fn order_times(mut w: Worked, x: OrderTerms, quantity: decimal.Decimal, ord
 pub fn order_quantity(x: OrderTerms, price: decimal.Decimal, now: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
     let w: Worked = start("Economic order quantity")
     let one: decimal.Decimal = order_keeping(mut w, x, price)?
-    let quantity: decimal.Decimal = budget_exact(mut w, "order quantity", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / ${carried(one)})^(1/2)", root(div(mul(mul(int(2), x.demand)?, x.order_cost)?, one)?, 2)?)
+    let quantity: decimal.Decimal = root(div(mul(mul(int(2), x.demand)?, x.order_cost)?, one)?, 2)?
+    let _ = budget_exact(mut w, "order quantity", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / ${carried(one)})^(1/2)", quantity)
     let ordering: decimal.Decimal = order_times(mut w, x, quantity, "orders a year", "days between orders", "cost of ordering", round)?
     let keeping: decimal.Decimal = stock_put(mut w, "cost of keeping", "${carried(quantity)} / 2 x ${carried(one)}", mul(div(quantity, int(2))?, one)?, round)?
     let both: decimal.Decimal = accounts_put(mut w, "both costs", [ordering, keeping])?
@@ -111,7 +108,7 @@ pub fn order_quantity(x: OrderTerms, price: decimal.Decimal, now: Option<decimal
         let both_now: decimal.Decimal = accounts_put(mut w, "both costs now", [a, b])?
         let _ = accounts_put(mut w, "saved", [both_now, minus(both)])?
     }
-    w.value = quantity
+    w.value = kept(quantity)
     w
 }
 
@@ -138,7 +135,8 @@ pub fn order_quantity_discount(x: OrderTerms, prices: [PriceBreak], round: Round
         if !one.is_positive() { fail Trouble.Input("it must cost something to keep a piece; give holding or holding_percent, above 0") }
         let at: str = "at ${plain(p.price)}"
         let keep_one: decimal.Decimal = budget_exact(mut w, "cost of keeping one $at", "${plain(x.holding)} + ${plain(p.price)} x ${plain(x.holding_percent)} / 100", one)
-        let ideal: decimal.Decimal = budget_exact(mut w, "best quantity $at", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / ${carried(keep_one)})^(1/2)", root(div(mul(mul(int(2), x.demand)?, x.order_cost)?, one)?, 2)?)
+        let exact: decimal.Decimal = root(div(mul(mul(int(2), x.demand)?, x.order_cost)?, one)?, 2)?
+        let ideal: decimal.Decimal = budget_exact(mut w, "best quantity $at", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / ${carried(keep_one)})^(1/2)", exact)
         let row: Vec<Cell> = [number_cell(p.from.normalize()), number_cell(p.price.normalize()), .Number { value: ideal, places: .Some(4) }]
         if i + 1 < prices.len() && ideal.ge(prices[i + 1].from) {
             remark(mut w, "so many already get the next price, so this one is left out")
@@ -146,18 +144,18 @@ pub fn order_quantity_discount(x: OrderTerms, prices: [PriceBreak], round: Round
             t.rows.push(row)
             continue
         }
-        let order: decimal.Decimal = ideal.max(p.from).normalize()
-        if !same(order, ideal) { remark(mut w, "too few for this price, so ${plain(order)} are ordered") }
+        let order: decimal.Decimal = if ideal.lt(p.from) { p.from } else { exact }
+        if ideal.lt(p.from) { remark(mut w, "too few for this price, so ${plain(order)} are ordered") }
         let goods: decimal.Decimal = stock_put(mut w, "goods $at", "${plain(x.demand)} x ${plain(p.price)}", mul(x.demand, p.price)?, round)?
         let ordering: decimal.Decimal = stock_put(mut w, "ordering $at", "${plain(x.demand)} / ${carried(order)} x ${plain(x.order_cost)}", div(mul(x.demand, x.order_cost)?, order)?, round)?
         let keeping: decimal.Decimal = stock_put(mut w, "keeping $at", "${carried(order)} / 2 x ${carried(keep_one)}", mul(div(order, int(2))?, one)?, round)?
         let all: decimal.Decimal = accounts_put(mut w, "all costs $at", [goods, ordering, keeping])?
-        row.push(.Number { value: order, places: .Some(4) })
+        row.push(.Number { value: kept(order), places: .Some(4) })
         for c in [goods, ordering, keeping, all] { row.push(budget_cell(c, round)) }
         t.rows.push(row)
         if i == 0 { first = .Some(all) }
         let better: bool = match best { .Some(b) => all.lt(b.1), .None => true }
-        if better { best = .Some((order, all)) }
+        if better { best = .Some((kept(order), all)) }
     }
     let .Some(b) = best else { fail Trouble.Input("no price can be reached") }
     put(mut w, "cost of a year", "the lowest of all costs", b.1, plain(b.1))
@@ -174,14 +172,15 @@ pub fn order_quantity_shortage(x: OrderTerms, price: decimal.Decimal, shortage_c
     let both: decimal.Decimal = add(one, shortage_cost)?
     let h: str = carried(one)
     let b: str = plain(shortage_cost)
-    let quantity: decimal.Decimal = budget_exact(mut w, "order quantity", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / $h x ($h + $b) / $b)^(1/2)", root(div(mul(div(mul(mul(int(2), x.demand)?, x.order_cost)?, one)?, both)?, shortage_cost)?, 2)?)
+    let quantity: decimal.Decimal = root(div(mul(div(mul(mul(int(2), x.demand)?, x.order_cost)?, one)?, both)?, shortage_cost)?, 2)?
+    let _ = budget_exact(mut w, "order quantity", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / $h x ($h + $b) / $b)^(1/2)", quantity)
     let missing: decimal.Decimal = budget_exact(mut w, "largest shortage", "${carried(quantity)} x $h / ($h + $b)", div(mul(quantity, one)?, both)?)
-    let most: decimal.Decimal = budget_exact(mut w, "largest stock", "${carried(quantity)} - ${carried(missing)}", div(mul(quantity, shortage_cost)?, both)?)
+    let most: decimal.Decimal = budget_exact(mut w, "largest stock", "${carried(quantity)} x $b / ($h + $b)", div(mul(quantity, shortage_cost)?, both)?)
     let ordering: decimal.Decimal = order_times(mut w, x, quantity, "orders a year", "days between orders", "cost of ordering", round)?
     let keeping: decimal.Decimal = stock_put(mut w, "cost of keeping", "${carried(most)}^2 / (2 x ${carried(quantity)}) x $h", div(mul(mul(div(most, quantity)?, most)?, one)?, int(2))?, round)?
     let waiting: decimal.Decimal = stock_put(mut w, "cost of waiting", "${carried(missing)}^2 / (2 x ${carried(quantity)}) x $b", div(mul(mul(div(missing, quantity)?, missing)?, shortage_cost)?, int(2))?, round)?
     let _ = accounts_put(mut w, "all costs", [ordering, keeping, waiting])?
-    w.value = quantity
+    w.value = kept(quantity)
     w
 }
 
@@ -193,13 +192,14 @@ pub fn production_quantity(x: OrderTerms, price: decimal.Decimal, production: de
     if !production.gt(x.demand) { fail Trouble.Input("the production of a year must be above the demand of ${plain(x.demand)}; otherwise no stock grows, and the work never stops") }
     let part: decimal.Decimal = div(sub(production, x.demand)?, production)?
     let _ = budget_exact(mut w, "part that goes into stock", "1 - ${plain(x.demand)} / ${plain(production)}", part)
-    let quantity: decimal.Decimal = budget_exact(mut w, "run quantity", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / (${carried(one)} x ${carried(part)}))^(1/2)", root(div(mul(mul(int(2), x.demand)?, x.order_cost)?, mul(one, part)?)?, 2)?)
+    let quantity: decimal.Decimal = root(div(mul(mul(int(2), x.demand)?, x.order_cost)?, mul(one, part)?)?, 2)?
+    let _ = budget_exact(mut w, "run quantity", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / (${carried(one)} x ${carried(part)}))^(1/2)", quantity)
     let starting: decimal.Decimal = order_times(mut w, x, quantity, "runs a year", "days between starts", "cost of starting", round)?
     let _ = budget_exact(mut w, "days of a run", "${carried(quantity)} / ${plain(production)} x ${x.year_days}", div(mul(quantity, int(x.year_days.to_i64()))?, production)?)
     let most: decimal.Decimal = budget_exact(mut w, "largest stock", "${carried(quantity)} x ${carried(part)}", mul(quantity, part)?)
     let keeping: decimal.Decimal = stock_put(mut w, "cost of keeping", "${carried(most)} / 2 x ${carried(one)}", mul(div(most, int(2))?, one)?, round)?
     let _ = accounts_put(mut w, "both costs", [starting, keeping])?
-    w.value = quantity
+    w.value = kept(quantity)
     w
 }
 

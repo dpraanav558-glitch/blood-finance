@@ -22,7 +22,7 @@ fn standard_funs() -> Vec<Fun> {
                 rows_in("materials", "the materials, each name once; 200 at most. All quantities are $PLAN_COUNT", [text_in("name", "the material"), num("standard", "how much the real output should have taken (not the planned output)"), num("standard_price", "the planned price of one unit, 0 or more"), num("used", "how much was used"), num("price", "the real price of one unit, 0 or more"), num("bought", "how much was bought, needed with at=purchase").opt()]),
                 pick("at", "for which quantity the price variance is found", "use: for what was used, so that all parts add up to the whole difference in cost|purchase: for what was bought, so that the stock stands at the standard price").or("use"), money_round(),
             ],
-            "materials=A=800=6=900=7;B=200=4=250=5", "0",
+            "materials=A=800=6=900=7;B=200=4=250=5", "-1950",
             { a => try {
                 let all: Vec<finance.StandardUse> = []
                 for r in a.rows("materials", "name standard standard_price used price bought")? { all.push(finance.StandardUse { name: r.str_of("name")?, standard: r.num("standard")?, standard_price: r.num("standard_price")?, used: r.num("used")?, price: r.num("price")?, bought: r.maybe_num("bought")?, idle: finance.int(0) }) }
@@ -34,7 +34,7 @@ fn standard_funs() -> Vec<Fun> {
                 rows_in("workers", "the groups of workers, each name once; 200 at most. All hours are $PLAN_COUNT", [text_in("name", "the group"), num("standard", "the hours that the real output should have taken"), num("standard_rate", "the planned wage for an hour, 0 or more"), num("hours", "the hours that were paid, with idle time"), num("rate", "the real wage for an hour, 0 or more"), num("idle", "the hours that were paid and in which nobody could work, from 0 to hours").or("0")]),
                 money_round(),
             ],
-            "workers=Skilled=500=20=520=21=10;Unskilled=300=12=280=11", "0",
+            "workers=Skilled=500=20=520=21=10;Unskilled=300=12=280=11", "-400",
             { a => try {
                 let all: Vec<finance.StandardUse> = []
                 for r in a.rows("workers", "name standard standard_rate hours rate idle")? { all.push(finance.StandardUse { name: r.str_of("name")?, standard: r.num("standard")?, standard_price: r.num("standard_rate")?, used: r.num("hours")?, price: r.num("rate")?, bought: .None, idle: r.or_num("idle", 0)? }) }
@@ -43,7 +43,7 @@ fn standard_funs() -> Vec<Fun> {
         fun("variable_overhead_variance", "Why did the variable overhead cost more or less than planned?",
             "the total variance: standard_hours x rate - overhead. It has two parts: expenditure = hours x rate - overhead, and efficiency = standard_hours x rate - hours x rate. The table \"Variances\" has the rows expenditure, efficiency and total, with the columns variance, amount and word. The working has \"absorbed\" (standard_hours x rate), \"at the standard rate\" (hours x rate), \"expenditure variance\", \"efficiency variance\" and \"total variance\". $AMOUNTS_FIRST. $GOOD_ABOVE_0",
             [num("standard_hours", "the hours that the real output should have taken, $PLAN_COUNT"), num("rate", "the planned variable overhead for an hour, 0 or more"), num("hours", "the hours really worked, 0 or more"), num("overhead", "the variable overhead that was really paid, 0 or more"), money_round()],
-            "standard_hours=4800|rate=5|hours=5000|overhead=26000", "0",
+            "standard_hours=4800|rate=5|hours=5000|overhead=26000", "-2000",
             { a => try { stated(finance.variable_overhead_variance(a.num("standard_hours")?, a.num("rate")?, a.num("hours")?, a.num("overhead")?, a.round("round")?)?, a) } }),
         fun("fixed_overhead_variance", "Why was too much or too little fixed overhead charged to the products?",
             "the total variance: absorbed - overhead, where absorbed = budget x standard_hours / budget_hours. It has two parts: expenditure = budget - overhead, and volume = absorbed - budget. Volume has two or three parts: efficiency = absorbed - budget x hours / budget_hours; capacity = budget x hours / budget_hours - budget. With days and budget_days a part of the capacity is the calendar: calendar = budget x days / budget_days - budget, and capacity = budget x hours / budget_hours - budget x days / budget_days. The table \"Variances\" has the rows expenditure, efficiency, capacity, calendar (only with days), volume and total, with the columns variance, amount and word. The working has \"absorbed\", \"for the hours worked\", \"for the days worked\" (only with days) and a line \"... variance\" for each row. $AMOUNTS_FIRST. $GOOD_ABOVE_0",
@@ -51,7 +51,7 @@ fn standard_funs() -> Vec<Fun> {
                 num("budget", "the planned fixed overhead of the period, 0 or more"), num("budget_hours", "the planned hours of the period, above 0"), num("standard_hours", "the hours that the real output should have taken, 0 or more; for planning by units, give units in all three"), num("hours", "the hours really worked, 0 or more"), num("overhead", "the fixed overhead that was really paid, 0 or more"),
                 num("budget_days", "the planned working days, above 0; together with days").opt(), num("days", "the real working days, 0 or more").opt(), money_round(),
             ],
-            "budget=50000|budget_hours=10000|standard_hours=9800|hours=10200|overhead=52000|budget_days=25|days=26", "0",
+            "budget=50000|budget_hours=10000|standard_hours=9800|hours=10200|overhead=52000|budget_days=25|days=26", "-3000",
             { a => try { stated(finance.fixed_overhead_variance(finance.FixedOverhead { budget: a.num("budget")?, budget_hours: a.num("budget_hours")?, standard_hours: a.num("standard_hours")?, hours: a.num("hours")?, overhead: a.num("overhead")?, budget_days: a.maybe_num("budget_days")?, days: a.maybe_num("days")? }, a.round("round")?)?, a) } }),
         fun("sales_variance", "Why did sales or their profit differ from the plan: prices, quantities, or the mixture of products?",
             "the total variance: price + volume of all products. For each product, with BQ = budget_quantity, BP = budget_price, AQ = quantity and AP = price: price = AQ x AP - AQ x BP. Volume = AQ x U - BQ x U, where U is BP with on=revenue, and BP - cost with on=margin. Volume has two parts: mix = AQ x U - RQ x U and quantity = RQ x U - BQ x U, where RQ = (all AQ) x BQ / (all BQ). The table \"Products\" has the columns product, price, volume, mix, quantity, total (price + volume) and word, and a last row total. The working has \"price variance\", \"volume variance\", \"mix variance\", \"quantity variance\" and \"total variance\". With on=revenue the total is the real sales less the planned sales; with on=margin it is the real quantity at (AP - cost) less the planned quantity at (BP - cost), so costs are taken as planned. $AMOUNTS_FIRST. $GOOD_ABOVE_0",
@@ -59,7 +59,7 @@ fn standard_funs() -> Vec<Fun> {
                 rows_in("products", "the products, each name once; 200 at most. All quantities are $PLAN_COUNT, and the planned ones are not all 0", [text_in("name", "the product"), num("budget_quantity", "how many were planned"), num("budget_price", "the planned price, 0 or more"), num("quantity", "how many were sold"), num("price", "the real price, 0 or more"), num("cost", "the standard cost of one, needed with on=margin; may be above the price").opt()]),
                 pick("on", "what is measured", "revenue: the sales|margin: the profit at standard cost"), money_round(),
             ],
-            "products=X=1000=50=1100=48=30;Y=500=80=450=82=60|on=margin", "0",
+            "products=X=1000=50=1100=48=30;Y=500=80=450=82=60|on=margin", "-300",
             { a => try {
                 let all: Vec<finance.SoldProduct> = []
                 for r in a.rows("products", "name budget_quantity budget_price quantity price cost")? { all.push(finance.SoldProduct { name: r.str_of("name")?, budget_quantity: r.num("budget_quantity")?, budget_price: r.num("budget_price")?, quantity: r.num("quantity")?, price: r.num("price")?, cost: r.maybe_num("cost")? }) }
@@ -71,12 +71,12 @@ fn standard_funs() -> Vec<Fun> {
                 num("quantity", "what the real output should have taken by the old standard, $PLAN_COUNT"), num("price", "the old standard price, 0 or more"), num("right_quantity", "what it should have taken by a standard that knows what is known now, 0 or more"), num("right_price", "the price that would have been right, 0 or more"), num("used", "how much was really used, 0 or more"), num("paid", "the real price of one unit, 0 or more"),
                 pick("by", "against which standard the running part is measured; books differ", "right: everything of it against the right standard|first: the usage at the old price, so that the usual variances are split"), money_round(),
             ],
-            "quantity=1000|price=10|right_quantity=1100|right_price=12|used=1150|paid=11.5|by=right", "0",
+            "quantity=1000|price=10|right_quantity=1100|right_price=12|used=1150|paid=11.5|by=right", "-3200",
             { a => try { stated(finance.planning_variance(finance.PlannedUse { quantity: a.num("quantity")?, price: a.num("price")?, right_quantity: a.num("right_quantity")?, right_price: a.num("right_price")?, used: a.num("used")?, paid: a.num("paid")? }, a.word("by", "right first")? == 1, a.round("round")?)?, a) } }),
         fun("profit_bridge", "How do I get from the planned profit to the real profit, step by step?",
             "the real profit: real when it is given, otherwise budget and all steps added. The table \"Bridge\" has the columns what, amount, profit so far and word: a first row budget profit, a row for each step, a row not explained when real is given and differs from the sum, and a last row real profit. The working has \"favourable\" (the steps above 0 added), \"adverse\" (those below 0 added), \"explained profit\" (budget + steps), \"not explained\" (real - explained profit, only when real is given) and \"real profit\". Nothing is rounded. $GOOD_ABOVE_0",
             [num("budget", "the planned profit, below 0 for a loss. $MONEY_LIMIT"), rows_in("steps", "the variances, each name once; 1000 at most", [text_in("name", "what it is"), num("amount", "the variance, above 0 when it is good for the profit")]), num("real", "the real profit of the books, to compare with").opt()],
-            "budget=100000|steps=Sales volume=12000;Sales price=-5000;Material price=-3500;Wage efficiency=1800|real=105000", "0",
+            "budget=100000|steps=Sales volume=12000;Sales price=-5000;Material price=-3500;Wage efficiency=1800|real=105000", "105000",
             { a => try { stated(finance.profit_bridge(a.num("budget")?, a.variance_steps("steps")?, a.maybe_num("real")?)?, a) } }),
         fun("variance_control", "Which variances are worth a closer look?",
             "the number of rows that are worth a look. The difference of a row is real - standard; its size counts, not its sign. Up to four tests are made, each only when its limit is given: amount: the size is not below amount; percent: the size is not below percent of the size of standard (with a standard of 0 every difference passes); times: the size is not below times x deviation, for rows with a deviation; look_cost: look_cost + chance x correct_cost is below chance x loss, for rows with a chance and a loss. With need=any one test that passes is enough; with need=all every test that can be made for the row must pass. A row without any test is not worth a look. The table \"Variances\" has the columns name, standard, real, difference, percent (the size of the difference in percent of the size of standard, 15 decimals in the data, empty for a standard of 0), tests passed (such as amount, percent) and look (yes or no). The working has one line for each row with its difference, and \"worth a look\"",
@@ -85,7 +85,7 @@ fn standard_funs() -> Vec<Fun> {
                 num("amount", "the smallest difference that matters, 0 or more").opt(), pct("percent", "the smallest difference that matters, in percent of the standard, 0 or more").opt(), num("times", "how many standard deviations matter, such as 2 or 3; above 0").opt(), num("look_cost", "what a closer look costs, 0 or more").opt(), num("correct_cost", "what it costs to put a fault right, 0 or more").or("0"),
                 pick("need", "how many tests must pass", "any: one of them|all: all that can be made").or("any"),
             ],
-            "costs=Steel=50000=53500;Power=8000=8300;Wages=30000=27900|amount=2000|percent=5|need=all", "0",
+            "costs=Steel=50000=53500;Power=8000=8300;Wages=30000=27900|amount=2000|percent=5|need=all", "2",
             { a => try {
                 let all: Vec<finance.WatchedCost> = []
                 for r in a.rows("costs", "name standard real deviation chance loss")? { all.push(finance.WatchedCost { name: r.str_of("name")?, standard: r.num("standard")?, real: r.num("real")?, deviation: r.maybe_num("deviation")?, chance: r.may_pct("chance")?, loss: r.maybe_num("loss")? }) }
@@ -141,7 +141,7 @@ fn budget_funs() -> Vec<Fun> {
                 rows_in("lines", "the lines of the budget, each name once; 500 at most", [text_in("name", "the line"), income_or_cost(), num("fixed", "the part that does not change with the activity, 0 or more").or("0"), num("for_one", "the part for each unit of activity, 0 or more").or("0"), num("real", "what it really was, for the last level; for all lines or for none").opt()]),
                 list_in("levels", "the levels of activity, such as units, hours or percent, each one once and none below 0; 12 at most. The first one is the budget, and the last one is the real level"), money_round(),
             ],
-            "lines=Sales=income==50=445000;Material=cost==20=182000;Power=cost=10000=2=27500;Rent=cost=60000==61000|levels=10000 9000", "0",
+            "lines=Sales=income==50=445000;Material=cost==20=182000;Power=cost=10000=2=27500;Rent=cost=60000==61000|levels=10000 9000", "182000",
             { a => try {
                 let all: Vec<finance.FlexLine> = []
                 for r in a.rows("lines", "name kind fixed for_one real")? { all.push(finance.FlexLine { name: r.str_of("name")?, income: r.word("kind", "income cost")? == 0, fixed: r.or_num("fixed", 0)?, for_one: r.or_num("for_one", 0)?, real: r.maybe_num("real")? }) }
@@ -154,7 +154,7 @@ fn budget_funs() -> Vec<Fun> {
                 rows_in("materials", "the materials, each name once; 100 at most", [text_in("name", "the material"), num("price", "the price of one unit"), num("opening", "the stock at the start").or("0"), num("closing", "the stock that is wanted at the end").or("0")]).opt(),
                 uses_in("which product takes how much of which material; each pair once").opt(), money_round(),
             ],
-            "products=Table=1000=900=100=150=2=50;Chair=4000=300=500=300=0.5=50|materials=Wood=40=2000=1500;Screws=0.5=10000=12000|uses=Table=Wood=5;Chair=Wood=2;Table=Screws=16;Chair=Screws=8", "0",
+            "products=Table=1000=900=100=150=2=50;Chair=4000=300=500=300=0.5=50|materials=Wood=40=2000=1500;Screws=0.5=10000=12000|uses=Table=Wood=5;Chair=Wood=2;Table=Screws=16;Chair=Screws=8", "518600",
             { a => try {
                 let all: Vec<finance.BudgetProduct> = []
                 for r in a.rows("products", "name quantity price opening closing hours rate")? { all.push(finance.BudgetProduct { name: r.str_of("name")?, quantity: r.num("quantity")?, price: r.num("price")?, opening: r.or_num("opening", 0)?, closing: r.or_num("closing", 0)?, hours: r.or_num("hours", 0)?, rate: r.or_num("rate", 0)? }) }
@@ -165,7 +165,7 @@ fn budget_funs() -> Vec<Fun> {
         fun("cash_budget", "How much cash will I have at the end of each period, and when must I borrow?",
             "the cash at the end of the last period. Each amount moves as its shares say: the first share in the period of the amount, the second one in the next period, and so on; without shares all of it moves in its own period. $SHARED_OUT. What would move after the last period is not in the cash. Shares may add up to less than 100; the rest never comes. $FINANCING. The table \"Cash\" has the column line and a column period 1, period 2, ... for each period. Its rows are at the start, each line (money that goes out with a minus), change (all lines added), interest (with a minus), new loan, paid back (with a minus), at the end, and loan owed; the four rows about the loan are there only with minimum or loan. The working has \"period 1\" and so on with the cash at the end of each one, \"lowest cash\" and, with shares, \"still to come\" and \"still to pay\" for what moves after the last period",
             with_more([rows_in("lines", "what comes in and goes out, each name once; 200 at most. $MONEY_LIMIT", [text_in("name", "the line"), in_or_out(), list_in("amounts", "one amount for each period, in order, with blanks between them; none below 0; the same number for all lines, 60 at most"), list_in("shares", "the part that moves in the same period, in the next one, and so on, in percent, such as 20 50 30; 24 at most, together 100 at most").opt()])], cash_terms_in(), money_round()),
-            "lines=Sales=in=100000 120000 90000=40 60;Old bills=in=50000 0 0;Purchases=out=70000 60000 50000=0 100;Wages=out=30000 32000 30000;Machine=out=0 40000 0|opening=20000|minimum=10000|percent_period=1|step=1000", "0",
+            "lines=Sales=in=100000 120000 90000=40 60;Old bills=in=50000 0 0;Purchases=out=70000 60000 50000=0 100;Wages=out=30000 32000 30000;Machine=out=0 40000 0|opening=20000|minimum=10000|percent_period=1|step=1000", "64000",
             { a => try {
                 let all: Vec<finance.CashLine> = []
                 for r in a.rows("lines", "name kind amounts shares")? { all.push(finance.CashLine { name: r.str_of("name")?, comes_in: r.word("kind", "in out")? == 0, amounts: r.numbers("amounts")?, shares: r.or_list("shares")? }) }
@@ -183,7 +183,7 @@ fn budget_funs() -> Vec<Fun> {
                 list_in("receivables", "what customers owe at the start: what comes in of it in period 1, 2, ...").opt(), list_in("payables", "what is owed to suppliers at the start: what is paid of it in period 1, 2, ...").opt(),
                 num("fixed_assets", "the fixed assets at the start").or("0"), num("tax_owed", "the tax that is owed at the start").or("0"), num("capital", "the capital of the owners at the start, without profits kept").or("0"), pct("tax_percent", "the tax on the profit, from 0 to 100").or("0"),
             ], cash_terms_in(), money_round()),
-            "products=Lamp=50=1000 1200 1100 1300=0.5=12=100=28=10=120|materials=Steel=4=500=20=600|uses=Lamp=Steel=3|overheads=Factory=making=4000=1==1000;Office=selling=6000=2==500|others=Machine=asset=0 -20000 0 0|collected=60 40|paid=50 50|receivables=18000|payables=6000|fixed_assets=90000|capital=80000|tax_percent=25|opening=15000|minimum=10000|percent_period=1", "0",
+            "products=Lamp=50=1000 1200 1100 1300=0.5=12=100=28=10=120|materials=Steel=4=500=20=600|uses=Lamp=Steel=3|overheads=Factory=making=4000=1==1000;Office=selling=6000=2==500|others=Machine=asset=0 -20000 0 0|collected=60 40|paid=50 50|receivables=18000|payables=6000|fixed_assets=90000|capital=80000|tax_percent=25|opening=15000|minimum=10000|percent_period=1", "65264.61",
             { a => try {
                 let products: Vec<finance.MasterProduct> = []
                 for r in a.rows("products", "name price sales hours rate opening opening_cost stock_percent closing")? { products.push(finance.MasterProduct { name: r.str_of("name")?, price: r.num("price")?, sales: r.numbers("sales")?, hours: r.or_num("hours", 0)?, rate: r.or_num("rate", 0)?, opening: r.or_num("opening", 0)?, opening_cost: r.or_num("opening_cost", 0)?, stock_percent: r.or_pct("stock_percent", 0)?, closing: r.or_num("closing", 0)? }) }
@@ -205,7 +205,7 @@ fn budget_funs() -> Vec<Fun> {
                 rows_in("lines", "the lines, each name once; 500 at most. $MONEY_LIMIT", [text_in("name", "the line"), income_or_cost(), list_in("amounts", "the budget: one amount for each period, with blanks between; the same number for all lines, from 1 to 60"), list_in("real", "what it really was in the periods that are over, one for each of them").opt(), pct("percent", "by how much the amount grows from one round to the next, in percent, from -100 to 1000").opt(), list_in("next", "the amounts of the new periods, one for each, argued for from zero").opt()]),
                 count_in("done", "how many periods are over, from 1 to the number of periods"), money_round(),
             ],
-            "lines=Sales=income=100 110 120 130=104=5;Wages=cost=40 40 42 42=41=3;Adverts=cost=10 10 10 10==|done=1", "0",
+            "lines=Sales=income=100 110 120 130=104=5;Wages=cost=40 40 42 42=41=3;Adverts=cost=10 10 10 10==|done=1", "272.97",
             { a => try {
                 let all: Vec<finance.RollingLine> = []
                 for r in a.rows("lines", "name kind amounts real percent next")? { all.push(finance.RollingLine { name: r.str_of("name")?, income: r.word("kind", "income cost")? == 0, amounts: r.numbers("amounts")?, real: r.or_list("real")?, percent: r.may_pct("percent")?, next: r.or_list("next")? }) }
@@ -214,7 +214,7 @@ fn budget_funs() -> Vec<Fun> {
         fun("activity_ratios", "How busy, how fast and how full was the work, against the plan?",
             "the activity ratio in percent: standard_hours / budget_hours x 100. The working has also \"efficiency ratio\" = standard_hours / hours x 100, \"capacity ratio\" = hours / budget_hours x 100, \"calendar ratio\" = days / budget_days x 100 (with both days), \"planned use of capacity\" = budget_hours / most_hours x 100 and \"real use of capacity\" = hours / most_hours x 100 (with most_hours). Activity ratio = efficiency ratio x capacity ratio / 100. Nothing is rounded; 15 decimals are kept",
             [num("standard_hours", "the hours that the real output should have taken, 0 or more"), num("hours", "the hours really worked, above 0"), num("budget_hours", "the planned hours, above 0"), num("days", "the real working days, 0 or more; together with budget_days").opt(), num("budget_days", "the planned working days, above 0").opt(), num("most_hours", "the hours that could be worked at most, above 0").opt()],
-            "standard_hours=9600|hours=9000|budget_hours=10000|days=24|budget_days=25|most_hours=12000", "0",
+            "standard_hours=9600|hours=9000|budget_hours=10000|days=24|budget_days=25|most_hours=12000", "96",
             { a => try { worked(finance.activity_ratios(finance.ActivityHours { standard_hours: a.num("standard_hours")?, hours: a.num("hours")?, budget_hours: a.num("budget_hours")?, days: a.maybe_num("days")?, budget_days: a.maybe_num("budget_days")?, most_hours: a.maybe_num("most_hours")? })?, a) } }),
         fun("spread_budget", "How do I spread the budget of a year over its months, when some months are stronger?",
             "the sum of all lines. Each amount is shared out by the weights, and the rounded parts add up to it exactly: see split_rounded, whose rule of the largest remainder this is. The table \"Months\" has the columns line, one for each period and total, and a last row total. The columns are period 1, period 2, ..., or the names of the months (January, ...) when first_month is given; then there must be 12 weights. The working has one line for each period with the sum of its amounts, and \"total\"",
@@ -222,7 +222,7 @@ fn budget_funs() -> Vec<Fun> {
                 rows_in("lines", "the lines, each name once; 200 at most", [text_in("name", "the line"), num("amount", "the amount of the year, with no more decimals than places; below 0 for money that goes out"), list_in("weights", "weights for this line alone, as many as in weights").opt()]),
                 list_in("weights", "how strong each period is: last year's numbers, percents, or 1 1 1 for equal parts; none below 0 and not all 0; from 1 to 60"), count_in("first_month", "the month in which the year begins: 1 for January to 12 for December").opt(), count_in("places", "the number of decimals of each part, from 0 to 10").or("2"),
             ],
-            "lines=Sales=1200000;Rent=240000=1 1 1 1 1 1 1 1 1 1 1 1|weights=5 5 6 7 8 9 9 10 12 13 9 7|first_month=4|places=0", "0",
+            "lines=Sales=1200000;Rent=240000=1 1 1 1 1 1 1 1 1 1 1 1|weights=5 5 6 7 8 9 9 10 12 13 9 7|first_month=4|places=0", "1440000",
             { a => try {
                 let all: Vec<finance.YearLine> = []
                 for r in a.rows("lines", "name amount weights")? { all.push(finance.YearLine { name: r.str_of("name")?, amount: r.num("amount")?, weights: r.or_list("weights")? }) }
@@ -235,7 +235,7 @@ fn budget_funs() -> Vec<Fun> {
                 rows_in("items", "the open bills and orders; 2000 at most", [text_in("name", "what it is"), in_or_out(), date_in("due", "the day on which it is due"), num("amount", "the amount, 0 or more. $MONEY_LIMIT"), count_in("late", "how many days after the due date it usually moves, 3650 at most").or("0"), pct("chance", "how sure it is, in percent, from 0 to 100").or("100")]),
                 num("opening", "the cash on the morning of from; may be below 0"), date_in("from", "the first day"), pick("every", "how long a period is", "week: 7 days|fortnight: 14 days|month: 1 month|quarter: 3 months|half-year: 6 months|year: 12 months").or("week"), count_in("count", "how many periods, from 1 to 120").or("13"), money_round(),
             ],
-            "items=Bill 12=in=2026-04-10=50000=7;Order 7=in=2026-05-15=80000==60;Rent=out=2026-05-01=20000;Supplier=out=2026-04-03=35000|opening=25000|from=2026-04-06|every=month|count=2", "0",
+            "items=Bill 12=in=2026-04-10=50000=7;Order 7=in=2026-05-15=80000==60;Rent=out=2026-05-01=20000;Supplier=out=2026-04-03=35000|opening=25000|from=2026-04-06|every=month|count=2", "68000",
             { a => try {
                 let all: Vec<finance.OpenItem> = []
                 for r in a.rows("items", "name kind due amount late chance")? { all.push(finance.OpenItem { name: r.str_of("name")?, comes_in: r.word("kind", "in out")? == 0, due: r.date("due")?, amount: r.num("amount")?, late: if r.has("late") { r.count("late")? } else { 0 }, chance: r.or_pct("chance", 100)? }) }
