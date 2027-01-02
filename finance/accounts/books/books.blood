@@ -121,7 +121,7 @@ priv fn book_ideas(mut w: Worked, difference: decimal.Decimal, entries: [BookEnt
         if same(amount, half) && wrong_side { remark(mut w, "it is twice the row ${entries[i].account}, which could stand on the wrong side") }
     }
     if book_by_nine(size)? { remark(mut w, "it can be divided by 9, so two digits could have changed places") }
-    remark(mut w, "or a row of ${plain(size)} is missing on the ${if difference.is_positive() { "credit" } else { "debit" }} side")
+    remark(mut w, "a row of ${plain(size)} could be missing on the ${if difference.is_positive() { "credit" } else { "debit" }} side")
 }
 
 /// Can an amount be divided by 9 in its smallest unit, which is a hundredth or smaller?

@@ -212,10 +212,10 @@ pub fn foreign_branch(accounts: [ForeignAccount], closing_rate: decimal.Decimal,
             if a.rate is .Some(r) {
                 book_above_0(r, "the rate of ${a.name}")?
                 rate = r
-            } else if a.kind is .Equity { fail Trouble.Input("${a.name} is equity and needs its own rate, or in home the amount in the books of the head office") }
-            home = settle(mul(net, rate)?, round)?
+            } else if a.kind is .Equity && !net.is_zero() { fail Trouble.Input("${a.name} is equity and needs its own rate, or in home the amount in the books of the head office") }
+            let exact: decimal.Decimal = mul(net, rate)?
+            home = if accounts.len() <= 20 && !net.is_zero() { book_part(mut w, a.name, "${typed(net)} x ${plain(rate)}", exact, round)? } else { settle(exact, round)? }
             word = plain(rate)
-            if accounts.len() <= 20 { book_put(mut w, a.name, "${typed(net)} x ${plain(rate)}", home) }
         }
         if a.kind is .Income | .Expense { profit = whole_sum(profit, home.neg())? }
         book_row(mut t, [a.name.clone(), book_kind_words(a.kind), word], home)?
@@ -379,7 +379,7 @@ pub fn hire_purchase(down: decimal.Decimal, instalments: [decimal.Decimal], cash
     if percent is .Some(p) {
         book_percent(p, "the rate", 1000)?
         rate = div(p, int(100 * every.a_year().to_i64()))?
-        put(mut w, "rate of a period", "${plain(p)} / 100 / ${every.a_year()}", kept(rate), carried(rate))
+        put(mut w, "rate of a period", "${plain(p)} / 100 / ${every.a_year()}", book_carried(rate), carried(rate))
     }
     let price: decimal.Decimal = book_zero()
     if cash_price is .Some(c) {
