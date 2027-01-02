@@ -1,7 +1,58 @@
 /// The requests of 0.7 about GST and provident funds.
 namespace proof
 
+priv fn place_of(text: str) -> finance.Place fails { finance.Trouble } {
+    if text == "same" { return .SameState }
+    if text == "other" { return .OtherState }
+    fail unknown(text, "same, other")
+}
+
+priv fn yes_no(text: str) -> bool fails { finance.Trouble } {
+    if text == "yes" { return true }
+    if text == "no" { return false }
+    fail unknown(text, "yes, no")
+}
+
+/// `Pen=100=18;Book=250=5`
+priv fn gst_lines(text: str) -> Vec<finance.GstLine> fails { finance.Trouble } {
+    let out: Vec<finance.GstLine> = []
+    if text == "" { return out }
+    for part in text.split(";") {
+        let three: Vec<str> = part.split("=")
+        out.push(finance.GstLine { name: w(three, 0), value: n(three, 1)?, percent: n(three, 2)? })
+    }
+    out
+}
+
+priv fn gst_reply(x: finance.Gst, style: finance.Style) -> str {
+    "{\"value\":\"${x.value.to_str()}\",\"central\":\"${x.central.to_str()}\",\"state\":\"${x.state.to_str()}\",\"integrated\":\"${x.integrated.to_str()}\",\"tax\":\"${x.tax.to_str()}\",\"total\":\"${x.total.to_str()}\",\"json\":${x.json()},\"text\":${std.json.encode(x.text(style))}}"
+}
+
+priv fn fund_reply(y: finance.FundYear, style: finance.Style) -> str {
+    "{\"json\":${y.json()},\"text\":${std.json.encode(y.text(style))},\"worked\":${std.json.encode(y.steps_text(style))}}"
+}
+
 /// The reply to a request about GST and provident funds, or nothing when the request is about something else.
 priv fn india_money_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
+    if kind == "gst" { return .Some(gst_reply(finance.gst(n(a, 0)?, n(a, 1)?, place_of(w(a, 2))?, rounded(w(a, 3))?)?, style)) }
+    if kind == "gst_inside" { return .Some(gst_reply(finance.gst_inside(n(a, 0)?, n(a, 1)?, place_of(w(a, 2))?, rounded(w(a, 3))?)?, style)) }
+    if kind == "gst_bill" {
+        let b: finance.GstBill = finance.gst_bill(gst_lines(w(a, 0))?, place_of(w(a, 1))?, rounded(w(a, 2))?, rounded(w(a, 3))?)?
+        return .Some("{\"json\":${b.json()},\"text\":${std.json.encode(b.text(style))},\"worked\":${std.json.encode(b.steps_text(style))}}")
+    }
+    if kind == "epf_limit" { return .Some("{\"value\":\"${finance.epf_limit(day(w(a, 0))?)?.to_str()}\"}") }
+    if kind == "epf_month" {
+        let m: finance.EpfMonth = finance.epf_month(n(a, 0)?, n(a, 1)?, yes_no(w(a, 2))?, yes_no(w(a, 3))?)?
+        return .Some("{\"employee\":\"${m.employee.to_str()}\",\"employer\":\"${m.employer.to_str()}\",\"pension\":\"${m.pension.to_str()}\",\"fund\":\"${m.fund.to_str()}\",\"json\":${m.json()},\"text\":${std.json.encode(m.text(style))}}")
+    }
+    if kind == "epf_year" { return .Some(fund_reply(finance.epf_year(n(a, 0)?, list(w(a, 1))?, n(a, 2)?)?, style)) }
+    if kind == "ppf_year" {
+        let deposits: Vec<finance.Dated> = if w(a, 1) == "" { [] } else { dated(w(a, 1))? }
+        return .Some(fund_reply(finance.ppf_year(n(a, 0)?, deposits, u(a, 2)?, n(a, 3)?)?, style))
+    }
+    if kind == "ppf_plan" {
+        let p: finance.FundPlan = finance.ppf_plan(n(a, 0)?, u(a, 1)?, n(a, 2)?)?
+        return .Some("{\"json\":${p.json()},\"text\":${std.json.encode(p.text(style))},\"worked\":${std.json.encode(p.steps_text(style))}}")
+    }
     .None
 }
