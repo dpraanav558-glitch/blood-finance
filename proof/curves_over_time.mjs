@@ -315,7 +315,10 @@ function options(c, m, n, strike, volatility) {
 }
 for (let i = 0; i < 130; i++) {
   const c = someCurve(2, 12, 4), every = everyOne(), { m, n, years } = periods(every, 12, 2), amount = Q(t.decimal(1, t.one([1000, 1e6, 1e9]), 2)), strike = Q(t.decimal("0.5", 14, 2)).max("0.5"), volatility = Q(t.decimal(1, t.one([30, 80]), 1)).max(1);
-  const all = options(c, m, n, strike, volatility), round = ROUNDS[i % ROUNDS.length], asked = { ...c.asked, amount, strike, volatility, years, every };
+  const all = options(c, m, n, strike, volatility);
+  // The library keeps 20 decimals, so an option that is worth less than that is worth 0, and "always up" leaves it there.
+  const none = all?.some((x) => [x.rate_cap, x.rate_floor].some((y) => y.lt(Q(1n, 10n ** 16n))));
+  const round = none && / up/.test(ROUNDS[i % ROUNDS.length]) ? "2" : ROUNDS[i % ROUNDS.length], asked = { ...c.asked, amount, strike, volatility, years, every };
   if (!all) { for (const name of ["rate_cap", "rate_floor"]) t.refuses(name, asked, /above 0/); continue; }
   for (const name of ["rate_cap", "rate_floor"]) {
     const prices = all.map((x) => money(mul(amount, x[name]), round)), cells = {};

@@ -12,7 +12,7 @@ import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const [name, from, to] = process.argv.slice(2);
-if (!/^[a-z]+$/.test(name ?? "") || !/^\d+$/.test(from ?? "") || !/^\d+$/.test(to ?? "") || Number(to) < Number(from)) {
+if (!/^[a-z_]+$/.test(name ?? "") || !/^\d+$/.test(from ?? "") || !/^\d+$/.test(to ?? "") || Number(to) < Number(from)) {
   console.error("node proof/again.mjs NAME FIRST_SEED LAST_SEED");
   process.exit(2);
 }
