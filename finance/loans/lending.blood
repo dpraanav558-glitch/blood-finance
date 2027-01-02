@@ -134,6 +134,24 @@ priv fn lending_shares(amount: decimal.Decimal, weights: [decimal.Decimal], all:
     out
 }
 
+/// The rounding can make one part a unit larger than it was before. That unit goes to the first part that has room, so that
+/// no lender lends again.
+priv fn lending_falls(move after: Vec<decimal.Decimal>, before: [decimal.Decimal]) -> Vec<decimal.Decimal> fails { Trouble } {
+    let more: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..after.len() {
+        let over: decimal.Decimal = sub(after[i], before[i])?
+        if !over.is_positive() { continue }
+        after[i] = before[i]
+        more = add(more, over)?
+    }
+    for i in 0..after.len() {
+        let takes: decimal.Decimal = more.min(sub(before[i], after[i])?)
+        after[i] = add(after[i], takes)?
+        more = sub(more, takes)?
+    }
+    after
+}
+
 priv fn lending_line(name: str, xs: [decimal.Decimal], round: Rounded) -> Vec<Cell> {
     let line: Vec<Cell> = [words_cell(name)]
     pool_cells(mut line, xs, round)
@@ -267,7 +285,7 @@ pub fn shared_loan(x: EvenLoan, percent: Option<decimal.Decimal>, lenders: [CoLe
     let interests: Vec<decimal.Decimal> = Vec.filled(n, zero)
     let extra: decimal.Decimal = zero
     for k in 0..p.rows.len() {
-        let after: Vec<decimal.Decimal> = lending_shares(p.rows[k].balance, parts, hundred, round)?
+        let after: Vec<decimal.Decimal> = lending_falls(lending_shares(p.rows[k].balance, parts, hundred, round)?, owed)?
         let line: Vec<Cell> = [number_cell(int((k + 1).to_i64()))]
         let over: decimal.Decimal = p.rows[k].interest
         for i in 0..n {
