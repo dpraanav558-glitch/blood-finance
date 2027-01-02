@@ -19,6 +19,11 @@ test "currency options and forward prices of Hull's book" {
     assert why_not(try currency_option(Contract { spot: int(0), ..c }, int(8), int(11), int(14), int(1), paise())).contains("exchange rate")
 }
 
+test "a large amount of a currency does not show a rounding of the price for one" {
+    let c: Contract = Contract { kind: .Call, spot: d("92.8")?, strike: int(87), years: d("0.5")? }
+    assert currency_option(c, d("6.5")?, d("4.5")?, int(8), int(100_000_000_000), paise())?.value.to_str() == "673411111678.72"
+}
+
 test "a share with a put, and with a collar" {
     let low: Worked = protective_put(int(100), int(95), d("2.5")?, int(80), int(200))?
     assert same(low.value, int(-1500)) && low.find("worst result") is .Some(x) && same(x.value, int(-1500)) && low.find("break-even") is .Some(x) && same(x.value, d("102.5")?)

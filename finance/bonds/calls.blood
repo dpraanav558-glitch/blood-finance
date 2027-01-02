@@ -147,22 +147,22 @@ pub fn refunding(r: Refunding, round: Rounded) -> Worked fails { Trouble } {
     let tax: decimal.Decimal = div(r.tax_percent, int(100))?
     let k: str = plain(keeps)
     let premium: decimal.Decimal = mul(div(mul(r.amount, r.premium_percent)?, int(100))?, keeps)?
-    put(mut w, "premium after tax", "${plain(r.amount)} x ${plain(r.premium_percent)} / 100 x $k", tidy(premium), show(premium, 6))
+    put(mut w, "premium after tax", "${plain(r.amount)} x ${plain(r.premium_percent)} / 100 x $k", tidy(premium), swap_money_text(premium))
     let both: decimal.Decimal = mul(div(mul(mul(r.amount, r.old_percent)?, r.overlap_months)?, int(1200))?, keeps)?
-    put(mut w, "interest for two bonds", "${plain(r.amount)} x ${plain(r.old_percent)} / 1200 x ${plain(r.overlap_months)} x $k", tidy(both), show(both, 6))
+    put(mut w, "interest for two bonds", "${plain(r.amount)} x ${plain(r.old_percent)} / 1200 x ${plain(r.overlap_months)} x $k", tidy(both), swap_money_text(both))
     let saved_tax: decimal.Decimal = mul(r.old_costs, tax)?
-    put(mut w, "tax saved on old costs", "${plain(r.old_costs)} x ${plain(tax)}", tidy(saved_tax), show(saved_tax, 6))
+    put(mut w, "tax saved on old costs", "${plain(r.old_costs)} x ${plain(tax)}", tidy(saved_tax), swap_money_text(saved_tax))
     let now: decimal.Decimal = sub(add(add(premium, r.new_costs)?, both)?, saved_tax)?
-    put(mut w, "paid now", "${show(premium, 6)} + ${plain(r.new_costs)} + ${show(both, 6)} - ${show(saved_tax, 6)}", tidy(now), show(now, 6))
+    put(mut w, "paid now", "${swap_money_text(premium)} + ${plain(r.new_costs)} + ${swap_money_text(both)} - ${swap_money_text(saved_tax)}", tidy(now), swap_money_text(now))
     let interest: decimal.Decimal = mul(div(mul(r.amount, sub(r.old_percent, r.new_percent)?)?, int(100))?, keeps)?
     let each: decimal.Decimal = add(interest, mul(div(sub(r.new_costs, r.old_costs)?, years)?, tax)?)?
-    put(mut w, "saved each year", "${plain(r.amount)} x (${plain(r.old_percent)} - ${plain(r.new_percent)}) / 100 x $k + (${plain(r.new_costs)} - ${plain(r.old_costs)}) / ${r.years} x ${plain(tax)}", tidy(each), show(each, 8))
+    put(mut w, "saved each year", "${plain(r.amount)} x (${plain(r.old_percent)} - ${plain(r.new_percent)}) / 100 x $k + (${plain(r.new_costs)} - ${plain(r.old_costs)}) / ${r.years} x ${plain(tax)}", tidy(each), swap_money_text(each))
     remark(mut w, "interest after tax, and the tax on the costs that are spread over the years")
     let rate: decimal.Decimal = mul(r.new_percent, keeps)?
     put(mut w, "rate after tax", "${plain(r.new_percent)} x $k", rate, "${plain(rate)}%")
     let worth: decimal.Decimal = bond_row(each, decimal.Decimal.ZERO, rate, 1, r.years)?
-    put(mut w, "worth of the savings", "${show(each, 8)} x (1 - 1 / (1 + ${plain(rate)} / 100)^${r.years}) / (${plain(rate)} / 100)", tidy(worth), show(worth, 6))
-    let gain: decimal.Decimal = put_money(mut w, "gain", "${in_brackets(show(worth, 6))} - ${in_brackets(show(now, 6))}", sub(worth, now)?, round)?
+    put(mut w, "worth of the savings", "${swap_money_text(each)} x (1 - 1 / (1 + ${plain(rate)} / 100)^${r.years}) / (${plain(rate)} / 100)", tidy(worth), swap_money_text(worth))
+    let gain: decimal.Decimal = put_money(mut w, "gain", "${in_brackets(swap_money_text(worth))} - ${in_brackets(swap_money_text(now))}", sub(worth, now)?, round)?
     remark(mut w, if gain.is_positive() { "above 0, so it is worth it today; rates that fall further could make waiting better" } else { "not above 0, so it is not worth it" })
     w
 }

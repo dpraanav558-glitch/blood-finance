@@ -232,11 +232,11 @@ pub fn odd_last_yield(b: Bond, settle: std.time.Date, last_coupon: std.time.Date
     let o: OddLast = odd_last(mut w, b, settle, last_coupon)?
     if !o.left.is_positive() { fail held_no_days() }
     let dirty: decimal.Decimal = add(clean, o.accrued)?
-    put(mut w, "with interest", "${plain(clean)} + ${show(o.accrued, 12)}", dirty, show(dirty, 12))
+    put(mut w, "with interest", "${plain(clean)} + ${show(o.accrued, 18)}", dirty, show(dirty, 18))
     let ratio: decimal.Decimal = div(o.payment, dirty)?
     let compound: bool = b.part_period is .Compound
     let growth: decimal.Decimal = if compound { exp(div(ln(ratio)?, o.left)?)? } else { add(decimal.Decimal.ONE, div(sub(ratio, decimal.Decimal.ONE)?, o.left)?)? }
-    let text: str = "${show(o.payment, 12)} / ${show(dirty, 12)}"
+    let text: str = "${show(o.payment, 18)} / ${show(dirty, 18)}"
     let _ = odd_put_yield(mut w, b, growth, if compound { "(($text)^(1 / (${o.left_text})) - 1) x ${100 * b.every.a_year()}" } else { "($text - 1) / (${o.left_text}) x ${100 * b.every.a_year()}" })?
     w
 }

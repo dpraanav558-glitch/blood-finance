@@ -10,17 +10,25 @@ priv fn hedge_words(text: str) -> str {
 /// the foreign currency earns its own interest as a share earns a dividend.
 pub fn currency_option(c: Contract, percent: decimal.Decimal, foreign_percent: decimal.Decimal, volatility: decimal.Decimal, amount: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
     swap_check_amount(amount)?
-    let one: Worked = option_price(c, Market { percent, dividend: foreign_percent, volatility }, unrounded()) catch {
+    let m: Market = Market { percent, dividend: foreign_percent, volatility }
+    let one: Worked = option_price(c, m, unrounded()) catch {
         Trouble.Input { why } => fail Trouble.Input(hedge_words(why)),
         other => fail other,
     }
+    // The price of one unit with all its digits: a large amount would make a rounding visible.
+    let x: OptionSides = option_sides(c, percent, foreign_percent)?
+    let d: OptionDs = option_ds(x, option_part(volatility)?)?
+    let raw: decimal.Decimal = option_value(c.kind, x, option_chances(c.kind, d.d1, d.d2)?)?
+    let total: decimal.Decimal = mul(amount, raw)?
+    let need: u64 = option_whole(amount).to_u64() + std.num.min(round.places.to_u64(), 15) + 4
+    let raw_text: str = show(raw, std.num.clamp(std.num.max(need, places_for(raw, 12).to_u64()), 15, 26).to_u8())
     let w: Worked = start("Price of a ${option_kind_word(c.kind)} at ${plain(c.strike)} on ${plain(amount)} of a foreign currency at ${plain(c.spot)}, ${option_years_words(c.years)}, ${plain(percent)}% own and ${plain(foreign_percent)}% foreign interest, ${plain(volatility)}% volatility")
     for s in one.steps {
         if s.name == "rounded" { continue }
-        let name: str = if s.name == "price" { "price for one" } else { hedge_words(s.name) }
-        w.steps.push(step_of(name, s.formula, s.value, s.shown, hedge_words(s.note)))
+        if s.name == "price" { w.steps.push(step_of("price for one", s.formula, raw, raw_text, "")); continue }
+        w.steps.push(step_of(hedge_words(s.name), s.formula, s.value, s.shown, hedge_words(s.note)))
     }
-    let _ = put_money(mut w, "price", "${plain(amount)} x ${plain(one.value)}", mul(amount, one.value)?, round)?
+    let _ = put_money(mut w, "price", "${plain(amount)} x $raw_text", total, round)?
     w
 }
 
