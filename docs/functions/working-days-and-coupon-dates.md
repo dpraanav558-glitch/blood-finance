@@ -34,7 +34,7 @@ Working days from 2026-01-01 to 2026-01-31
 
 ## add_working_days
 
-**Which day is so many working days later, or earlier?** It gives the date. The first day itself never counts, so 1 is the next working day after it. With 0 it is the first day itself, whatever day that is. Also known as `workday`.
+**Which day is so many working days later, or earlier?** It gives the date. The first day itself never counts, so 1 is the next working day after it. With 0 it is the first day itself, whatever day that is. In the JSON the value of each line with a date, and of the whole working, is the number of days since 1970-01-01, and shown has the date; counts of days stay counts. Also known as `workday`.
 
 | Input | |
 |---|---|
@@ -61,7 +61,7 @@ blood-finance add_working_days --from 2026-01-23 --count 5 --weekend 'saturday s
 
 ## business_day
 
-**On which working day is something due when its date is a holiday?** It gives the date. A date that is a working day stays as it is.
+**On which working day is something due when its date is a holiday?** It gives the date. A date that is a working day stays as it is. In the JSON the value of each line with a date, and of the whole working, is the number of days since 1970-01-01, and shown has the date; counts of days stay counts.
 
 | Input | |
 |---|---|
@@ -89,7 +89,7 @@ Working day for 2026-01-31, modified following
 
 ## date_after
 
-**Which date is so many days, weeks, months or years later, or earlier?** It gives the date. The first day does not count, so 1 day after 31 January is 1 February.
+**Which date is so many days, weeks, months or years later, or earlier?** It gives the date. The first day does not count, so 1 day after 31 January is 1 February. In the JSON the value of each line with a date, and of the whole working, is the number of days since 1970-01-01, and shown has the date; counts of days stay counts.
 
 | Input | |
 |---|---|
@@ -134,7 +134,7 @@ Day of the week of 2026-01-26
 
 ## financial_year
 
-**In which financial year, quarter and month does a day lie?** It gives the first day of the financial year, as a date. The working has its last day, its number of days, and which quarter, month and day of the year it is. A month of the year begins on the day of the month on which the year begins.
+**In which financial year, quarter and month does a day lie?** It gives the first day of the financial year, as a date. The working has its last day, its number of days, and which quarter, month and day of the year it is. A month of the year begins on the day of the month on which the year begins. In the JSON the value of each line with a date, and of the whole working, is the number of days since 1970-01-01, and shown has the date; counts of days stay counts.
 
 | Input | |
 |---|---|
@@ -198,14 +198,14 @@ The year from 2026-04-01 by the quarter
 
 ## coupon_dates
 
-**When was the last coupon of a bond, and when is the next one?** It gives the date of the next coupon after the day settle (COUPNCD), or with which=last the one on or before it (COUPPCD). The text has both, and all that are still to come. Also known as `coupncd`.
+**When was the last coupon of a bond, and when is the next one?** It gives the date of the next coupon after the day settle (COUPNCD), or with which=last the one on or before it (COUPPCD). The text has both, and all that are still to come. In the JSON the value of each line with a date, and of the whole working, is the number of days since 1970-01-01, and shown has the date; counts of days stay counts. Also known as `coupncd`.
 
 | Input | |
 |---|---|
 | `settle` | The day on which the bond is bought; it must be before the maturity |
-| `maturity` | The day on which the bond is paid back; all coupon dates are counted back from it |
+| `maturity` | The day on which the bond is paid back; all coupon dates are counted back from it. It is 100 years after settle at most |
 | `every` | How often a coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year) |
-| `day` | What every month means when the maturity is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month, as spreadsheets do it); left out: `same` |
+| `day` | What every month means when the maturity is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month, as spreadsheets do it; when the maturity is no last day of a month, it changes nothing); left out: `same` |
 | `which` | Which date is the value. `next` (the first coupon after the day), `last` (the last coupon on that day or before it); left out: `next` |
 
 ```sh
@@ -213,10 +213,15 @@ blood-finance coupon_dates --settle 2026-02-10 --maturity 2030-06-15 --every hal
 ```
 
 ```
-last coupon   2025-12-15
-next coupon   2026-06-15
+Coupon dates around 2026-02-10, until 2030-06-15
 
-9 still to come
+  last coupon     the last one on 2026-02-10 or before it           = 2025-12-15
+                  a Monday
+  next coupon     the first one after 2026-02-10                    = 2026-06-15
+                  a Monday
+  still to come   one every half-year from 2026-06-15 to 2030-06-15 = 9
+
+  All that are still to come:
 
   1  2026-06-15
   2  2026-12-15
@@ -233,16 +238,16 @@ next coupon   2026-06-15
 
 ## coupon_days
 
-**How many days of this coupon period are over, and how many are left?** It gives the number of days that which asks for. gone: from the last coupon to the day settle (COUPDAYBS). whole: the whole coupon period (COUPDAYS). left: from the day settle to the next coupon (COUPDAYSNC). With the three rules of 30-day months left is never below 0. The working has all three. Also known as `coupdaybs`.
+**How many days of this coupon period are over, and how many are left?** It gives the number of days that which asks for. gone: from the last coupon to the day settle (COUPDAYBS). whole: the whole coupon period (COUPDAYS), which is 360 / coupons a year with the three rules of 30-day months. left: from the day settle to the next coupon (COUPDAYSNC). With the three rules of 30-day months left is never below 0. The working has all three. Also known as `coupdaybs`.
 
 | Input | |
 |---|---|
 | `settle` | The day on which the bond is bought; it must be before the maturity |
-| `maturity` | The day on which the bond is paid back; all coupon dates are counted back from it |
+| `maturity` | The day on which the bond is paid back; all coupon dates are counted back from it. It is 100 years after settle at most |
 | `every` | How often a coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year) |
 | `count_by` | How days are counted; the number in brackets is the basis of a spreadsheet. `actual` (real days, and the whole period has its real days (1)), `act360` (real days, and a whole period has 360 / coupons a year (2)), `act365` (real days, and a whole period has 365 / coupons a year, which can be a half such as 182.5 (3)), `us` (months of 30 days as in the United States; left is whole less gone (0)), `euro` (months of 30 days, 30E/360; left is whole less gone (4)), `bond` (months of 30 days, 30/360 bond basis; left is whole less gone) |
 | `which` | Which number is the value. `gone` (days since the last coupon), `whole` (days of the whole period), `left` (days until the next coupon); left out: `gone` |
-| `day` | What every month means when the maturity is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month, as spreadsheets do it); left out: `same` |
+| `day` | What every month means when the maturity is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month, as spreadsheets do it; when the maturity is no last day of a month, it changes nothing); left out: `same` |
 
 ```sh
 blood-finance coupon_days --settle 2026-02-10 --maturity 2030-06-15 --every half-year --count_by actual
@@ -267,9 +272,9 @@ Days of the coupon period on 2026-02-10, real days
 | Input | |
 |---|---|
 | `settle` | The day on which the bond is bought; it must be before the maturity |
-| `maturity` | The day on which the bond is paid back; all coupon dates are counted back from it |
+| `maturity` | The day on which the bond is paid back; all coupon dates are counted back from it. It is 100 years after settle at most |
 | `every` | How often a coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year) |
-| `day` | What every month means when the maturity is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month, as spreadsheets do it); left out: `same` |
+| `day` | What every month means when the maturity is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month, as spreadsheets do it; when the maturity is no last day of a month, it changes nothing); left out: `same` |
 
 ```sh
 blood-finance coupon_count --settle 2026-02-10 --maturity 2030-06-15 --every half-year

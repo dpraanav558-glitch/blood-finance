@@ -6,13 +6,13 @@
 
 ## random_numbers
 
-**Can I have random numbers that come out the same every time?** It gives no single value; the numbers, one draw for each.
+**Can I have random numbers that come out the same every time?** It gives no single value; the numbers, one draw for each. In the data they are the list `values`.
 
 | Input | |
 |---|---|
 | `count` | How many, from 1 to 10000 |
 | `seed` | A whole number from 0 to 1000000000 that the random numbers begin with; the same seed gives the same numbers, everywhere and always. The generator is SplitMix64, with whole numbers of 64 bits where what goes beyond is dropped. The state begins as the seed. For each draw: state = state + 0x9E3779B97F4A7C15; z = state; z = (z xor (z >> 30)) x 0xBF58476D1CE4E5B9; z = (z xor (z >> 27)) x 0x94D049BB133111EB; z = z xor (z >> 31). A draw u is ((z mod 10^12) + 0.5) / 10^12, so it is never 0 and never 1. Seed 0 gives z = 16294208416658607535 first |
-| `kind` | What the numbers look like. `uniform` (low + (high - low) x u), `whole` (whole numbers from low to high, both included), `normal` (mean + deviation x q, where q is the number below which the part u of the normal distribution lies, rounded to 12 places (half away from 0)); left out: `uniform` |
+| `kind` | What the numbers look like. `uniform` (low + (high - low) x u), `whole` (whole numbers from low to high, both included, low + the whole part of u x (high - low + 1)), `normal` (mean + deviation x q, where q is the number below which the part u of the normal distribution lies, rounded to 12 places (half away from 0)); left out: `uniform` |
 | `low` | For uniform and whole: the lower end. Left out: `0` |
 | `high` | For uniform and whole: the upper end, not below the lower one. Left out: `1` |
 | `mean` | For normal: the average. Left out: `0` |
@@ -36,14 +36,14 @@ blood-finance random_numbers --count 5 --seed 42
 
 ## simulate
 
-**What can come out when several things are uncertain (Monte Carlo)?** It gives the average result. The table "Results" has the columns measure and value with the rows average, standard deviation (divided by runs - 1), standard error (of the average: standard deviation / runs^(1/2)), lowest, 5%, 10%, 25%, 50%, 75%, 90%, 95% (percentiles with the rule inclusive, see percentile), highest, "chance below 0" and "chance below the limit" (in percent of all runs; a result of exactly 0 or of the limit is not below). The table "Groups" shares the stretch from the lowest to the highest result into groups of equal width, with group (1, 2, ...), from, to, count and percent; the lower edge belongs to a group, and the highest result to the last one. The order of the draws: run after run, and in each run one draw u for every input that is not fixed, in the order of the inputs, also for an input that the formula does not use.
+**What can come out when several things are uncertain (Monte Carlo)?** It gives the average result. The table "Results" has the columns measure and value with the rows average, standard deviation (divided by runs - 1), standard error (of the average: standard deviation / runs^(1/2)), lowest, 5%, 10%, 25%, 50%, 75%, 90%, 95% (percentiles with the rule inclusive, see percentile), highest, "chance below 0" and "chance below the limit" (in percent of all runs; a result of exactly 0 or of the limit is not below). The table "Groups" shares the stretch from the lowest to the highest result into groups of equal width, with group (1, 2, ...), from, to, count and percent; the lower edge belongs to a group, and the highest result to the last one. When all results are equal there is one group. The noise of the last digits is taken off each result first, so that 4 / 3 x 3 is 4. The order of the draws: run after run, and in each run one draw u for every input that is not fixed, in the order of the inputs, also for an input that the formula does not use.
 
 | Input | |
 |---|---|
-| `formula` | A formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets. A name begins with a letter and has letters, digits and _; x alone is always the sign. Numbers have no commas. A power with a whole number from -1000 to 1000 is multiplied out; for any other one the number below must be above 0 |
+| `formula` | A formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets. A name begins with a letter and has letters, digits and _; x alone is always the sign. Numbers have no commas. A power with a whole number from -1000 to 1000 is multiplied out; for any other one the number below must be above 0, and a power that falls below 10^-28 is 0 |
 | `inputs` | The names of the formula, each with what its numbers look like; 20 at most |
 | in each row: `name` | The name as it stands in the formula |
-| in each row: `kind` | What its numbers look like. `fixed` (always the number in first), `uniform` (from first to second, low + (high - low) x u), `whole` (whole numbers from first to second, both included, low + the whole part of u x (high - low + 1)), `triangular` (from first to third with the most likely number in second. With d = high - low), `normal` (the average in first and the standard deviation in second, mean + deviation x q, where q is the number below which the part u of the normal distribution lies, rounded to 12 places (half away from 0)), `data` (one of the n numbers in data, the one at the place 1 + the whole part of u x n) |
+| in each row: `kind` | What its numbers look like. `fixed` (always the number in first), `uniform` (from first to second, low + (high - low) x u), `whole` (whole numbers from first to second, both included, low + the whole part of u x (high - low + 1)), `triangular` (from first to third with the most likely number in second. With d = high - low, and when u is not above (likely - low) / d it is low + (u x d x (likely - low))^(1/2), otherwise high - ((1 - u) x d x (high - likely))^(1/2)), `normal` (the average in first and the standard deviation in second, mean + deviation x q, where q is the number below which the part u of the normal distribution lies, rounded to 12 places (half away from 0)), `data` (one of the n numbers in data, the one at the place 1 + the whole part of u x n) |
 | in each row: `first` | Fixed: the number; uniform, whole, triangular: the lowest; normal: the average. May be left out |
 | in each row: `second` | Uniform, whole: the highest; triangular: the most likely; normal: the standard deviation. May be left out |
 | in each row: `third` | Triangular: the highest. May be left out |
@@ -137,11 +137,11 @@ Range of the average of 6 numbers, 95% sure, from 1,000 new samples with seed 7
 
 ## goal_seek
 
-**Which input makes the result what I want (goal seek)?** It gives the number for the name that is looked for, right to about 15 places. The result must go through the goal exactly once between low and high: the stretch is looked at in 200 equal steps, and the place is then found by halving. When the goal is reached at several places, or at none, it says so.
+**Which input makes the result what I want (goal seek)?** It gives the number for the name that is looked for, right to about 15 places. The result must go through the goal exactly once between low and high: the stretch is looked at in 200 equal steps, and the place is then found by halving. When the goal is reached at several places, or at none, it says so. A formula that only touches the goal, as (a - 3)^2 touches 0, does not go through it and is refused; at low and high themselves it is enough to reach the goal. Where the formula is very flat at the goal, as (a - 3)^5 + 1 is at 1, fewer places are right.
 
 | Input | |
 |---|---|
-| `formula` | A formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets. A name begins with a letter and has letters, digits and _; x alone is always the sign. Numbers have no commas. A power with a whole number from -1000 to 1000 is multiplied out; for any other one the number below must be above 0 |
+| `formula` | A formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets. A name begins with a letter and has letters, digits and _; x alone is always the sign. Numbers have no commas. A power with a whole number from -1000 to 1000 is multiplied out; for any other one the number below must be above 0, and a power that falls below 10^-28 is 0 |
 | `goal` | What the formula shall give |
 | `find` | The name in the formula that is looked for |
 | `low` | The lowest number that it can have |
@@ -275,7 +275,7 @@ A matrix of 2 x 2 times one of 2 x 2
 
 ## matrix_inverse
 
-**What is the inverse of a matrix?** It gives no single value; the table "Inverse" with the columns row, 1, 2, ..., and the "determinant" in the working. A matrix with a determinant of 0 is refused. Also known as `minverse`.
+**What is the inverse of a matrix?** It gives no single value; the table "Inverse" with the columns row, 1, 2, ..., and the "determinant" in the working, or a note when it needs more than 28 digits. A matrix with a determinant of 0 is refused. Also known as `minverse`.
 
 | Input | |
 |---|---|
@@ -320,10 +320,10 @@ blood-finance split_rounded --amount 100 --weights '1 1 1'
 
 Parts
 
-  part       exact  rounded
-  1      33.333333    33.34
-  2      33.333333    33.33
-  3      33.333333    33.33
+   part      exact  rounded
+      1  33.333333    33.34
+      2  33.333333    33.33
+      3  33.333333    33.33
 
   total        100   100.00
 
@@ -360,10 +360,10 @@ blood-finance share_in_ratio --amount 1000 --ratio 3:2:1
 
 Parts
 
-  part        exact   rounded
-  1             500    500.00
-  2      333.333333    333.33
-  3      166.666667    166.67
+   part       exact   rounded
+      1         500    500.00
+      2  333.333333    333.33
+      3  166.666667    166.67
 
   total       1,000  1,000.00
 

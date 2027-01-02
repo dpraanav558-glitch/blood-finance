@@ -2,7 +2,7 @@
 
 <!-- Made by docs/make/functions.mjs. -->
 
-296 functions in 27 groups. Each one answers a question, shows its working, and has the same name in every way in. How to call them: [all ways in](../connect.md).
+576 functions in 49 groups. Each one answers a question, shows its working, and has the same name in every way in. How to call them: [all ways in](../connect.md).
 
 ## [Loans](loans.md)
 
@@ -154,6 +154,67 @@
 | [`bill_discount`](bonds-and-bills.md#bill_discount) | What is the discount rate of a United States treasury bill at this price? |
 | [`bill_price_from_discount`](bonds-and-bills.md#bill_price_from_discount) | What is the price of a United States treasury bill at this discount rate? |
 
+## [More about bonds](more-about-bonds.md)
+
+| | |
+|---|---|
+| [`interest_at_maturity`](more-about-bonds.md#interest_at_maturity) (accrintm) | How much interest is paid when all of it comes at the end? |
+| [`price_at_maturity`](more-about-bonds.md#price_at_maturity) (pricemat) | What is a paper worth that pays all its interest at the end? |
+| [`yield_at_maturity`](more-about-bonds.md#yield_at_maturity) (yieldmat) | What does a paper yield that pays all its interest at the end? |
+| [`odd_first_price`](more-about-bonds.md#odd_first_price) (oddfprice) | What is a bond worth whose first coupon period is shorter or longer than the others? |
+| [`odd_first_yield`](more-about-bonds.md#odd_first_yield) (oddfyield) | What does a bond yield whose first coupon period is shorter or longer than the others? |
+| [`odd_last_price`](more-about-bonds.md#odd_last_price) (oddlprice) | What is a bond worth whose last coupon period is shorter or longer than the others? |
+| [`odd_last_yield`](more-about-bonds.md#odd_last_yield) (oddlyield) | What does a bond yield whose last coupon period is shorter or longer than the others? |
+| [`bill_bond_yield`](more-about-bonds.md#bill_bond_yield) (tbilleq) | What does a United States treasury bill yield when it is compared with a bond? |
+| [`received_at_maturity`](more-about-bonds.md#received_at_maturity) (received) | How much do I get at the end for money put into a paper that is sold at a discount? |
+| [`invested_rate`](more-about-bonds.md#invested_rate) (intrate) | Which rate did I earn on a paper that was bought and held to the end? |
+| [`bond_price_change`](more-about-bonds.md#bond_price_change) | By how much does a bond price move when the yield moves, from duration and convexity? |
+| [`duration_of_flows`](more-about-bonds.md#duration_of_flows) | After how many years does money come back on average (duration of any payments)? |
+| [`basis_point_value`](more-about-bonds.md#basis_point_value) (dv01, pvbp) | How much money do I lose when the yield rises by one basis point (0.01 points)? |
+| [`portfolio_duration`](more-about-bonds.md#portfolio_duration) | What is the duration of several bonds together? |
+| [`yield_to_call`](more-about-bonds.md#yield_to_call) (ytc) | What does a bond yield when the company pays it back early (yield to call)? |
+| [`yield_to_worst`](more-about-bonds.md#yield_to_worst) (ytw) | What is the least that a bond can yield when the company may pay it back early (yield to worst)? |
+| [`callable_price`](more-about-bonds.md#callable_price) | What may I pay for a bond that can be paid back early, when I want this yield at least? |
+| [`zero_coupon`](more-about-bonds.md#zero_coupon) | What is a bond worth that pays no coupon (zero-coupon bond)? |
+| [`amortising_bond`](more-about-bonds.md#amortising_bond) | What is a bond worth that is paid back in parts? |
+| [`floating_note`](more-about-bonds.md#floating_note) | What is a floating-rate note worth? |
+| [`inflation_bond`](more-about-bonds.md#inflation_bond) | What do I pay for a bond that is linked to prices (inflation-linked bond)? |
+| [`perpetual_bond`](more-about-bonds.md#perpetual_bond) | What is a bond worth that is never paid back (perpetual bond)? |
+| [`preference_share`](more-about-bonds.md#preference_share) | What is a preference share worth? |
+| [`bond_book_value`](more-about-bonds.md#bond_book_value) | At what value does a bond stand in the books over time? |
+| [`bond_return_sources`](more-about-bonds.md#bond_return_sources) | Where does the return of a bond come from: coupons, interest on them, or its price? |
+| [`bond_holding_return`](more-about-bonds.md#bond_holding_return) | What did I earn on a bond that I held for a while? |
+| [`bond_total_return`](more-about-bonds.md#bond_total_return) | What does a bond earn a year when the coupons are put away at another rate (total return)? |
+| [`convertible_bond`](more-about-bonds.md#convertible_bond) | What is a bond worth at least that can be changed into shares (convertible bond)? |
+| [`refunding`](more-about-bonds.md#refunding) | Is it worth it to call back our bond and to borrow again at a lower rate (refunding)? |
+| [`effective_duration`](more-about-bonds.md#effective_duration) | How strongly does a price move when the payments themselves can change (effective duration)? |
+| [`key_rate_duration`](more-about-bonds.md#key_rate_duration) | How strongly does a price move when only one point of the rate curve moves (key rates)? |
+
+## [Rates over time](rates-over-time.md)
+
+| | |
+|---|---|
+| [`rate_curve`](rates-over-time.md#rate_curve) (zero_curve) | Which rates for every length of time are hidden in market prices (spot rates, bootstrapping)? |
+| [`forward_rate`](rates-over-time.md#forward_rate) | Which rate for a later time is hidden in the rates of today (forward rate)? |
+| [`par_rate`](rates-over-time.md#par_rate) | Which coupon must a new bond pay so that it costs exactly 100 (par rate)? |
+| [`price_on_curve`](rates-over-time.md#price_on_curve) | What are payments worth today when each time has its own rate? |
+| [`curve_rate`](rates-over-time.md#curve_rate) | What is the rate between two points of a rate curve? |
+| [`curve_spread`](rates-over-time.md#curve_spread) (z_spread) | By how much does a bond yield more than a curve of safe rates (spread over the curve)? |
+| [`interest_swap`](rates-over-time.md#interest_swap) | What is an interest rate swap worth, and which fixed rate would be fair? |
+| [`forward_rate_agreement`](rates-over-time.md#forward_rate_agreement) (fra) | What is paid for a forward rate agreement (FRA) when its day comes? |
+| [`rate_cap`](rates-over-time.md#rate_cap) | What does it cost to make sure that the rate of a loan never goes above a limit (cap)? |
+| [`rate_floor`](rates-over-time.md#rate_floor) | What does it cost to make sure that a rate never goes below a limit (floor)? |
+| [`rate_futures_hedge`](rates-over-time.md#rate_futures_hedge) | How many interest rate futures protect a loan, and which rate do I end up with? |
+
+## [Matching money and debts](matching-money-and-debts.md)
+
+| | |
+|---|---|
+| [`cash_matching`](matching-money-and-debts.md#cash_matching) | Which bonds do I buy so that they pay exactly what I owe, year after year (cash matching)? |
+| [`immunise`](matching-money-and-debts.md#immunise) | Is my money protected when rates move (immunisation)? |
+| [`maturity_gap`](matching-money-and-debts.md#maturity_gap) | How much more money than debts gets a new rate or comes due in each stretch of time (gap)? |
+| [`rate_shock`](matching-money-and-debts.md#rate_shock) | What does a sudden move of rates do to my yearly income and to what I own? |
+
 ## [Leases and depreciation](leases-and-depreciation.md)
 
 | | |
@@ -164,12 +225,337 @@
 | [`written_down`](leases-and-depreciation.md#written_down) (wdv) | How much value does an asset lose each year, as a percentage of what is left? |
 | [`rate_from_life`](leases-and-depreciation.md#rate_from_life) | Which yearly percentage writes an asset down to its residual value? |
 
+## [Books](books.md)
+
+| | |
+|---|---|
+| [`account_list`](books.md#account_list) | Which accounts do I have, and on which side does each of them grow? |
+| [`journal_entry`](books.md#journal_entry) (journal) | Does my journal entry balance, and if not, by how much? |
+| [`ledger`](books.md#ledger) | What is on each account after all entries, and do the books balance? |
+| [`trial_balance`](books.md#trial_balance) | Do the balances of all my accounts agree? |
+| [`day_book`](books.md#day_book) | What goes into the sales book, the purchase book and the other registers, and what is posted from them? |
+| [`running_balance`](books.md#running_balance) | What was the balance of an account after each entry? |
+| [`average_balance`](books.md#average_balance) | What was the average balance of an account? |
+| [`opening_balance`](books.md#opening_balance) | Which opening balances do I book, and which amount makes them balance? |
+| [`petty_cash`](books.md#petty_cash) (imprest) | How much does the petty cash need to be full again, and what was it spent on? |
+
+## [The end of a year in the books](the-end-of-a-year-in-the-books.md)
+
+| | |
+|---|---|
+| [`adjusting_entries`](the-end-of-a-year-in-the-books.md#adjusting_entries) | Which entries bring my accounts up to date at the end of the year, and what is the profit then? |
+| [`closing_entries`](the-end-of-a-year-in-the-books.md#closing_entries) | Which entries close the income and the expenses at the end of the year? |
+| [`correct_errors`](the-end-of-a-year-in-the-books.md#correct_errors) | Which entries correct errors in the books, and what was on the suspense account? |
+| [`bank_reconciliation`](the-end-of-a-year-in-the-books.md#bank_reconciliation) (brs) | Why does my bank show another balance than my cash book, and is everything explained? |
+| [`incomplete_records`](the-end-of-a-year-in-the-books.md#incomplete_records) | What was the profit when there are no full books? |
+| [`non_profit_accounts`](the-end-of-a-year-in-the-books.md#non_profit_accounts) | What is the surplus of a club, a trust or a society, and how does its balance sheet look? |
+| [`income_from_receipts`](the-end-of-a-year-in-the-books.md#income_from_receipts) | How do money received and paid become the income and the expenses of the year? |
+| [`accrual_from_cash`](the-end-of-a-year-in-the-books.md#accrual_from_cash) | What is my profit when it is counted by what was earned, and not by when money moved? |
+| [`roll_forward`](the-end-of-a-year-in-the-books.md#roll_forward) | How does an opening balance become the closing balance, and which number is missing? |
+| [`doubtful_debts`](the-end-of-a-year-in-the-books.md#doubtful_debts) | What do bad and doubtful customers cost this year, and what goes into the balance sheet? |
+| [`spread_over_months`](the-end-of-a-year-in-the-books.md#spread_over_months) | How much of a payment for a longer time belongs to each month, and how much until today? |
+| [`recurring_bill`](the-end-of-a-year-in-the-books.md#recurring_bill) | What does a bill that comes every month or quarter add up to, with a first and a last part? |
+| [`currency_gain`](the-end-of-a-year-in-the-books.md#currency_gain) | What did I gain or lose because the rate of another currency changed, on bills that are paid and on open ones? |
+
+## [Customers, suppliers and bills](customers-suppliers-and-bills.md)
+
+| | |
+|---|---|
+| [`party_balances`](customers-suppliers-and-bills.md#party_balances) | How much does each customer owe me, and how much do I owe each supplier? |
+| [`match_payments`](customers-suppliers-and-bills.md#match_payments) (fifo_match) | Which bills does a payment pay, and what is still open? |
+| [`days_to_pay`](customers-suppliers-and-bills.md#days_to_pay) | How many days does a customer take to pay, bill by bill? |
+| [`apply_advance`](customers-suppliers-and-bills.md#apply_advance) | How much of an advance is used for each bill, and what is left of it? |
+| [`bill_of_exchange`](customers-suppliers-and-bills.md#bill_of_exchange) | When is a bill of exchange due, what does the bank pay for it, and how is it booked? |
+| [`average_due_date`](customers-suppliers-and-bills.md#average_due_date) | On which one day can I pay several bills, so that nobody loses interest? |
+| [`account_current`](customers-suppliers-and-bills.md#account_current) | What is the balance of a running account between two people, with interest? |
+
+## [Partners, branches and special sales](partners-branches-and-special-sales.md)
+
+| | |
+|---|---|
+| [`partnership`](partners-branches-and-special-sales.md#partnership) | What does each partner get when the profit is shared, when one joins or leaves, or when the firm is closed? |
+| [`partner_death`](partners-branches-and-special-sales.md#partner_death) | What does a firm owe to the family of a partner who died? |
+| [`piecemeal_payments`](partners-branches-and-special-sales.md#piecemeal_payments) | When a firm is closed bit by bit, who gets the money each time some comes in? |
+| [`firm_to_company`](partners-branches-and-special-sales.md#firm_to_company) | What does a company pay for a firm, and what does each partner get? |
+| [`branch_accounts`](partners-branches-and-special-sales.md#branch_accounts) | What did a branch earn when the head office keeps its books? |
+| [`department_accounts`](partners-branches-and-special-sales.md#department_accounts) | What does each department of a shop earn? |
+| [`foreign_branch`](partners-branches-and-special-sales.md#foreign_branch) | How do the books of a branch in another currency look in the currency of the head office? |
+| [`consignment`](partners-branches-and-special-sales.md#consignment) | What do I earn on goods that an agent sells for me, and what does the agent owe me? |
+| [`venture_account`](partners-branches-and-special-sales.md#venture_account) | What did a deal that we did together bring, and who pays whom? |
+| [`goods_on_approval`](partners-branches-and-special-sales.md#goods_on_approval) | Goods are with customers who may still give them back: what is sold, and what is my stock? |
+| [`hire_purchase`](partners-branches-and-special-sales.md#hire_purchase) | How much interest is in each instalment when I buy something on hire purchase? |
+| [`split_cost_centres`](partners-branches-and-special-sales.md#split_cost_centres) | How do I split a cost over cost centres, when some pay a fixed amount and the rest is shared? |
+
+## [Fixed assets](fixed-assets.md)
+
+| | |
+|---|---|
+| [`fixed_declining`](fixed-assets.md#fixed_declining) (db) | How much does an asset lose in a year with one fixed percentage that is worked out from its life? |
+| [`double_declining`](fixed-assets.md#double_declining) (ddb) | How much does an asset lose in a period with the double declining method? |
+| [`variable_declining`](fixed-assets.md#variable_declining) (vdb) | How much does an asset lose between two times, when the declining method changes to equal parts as soon as that is more? |
+| [`sum_of_years`](fixed-assets.md#sum_of_years) (syd) | How much does an asset lose in a year by the sum of the years' digits? |
+| [`units_of_production`](fixed-assets.md#units_of_production) | How much does a machine lose in value by what it makes? |
+| [`french_linear`](fixed-assets.md#french_linear) (amorlinc) | How much does an asset lose in a year by the French straight-line method (AMORLINC)? |
+| [`french_declining`](fixed-assets.md#french_declining) (amordegrc) | How much does an asset lose in a year by the French declining method (AMORDEGRC)? |
+| [`part_year_depreciation`](fixed-assets.md#part_year_depreciation) | How much depreciation belongs to a year in which the asset was there only for a part? |
+| [`asset_components`](fixed-assets.md#asset_components) | How is an asset written off when its parts have different lives (IAS 16)? |
+| [`capitalised_interest`](fixed-assets.md#capitalised_interest) | How much interest belongs to the cost of something that is being built (IAS 23)? |
+| [`changed_estimate`](fixed-assets.md#changed_estimate) | What is the depreciation after the life or the residual value of an asset was estimated anew? |
+| [`asset_improvement`](fixed-assets.md#asset_improvement) | Does money spent on an asset count as a cost of the year, or does it add to the asset? |
+| [`asset_sale`](fixed-assets.md#asset_sale) | What is the gain or the loss when an asset is sold? |
+| [`government_grant`](fixed-assets.md#government_grant) | How does a grant from the state for an asset stand in the books (IAS 20)? |
+| [`two_books`](fixed-assets.md#two_books) | How far apart are the company's books and the tax books for one asset, and what deferred tax comes from it? |
+| [`revaluation`](fixed-assets.md#revaluation) | What happens when an asset is put in the books at a new value (IAS 16)? |
+| [`impairment`](fixed-assets.md#impairment) | How much must be written off when an asset is worth less than it stands for in the books (IAS 36)? |
+| [`impairment_of_unit`](fixed-assets.md#impairment_of_unit) | How is a loss shared among assets that earn money only together (IAS 36)? |
+| [`investment_property`](fixed-assets.md#investment_property) | What does a property that is let bring to the profit of a year (IAS 40)? |
+| [`held_for_sale`](fixed-assets.md#held_for_sale) | At what value does an asset stand that is to be sold soon (IFRS 5)? |
+| [`living_assets`](fixed-assets.md#living_assets) | What did animals and plants gain in value in a year (IAS 41)? |
+| [`asset_pool`](fixed-assets.md#asset_pool) | How much is written off when assets of one kind are written down together in one pool or block? |
+| [`first_adoption`](fixed-assets.md#first_adoption) | What changes in equity when a company uses new accounting standards for the first time (IFRS 1)? |
+| [`asset_register`](fixed-assets.md#asset_register) | How do all assets of a company develop in a year: cost, additions, depreciation, sales and value at the end? |
+
+## [Intangible assets](intangible-assets.md)
+
+| | |
+|---|---|
+| [`amortisation`](intangible-assets.md#amortisation) | How much is written off each year from a patent, a licence or another intangible asset (IAS 38)? |
+| [`development_costs`](intangible-assets.md#development_costs) | Which costs of research and development become an asset, and which are a cost of the year (IAS 38)? |
+| [`goodwill_impairment`](intangible-assets.md#goodwill_impairment) | Is the goodwill of a part of a company still worth what it stands for, and if not, how much is written off (IAS 36)? |
+| [`exploration_cost`](intangible-assets.md#exploration_cost) | Which costs of searching for oil, gas or minerals become an asset (IFRS 6)? |
+| [`software_cost`](intangible-assets.md#software_cost) | Which costs of software or of a cloud service become an asset? |
+
+## [Revenue from contracts](revenue-from-contracts.md)
+
+| | |
+|---|---|
+| [`contract_revenue`](revenue-from-contracts.md#contract_revenue) | How does a contract with several promises become revenue, period by period (IFRS 15)? |
+| [`allocate_price`](revenue-from-contracts.md#allocate_price) | How is one price split among several things that are sold together (IFRS 15)? |
+| [`variable_price`](revenue-from-contracts.md#variable_price) | How much of a price with a bonus, a penalty or returns counts as revenue (IFRS 15)? |
+| [`revenue_over_time`](revenue-from-contracts.md#revenue_over_time) | How much revenue belongs to this period when the work goes on over several periods (IFRS 15)? |
+| [`construction_contract`](revenue-from-contracts.md#construction_contract) | How does a building contract over several years stand in the books: revenue, profit, a loss to come, and what was billed? |
+| [`financing_in_price`](revenue-from-contracts.md#financing_in_price) | How much of a price is really interest, because it is paid much later or much earlier (IFRS 15)? |
+| [`loyalty_points`](revenue-from-contracts.md#loyalty_points) | How much of the sales belongs to points that customers will use later (IFRS 15)? |
+| [`warranty_provision`](revenue-from-contracts.md#warranty_provision) | How much must be set aside for repairs under warranty (IAS 37)? |
+| [`contract_cost`](revenue-from-contracts.md#contract_cost) | Is the cost of winning a contract, such as a commission, an asset or a cost of the year (IFRS 15)? |
+| [`principal_or_agent`](revenue-from-contracts.md#principal_or_agent) | Is the whole price my revenue, or only my commission (IFRS 15)? |
+| [`regulatory_balance`](revenue-from-contracts.md#regulatory_balance) | What may a company with prices set by the state still charge, or what must it give back (IFRS 14)? |
+
+## [Tax in the books](tax-in-the-books.md)
+
+| | |
+|---|---|
+| [`current_tax`](tax-in-the-books.md#current_tax) | How much tax belongs to the year, and how much of it is still to be paid (IAS 12)? |
+| [`deferred_tax`](tax-in-the-books.md#deferred_tax) | What deferred tax comes from values that differ between the books and the tax law (IAS 12)? |
+| [`loss_tax_asset`](tax-in-the-books.md#loss_tax_asset) | How much of old losses may stand in the books as a tax asset (IAS 12)? |
+| [`tax_reconciliation`](tax-in-the-books.md#tax_reconciliation) | Why is the tax in the books not the rate of the law times the profit (IAS 12)? |
+| [`effective_tax_rate`](tax-in-the-books.md#effective_tax_rate) | Which part of its profit does a company really pay as tax, in the books and in cash? |
+
+## [Provisions](provisions.md)
+
+| | |
+|---|---|
+| [`best_estimate`](provisions.md#best_estimate) | How high is a provision when the amount is not certain (IAS 37)? |
+| [`discounted_provision`](provisions.md#discounted_provision) | What is a provision worth today when it must be paid only in some years (IAS 37)? |
+| [`onerous_contract`](provisions.md#onerous_contract) | How much must be set aside for a contract that will lose money (IAS 37)? |
+| [`site_restoration`](provisions.md#site_restoration) | How does the later cost of clearing a site stand in the books (IAS 16, IAS 37, IFRIC 1)? |
+| [`events_after`](provisions.md#events_after) | What happens after the end of the year: which events change the accounts, and which are only told (IAS 10)? |
+
+## [Shares in the books](shares-in-the-books.md)
+
+| | |
+|---|---|
+| [`restated_earnings_per_share`](shares-in-the-books.md#restated_earnings_per_share) | What were the earnings per share of earlier years, when shares are counted as after a bonus issue, a split or a rights issue (IAS 33)? |
+| [`share_issue`](shares-in-the-books.md#share_issue) | What goes into share capital and what into the premium when shares are issued, also when they are paid in steps? |
+| [`share_buyback_books`](shares-in-the-books.md#share_buyback_books) | What changes in equity when a company buys back its own shares? |
+| [`bonus_issue`](shares-in-the-books.md#bonus_issue) | How many shares are given out in a bonus issue, and which reserves become capital? |
+| [`rights_issue`](shares-in-the-books.md#rights_issue) (terp) | What is a share worth after a rights issue, and what is a right worth? |
+| [`preference_redemption`](shares-in-the-books.md#preference_redemption) | What happens in the books when preference shares are paid back? |
+| [`debenture_redemption`](shares-in-the-books.md#debenture_redemption) | What happens in the books when debentures are paid back? |
+| [`share_forfeiture`](shares-in-the-books.md#share_forfeiture) | What happens in the books when shares are taken back because a call was not paid, and then sold again? |
+| [`underwriting`](shares-in-the-books.md#underwriting) | How many shares must each underwriter take when an issue is not fully taken up, and what does each one get? |
+| [`sweat_equity`](shares-in-the-books.md#sweat_equity) | What do shares cost that are given for work or know-how instead of money (IFRS 2)? |
+
+## [Groups of companies](groups-of-companies.md)
+
+| | |
+|---|---|
+| [`purchase_price`](groups-of-companies.md#purchase_price) | What does a buyer pay for a company, in the sense of the books (IFRS 3)? |
+| [`fair_value_allocation`](groups-of-companies.md#fair_value_allocation) (ppa) | What was found in a company that was bought, at which values, and how much goodwill is left (purchase price allocation, IFRS 3)? |
+| [`goodwill`](groups-of-companies.md#goodwill) | How much goodwill comes from buying a company? |
+| [`bargain_purchase`](groups-of-companies.md#bargain_purchase) | How large is the gain when a company is bought for less than it is worth? |
+| [`minority_interest`](groups-of-companies.md#minority_interest) (nci) | What belongs to the outside owners of a company in the group? |
+| [`intragroup_removal`](groups-of-companies.md#intragroup_removal) | What is left of sales, costs and debts when deals inside the group are taken out? |
+| [`unrealised_profit`](groups-of-companies.md#unrealised_profit) | How much profit is still in goods that one company of a group sold to another one? |
+| [`step_acquisition`](groups-of-companies.md#step_acquisition) | What happens when a buyer who has some shares buys more and gets control (IFRS 3)? |
+| [`part_disposal`](groups-of-companies.md#part_disposal) | What is the gain when so much of a company is sold that control is lost (IFRS 10)? |
+| [`ownership_change`](groups-of-companies.md#ownership_change) | What changes when the parent buys or sells a part of a company and keeps control (IFRS 10, paragraph 23)? |
+| [`reverse_acquisition`](groups-of-companies.md#reverse_acquisition) (reverse_merger) | What was paid, and how much goodwill is there, when the company that gives out the shares is really the one that was taken over (IFRS 3, B19 to B27)? |
+| [`equity_method`](groups-of-companies.md#equity_method) | What does a share in an associate stand for in the books, year by year (IAS 28)? |
+| [`joint_venture`](groups-of-companies.md#joint_venture) | What does a share in a joint venture stand for in the books, when a part of it was paid with an asset (IFRS 11, IAS 28)? |
+| [`joint_operation`](groups-of-companies.md#joint_operation) | How does a part of a joint operation stand in the own books, line by line (IFRS 11, paragraph 20)? |
+| [`common_control_merger`](groups-of-companies.md#common_control_merger) | How do the books look after two companies of the same owner are merged (pooling of interests)? |
+| [`amalgamation`](groups-of-companies.md#amalgamation) | How many shares of the new company do the owners of each old company get, and how much goodwill arises? |
+| [`capital_reduction`](groups-of-companies.md#capital_reduction) | Is it enough when a company cuts its share capital to get rid of old losses, and what is left (internal reconstruction)? |
+| [`chain_holding`](groups-of-companies.md#chain_holding) | How much of a company belongs to the top of a chain, when one company owns the next one? |
+| [`cross_holding`](groups-of-companies.md#cross_holding) | Who earns what when companies own parts of each other? |
+| [`group_accounts`](groups-of-companies.md#group_accounts) (consolidation) | How do the accounts of a whole group look: a parent and its subsidiaries, line by line, with everything inside the group taken out (IFRS 10)? |
+
+## [Foreign money in the books](foreign-money-in-the-books.md)
+
+| | |
+|---|---|
+| [`foreign_deal`](foreign-money-in-the-books.md#foreign_deal) | What does a deal in another currency gain or lose until it is paid (IAS 21)? |
+| [`restate_balances`](foreign-money-in-the-books.md#restate_balances) | How do balances in other currencies stand at the end of a year, and what goes into the profit (IAS 21, paragraph 23)? |
+| [`translate_statements`](foreign-money-in-the-books.md#translate_statements) | How do the accounts of a foreign company look in the currency of the group (closing rate method, IAS 21, paragraph 39)? |
+| [`translate_temporal`](foreign-money-in-the-books.md#translate_temporal) | How do the accounts of a foreign company look when it is treated like a part of the parent (temporal method)? |
+| [`hyperinflation`](foreign-money-in-the-books.md#hyperinflation) (ias29) | How do accounts look in money of the last day when prices rise very fast (IAS 29)? |
+
+## [Leases: owners, changes and special cases](leases-owners-changes-and-special-cases.md)
+
+| | |
+|---|---|
+| [`lease_reduction`](leases-owners-changes-and-special-cases.md#lease_reduction) | What happens in the books of the tenant when a lease gets less space or a shorter time (IFRS 16, paragraph 45)? |
+| [`lessor_finance_lease`](leases-owners-changes-and-special-cases.md#lessor_finance_lease) | How does a lease stand in the books of the owner when the tenant gets almost all risks and rewards (finance lease, IFRS 16)? |
+| [`lessor_lease`](leases-owners-changes-and-special-cases.md#lessor_lease) | What does the owner of a thing earn on a lease that is only a rental (operating lease, IFRS 16, paragraph 81)? |
+| [`sale_leaseback`](leases-owners-changes-and-special-cases.md#sale_leaseback) | What does somebody gain who sells a thing and rents it back (IFRS 16, paragraphs 98 to 103)? |
+| [`indexed_lease`](leases-owners-changes-and-special-cases.md#indexed_lease) | How does a lease stand in the books when the rent follows a price index (IFRS 16, paragraphs 28 and 42)? |
+| [`short_lease`](leases-owners-changes-and-special-cases.md#short_lease) | May a short or a small lease stay out of the balance sheet, and what does it cost in each period (IFRS 16, paragraphs 5 to 8)? |
+| [`lease_kind`](leases-owners-changes-and-special-cases.md#lease_kind) | Is a lease a finance lease or an operating lease for the owner (IFRS 16, paragraphs 61 to 65)? |
+
+## [Financial instruments](financial-instruments.md)
+
+| | |
+|---|---|
+| [`effective_interest`](financial-instruments.md#effective_interest) (amortised_cost) | What is the real interest rate of a loan or a bond with all its fees, and what does it stand for after each period (effective interest method, IFRS 9)? |
+| [`spread_fees`](financial-instruments.md#spread_fees) | How are fees and a premium or discount spread over the life of a loan or a bond? |
+| [`fair_value_changes`](financial-instruments.md#fair_value_changes) | Where do the changes go when shares or bonds stand in the books at fair value (IFRS 9)? |
+| [`credit_loss_table`](financial-instruments.md#credit_loss_table) | How much is set aside for customers who may not pay, by the age of their bills (expected credit losses, IFRS 9)? |
+| [`credit_loss_stages`](financial-instruments.md#credit_loss_stages) (ecl) | How much is set aside for loans in the three stages (expected credit losses, IFRS 9)? |
+| [`split_convertible`](financial-instruments.md#split_convertible) | How much of a convertible bond is debt, and how much is equity, for the company that issued it (IAS 32)? |
+| [`hedge_effect`](financial-instruments.md#hedge_effect) | Does a hedge work: do its gains make up for the losses of what it protects? |
+| [`hedge_entries`](financial-instruments.md#hedge_entries) | How are the gains and losses of a hedge booked (IFRS 9, part 6.5)? |
+| [`loan_modification`](financial-instruments.md#loan_modification) | What is gained or lost when the terms of a loan are changed, or when it is paid back early (IFRS 9)? |
+| [`financial_guarantee`](financial-instruments.md#financial_guarantee) | What does a guarantee for the loan of somebody else stand for in the books of the one who gives it (IFRS 9)? |
+| [`investment_accounts`](financial-instruments.md#investment_accounts) | What do shares or bonds stand for after buying, selling, bonus shares and dividends, and what was gained? |
+| [`fair_value_level`](financial-instruments.md#fair_value_level) | Which price is the fair value when there are several sources (IFRS 13)? |
+
 ## [Company numbers](company-numbers.md)
 
 | | |
 |---|---|
 | [`read_company`](company-numbers.md#read_company) | How is a company doing? All its ratios for two years. |
 | [`explain_company`](company-numbers.md#explain_company) | How is one ratio of read_company worked out for this year? |
+
+## [Statements](statements.md)
+
+| | |
+|---|---|
+| [`income_statement`](statements.md#income_statement) (profit_and_loss) | What did a company earn in the year (profit and loss)? |
+| [`balance_sheet`](statements.md#balance_sheet) | What does a company own, what does it owe, and does the balance sheet balance? |
+| [`cash_flow_indirect`](statements.md#cash_flow_indirect) | How did the profit become cash (cash flow statement, indirect method)? |
+| [`cash_flow_direct`](statements.md#cash_flow_direct) | Where did cash come from and where did it go (cash flow statement, direct method)? |
+| [`cash_flow_convert`](statements.md#cash_flow_convert) | How do the lines of the profit and loss become cash received and paid (indirect turned into direct)? |
+| [`equity_changes`](statements.md#equity_changes) | How did the owners' equity change in the year, part by part? |
+| [`statements`](statements.md#statements) | How do all statements of a company come out of its trial balance, and do they fit together? |
+| [`common_size`](statements.md#common_size) | What is every line in percent of sales or of all assets (common size)? |
+| [`trend_table`](statements.md#trend_table) | How did the lines of a statement develop over several years, side by side? |
+| [`restate_earlier`](statements.md#restate_earlier) | How do earlier years look after a mistake is put right or a method is changed? |
+| [`segment_report`](statements.md#segment_report) | Which parts of a company must be reported by themselves (segments)? |
+| [`interim_report`](statements.md#interim_report) | What is the profit of a quarter or a half-year, with the tax rate of the whole year? |
+| [`discontinued_part`](statements.md#discontinued_part) | How is a stopped business shown apart from the rest (discontinued operations)? |
+| [`fund_flow`](statements.md#fund_flow) | Where did working capital come from and what was it used for (fund flow statement)? |
+| [`value_added_statement`](statements.md#value_added_statement) | How much value did a company add, and who got it (value added statement)? |
+| [`trader_accounts`](statements.md#trader_accounts) | What did a trader earn, and what do the trader's books look like at the end of the year (final accounts)? |
+| [`profit_by_part`](statements.md#profit_by_part) | What does each branch, project, customer or product earn? |
+| [`compare_periods`](statements.md#compare_periods) | How does this month, quarter and year so far compare with the one before and with last year? |
+| [`income_statement_groups`](statements.md#income_statement_groups) | How does the profit and loss look in the new groups of IFRS 18? |
+| [`government_funds`](statements.md#government_funds) | What did each fund of a town or a state receive and spend, and what is left in it? |
+
+## [Stock of goods](stock-of-goods.md)
+
+| | |
+|---|---|
+| [`stock_fifo`](stock-of-goods.md#stock_fifo) (fifo) | What is my stock worth when the oldest goods go out first (FIFO)? |
+| [`stock_average`](stock-of-goods.md#stock_average) | What is my stock worth at its weighted average cost? |
+| [`stock_lifo`](stock-of-goods.md#stock_lifo) (lifo) | What is my stock worth when the newest goods go out first (LIFO)? |
+| [`lifo_reserve`](stock-of-goods.md#lifo_reserve) | How do LIFO numbers become FIFO numbers (LIFO reserve)? |
+| [`stock_by_item`](stock-of-goods.md#stock_by_item) | What is my stock worth when each thing has its own cost (cars, jewels, houses)? |
+| [`stock_retail`](stock-of-goods.md#stock_retail) | What did the stock of a shop cost, when only its sale prices are known (retail method)? |
+| [`stock_lower_value`](stock-of-goods.md#stock_lower_value) | Must my stock be written down, because it will bring less than it cost (lower of cost and net realisable value)? |
+| [`stock_method_effect`](stock-of-goods.md#stock_method_effect) | How do profit and ratios change with the method for stock: FIFO, average or LIFO? |
+| [`stock_count`](stock-of-goods.md#stock_count) | How far is the stock that was counted from the stock in the books? |
+| [`stock_summary`](stock-of-goods.md#stock_summary) | What was there at the start, what came in, what went out and what is left, for each product? |
+| [`landed_cost`](stock-of-goods.md#landed_cost) | What do goods really cost when freight, duty and insurance are shared out (landed cost)? |
+| [`stock_ledger`](stock-of-goods.md#stock_ledger) | How much of each product is in which place and in which batch, and what is it worth? |
+| [`stock_short`](stock-of-goods.md#stock_short) | What happens when more goods go out than are there (negative stock)? |
+| [`stock_age`](stock-of-goods.md#stock_age) | How old is my stock? |
+| [`average_prices`](stock-of-goods.md#average_prices) | At what price did I buy and sell on average? |
+| [`gross_profit_by_sale`](stock-of-goods.md#gross_profit_by_sale) | What did I earn on each sale? |
+| [`actual_costing`](stock-of-goods.md#actual_costing) | What did goods really cost, when the differences from the standard price are known after the month? |
+| [`cost_split`](stock-of-goods.md#cost_split) | How much material, wages and other costs are in the cost of what was sold? |
+
+## [Cost of a product](cost-of-a-product.md)
+
+| | |
+|---|---|
+| [`cost_sheet`](cost-of-a-product.md#cost_sheet) | What did my goods cost, step by step (cost sheet)? |
+| [`material_loss`](cost-of-a-product.md#material_loss) | What does usable material cost when some of it is lost? |
+| [`wage_cost`](cost-of-a-product.md#wage_cost) | What do wages cost with overtime and idle time, and who bears it? |
+| [`halsey_bonus`](cost-of-a-product.md#halsey_bonus) | What bonus does a worker get for saved time (Halsey)? |
+| [`rowan_bonus`](cost-of-a-product.md#rowan_bonus) | What bonus does a worker get for saved time (Rowan)? |
+| [`staff_turnover`](cost-of-a-product.md#staff_turnover) | How many of my people leave (staff turnover)? |
+| [`overhead_shares`](cost-of-a-product.md#overhead_shares) | How are common costs shared out over departments? |
+| [`service_departments`](cost-of-a-product.md#service_departments) | How does the cost of departments that serve each other reach the production departments? |
+| [`overhead_rate`](cost-of-a-product.md#overhead_rate) | At what rate are overheads charged to the work? |
+| [`overhead_difference`](cost-of-a-product.md#overhead_difference) | Were too many or too few overheads charged? |
+| [`activity_costing`](cost-of-a-product.md#activity_costing) (activity_based_costing) | What does each product cost when overheads follow the work that it causes (activity based costing, ABC)? |
+| [`job_cost`](cost-of-a-product.md#job_cost) | What does a job cost, and what should it be sold for? |
+| [`batch_size`](cost-of-a-product.md#batch_size) (ebq, economic_batch_quantity) | How many should I make in one batch? |
+| [`contract_cost_account`](cost-of-a-product.md#contract_cost_account) | What did I earn so far on a contract that is not finished? |
+| [`process_cost`](cost-of-a-product.md#process_cost) | What do goods cost that go through several processes, with losses and half-finished units? |
+| [`equivalent_units`](cost-of-a-product.md#equivalent_units) | How many whole units are half-finished units worth? |
+| [`joint_products`](cost-of-a-product.md#joint_products) | How is one cost shared out over several products of the same process? |
+| [`by_product`](cost-of-a-product.md#by_product) | What does my main product cost when a side product brings in some money? |
+| [`service_cost`](cost-of-a-product.md#service_cost) | What does one unit of a service cost, such as a tonne carried for one kilometre? |
+| [`cost_reconciliation`](cost-of-a-product.md#cost_reconciliation) | Why do my cost books and my financial books show different profits? |
+| [`backflush`](cost-of-a-product.md#backflush) | How do I find costs backwards from what was finished (backflush costing)? |
+
+## [Costs and profit](costs-and-profit.md)
+
+| | |
+|---|---|
+| [`break_even_mix`](costs-and-profit.md#break_even_mix) | How much must I sell to lose nothing when I sell several products? |
+| [`financial_leverage`](costs-and-profit.md#financial_leverage) (dfl, degree_of_financial_leverage) | By how much does the profit of the owners move when the operating profit moves by 1%? |
+| [`total_leverage`](costs-and-profit.md#total_leverage) (dtl, dcl, degree_of_total_leverage) | By how much does the profit of the owners move when the sales move by 1%? |
+| [`contribution`](costs-and-profit.md#contribution) | What does each sale leave for the fixed costs and the profit (contribution)? |
+| [`target_profit`](costs-and-profit.md#target_profit) | How much must I sell to earn a certain profit? |
+| [`absorption_profit`](costs-and-profit.md#absorption_profit) | What is my profit when fixed costs are a part of the stock (absorption costing)? |
+| [`marginal_profit`](costs-and-profit.md#marginal_profit) | What is my profit when fixed costs are never a part of the stock (marginal or variable costing)? |
+| [`cost_behaviour`](costs-and-profit.md#cost_behaviour) | Which part of a cost is fixed, and which part moves with the units? |
+| [`scale_economies`](costs-and-profit.md#scale_economies) | Does one unit get cheaper when I make more (economies of scale)? |
+| [`shutdown_point`](costs-and-profit.md#shutdown_point) | From which sales on is it better to keep a factory running than to close it for some time? |
+| [`margin_levels`](costs-and-profit.md#margin_levels) | What does each product and each group leave, level by level (contribution in several steps)? |
+
+## [Decisions](decisions.md)
+
+| | |
+|---|---|
+| [`make_or_buy`](decisions.md#make_or_buy) | Should I make a part myself or buy it? |
+| [`special_order`](decisions.md#special_order) | Should I take an order at a lower price? |
+| [`drop_product`](decisions.md#drop_product) | Should I drop a product or close a branch? |
+| [`scarce_resource`](decisions.md#scarce_resource) | What should I make when there is not enough of something, such as machine hours? |
+| [`process_further`](decisions.md#process_further) | Should I sell a product now, or work on it and sell it for more? |
+| [`replace_or_keep`](decisions.md#replace_or_keep) | Should I replace a machine now or keep it? |
+| [`cost_plus_price`](decisions.md#cost_plus_price) | What price covers my cost and a profit? |
+| [`target_cost`](decisions.md#target_cost) | What may a product cost, when the market sets the price? |
+| [`best_price`](decisions.md#best_price) | Which price brings the most profit? |
+| [`transfer_price`](decisions.md#transfer_price) | At what price should one division sell to another division of the same company? |
+| [`life_cycle_cost`](decisions.md#life_cycle_cost) | What does something cost over its whole life? |
+| [`quality_cost`](decisions.md#quality_cost) | What does good and bad quality cost me? |
+| [`throughput`](decisions.md#throughput) | Which product earns most at the machine that limits everything (throughput accounting)? |
+| [`just_in_time`](decisions.md#just_in_time) | What do I save a year when goods come just in time? |
+| [`learning_curve`](decisions.md#learning_curve) | How much time does work take when people get faster with practice (learning curve)? |
 
 ## [Ratios](ratios.md)
 
@@ -324,6 +710,10 @@
 | [`parity`](options.md#parity) | Do a call price and a put price fit each other (put-call parity)? |
 | [`at_the_end`](options.md#at_the_end) | What is the profit of a bought option when the share ends at this price? |
 | [`continuous_rate`](options.md#continuous_rate) | Which continuous rate gives the same growth as a yearly rate? |
+| [`currency_option`](options.md#currency_option) (garman_kohlhagen) | What is an option on a foreign currency worth? |
+| [`forward_price`](options.md#forward_price) | At which price is a later sale fair today (forward and futures price)? |
+| [`protective_put`](options.md#protective_put) | What do I win or lose with a share that is protected by a put? |
+| [`collar`](options.md#collar) | What do I win or lose with a share, a bought put and a sold call (collar)? |
 
 ## [GST](gst.md)
 
@@ -397,7 +787,7 @@
 | [`prediction_range`](lines-and-forecasts.md#prediction_range) | In which range will y lie for a new x? |
 | [`curve_fit`](lines-and-forecasts.md#curve_fit) | Which curved line lies closest to the points? |
 | [`trend`](lines-and-forecasts.md#trend) | How do numbers go on that rise or fall by about the same amount each time (straight trend)? |
-| [`growth_trend`](lines-and-forecasts.md#growth_trend) (logest) | How do numbers go on that grow by about the same percentage each time (growing trend)? |
+| [`growth_trend`](lines-and-forecasts.md#growth_trend) | How do numbers go on that grow by about the same percentage each time (growing trend)? |
 | [`moving_average`](lines-and-forecasts.md#moving_average) | What is the average of the last few periods (moving average)? |
 | [`smoothing`](lines-and-forecasts.md#smoothing) | What comes next when new numbers count more than old ones (exponential smoothing)? |
 | [`seasonal_index`](lines-and-forecasts.md#seasonal_index) | How strong is each season against the average (seasonal index)? |

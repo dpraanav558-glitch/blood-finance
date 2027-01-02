@@ -12,7 +12,7 @@
 |---|---|
 | `values` | The values of the sample, at least 2 and 10000 at most; or give mean, deviation and count. May be left out |
 | `mean` | Instead of the values: their average. May be left out |
-| `deviation` | Instead of the values: their standard deviation, divided by n - 1. May be left out |
+| `deviation` | Instead of the values: their standard deviation, divided by n - 1; with `known` it may be left out. May be left out |
 | `count` | Instead of the values: how many there are, from 2 to 500000. May be left out |
 | `confidence` | How often such a range holds the true average, in percent: from 1 to 99.999999. Left out: `95` |
 | `known` | The standard deviation of all, when it is known from elsewhere, from 0.000001 to 1000000000000; then the normal distribution is used and not the Student t. May be left out |
@@ -49,7 +49,7 @@ Range that holds the true average with 95% confidence, from 6 values
 | `compare` | The average to compare with |
 | `values` | The values of the sample, at least 2 and 10000 at most; or give mean, deviation and count. May be left out |
 | `mean` | Instead of the values: their average. May be left out |
-| `deviation` | Instead of the values: their standard deviation, divided by n - 1. May be left out |
+| `deviation` | Instead of the values: their standard deviation, divided by n - 1; with `known` it may be left out. May be left out |
 | `count` | Instead of the values: how many there are, from 2 to 500000. May be left out |
 | `side` | What the test looks for. `two-sided` (another average in any direction), `less` (only below), `greater` (only above); left out: `two-sided` |
 | `level` | How often the test may see a difference where there is none, in percent; from 0.000001, and below 50. Left out: `5` |
@@ -196,7 +196,7 @@ Is the spread of a different from that of b? From 5 and 6 values
   degrees of freedom 2      6 - 1                                                                         = 5
   critical value, low       the number with 2.5% of the F curve below it                                  = 0.106787
   critical value, high      the number with 97.5% of the F curve below it                                 = 7.387886
-                            a F that is not between the two is more than chance
+                            an F that is not between the two is more than chance
   p-value                   twice the part of the F curve below 0.211644                                  = 15.76292%
                             The difference could well be chance: the p-value of 15.76292% is above the level of 5%, so this does not show that the spread of a is different from that of b
 ```

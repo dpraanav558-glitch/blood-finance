@@ -106,7 +106,7 @@ Tax of 1,00,000 less 3 credits
 
 ## losses_carried
 
-**How much of this year's income do losses of earlier years take away, and what is left of them?** It gives the income of the year after the losses. Together the losses take away most_percent of the income at most, and that limit is rounded. A loss counts up to and including its last year: one whose last year is before this year is lost and not used. What is left is carried to the next year, unless this year is the last one; then it is lost too. The table has each loss.
+**How much of this year's income do losses of earlier years take away, and what is left of them?** It gives the income of the year after the losses. Together the losses take away most_percent of the income at most. Below 100 that limit is rounded, and at 100 it is the income itself. A loss counts up to and including its last year: one whose last year is before this year is lost and not used. What is left is carried to the next year, unless this year is the last one; then it is lost too. The table has each loss.
 
 | Input | |
 |---|---|
@@ -232,7 +232,7 @@ Late fee of 200 a day, due on 2026-07-31 and done on 2026-09-15
 
 ## minimum_tax
 
-**What is the tax when it must be a part of the profit at least?** It gives the tax to pay: the larger one of the normal tax and profit x percent / 100; the second one is rounded. The working also says how much more than the normal tax it is, which many laws give back as a credit in later years.
+**What is the tax when it must be a part of the profit at least?** It gives the tax to pay: the larger one of the normal tax and profit x percent / 100; the second one is rounded before the two are compared, and the normal tax is never rounded. The working also says how much more than the normal tax it is, which many laws give back as a credit in later years.
 
 | Input | |
 |---|---|
@@ -248,11 +248,11 @@ blood-finance minimum_tax --tax 900000 --profit 8000000 --percent 15
 ```
 Normal tax of 9,00,000, and at least 15% of a profit of 80,00,000
 
-  smallest tax               80,00,000 x 15 / 100    = 12,00,000
-  tax to pay                 12,00,000               = 12,00,000
-  rounded                    to 2 places, half up    = 12,00,000.00
+  smallest tax               80,00,000 x 15 / 100                        = 12,00,000
+  rounded                    to 2 places, half up                        = 12,00,000.00
+  tax to pay                 the larger one of 9,00,000 and 12,00,000.00 = 12,00,000.00
                              the smallest tax is more than the normal tax
-  more than the normal tax   12,00,000.00 - 9,00,000 = 3,00,000
+  more than the normal tax   12,00,000.00 - 9,00,000                     = 3,00,000
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#minimum_tax?tax=900000&profit=8000000&percent=15)
@@ -299,7 +299,7 @@ Tax of 1,00,000 in 4 parts
 
 ## tax_withheld
 
-**How much tax is held back from a payment?** It gives the tax that is held back, rounded, and never more than the payment. Nothing is held back as long as the sum is not above the limit; at exactly the limit nothing is held back either. The sum is the payment, or with by=year the payments of the year so far and this one. Above the limit: on=all takes the percentage of the whole sum less held_before, on=this that of this payment only, and on=above that of the part of the sum above the limit less held_before. Never below 0. The working also has what is paid out.
+**How much tax is held back from a payment?** It gives the tax that is held back, rounded, and never more than the payment, also when rounding would make it more. Nothing is held back as long as the sum is not above the limit; at exactly the limit nothing is held back either. The sum is the payment, or with by=year the payments of the year so far and this one. Above the limit: on=all takes the percentage of the whole sum less held_before, on=this that of this payment only, and on=above that of the part of the sum above the limit less held_before. Never below 0. The working also has what is paid out.
 
 | Input | |
 |---|---|
@@ -323,14 +323,14 @@ Tax of 10% held back from a payment of 40,000
                      with this payment
   held back          70,000 x 10 / 100    = 7,000
   rounded            to 2 places, half up = 7,000.00
-  paid out           40,000 - 7,000.00    = 33,000
+  paid out           40,000 - 7,000       = 33,000
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#tax_withheld?amount=40000&percent=10&limit=50000&by=year&paid_before=30000)
 
 ## foreign_tax_credit
 
-**How much of the tax paid abroad counts against the tax at home?** It gives the credit, rounded: the smaller one of the tax paid abroad and the tax at home on that income, which is tax x foreign_income / income. The working also has the tax that is left to pay at home and the foreign tax that gives no credit.
+**How much of the tax paid abroad counts against the tax at home?** It gives the credit, rounded: the smaller one of the tax paid abroad and the tax at home on that income, which is tax x foreign_income / income. Rounding never makes it more than the tax paid abroad. The working also has the tax that is left to pay at home and the foreign tax that gives no credit.
 
 | Input | |
 |---|---|
@@ -351,8 +351,8 @@ Credit for 90,000 of tax paid abroad on 3,00,000
   credit                         60,000                          = 60,000
   rounded                        to 2 places, half up            = 60,000.00
                                  the tax at home is the smaller one, or both are the same
-  tax left to pay at home        3,00,000 - 60,000.00            = 2,40,000
-  foreign tax without a credit   90,000 - 60,000.00              = 30,000
+  tax left to pay at home        3,00,000 - 60,000               = 2,40,000
+  foreign tax without a credit   90,000 - 60,000                 = 30,000
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#foreign_tax_credit?foreign_income=300000&foreign_tax=90000&income=1500000&tax=300000)
@@ -388,7 +388,7 @@ Rates of a tax by slabs on an income of 15,00,000
 
 ## depreciation_by_table
 
-**How much value does an asset lose each year by a table of percentages?** It gives no single value; the table of the years. Each year is cost x percentage / 100, rounded. When the percentages add up to 100, the last year takes what is left, so that nothing of the cost stays.
+**How much value does an asset lose each year by a table of percentages?** It gives no single value; the table of the years. Each year is cost x percentage / 100, rounded. When the percentages add up to 100, the last year takes what is left, so that nothing of the cost stays. No year ever takes more than what is left.
 
 | Input | |
 |---|---|

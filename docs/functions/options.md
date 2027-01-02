@@ -235,3 +235,145 @@ Continuous rate that gives the same as 5% a year
 ```
 
 [Open this working](https://blood-finance.pranavdhabale.workers.dev/see#continuous_rate?percent=5)
+
+## currency_option
+
+**What is an option on a foreign currency worth?** It gives the price in the own currency of an option that can be used on the last day only, for amount units of the foreign currency, rounded (Garman and Kohlhagen). It is option_price with foreign_percent in the place of the dividend: S x e^(-f x T) x N(d1) - K x e^(-r x T) x N(d2) for a call and K x e^(-r x T) x N(-d2) - S x e^(-f x T) x N(-d1) for a put, d1 = (ln(S / K) + (r - f + s^2 / 2) x T) / (s x T^(1/2)), d2 = d1 - s x T^(1/2). Both rates are continuous, e^(rate x years); continuous_rate makes one from a yearly rate. Only the price for the whole amount is rounded. Also known as `garman_kohlhagen`.
+
+| Input | |
+|---|---|
+| `kind` | What the option is. `call` (the right to buy the foreign currency at the strike), `put` (the right to sell it at the strike) |
+| `spot` | The price of one unit of the foreign currency today, in the own currency |
+| `strike` | The price at which the option lets you buy or sell one unit |
+| `years` | The years until the last day, such as 0.5 |
+| `percent` | The interest rate of the own currency in percent a year, continuous |
+| `foreign_percent` | The interest rate of the foreign currency in percent a year, continuous |
+| `volatility` | The volatility of the exchange rate in percent a year |
+| `amount` | How many units of the foreign currency it is for, above 0. Left out: `1` |
+| `round` | How money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `2` |
+
+```sh
+blood-finance currency_option --kind call --spot 85 --strike 87 --years 0.5 --percent 6.5 --foreign_percent 4.5 --volatility 8 --amount 100000
+```
+
+```
+Price of a call at 87 on 1,00,000 of a foreign currency at 85, 0.5 years, 6.5% own and 4.5% foreign interest, 8% volatility
+
+  d1                              (ln(85 / 87) + (6.5 / 100 - 4.5 / 100 + (8 / 100)^2 / 2) x 0.5) / (8 / 100 x 0.5^(1/2))
+                                                                                      = -0.206066157092756921439199
+  d2                              (-0.206066157092756921439199) - 8 / 100 x 0.5^(1/2) = -0.262634699587680723391267
+  N(d1)                           N(-0.206066157092756921439199)                      = 0.418369617071698068468375
+  N(d2)                           N(-0.262634699587680723391267)                      = 0.39641607612588581656889
+  worth of 1 foreign unit later   e^(-(4.5 / 100) x 0.5)                              = 0.977751237193336363928604
+                                  the holder of an option gets no foreign interest
+  worth of 1 later                e^(-(6.5 / 100) x 0.5)                              = 0.968022449831306047067951
+                                  what 1 that is paid on the last day is worth today
+  price for one                   85 x 0.977751237193336363928604 x 0.418369617071698068468375 - 87 x 0.968022449831306047067951 x 0.39641607612588581656889
+                                                                                      = 1.384869387897454
+  price                           1,00,000 x 1.384869387897454                        = 1,38,486.9388
+  rounded                         to 2 places, half up                                = 1,38,486.94
+```
+
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#currency_option?kind=call&spot=85&strike=87&years=0.5&percent=6.5&foreign_percent=4.5&volatility=8&amount=100000)
+
+## forward_price
+
+**At which price is a later sale fair today (forward and futures price)?** It gives the forward price, rounded: (spot - the worth today of all incomes) x growth / growth of the income rate. The growth is (1 + percent / 100 / n)^(n x years), where n is how often interest is added in a year, or e^(percent / 100 x years) with continuous, and the growth of the income rate is the same with income_percent. Each income is divided by the growth until its own time. The working has "worth of the incomes", "growth" and "forward price". No one earns without risk at this price; a real futures price can differ a little, because gains and losses are paid every day.
+
+| Input | |
+|---|---|
+| `spot` | The price today, above 0 |
+| `percent` | The interest rate in percent a year |
+| `years` | The years until the sale, such as 0.25; above 0 and 100 at most |
+| `compounding` | How often interest is added in a year. `year` (once a year), `half-year` (twice a year), `quarter` (4 times a year), `month` (12 times a year), `continuous` (all the time, so money grows by e^(rate x years)); left out: `year` |
+| `income_percent` | What the thing earns in percent a year, in the same compounding: the dividend yield of shares, or the foreign rate for a currency; below 0 for storage in percent. Left out: `0` |
+| `incomes` | Amounts that the owner gets before the sale, such as dividends and coupons; 200 at most. May be left out |
+| in each row: `years` | After how many years, 0 or more and not after the sale |
+| in each row: `amount` | How much it is; below 0 for a cost such as storage |
+| `round` | How money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `2` |
+
+```sh
+blood-finance forward_price --spot 1000 --percent 7 --years 0.5 --compounding continuous --incomes 0.25=15
+```
+
+```
+Fair price of a sale in 0.5 years, at 1,000 today and 7% interest
+
+  income after 0.25 years   15 / e^(7 / 100 x 0.25)                       = 14.739783534976
+  worth of the incomes      the only one                                  = 14.739783534976
+  growth                    e^(7 / 100 x 0.5)                             = 1.0356197087996233
+                            interest added all the time
+  forward price             (1,000 - 14.739783534976) x e^(7 / 100 x 0.5) = 1,020.3549
+  rounded                   to 2 places, half up                          = 1,020.35
+```
+
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#forward_price?spot=1000&percent=7&years=0.5&compounding=continuous&incomes=0.25%3D15)
+
+## protective_put
+
+**What do I win or lose with a share that is protected by a put?** It gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of strike - later and 0) - paid) x shares. The working has "share", "put" and "profit for one", and "worst result" ((strike - spot - paid) x shares, when the share ends at the strike or below) and "break-even" (spot + paid when that is at the strike or above; when it lies below the strike there is none, because no loss is possible). Nothing is rounded, and no interest is counted.
+
+| Input | |
+|---|---|
+| `spot` | What the share cost, above 0 |
+| `strike` | The price at which the option lets you buy or sell |
+| `paid` | What the put for one share cost, 0 or more |
+| `later` | The price of the share on the last day, 0 or more |
+| `shares` | How many shares and as many puts, above 0. Left out: `1` |
+
+```sh
+blood-finance protective_put --spot 100 --strike 95 --paid 2.5 --later 80 --shares 200
+```
+
+```
+A share bought at 100 with a put at 95, when it ends at 80
+
+  share            80 - 100               = -20
+  put              95 - 80                = 15
+  profit for one   (-20) + 15 - 2.5       = -7.5
+  worst result     (95 - 100 - 2.5) x 200 = -1,500
+                   when the share ends at the strike or below
+  break-even       100 + 2.5              = 102.5
+                   where the share must end so that nothing is won or lost
+  profit           (-7.5) x 200           = -1,500
+                   below 0, so this is a loss
+```
+
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#protective_put?spot=100&strike=95&paid=2.5&later=80&shares=200)
+
+## collar
+
+**What do I win or lose with a share, a bought put and a sold call (collar)?** It gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of put_strike - later and 0) - (the larger one of later - call_strike and 0) - put_paid + call_got) x shares. The working has "share", "put", "call", "cost of the options" (put_paid - call_got; below 0 money was left) and "profit for one", and "worst result" ((put_strike - spot - cost of the options) x shares) and "best result" ((call_strike - spot - cost of the options) x shares). Nothing is rounded, and no interest is counted.
+
+| Input | |
+|---|---|
+| `spot` | What the share cost, above 0 |
+| `put_strike` | The strike of the put that is bought, above 0 |
+| `put_paid` | What the put for one share cost, 0 or more |
+| `call_strike` | The strike of the call that is sold, not below put_strike |
+| `call_got` | What was paid to you for the call on one share, 0 or more |
+| `later` | The price of the share on the last day, 0 or more |
+| `shares` | How many shares, puts and calls, above 0. Left out: `1` |
+
+```sh
+blood-finance collar --spot 100 --put_strike 95 --put_paid 2.5 --call_strike 110 --call_got 2 --later 120 --shares 200
+```
+
+```
+A share bought at 100 with a put at 95 and a sold call at 110, when it ends at 120
+
+  share                 120 - 100               = 20
+  put                   0                       = 0
+                        nobody uses it on the last day
+  call                  120 - 110               = 10
+                        the buyer of the call gets this
+  cost of the options   2.5 - 2                 = 0.5
+  profit for one        20 + 0 - 10 - 0.5       = 9.5
+  worst result          (95 - 100 - 0.5) x 200  = -1,100
+                        when the share ends at the strike of the put or below
+  best result           (110 - 100 - 0.5) x 200 = 1,900
+                        when it ends at the strike of the call or above
+  profit                9.5 x 200               = 1,900
+```
+
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#collar?spot=100&put_strike=95&put_paid=2.5&call_strike=110&call_got=2&later=120&shares=200)
