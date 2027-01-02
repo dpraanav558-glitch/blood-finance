@@ -366,7 +366,7 @@ priv fn work_out(all: [str]) -> str fails { finance.Trouble } {
 }
 
 pub fn answer(request: str) -> str {
-    try { work_out(request.split("|"))? } catch { t => "{\"error\":${std.json.encode(t.words())}}" }
+    try { if report_request(request)? is .Some(text) { text } else { work_out(request.split("|"))? } } catch { t => "{\"error\":${std.json.encode(t.words())}}" }
 }
 
 @export("finance_run")

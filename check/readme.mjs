@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 const printed = readFileSync(process.argv[2], "utf8").split("\n").map((line) => line.trimEnd());
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-const readme = `${read("../README.md")}\n${read("../docs/guide.md")}\n${read("../docs/loans-and-bonds.md")}\n${read("../docs/companies.md")}\n${read("../docs/worth.md")}\n${read("../docs/saving.md")}\n${read("../docs/risk.md")}\n${read("../docs/startups.md")}\n${read("../docs/options.md")}\n${read("../docs/india.md")}\n${read("../docs/income-tax.md")}`;
+const readme = `${read("../README.md")}\n${read("../docs/guide.md")}\n${read("../docs/loans-and-bonds.md")}\n${read("../docs/companies.md")}\n${read("../docs/worth.md")}\n${read("../docs/saving.md")}\n${read("../docs/risk.md")}\n${read("../docs/startups.md")}\n${read("../docs/options.md")}\n${read("../docs/india.md")}\n${read("../docs/income-tax.md")}\n${read("../docs/reports.md")}`;
 // Blocks with a language, such as ```sh, are commands or code and not output.
 const blocks = [];
 let open = null;
