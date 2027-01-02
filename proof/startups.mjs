@@ -114,8 +114,8 @@ const numbersIn = (text) => (plain(text).match(/-?\d+(\.\d+)?/g) ?? []).map(F);
 function within(shown, value, least) {
   const printed = shown.split(".")[1]?.length ?? 0, off = size(sub(F(shown), value)), whole = size(value);
   const half = [1n, 2n * 10n ** BigInt(Math.max(least, printed))];
-  // Noise: what lies behind the 21st digit.
-  return cmp(sub(off, mul(whole, E(-21))), half) <= 0 || printed > 6 && cmp(off, mul(whole, E(-11))) <= 0;
+  // Noise: what lies behind the 21st digit, and what the cut of the value after 15 places takes before it is printed.
+  return cmp(sub(sub(off, mul(whole, E(-21))), E(-15)), half) <= 0 || printed > 6 && cmp(off, mul(whole, E(-11))) <= 0;
 }
 
 /** One expected line. `value` may be a list of values that are all right. */
