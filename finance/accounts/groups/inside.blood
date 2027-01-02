@@ -1,0 +1,132 @@
+/// Deals between companies of one group: they are taken out of sales, costs, debts and stock (IFRS 10, B86).
+namespace finance
+
+/// A company of a group with what it sold and what it is owed.
+pub struct TradingCompany {
+    pub name: str
+    pub sales: decimal.Decimal
+    pub costs: decimal.Decimal
+    pub receivables: decimal.Decimal
+    pub payables: decimal.Decimal
+}
+
+/// A deal between two companies of one group. The profit is that of the seller in goods which the buyer still has.
+pub struct InsideDeal {
+    pub seller: str
+    pub buyer: str
+    pub sales: decimal.Decimal
+    pub unpaid: decimal.Decimal
+    pub in_stock: decimal.Decimal
+    pub in_opening: decimal.Decimal
+}
+
+/// What a percentage of profit is taken of.
+@derive(Copy)
+pub enum ProfitOf { Price, Cost }
+
+/// What is left of sales, costs and debts without the deals inside the group? IFRS 10, B86c.
+pub fn intragroup_removal(companies: [TradingCompany], deals: [InsideDeal]) -> Statement fails { Trouble } {
+    posted_count(companies.len(), 50, "companies")?
+    if deals.len() > 200 { fail Trouble.Input("there can be 200 deals at most") }
+    let names: Vec<str> = []
+    for c in companies {
+        names.push(c.name.clone())
+        for x in [(c.sales, "sales"), (c.costs, "costs"), (c.receivables, "receivables"), (c.payables, "payables")] { rules_not_below_0(x.0, "the ${x.1} of ${c.name}")? }
+    }
+    accounts_once(names, "company")?
+    let sold: Vec<decimal.Decimal> = []
+    let unpaid: Vec<decimal.Decimal> = []
+    let costs: Vec<decimal.Decimal> = []
+    for d in deals {
+        inside_check(d, names)?
+        sold.push(d.sales)
+        unpaid.push(d.unpaid)
+        costs.push(minus(d.sales))
+        costs.push(d.in_stock)
+        costs.push(minus(d.in_opening))
+    }
+    for c in companies {
+        let out: [decimal.Decimal; 3] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+        for d in deals {
+            if d.seller == c.name {
+                out[0] = add(out[0], d.sales)?
+                out[1] = add(out[1], d.unpaid)?
+            }
+            if d.buyer == c.name { out[2] = add(out[2], d.unpaid)? }
+        }
+        for x in [(c.sales, out[0], "sales"), (c.receivables, out[1], "receivables"), (c.payables, out[2], "payables")] {
+            if x.1.gt(x.0) { fail Trouble.Input("${c.name} has ${x.2} of ${plain(x.0)}, less than the ${plain(x.1)} inside the group") }
+        }
+    }
+    let heads: Vec<str> = ["what"]
+    for n in names { heads.push(n.clone()) }
+    heads.push("taken out")
+    heads.push("group")
+    let t: Table = new_table("Group", heads)
+    let w: Worked = start("${count_of(companies.len(), "company").replace("companys", "companies")} of a group without the deals between them")
+    let all: Vec<Vec<decimal.Decimal>> = [[], [], [], []]
+    for c in companies {
+        all[0].push(c.sales)
+        all[1].push(c.costs)
+        all[2].push(c.receivables)
+        all[3].push(c.payables)
+    }
+    let none: decimal.Decimal = sum_of(unpaid)?.neg()
+    let off: [decimal.Decimal; 4] = [sum_of(sold)?.neg(), sum_of(costs)?, none, none]
+    let words: [str; 4] = ["sales", "costs", "receivables", "payables"]
+    let found: Vec<decimal.Decimal> = []
+    for k in 0..4 {
+        let parts: Vec<decimal.Decimal> = all[k].clone()
+        parts.push(off[k])
+        let sum: decimal.Decimal = merge_sum(mut w, words[k], parts)?
+        if k == 1 && deals.len() > 0 { remark(mut w, "what was bought inside comes off; profit still in stock at the end is added, and that at the start taken off") }
+        found.push(sum)
+        t.rows.push(inside_row(words[k], all[k], off[k], sum))
+        if k == 1 {
+            let gross: Vec<decimal.Decimal> = []
+            for i in 0..companies.len() { gross.push(sub(all[0][i], all[1][i])?) }
+            let profit: decimal.Decimal = merge_sum(mut w, "gross profit", [found[0], minus(sum)])?
+            t.rows.push(inside_row("gross profit", gross, sub(off[0], off[1])?, profit))
+        }
+    }
+    w.value = found[0]
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+priv fn inside_row(name: str, xs: [decimal.Decimal], off: decimal.Decimal, sum: decimal.Decimal) -> Vec<Cell> {
+    let row: Vec<Cell> = [words_cell(name)]
+    for x in xs { row.push(number_cell(x)) }
+    row.push(number_cell(if off.is_zero() { decimal.Decimal.ZERO } else { off }))
+    row.push(number_cell(sum))
+    row
+}
+
+priv fn inside_check(d: InsideDeal, names: [str]) fails { Trouble } {
+    for n in [d.seller.clone(), d.buyer.clone()] { if accounts_place(names, n) is .None { fail Trouble.Input("there is no company $n in the group") } }
+    if d.seller == d.buyer { fail Trouble.Input("${d.seller} cannot sell to itself") }
+    for x in [(d.sales, "sales"), (d.unpaid, "the unpaid amount"), (d.in_stock, "the profit in stock"), (d.in_opening, "the profit in stock at the start")] { rules_not_below_0(x.0, "${x.1} from ${d.seller} to ${d.buyer}")? }
+}
+
+/// How much profit is still in goods that were sold inside a group? It has not been earned from anybody outside (IFRS 10, B86c).
+pub fn unrealised_profit(in_stock: decimal.Decimal, percent: decimal.Decimal, of: ProfitOf, parent_sells: bool, owned_percent: decimal.Decimal, opening_stock: decimal.Decimal, tax_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(in_stock, "the goods at the end")?
+    rules_not_below_0(opening_stock, "the goods at the start")?
+    rules_percent(owned_percent, "what the group owns")?
+    rules_percent(tax_percent, "the tax rate")?
+    if of is .Price { rules_percent(percent, "a profit that is a part of the price")? } else { let _ = posted_growth(percent, "a profit that was put on the cost")? }
+    let w: Worked = start("Profit in goods sold inside a group")
+    let below: decimal.Decimal = if of is .Price { decimal.Decimal.ONE_HUNDRED } else { add(decimal.Decimal.ONE_HUNDRED, percent)? }
+    let text: str = if of is .Price { "100" } else { "(100 + ${plain(percent)})" }
+    let end: decimal.Decimal = posted(mut w, "profit at the end", "${plain(in_stock)} x ${plain(percent)} / $text", div(mul(in_stock, percent)?, below)?, round)?
+    remark(mut w, "it comes off the stock of the group")
+    let first: decimal.Decimal = posted(mut w, "profit at the start", "${plain(opening_stock)} x ${plain(percent)} / $text", div(mul(opening_stock, percent)?, below)?, round)?
+    remark(mut w, "earned this year, because these goods were sold on")
+    let change: decimal.Decimal = merge_sum(mut w, "the profit of the group is smaller by", [end, minus(first)])?
+    let others: decimal.Decimal = if parent_sells { posted(mut w, "outside owners bear", "0", decimal.Decimal.ZERO, round)? } else { posted(mut w, "outside owners bear", "${typed(change)} x (100 - ${plain(owned_percent)}) / 100", div(mul(change, sub(decimal.Decimal.ONE_HUNDRED, owned_percent)?)?, decimal.Decimal.ONE_HUNDRED)?, round)? }
+    if parent_sells { remark(mut w, "the parent sold, so its owners bear all of it") }
+    let _ = merge_sum(mut w, "owners of the parent bear", [change, minus(others)])?
+    let _ = merge_part(mut w, "deferred tax at the end", end, tax_percent, round)?
+    remark(mut w, "an asset")
+    w.value = end
+    w
+}

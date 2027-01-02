@@ -1,0 +1,139 @@
+/// Leases in the books of the owner (IFRS 16, paragraphs 61 to 92).
+namespace finance
+
+/// The thing that is rented out.
+@derive(Copy)
+pub struct RentedThing {
+    pub cost: decimal.Decimal
+    pub residual: decimal.Decimal
+    pub life: Option<u32>
+    pub deal_costs: decimal.Decimal
+}
+
+/// Signs that the tenant gets almost everything.
+@derive(Copy)
+pub struct LeaseSigns {
+    pub transfers: bool
+    pub sure_option: bool
+    pub special: bool
+}
+
+/// What does the owner of a thing get from a lease that is really a sale on credit? IFRS 16, paragraphs 67 to 76: the thing goes out of
+/// the books, and a receivable comes in.
+pub fn lessor_finance_lease(payments: [decimal.Decimal], percent: decimal.Decimal, residual: decimal.Decimal, cost: Option<decimal.Decimal>, every: Every, when: When, split: RateSplit, round: Rounded) -> Statement fails { Trouble } {
+    rented_check(payments, "payments")?
+    rules_not_below_0(residual, "the residual value")?
+    let n: u64 = payments.len()
+    let w: Worked = start("Finance lease of the owner: ${count_of(n, "payment")} at ${plain(percent)}% a year")
+    let growth: decimal.Decimal = rented_growth(mut w, percent, every, split)?
+    let rate: decimal.Decimal = sub(growth, decimal.Decimal.ONE)?
+    let at_once: bool = when is .Beginning
+    let (worth, text) = rented_worth(payments, growth, rented_late(when))?
+    let rest: decimal.Decimal = div(residual, raised(growth, n.to_u32())?)?
+    let value: decimal.Decimal = posted(mut w, "net investment", if residual.is_zero() { text } else { "$text + ${plain(residual)} / ${show(growth, 20)}^$n" }, add(worth, rest)?, round)?
+    remark(mut w, "a receivable, in place of the thing")
+    if !value.is_positive() { fail Trouble.Input("the payments are all 0, so this is no finance lease") }
+    let t: Table = new_table("Periods", ["period", "at the start", "interest", "received", "at the end"])
+    let owed: decimal.Decimal = value
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..n {
+        let base: decimal.Decimal = if at_once { sub(owed, payments[k])? } else { owed }
+        let goal: decimal.Decimal = if at_once { residual } else { add(residual, payments[k])? }
+        let interest: decimal.Decimal = if k + 1 == n { sub(goal, base)? } else { settle(mul(base, rate)?, round)? }
+        rented_close(interest, mul(base, rate)?, goal)?
+        let end: decimal.Decimal = if at_once { add(base, interest)? } else { sub(add(base, interest)?, payments[k])? }
+        all = add(all, interest)?
+        t.rows.push([number_cell(int(k.to_i64() + 1)), money_cell(owed, round), money_cell(interest, round), number_cell(payments[k]), money_cell(end, round)])
+        owed = end
+    }
+    let paid: decimal.Decimal = sum_of(payments)?
+    t.rows.push([words_cell("total"), .Empty, money_cell(all, round), number_cell(paid), .Empty])
+    t.total = true
+    posted_sum(mut w, "interest of all periods", "${plain(paid)} + ${plain(residual)} - ${plain(value)}", all)
+    if cost is .Some(c) {
+        rules_not_below_0(c, "the cost")?
+        let gain: decimal.Decimal = merge_sum(mut w, "gain of the first day", [value, minus(c)])?
+        remark(mut w, if gain.is_negative() { "below 0, so it is a loss" } else { "as a maker or a dealer has it" })
+    }
+    w.value = value
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What does the owner of a thing earn on a rental? IFRS 16, paragraphs 81 to 84: equal income, and the thing stays in the books.
+pub fn lessor_lease(payments: [decimal.Decimal], received_first: decimal.Decimal, incentives: decimal.Decimal, thing: RentedThing, round: Rounded) -> Statement fails { Trouble } {
+    rented_check(payments, "payments")?
+    for x in [(received_first, "what was received on the first day"), (incentives, "what was given to the tenant"), (thing.cost, "the cost"), (thing.residual, "the residual value"), (thing.deal_costs, "the costs of the deal")] { rules_not_below_0(x.0, x.1)? }
+    if thing.residual.gt(thing.cost) { fail Trouble.Input("the residual value must lie between 0 and the cost") }
+    let n: u64 = payments.len()
+    let life: u32 = n.to_u32()
+    if thing.life is .Some(x) {
+        if x.to_u64() < n || x > 10_000 { fail Trouble.Input("the life must be from $n, the periods of the lease, to 10000 periods") }
+        life = x
+    } else if !thing.cost.is_zero() { fail Trouble.Input("life is needed with cost") }
+    let w: Worked = start("Rental of a thing for ${count_of(n, "period")}")
+    let paid: decimal.Decimal = sum_of(payments)?
+    posted_sum(mut w, "all payments", posted_terms(payments), paid)
+    let total: decimal.Decimal = merge_sum(mut w, "income of the whole lease", [paid, received_first, minus(incentives)])?
+    let each: decimal.Decimal = settle(div(total, int(n.to_i64()))?, round)?
+    let of_deal: decimal.Decimal = settle(div(thing.deal_costs, int(n.to_i64()))?, round)?
+    let wear: decimal.Decimal = decimal.Decimal.ZERO
+    if !thing.cost.is_zero() || !thing.deal_costs.is_zero() {
+        wear = posted(mut w, "depreciation of the thing", "(${plain(thing.cost)} - ${plain(thing.residual)}) / $life", div(sub(thing.cost, thing.residual)?, int(life.to_i64()))?, round)?
+        if !thing.deal_costs.is_zero() {
+            let _ = posted(mut w, "costs of the deal in each period", "${plain(thing.deal_costs)} / $n", div(thing.deal_costs, int(n.to_i64()))?, round)?
+            remark(mut w, "spread over the lease and not over the life")
+        }
+    }
+    let t: Table = new_table("Periods", ["period", "received", "income", "owed by the tenant", "depreciation", "thing at the end"])
+    let open: decimal.Decimal = sub(incentives, received_first)?
+    let income_left: decimal.Decimal = total
+    let deal_left: decimal.Decimal = thing.deal_costs
+    let wear_left: decimal.Decimal = sub(thing.cost, thing.residual)?
+    let value: decimal.Decimal = add(thing.cost, thing.deal_costs)?
+    for k in 0..n {
+        let last: bool = k + 1 == n
+        let income: decimal.Decimal = if last { income_left } else { each }
+        income_left = sub(income_left, income)?
+        open = sub(add(open, income)?, payments[k])?
+        let deal: decimal.Decimal = if last { deal_left } else { of_deal }
+        deal_left = sub(deal_left, deal)?
+        let worn: decimal.Decimal = if k + 1 == life.to_u64() { wear_left } else { wear.min(wear_left) }
+        wear_left = sub(wear_left, worn)?
+        let off: decimal.Decimal = add(worn, deal)?
+        value = sub(value, off)?
+        t.rows.push([number_cell(int(k.to_i64() + 1)), number_cell(payments[k]), money_cell(income, round), money_cell(open, round), money_cell(off, round), money_cell(value, round)])
+    }
+    let _ = posted(mut w, "income of one period", "${typed(total)} / $n", div(total, int(n.to_i64()))?, round)?
+    remark(mut w, "in equal parts, however the payments fall")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Is it a finance lease or an operating lease for the owner? IFRS 16, paragraphs 61 to 65. The standard has no limits in numbers, so
+/// those of the two ratios are inputs.
+pub fn lease_kind(months: decimal.Decimal, life: decimal.Decimal, payments_today: decimal.Decimal, fair: decimal.Decimal, signs: LeaseSigns, major_percent: decimal.Decimal, nearly_percent: decimal.Decimal) -> Statement fails { Trouble } {
+    ratio_above_0(months, "the length of the lease")?
+    ratio_above_0(life, "the life")?
+    rules_not_below_0(payments_today, "the value of the payments")?
+    ratio_above_0(fair, "the fair value")?
+    ratio_above_0(major_percent, "the limit for the major part of the life")?
+    ratio_above_0(nearly_percent, "the limit for nearly all of the value")?
+    let w: Worked = start("Finance lease or operating lease?")
+    let t: Table = new_table("Signs", ["sign", "found", "limit", "yes or no"])
+    let count: i64 = 0
+    for x in [(signs.transfers, "the thing goes over to the tenant"), (signs.sure_option, "an option to buy will surely be used"), (signs.special, "only this tenant can use the thing")] {
+        if x.0 { count += 1 }
+        t.rows.push([words_cell(x.1), .Empty, .Empty, words_cell(if x.0 { "yes" } else { "no" })])
+    }
+    for x in [(months, life, major_percent, "part of the life"), (payments_today, fair, nearly_percent, "part of the fair value")] {
+        let part: decimal.Decimal = div(mul(x.0, decimal.Decimal.ONE_HUNDRED)?, x.1)?
+        let yes: bool = mul(x.0, decimal.Decimal.ONE_HUNDRED)?.ge(mul(x.1, x.2)?)
+        ratio_percent(mut w, x.3, x.0, x.1)?
+        remark(mut w, if yes { "at least ${plain(x.2)}%, so it is a sign" } else { "below ${plain(x.2)}%" })
+        if yes { count += 1 }
+        t.rows.push([words_cell(x.3), number_cell(kept(part)), number_cell(x.2), words_cell(if yes { "yes" } else { "no" })])
+    }
+    put(mut w, "signs of a finance lease", "of 5", int(count), "$count")
+    put(mut w, "kind", if count > 0 { "one sign is enough" } else { "no sign is there" }, int(if count > 0 { 1 } else { 0 }), if count > 0 { "1, a finance lease" } else { "0, an operating lease" })
+    remark(mut w, "in the end it counts who has the risks and rewards of the thing; these signs only help")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

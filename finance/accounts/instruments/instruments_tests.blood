@@ -1,0 +1,89 @@
+namespace finance
+
+priv fn amounts_of(xs: [i64]) -> Vec<decimal.Decimal> {
+    let out: Vec<decimal.Decimal> = []
+    for x in xs { out.push(int(x)) }
+    out
+}
+
+test "the real rate, as in the guidance to IFRS 9" {
+    // B.26: 1000 is paid for 1250 in five years and 59 a year. The real rate is 10%, and the bond stands for 1041, 1086, 1136, 1190.
+    let s: Statement = effective_interest(int(1000), amounts_of([59, 59, 59, 59, 1309]), .Year, paise())?
+    assert near_of(s.worked.value, int(10))
+    let ends: [i64; 4] = [1041, 1086, 1136, 1190]
+    for i in 0..4 { assert same(round_to(posted_at(s, "Periods", "${i + 1}", "at the end")?, whole())?, int(ends[i])) }
+    assert posted_at(s, "Periods", "5", "at the end")?.is_zero()
+    assert effective_interest(int(100), amounts_of([50, 50]), .Month, paise())?.worked.value.is_zero()
+    assert effective_interest(int(100), amounts_of([0, 90]), .Year, paise())?.worked.value.is_negative()
+    let many: Statement = effective_interest(int(100_000), Vec.filled(360, int(1000)), .Month, paise())?
+    assert posted_at(many, "Periods", "360", "at the end")?.is_zero() && near_of(many.worked.value, d("12.27")?)
+    assert (try effective_interest(int(100), amounts_of([50, 0]), .Month, paise())) is .Err(_)
+}
+
+priv fn near_of(a: decimal.Decimal, b: decimal.Decimal) -> bool { a.saturating_sub(b).abs().lt(decimal.Decimal.from_i64_scale(1, 2) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO }) }
+
+test "fees and premiums" {
+    let s: Statement = spread_fees(int(100_000), int(8), 4, int(-3000), int(500), true, .RealRate, .Year, paise())?
+    assert same(s.worked.value, int(-3500)) && same(posted_at(s, "Periods", "4", "at the end")?, int(100_000))
+    let e: Statement = spread_fees(int(100_000), int(8), 4, int(-3000), int(500), false, .Equal, .Year, paise())?
+    assert same(e.worked.value, int(-2500)) && same(posted_at(e, "Periods", "1", "interest in the profit")?, int(8625))
+}
+
+test "the parts of a convertible, as in IAS 32" {
+    // Example 9: 2000 bonds of 1000, 6%, three years, 9% for bonds without the right.
+    let s: Statement = split_convertible(int(2_000_000), amounts_of([120_000, 120_000, 2_120_000]), int(9), int(0), .Year, .Divided, whole())?
+    assert same(s.worked.value, int(1_848_122)) && same(posted_line(s.worked, "equity")?, int(151_878))
+    let c: Statement = split_convertible(int(1000), amounts_of([1000]), int(25), int(10), .Year, .Divided, paise())?
+    assert same(posted_line(c.worked, "costs of the debt")?, int(8)) && same(posted_line(c.worked, "equity after costs")?, int(198))
+    assert (try split_convertible(int(1000), amounts_of([2000]), int(25), int(0), .Year, .Divided, paise())) is .Err(_)
+}
+
+test "changed loans" {
+    let same_loan: NewTerms = NewTerms { payments: amounts_of([108]), percent: int(8), market: .None, limit: int(10), every: .Year, split: .Divided }
+    assert loan_modification(int(100), same_loan, int(0), paise())?.value.is_zero()
+    // 99 at the old rate is worth 91.67, which is 8.33% less.
+    let small: Worked = loan_modification(int(100), NewTerms { payments: amounts_of([99]), ..same_loan }, int(1), paise())?
+    assert small.value.to_str() == "8.33" && posted_line(small, "new book value")?.to_str() == "90.67"
+    assert (try loan_modification(int(100), NewTerms { payments: amounts_of([90]), ..same_loan }, int(0), paise())) is .Err(_)
+    let new: Worked = loan_modification(int(100), NewTerms { payments: amounts_of([88]), market: .Some(int(10)), ..same_loan }, int(1), paise())?
+    assert same(new.value, int(19))
+    assert same(loan_repaid_early(int(100), int(95), int(2))?.value, int(3))
+}
+
+test "expected losses" {
+    // Illustrative example 12 of IFRS 9.
+    let ages: Vec<DebtAge> = [DebtAge { name: "0", amount: int(15_000_000), percent: d("0.3")? }, DebtAge { name: "30", amount: int(7_500_000), percent: d("1.6")? }, DebtAge { name: "60", amount: int(4_000_000), percent: d("3.6")? }, DebtAge { name: "90", amount: int(2_500_000), percent: d("6.6")? }, DebtAge { name: "more", amount: int(1_000_000), percent: d("10.6")? }]
+    let s: Statement = credit_loss_table(ages, int(500_000), int(50_000), paise())?
+    assert same(s.worked.value, int(580_000)) && same(posted_line(s.worked, "cost of the year")?, int(130_000))
+    let loans: Vec<StagedLoan> = [StagedLoan { name: "a", stage: 1, exposure: int(1100), default_percent: int(10), loss_percent: int(50), rate: int(10), years: 5 }, StagedLoan { name: "b", stage: 2, exposure: int(1210), default_percent: int(50), loss_percent: int(100), rate: int(10), years: 2 }, StagedLoan { name: "c", stage: 3, exposure: int(200), default_percent: int(100), loss_percent: int(60), rate: int(10), years: 1 }]
+    // 1100 x 10% x 50% / 1.1 = 50; 605 / 1.1 + 302.5 / 1.21 = 800; 120.
+    let t: Statement = credit_loss_stages(loans, paise())?
+    assert t.worked.value.to_str() == "970.00" && same(posted_at(t, "Loans", "c", "interest of the next year")?, int(8))
+    assert same(financial_guarantee(int(30), 5, 2, int(25), paise())?.value, int(25)) && same(financial_guarantee(int(30), 5, 1, int(0), paise())?.value, int(24))
+}
+
+test "values and investments" {
+    assert same(fair_value_changes(amounts_of([100, 104, 101]), .Profit, int(2), [], false)?.worked.value, int(-1))
+    let s: Statement = fair_value_changes(amounts_of([100, 104, 101]), .Shares, int(2), [], true)?
+    assert s.worked.value.is_zero() && same(posted_line(s.worked, "reserve in equity")?, int(-1))
+    assert same(fair_value_changes(amounts_of([100, 104, 110]), .Debt, int(0), amounts_of([100, 101, 102]), true)?.worked.value, int(8))
+    let moves: Vec<InvestmentMove> = [InvestmentMove { what: .Buy, quantity: int(100), amount: int(10_000), interest: int(0) }, InvestmentMove { what: .Bonus, quantity: int(50), amount: int(0), interest: int(0) }, InvestmentMove { what: .Sell, quantity: int(60), amount: int(6000), interest: int(0) }]
+    assert same(investment_accounts(moves, false, .None, paise())?.worked.value, int(6000)) && same(investment_accounts(moves, true, .None, paise())?.worked.value, int(4000))
+    assert (try investment_accounts([InvestmentMove { what: .Sell, quantity: int(1), amount: int(1), interest: int(0) }], true, .None, paise())) is .Err(_)
+}
+
+priv fn source_of(name: str, level: u32, price: i64, transport: i64, costs: i64, volume: Option<decimal.Decimal>) -> PriceSource { PriceSource { name: name.clone(), level, price: int(price), transport: int(transport), costs: int(costs), volume } }
+
+test "which price, as in example 6 of IFRS 13" {
+    assert same(fair_value_level([source_of("A", 1, 26, 2, 3, .None), source_of("B", 1, 25, 2, 1, .None), source_of("C", 3, 90, 0, 0, .None)], int(1), paise())?.worked.value, int(23))
+    assert same(fair_value_level([source_of("A", 1, 26, 2, 3, .Some(int(9))), source_of("B", 1, 25, 2, 1, .Some(int(1)))], int(1), paise())?.worked.value, int(24))
+}
+
+test "hedges" {
+    let s: Statement = hedge_effect(amounts_of([-1000, 400, -700, 500]), amounts_of([950, -420, 690, -460]), int(80), int(125))?
+    assert same(s.worked.value, int(95)) && posted_line(s.worked, "slope")?.is_negative()
+    assert (try hedge_effect(amounts_of([5, -5]), amounts_of([1, 1]), int(80), int(125))) is .Err(_)
+    let c: Statement = hedge_entries(.Cash, amounts_of([-1000, -300, 500]), amounts_of([1100, 250, -520]))?
+    assert same(c.worked.value, int(30)) && same(posted_at(c, "Periods", "3", "reserve in equity")?, int(800))
+    assert same(hedge_entries(.Fair, amounts_of([-1000, -300]), amounts_of([1100, 250]))?.worked.value, int(50))
+}

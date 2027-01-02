@@ -1,0 +1,113 @@
+/// Hedges: do they work, and how are they booked (IFRS 9, part 6)?
+namespace finance
+
+/// What is hedged: a value that is there, or payments that come later.
+@derive(Copy)
+pub enum HedgeKind { Fair, Cash }
+
+priv fn hedge_check(item: [decimal.Decimal], hedge: [decimal.Decimal]) fails { Trouble } {
+    posted_count(item.len(), 1000, "periods")?
+    if hedge.len() != item.len() { fail Trouble.Input("there are ${item.len()} changes of the item and ${hedge.len()} of the hedge; both lists need one for each period") }
+}
+
+/// Does a hedge work? The dollar offset, and the straight line between both (IFRS 9, 6.4.1c and B6.4.14 to B6.4.19; the limits are
+/// those of the old IAS 39, AG105).
+pub fn hedge_effect(item: [decimal.Decimal], hedge: [decimal.Decimal], low_percent: decimal.Decimal, high_percent: decimal.Decimal) -> Statement fails { Trouble } {
+    hedge_check(item, hedge)?
+    if low_percent.gt(high_percent) { fail Trouble.Input("the lowest offset must not be above the highest one") }
+    let n: u64 = item.len()
+    let w: Worked = start("Hedge over ${count_of(n, "period")}")
+    let t: Table = new_table("Periods", ["period", "item", "hedge", "offset in percent", "offset until then in percent"])
+    let all_item: decimal.Decimal = decimal.Decimal.ZERO
+    let all_hedge: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        all_item = add(all_item, item[i])?
+        all_hedge = add(all_hedge, hedge[i])?
+        t.rows.push([number_cell(int(i.to_i64() + 1)), number_cell(item[i]), number_cell(hedge[i]), hedge_offset(item[i], hedge[i])?, hedge_offset(all_item, all_hedge)?])
+    }
+    t.rows.push([words_cell("total"), number_cell(all_item), number_cell(all_hedge), hedge_offset(all_item, all_hedge)?, .Empty])
+    t.total = true
+    if all_item.is_zero() { fail Trouble.Input("all changes of the item together are 0, so there is nothing to make up for and no offset") }
+    let moves: bool = false
+    for x in item { if !same(x, item[0]) { moves = true } }
+    if n >= 3 && moves {
+        let fit: Fitted = line_fit([item.to_vec()], hedge, "the item")?
+        ratio_put(mut w, "slope", "the straight line that lies closest to the points, with the item as x and the hedge as y", fit.slopes[0], "")
+        remark(mut w, "-1 is a perfect hedge")
+        if !fit.all.is_zero() {
+            let r2: decimal.Decimal = sub(decimal.Decimal.ONE, div(fit.left, fit.all)?)?
+            ratio_put(mut w, "R2", "the part of the changes of the hedge that this line explains", r2, "")
+            remark(mut w, "1 is all of them; many want at least 0.8")
+        }
+    }
+    posted_sum(mut w, "all changes of the item", posted_terms(item), all_item)
+    posted_sum(mut w, "all changes of the hedge", posted_terms(hedge), all_hedge)
+    let offset: decimal.Decimal = div(mul(minus(all_hedge), decimal.Decimal.ONE_HUNDRED)?, all_item)?
+    ratio_put(mut w, "offset", "-${typed(all_hedge)} / ${typed(all_item)} x 100", offset, "%")
+    // Compared without a division, so that a limit is met exactly.
+    let size: decimal.Decimal = mul(minus(all_hedge), decimal.Decimal.ONE_HUNDRED)?
+    let low: decimal.Decimal = mul(all_item, low_percent)?
+    let high: decimal.Decimal = mul(all_item, high_percent)?
+    let works: bool = if all_item.is_positive() { size.ge(low) && size.le(high) } else { size.le(low) && size.ge(high) }
+    remark(mut w, if works { "from ${plain(low_percent)}% to ${plain(high_percent)}%, so it is called effective" } else { "not from ${plain(low_percent)}% to ${plain(high_percent)}%, so it is not called effective" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+priv fn hedge_offset(item: decimal.Decimal, hedge: decimal.Decimal) -> Cell fails { Trouble } {
+    if item.is_zero() { return .Empty }
+    .Number { value: kept(div(mul(minus(hedge), decimal.Decimal.ONE_HUNDRED)?, item)?), places: .Some(2) }
+}
+
+/// Adds an entry: an amount above 0 is a gain of the thing that changes, and below 0 a loss.
+priv fn hedge_entry(mut t: Table, period: u64, thing: str, other: str, amount: decimal.Decimal) {
+    if amount.is_zero() { return }
+    let up: bool = amount.is_positive()
+    t.rows.push([number_cell(int(period.to_i64())), words_cell(if up { thing } else { other }), words_cell(if up { other } else { thing }), number_cell(amount.abs())])
+}
+
+/// How are the gains and losses of a hedge booked? IFRS 9, 6.5.8 for a fair value hedge, and 6.5.11 and 6.5.13 for a cash flow hedge
+/// and for the hedge of a foreign company.
+pub fn hedge_entries(kind: HedgeKind, item: [decimal.Decimal], hedge: [decimal.Decimal]) -> Statement fails { Trouble } {
+    hedge_check(item, hedge)?
+    let fair: bool = kind is .Fair
+    let w: Worked = start(if fair { "Fair value hedge" } else { "Cash flow hedge" })
+    let t: Table = new_table("Periods", ["period", "hedge", "item", "into the profit", "into equity", "reserve in equity"])
+    let e: Table = new_table("Entries", ["period", "debit", "credit", "amount"])
+    let n: u64 = item.len()
+    let all_item: decimal.Decimal = decimal.Decimal.ZERO
+    let all_hedge: decimal.Decimal = decimal.Decimal.ZERO
+    let reserve: decimal.Decimal = decimal.Decimal.ZERO
+    let gains: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        all_item = add(all_item, item[i])?
+        all_hedge = add(all_hedge, hedge[i])?
+        let into: decimal.Decimal = decimal.Decimal.ZERO
+        let gain: decimal.Decimal = decimal.Decimal.ZERO
+        if fair {
+            gain = add(hedge[i], item[i])?
+            hedge_entry(mut e, i + 1, "hedge", "profit", hedge[i])
+            hedge_entry(mut e, i + 1, "item", "profit", item[i])
+            if n <= 50 { posted_sum(mut w, "profit of period ${i + 1}", "${plain(hedge[i])} + ${typed(item[i])}", gain) }
+        } else {
+            let against: bool = all_item.is_negative() != all_hedge.is_negative() && !all_item.is_zero() && !all_hedge.is_zero()
+            let size: decimal.Decimal = if against { all_item.abs().min(all_hedge.abs()) } else { decimal.Decimal.ZERO }
+            let now: decimal.Decimal = if all_hedge.is_negative() { minus(size) } else { size }
+            into = sub(now, reserve)?
+            gain = sub(hedge[i], into)?
+            if n <= 50 {
+                put(mut w, "reserve after period ${i + 1}", if against { "the smaller one, without sign, of ${plain(all_hedge)} and ${plain(all_item)}" } else { "0, because the hedge does not work against the item" }, now, plain(now))
+                posted_sum(mut w, "profit of period ${i + 1}", "${plain(hedge[i])} - (${plain(now)} - ${typed(reserve)})", gain)
+            }
+            reserve = now
+            hedge_entry(mut e, i + 1, "hedge", "reserve in equity", into)
+            hedge_entry(mut e, i + 1, "hedge", "profit", gain)
+        }
+        gains.push(gain)
+        t.rows.push([number_cell(int(i.to_i64() + 1)), number_cell(hedge[i]), number_cell(item[i]), number_cell(gain), number_cell(into), number_cell(reserve)])
+    }
+    let all: decimal.Decimal = merge_sum(mut w, "into the profit", gains)?
+    remark(mut w, if fair { "what the hedge and the item do not make up for each other" } else { "the part that does not work as a hedge" })
+    t.rows.push([words_cell("total"), number_cell(all_hedge), number_cell(all_item), number_cell(all), number_cell(reserve), .Empty])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t, e], worked: w }
+}

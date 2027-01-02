@@ -120,7 +120,7 @@ pub enum LeaseChange {
     Index
     /// Only the amount of the payments changes, by agreement. It needs a new rate.
     Payment { percent: decimal.Decimal }
-    /// Less space or a shorter time. A part of the difference is then profit or loss, and this version does not work it out.
+    /// Less space or a shorter time. A part of the difference is then profit or loss: `lease_reduction` works it out.
     Less
 }
 
@@ -140,7 +140,7 @@ pub fn lease_change(old: Lease, after: u32, payments: [decimal.Decimal], change:
         .Longer(percent) => percent,
         .Index => old.percent,
         .Payment(percent) => percent,
-        .Less => fail Trouble.Input("a lease for less space or a shorter time splits the difference between asset and profit; this version does not work that out"),
+        .Less => fail Trouble.Input("a lease for less space or a shorter time splits the difference between asset and profit; lease_reduction works that out"),
     }
     if change is .Longer(_) && n <= left { fail Trouble.Input("${count_of(left, "payment")} were left and there are $n now, so the lease does not get longer") }
     if change is .Index | .Payment(_) && n != left { fail Trouble.Input("${count_of(left, "payment")} were left and there are $n now, so more than the amount changes") }

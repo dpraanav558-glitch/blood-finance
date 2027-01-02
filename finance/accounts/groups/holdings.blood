@@ -1,0 +1,120 @@
+/// Who owns what in the end: chains of companies, and companies that own each other.
+namespace finance
+
+/// A company in a chain. `percent` is what the company before it owns, and `direct` what the parent owns itself.
+pub struct ChainLink {
+    pub name: str
+    pub percent: decimal.Decimal
+    pub direct: decimal.Decimal
+    pub profit: decimal.Decimal
+}
+
+/// A share of one company in another one.
+pub struct CrossShare {
+    pub owner: str
+    pub owned: str
+    pub percent: decimal.Decimal
+}
+
+/// How much of each company in a chain belongs to the owners of the parent? The percentages are multiplied along the chain.
+pub fn chain_holding(companies: [ChainLink], round: Rounded) -> Statement fails { Trouble } {
+    posted_count(companies.len(), 20, "companies")?
+    let t: Table = new_table("Chain", ["company", "owned by the one before in percent", "owned directly in percent", "share of the parent in percent", "outside owners in percent", "profit", "profit for the parent", "profit for outside owners"])
+    let w: Worked = start("Chain of ${count_of(companies.len(), "company").replace("companys", "companies")}")
+    let names: Vec<str> = []
+    let share: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let sums: [decimal.Decimal; 3] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    let all: Vec<decimal.Decimal> = []
+    for i in 0..companies.len() {
+        let c: view ChainLink = companies[i]
+        names.push(c.name.clone())
+        rules_percent(c.percent, "the share in ${c.name}")?
+        rules_percent(c.direct, "the direct share in ${c.name}")?
+        if i == 0 && !c.direct.is_zero() { fail Trouble.Input("the first company is right under the parent, so its share goes into percent and not into direct") }
+        if add(c.percent, c.direct)?.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("${c.name} is owned to more than 100%") }
+        let before: decimal.Decimal = share
+        share = add(c.direct, div(mul(c.percent, before)?, decimal.Decimal.ONE_HUNDRED)?)?
+        put(mut w, c.name, "${if c.direct.is_zero() { "" } else { "${plain(c.direct)} + " }}${plain(c.percent)} x ${carried(before)} / 100", kept(share), "${carried(share)}%")
+        all.push(kept(share))
+        if !c.percent.gt(int(50)) && !add(c.percent, c.direct)?.gt(int(50)) { remark(mut w, "no more than half of it is owned, so it is most of the time not controlled") }
+        let outside: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, share)?
+        let others: decimal.Decimal = settle(div(mul(c.profit, outside)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        let row: [decimal.Decimal; 3] = [c.profit, sub(c.profit, others)?, others]
+        for k in 0..3 { sums[k] = add(sums[k], row[k])? }
+        t.rows.push([words_cell(c.name), number_cell(c.percent), number_cell(c.direct), number_cell(kept(share)), number_cell(kept(outside)), number_cell(row[0]), money_cell(row[1], round), money_cell(row[2], round)])
+    }
+    accounts_once(names, "company")?
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, number_cell(sums[0]), money_cell(sums[1], round), money_cell(sums[2], round)])
+    t.total = true
+    put(mut w, "profit for outside owners", "of all companies, each one rounded", sums[2], money(sums[2], round))
+    posted_sum(mut w, "profit for the parent", "${typed(sums[0])} - ${typed(sums[2])}", sums[1])
+    w.value = all[all.len() - 1]
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Who earns what when companies own parts of each other? The whole profits are found from equations that hold at once.
+pub fn cross_holding(companies: [NamedSum], holdings: [CrossShare], round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = companies.len()
+    if n < 2 || n > 10 { fail Trouble.Input("there must be from 2 to 10 companies") }
+    posted_count(holdings.len(), 90, "holdings")?
+    let names: Vec<str> = []
+    let own: Vec<decimal.Decimal> = []
+    for c in companies {
+        names.push(c.name.clone())
+        own.push(c.amount)
+    }
+    accounts_once(names, "company")?
+    let held: Vec<Vec<decimal.Decimal>> = []
+    for _ in 0..n { held.push(Vec.filled(n, decimal.Decimal.ZERO)) }
+    for h in holdings {
+        let .Some(i) = accounts_place(names, h.owner) else { fail Trouble.Input("there is no company ${h.owner} among the companies") }
+        let .Some(j) = accounts_place(names, h.owned) else { fail Trouble.Input("there is no company ${h.owned} among the companies") }
+        if i == j { fail Trouble.Input("${h.owner} cannot own itself here; take its own shares off first") }
+        merge_owned(h.percent, "the share of ${h.owner} in ${h.owned}")?
+        if !held[i][j].is_zero() { fail Trouble.Input("the share of ${h.owner} in ${h.owned} is there twice") }
+        held[i][j] = h.percent
+    }
+    let outside: Vec<decimal.Decimal> = []
+    for j in 0..n {
+        let inside: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..n { inside = add(inside, held[i][j])? }
+        if inside.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("${names[j]} is owned to ${plain(inside)}% by the others, more than 100%") }
+        outside.push(sub(decimal.Decimal.ONE_HUNDRED, inside)?)
+    }
+    let rows: Vec<Vec<decimal.Decimal>> = []
+    let right: Vec<Vec<decimal.Decimal>> = []
+    for i in 0..n {
+        let row: Vec<decimal.Decimal> = []
+        for j in 0..n { row.push(if i == j { decimal.Decimal.ONE } else { minus(div(held[i][j], decimal.Decimal.ONE_HUNDRED)?) }) }
+        rows.push(row)
+        right.push([own[i]])
+    }
+    let .Some(solved) = matrix_solve(rows, right)? else { fail Trouble.Input("some of these companies own each other completely, so nobody outside owns their profit") }
+    let found: Vec<decimal.Decimal> = []
+    for i in 0..n { found.push(tidy(solved.right[i][0])) }
+    let w: Worked = start("${n} companies that own parts of each other")
+    let t: Table = new_table("Companies", ["company", "own profit", "whole profit", "outside owners in percent", "profit for outside owners"])
+    let all_own: decimal.Decimal = sum_of(own)?
+    let left: decimal.Decimal = all_own
+    for i in 0..n {
+        let text: str = typed(own[i])
+        for j in 0..n { if !held[i][j].is_zero() { text.push(" + ${plain(held[i][j])} x ${in_brackets(carried(found[j]))} / 100") } }
+        let _ = posted(mut w, "whole profit of ${names[i]}", text, found[i], round)?
+    }
+    let parts: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        let exact: decimal.Decimal = settle(div(mul(found[i], outside[i])?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        let part: decimal.Decimal = if i + 1 == n { left } else { exact }
+        left = sub(left, part)?
+        put(mut w, "for outside owners of ${names[i]}", if same(part, exact) { "${in_brackets(carried(found[i]))} x ${plain(outside[i])} / 100" } else { "${typed(all_own)} less all others" }, part, money(part, round))
+        if !same(part, exact) { remark(mut w, "the last one takes what rounding leaves") }
+        parts.push(part)
+        t.rows.push([words_cell(names[i]), number_cell(own[i]), money_cell(settle(found[i], round)?, round), number_cell(outside[i]), money_cell(part, round)])
+    }
+    t.rows.push([words_cell("total"), number_cell(all_own), .Empty, .Empty, money_cell(all_own, round)])
+    t.total = true
+    put(mut w, "for all outside owners", posted_terms(parts), all_own, plain(all_own))
+    remark(mut w, "the same as all own profits together: nothing is counted twice")
+    w.value = settle(found[0], round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

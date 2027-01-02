@@ -1,0 +1,242 @@
+/// More about leases (IFRS 16): less space or time, sale and lease back, rents that follow an index, short leases.
+namespace finance
+
+/// What gets less in a lease.
+pub enum LeaseLess {
+    Space
+    /// The payments for the time that is kept, as agreed before, and the old rate.
+    Time { payments: Vec<decimal.Decimal>, percent: decimal.Decimal }
+}
+
+/// The growth of one period, with its line. Later formulas use the same digits.
+priv fn rented_growth(mut w: Worked, percent: decimal.Decimal, every: Every, split: RateSplit) -> decimal.Decimal fails { Trouble } {
+    let _ = posted_growth(percent, "the rate")?
+    let growth: decimal.Decimal = put_lease_rate(mut w, percent, every, split)?
+    growth
+}
+
+priv fn rented_check(payments: [decimal.Decimal], what: str) fails { Trouble } {
+    posted_count(payments.len(), 2000, what)?
+    for p in payments { rules_not_below_0(p, "a payment")? }
+}
+
+/// Payments at today's value, and how that is written. `late` is 1 when the first one comes after one period, and 0 when it is due
+/// at once.
+priv fn rented_worth(payments: [decimal.Decimal], growth: decimal.Decimal, late: u32) -> (decimal.Decimal, str) fails { Trouble } {
+    let n: u64 = payments.len()
+    let worth: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        worth = add(worth, payments[n - 1 - i])?
+        if i + 1 < n || late == 1 { worth = div(worth, growth)? }
+    }
+    let g: str = show(growth, 20)
+    let text: str = ""
+    for i in 0..n {
+        // A long sum shows its first two and its last part.
+        if n > 4 && i > 1 && i + 1 < n {
+            if i == 2 { text.push(" + ...") }
+            continue
+        }
+        if i > 0 { text.push(" + ") }
+        text.push(plain(payments[i]))
+        if i.to_u32() + late > 0 { text.push(" / $g^${i.to_u32() + late}") }
+    }
+    (tidy(worth), text)
+}
+
+priv fn rented_late(when: When) -> u32 { if when is .End { 1 } else { 0 } }
+
+/// What happens when a lease gets less space or a shorter time? IFRS 16, paragraphs 45 and 46a, and its examples 17 and 18: the part
+/// that ends goes away with a gain or a loss, and the new rent changes only the asset.
+pub fn lease_reduction(liability: decimal.Decimal, asset: decimal.Decimal, kept_percent: decimal.Decimal, less: LeaseLess, payments: [decimal.Decimal], percent: decimal.Decimal, every: Every, when: When, split: RateSplit, round: Rounded) -> Worked fails { Trouble } {
+    ratio_above_0(liability, "the liability")?
+    rules_not_below_0(asset, "the asset")?
+    if !kept_percent.is_positive() || !kept_percent.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("what is kept must be above 0% and below 100%") }
+    rented_check(payments, "new payments")?
+    let w: Worked = start("A lease with ${if less is .Space { "less space" } else { "a shorter time" }}: ${plain(kept_percent)}% is kept")
+    let asset_left: decimal.Decimal = merge_part(mut w, "asset that is kept", asset, kept_percent, round)?
+    let owed: decimal.Decimal = liability
+    match less {
+        .Space => { owed = merge_part(mut w, "liability that is kept", liability, kept_percent, round)? }
+        .Time { payments: old, percent: rate } => {
+            rented_check(old, "old payments")?
+            let growth: decimal.Decimal = rented_growth(mut w, rate, every, split)?
+            remark(mut w, "the old rate")
+            let (worth, text) = rented_worth(old, growth, rented_late(when))?
+            owed = posted(mut w, "liability that is kept", text, worth, round)?
+            remark(mut w, "the old payments for the time that is kept")
+            if owed.gt(liability) { fail Trouble.Input("the old payments are worth ${plain(owed)}, more than the liability of ${plain(liability)}, so the lease does not get shorter") }
+        }
+    }
+    let gain: decimal.Decimal = posted_line_sum(mut w, "gain on what ends", "(${plain(liability)} - ${plain(owed)}) - (${plain(asset)} - ${plain(asset_left)})", sub(sub(liability, owed)?, sub(asset, asset_left)?)?)
+    let growth: decimal.Decimal = rented_growth(mut w, percent, every, split)?
+    remark(mut w, "the new rate")
+    let (worth, text) = rented_worth(payments, growth, rented_late(when))?
+    let now: decimal.Decimal = posted(mut w, "new liability", text, worth, round)?
+    let change: decimal.Decimal = merge_sum(mut w, "change of the asset", [now, minus(owed)])?
+    remark(mut w, "a new price for what is kept; no gain and no loss")
+    let right: decimal.Decimal = merge_sum(mut w, "new asset", [asset_left, change])?
+    let more: decimal.Decimal = decimal.Decimal.ZERO
+    if right.is_negative() {
+        more = right.neg()
+        posted_sum(mut w, "new asset", "0", decimal.Decimal.ZERO)
+        remark(mut w, "it cannot fall below 0; the other ${plain(more)} is a gain too")
+    }
+    let all: decimal.Decimal = merge_sum(mut w, "gain", [gain, more])?
+    if all.is_negative() { remark(mut w, "below 0, so it is a loss") }
+    w
+}
+
+priv fn posted_line_sum(mut w: Worked, name: str, formula: str, x: decimal.Decimal) -> decimal.Decimal {
+    posted_sum(mut w, name, formula, x)
+    x
+}
+
+/// What does somebody gain who sells a thing and rents it back? IFRS 16, paragraphs 98 to 103, and its example 24: only the part that
+/// really went to the buyer is a gain.
+pub fn sale_leaseback(price: decimal.Decimal, fair: decimal.Decimal, book: decimal.Decimal, payments: [decimal.Decimal], percent: decimal.Decimal, is_sale: bool, every: Every, when: When, split: RateSplit, round: Rounded) -> Worked fails { Trouble } {
+    ratio_above_0(price, "the price")?
+    ratio_above_0(fair, "the fair value")?
+    rules_not_below_0(book, "the book value")?
+    rented_check(payments, "payments")?
+    let w: Worked = start("Sold for ${plain(price)} and rented back")
+    if !is_sale {
+        posted_sum(mut w, "loan", plain(price), price)
+        remark(mut w, "nothing was sold, so the price is a loan, and the thing stays in the books at ${plain(book)}")
+        posted_sum(mut w, "gain", "0", decimal.Decimal.ZERO)
+        return w
+    }
+    let growth: decimal.Decimal = rented_growth(mut w, percent, every, split)?
+    let (worth, text) = rented_worth(payments, growth, rented_late(when))?
+    let all: decimal.Decimal = posted(mut w, "payments today", text, worth, round)?
+    let over: decimal.Decimal = merge_sum(mut w, "price above the fair value", [price, minus(fair)])?
+    if over.is_positive() { remark(mut w, "a loan from the buyer, apart from the lease") } else if over.is_negative() { remark(mut w, "the price is too low, so a part of the rent is paid in advance with it") }
+    let kept_right: decimal.Decimal = merge_sum(mut w, "right that is kept", [all, minus(over)])?
+    if kept_right.is_negative() { fail Trouble.Input("the loan inside the price, ${plain(over)}, is more than all payments are worth, ${plain(all)}; look at the price and the fair value again") }
+    if kept_right.gt(fair) { fail Trouble.Input("the right to use the thing would be worth ${plain(kept_right)}, more than the thing itself at ${plain(fair)}; look at the payments and the rate again") }
+    if over.is_negative() { posted_sum(mut w, "lease liability", plain(all), all) } else { posted_sum(mut w, "lease liability", "${plain(all)} - ${plain(over)}", kept_right) }
+    let _ = posted(mut w, "right-of-use asset", "${plain(book)} x ${plain(kept_right)} / ${plain(fair)}", div(mul(book, kept_right)?, fair)?, round)?
+    remark(mut w, "the part of the old book value that is kept")
+    let _ = posted(mut w, "gain", "(${plain(fair)} - ${plain(book)}) x (${plain(fair)} - ${plain(kept_right)}) / ${plain(fair)}", div(mul(sub(fair, book)?, sub(fair, kept_right)?)?, fair)?, round)?
+    remark(mut w, "only for the part that the buyer got")
+    w
+}
+
+/// How does a lease stand in the books when the rent follows an index? IFRS 16, paragraphs 27b, 28, 36 and 42b, and its example 14A: the
+/// rent is taken as it is today, and the liability is worked out again, at the old rate, when the rent really changes.
+pub fn indexed_lease(payment: decimal.Decimal, count: u32, indexes: [decimal.Decimal], percent: decimal.Decimal, every: Every, when: When, split: RateSplit, round: Rounded) -> Statement fails { Trouble } {
+    ratio_above_0(payment, "the rent")?
+    if count == 0 || count > 1200 { fail Trouble.Input("the lease must have from 1 to 1200 periods") }
+    let n: u64 = count.to_u64()
+    if indexes.len() == 0 || indexes.len() > n { fail Trouble.Input("there must be from 1 to $n indexes, one for the start of each period as far as it is known") }
+    for x in indexes { ratio_above_0(x, "an index")? }
+    let w: Worked = start("Lease of ${count_of(n, "period")} with a rent of ${plain(payment)} that follows an index")
+    let growth: decimal.Decimal = rented_growth(mut w, percent, every, split)?
+    let rate: decimal.Decimal = sub(growth, decimal.Decimal.ONE)?
+    let at_once: bool = when is .Beginning
+    // What 1 in each of so many periods is worth, when the first one comes after one period.
+    let worth: Vec<decimal.Decimal> = [decimal.Decimal.ZERO]
+    for k in 1..=n { worth.push(div(add(worth[k - 1], decimal.Decimal.ONE)?, growth)?) }
+    let rent: decimal.Decimal = settle(payment, round)?
+    let first: decimal.Decimal = mul(rent, if at_once { worth[n - 1] } else { worth[n] })?
+    let owed: decimal.Decimal = posted(mut w, "liability on the first day", rented_text(rent, if at_once { n - 1 } else { n }, rate, false), first, round)?
+    if at_once { remark(mut w, "without the first rent, which is paid on that day") }
+    let asset: decimal.Decimal = if at_once { merge_sum(mut w, "asset on the first day", [owed, rent])? } else { owed }
+    let value: decimal.Decimal = owed
+    let profit: decimal.Decimal = decimal.Decimal.ZERO
+    let t: Table = new_table("Periods", ["period", "rent", "liability at the start", "change", "interest", "liability at the end", "written off", "asset at the end"])
+    let charge: decimal.Decimal = settle(div(asset, int(n.to_i64()))?, round)?
+    let changes: u32 = 0
+    for k in 0..n {
+        let opening: decimal.Decimal = owed
+        let change: decimal.Decimal = decimal.Decimal.ZERO
+        let left: u64 = n - k
+        if k > 0 && k < indexes.len() {
+            let now: decimal.Decimal = settle(div(mul(payment, indexes[k])?, indexes[0])?, round)?
+            if !same(now, rent) {
+                rent = now
+                changes += 1
+                let again: decimal.Decimal = settle(mul(rent, if at_once { add(worth[left - 1], decimal.Decimal.ONE)? } else { worth[left] })?, round)?
+                change = sub(again, owed)?
+                if changes <= 20 {
+                    put(mut w, "rent from period ${k + 1}", "${plain(payment)} x ${plain(indexes[k])} / ${plain(indexes[0])}", rent, money(rent, round))
+                    put(mut w, "liability at the start of period ${k + 1}", rented_text(rent, left, rate, at_once), again, money(again, round))
+                    put(mut w, "change", "${plain(again)} - ${plain(owed)}", change, money(change, round))
+                    remark(mut w, "the asset changes by the same amount")
+                }
+                owed = again
+                value = again
+                asset = add(asset, change)?
+                if asset.is_negative() {
+                    profit = add(profit, asset.neg())?
+                    remark(mut w, "the asset cannot fall below 0, so ${plain(asset.neg())} goes to the profit")
+                    asset = decimal.Decimal.ZERO
+                }
+                charge = settle(div(asset, int(left.to_i64()))?, round)?
+            }
+        }
+        // A rent at the beginning comes off before the interest runs. The one of the first day was never in the liability.
+        let base: decimal.Decimal = if at_once && k > 0 { sub(owed, rent)? } else { owed }
+        let interest: decimal.Decimal = decimal.Decimal.ZERO
+        if at_once {
+            if k + 2 == n { interest = sub(rent, base)? } else if k + 2 < n { interest = settle(mul(base, rate)?, round)? }
+        } else { interest = if k + 1 == n { sub(rent, base)? } else { settle(mul(base, rate)?, round)? } }
+        rented_close(interest, mul(base, rate)?, rent)?
+        let end: decimal.Decimal = if at_once { add(base, interest)? } else { sub(add(base, interest)?, rent)? }
+        let off: decimal.Decimal = if left == 1 { asset } else { charge.min(asset) }
+        asset = sub(asset, off)?
+        t.rows.push([number_cell(int(k.to_i64() + 1)), money_cell(rent, round), money_cell(opening, round), money_cell(change, round), money_cell(interest, round), money_cell(end, round), money_cell(off, round), money_cell(asset, round)])
+        owed = end
+    }
+    if !owed.is_zero() { fail Trouble.TooLarge }
+    if !profit.is_zero() { posted_sum(mut w, "goes to the profit", "what the asset could not take", profit) }
+    put(mut w, "liability", if changes == 0 { "the rent has not changed, so it is that of the first day" } else { "after the last change that is known" }, value, money(value, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The value of a rent that stays the same, as it is written.
+priv fn rented_text(rent: decimal.Decimal, count: u64, rate: decimal.Decimal, at_once: bool) -> str {
+    if count == 0 { return "0" }
+    let later: u64 = if at_once { count - 1 } else { count }
+    let r: str = never_0(rate, 20)
+    let sum: str = if rate.is_zero() { "$later" } else { "(1 - 1 / (1 + $r)^$later) / $r" }
+    if at_once { "${plain(rent)} x (1 + $sum)" } else { "${plain(rent)} x $sum" }
+}
+
+/// The last interest takes what rounding leaves, and that must be small.
+priv fn rented_close(interest: decimal.Decimal, exact: decimal.Decimal, payment: decimal.Decimal) fails { Trouble } {
+    if sub(interest, exact)?.abs().gt(add(decimal.Decimal.ONE, div(payment, decimal.Decimal.ONE_HUNDRED)?)?) { fail Trouble.Input("with this rounding the table would not end close to 0; use more places") }
+}
+
+/// May a lease stay out of the balance sheet, and what does it cost? IFRS 16, paragraphs 5 to 8 and B3 to B8.
+pub fn short_lease(payments: [decimal.Decimal], months: decimal.Decimal, buy_option: bool, worth_new: Option<decimal.Decimal>, limit: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    rented_check(payments, "payments")?
+    ratio_above_0(months, "the months")?
+    let w: Worked = start("Lease of ${plain(months)} months outside the balance sheet")
+    let brief: bool = !months.gt(int(12)) && !buy_option
+    let small: bool = false
+    if worth_new is .Some(x) {
+        rules_not_below_0(x, "what the thing is worth when new")?
+        let .Some(most) = limit else { fail Trouble.Input("limit is needed with worth_new: up to which worth is a thing small?") }
+        rules_not_below_0(most, "the limit")?
+        small = !x.gt(most)
+    } else if limit is .Some(_) { fail Trouble.Input("limit is only used with worth_new") }
+    if !brief && !small { fail Trouble.Input("this lease belongs in the balance sheet: ${if months.gt(int(12)) { "it is longer than 12 months" } else { "the tenant may buy the thing" }}, and the thing is not known to be small; use lease") }
+    let n: u64 = payments.len()
+    let total: decimal.Decimal = sum_of(payments)?
+    posted_sum(mut w, "all payments", posted_terms(payments), total)
+    let part: decimal.Decimal = posted(mut w, "cost of one period", "${plain(total)} / $n", div(total, int(n.to_i64()))?, round)?
+    remark(mut w, if brief { "allowed, because the lease is short: 12 months or less and no option to buy" } else { "allowed, because the thing is small: worth no more than the limit when new" })
+    let t: Table = new_table("Periods", ["period", "paid", "cost", "in the balance sheet"])
+    let ahead: decimal.Decimal = decimal.Decimal.ZERO
+    let left: decimal.Decimal = total
+    for k in 0..n {
+        let cost: decimal.Decimal = if k + 1 == n { left } else { part }
+        left = sub(left, cost)?
+        ahead = sub(add(ahead, payments[k])?, cost)?
+        t.rows.push([number_cell(int(k.to_i64() + 1)), number_cell(payments[k]), money_cell(cost, round), money_cell(ahead, round)])
+    }
+    t.rows.push([words_cell("total"), number_cell(total), number_cell(total), .Empty])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
