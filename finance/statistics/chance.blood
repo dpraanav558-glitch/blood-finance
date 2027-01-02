@@ -282,7 +282,8 @@ pub fn chance_tree(branches: [Branch]) -> ChanceTree fails { Trouble } {
 priv fn too_many_ways() -> Trouble { Trouble.Input("there are so many ways that their number has more than 24 digits") }
 
 priv fn check_things(things: u32, taken: u32, again: bool) fails { Trouble } {
-    if things == 0 || things > CHANCE_MOST { fail Trouble.Input("there must be from 1 to $CHANCE_MOST things") }
+    if things > CHANCE_MOST { fail Trouble.Input("there can be $CHANCE_MOST things at most") }
+    if things == 0 && taken > 0 { fail Trouble.Input("nobody can take $taken of 0 things") }
     if taken > CHANCE_MOST { fail Trouble.Input("$CHANCE_MOST things can be taken at most") }
     if !again && taken > things { fail Trouble.Input("nobody can take $taken of ${count_of(things.to_u64(), "thing")}, unless the same thing can be taken again") }
 }

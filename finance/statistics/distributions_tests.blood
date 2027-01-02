@@ -45,6 +45,9 @@ test "waiting and lasting" {
     // By the scale 1 - 1/e have failed.
     assert is_about(weibull(d("1.5")?, int(10), .Below(int(10)))?.value, "63.212056")?
     assert weibull(d("0.05")?, int(10), .Below(int(10)))?.text(.Plain).contains("variance has too many digits")
+    // Too small and too large are refused in the same words everywhere.
+    assert why_not(try weibull(d("0.38")?, int(1), .Value(one_at(10)))).contains("below 10^-24") && why_not(try weibull(d("0.05")?, int(1000), .Value(d("99.9999999")?))).contains("more than 20 digits")
+    assert why_not(try pareto(d("0.01")?, int(1), .Value(int(99)))).contains("more than 20 digits") && why_not(try gamma_distribution(d("0.36")?, one_at(6), .Value(one_at(5)))).contains("below 10^-24")
     assert why_not(try weibull(int(0), int(1), .Below(int(1)))).contains("from 0.05") && why_not(try exponential(int(0), .Below(int(1)))).contains("average wait")
 }
 

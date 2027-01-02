@@ -177,3 +177,16 @@ test "odd input to statistics gives a reason and never a crash" (seed: u64) {
     }
     assert results > 0 && reasons > 0
 }
+
+test "results close to a border" {
+    // The z line must give its result again, also when the average is close to the other number.
+    let w: Worked = test_mean(sample_of(list("927.94 911.75 902.5")?)?, d("914.063333")?, .Some(int(36)), .Greater, int(5))?.worked
+    assert chance_line(w, "mean").contains("/ 3") && w.text(.Plain).contains("914.063333333333333")
+    // A p-value a hair above the level does not look like the level.
+    let hair: Tested = test_mean(sample_from(2, d("1.95996398")?, int(1))?, int(0), .Some(d("1.41421356237")?), .TwoSided, int(5))?
+    assert !hair.rejected && !hair.words.contains("p-value of 5% is") && hair.words.contains("p-value of 5.0000001%")
+    // 8 x 2.5 / 4^2 = 1.25 has no noise.
+    assert test_variance(Sample { values: [], count: 9, mean: int(0), variance: d("2.5")? }, int(4), .TwoSided, int(5))?.statistic.to_str() == "1.25"
+    assert test_two_variances(sample_from(5, int(0), int(2))?, sample_from(5, int(0), int(3))?, .TwoSided, int(5))?.worked.text(.Plain).contains("an F that")
+    assert test_correlation(d("0.3")?, 50, .TwoSided, int(5))?.worked.find("correlation").is_some()
+}

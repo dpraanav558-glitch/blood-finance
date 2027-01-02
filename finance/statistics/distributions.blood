@@ -134,9 +134,7 @@ priv fn put_curve_value(mut w: Worked, formula: str, x: decimal.Decimal) fails {
     put(mut w, "value", formula, kept_x, chance_number(kept_x))
 }
 
-priv fn check_curve_value(x: decimal.Decimal) fails { Trouble } {
-    if chance_whole(x) > 20 { fail Trouble.Input("the number has more than 20 digits before the point, which is too large here") }
-}
+priv fn check_curve_value(x: decimal.Decimal) fails { Trouble } { if chance_whole(x) > 20 { fail value_too_large() } }
 
 /// A line of the distribution itself. It does not change the result. When it does not fit into 28 digits, a note says so.
 priv fn put_moment(mut w: Worked, name: str, formula: str, value: Result<decimal.Decimal, Trouble>) {
@@ -198,9 +196,7 @@ pub fn lognormal(mean_log: decimal.Decimal, deviation_log: decimal.Decimal, of: 
     if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
         if of is .Value(percent) {
             let z: decimal.Decimal = normal_value(chance_part(percent)?)?
-            let value: decimal.Decimal = exp(add(mean_log, mul(z, deviation_log)?)?)?
-            check_curve_value(value)?
-            if value.lt(one_at(24)) { fail Trouble.Input("the number is so close to 0 that it has no digits here") }
+            let value: decimal.Decimal = value_from_ln(add(mean_log, mul(z, deviation_log)?)?)?
             let printed: str = chance_carried(z, chance_whole(value))
             put(mut w, "z", "the number of standard deviations with ${plain(percent)}% of the normal distribution below it", z, printed)
             put_curve_value(mut w, "e^($m + ${in_brackets(printed)} x $s)", value)?
@@ -210,16 +206,18 @@ pub fn lognormal(mean_log: decimal.Decimal, deviation_log: decimal.Decimal, of: 
                 put_density(mut w, "the curve begins at 0 with the height 0", decimal.Decimal.ZERO)
             } else {
                 let z: decimal.Decimal = div(sub(ln(x)?, mean_log)?, deviation_log)?
-                let printed: str = chance_carried(z, 0)
+                // A very high curve needs more digits of z.
+                let far: bool = z.abs().gt(int(11))
+                let bell: decimal.Decimal = if far { decimal.Decimal.ZERO } else { div(curve_peak(), exp(div(mul(z, z)?, decimal.Decimal.TWO)?)?)? }
+                let height: decimal.Decimal = if of is .Density(_) { div(div(bell, x)?, deviation_log)? } else { decimal.Decimal.ZERO }
+                let printed: str = chance_carried(z, chance_whole(height))
                 put(mut w, "z", "(ln(${plain(x)}) - $m) / $s", z, printed)
                 remark(mut w, "how many standard deviations the logarithm is above its average")
                 match of {
                     .Below(_) => put_chance(mut w, "N($printed) x 100", normal(z)?)?,
                     .Above(_) => put_chance(mut w, "N(${option_negated(printed)}) x 100", normal(z.neg())?)?,
                     _ => {
-                        let far: bool = z.abs().gt(int(11))
-                        let bell: decimal.Decimal = if far { decimal.Decimal.ZERO } else { div(curve_peak(), exp(div(mul(z, z)?, decimal.Decimal.TWO)?)?)? }
-                        put_density(mut w, "e^(-($printed)^2 / 2) / (${plain(x)} x $s x 6.283185307179586477^(1/2))", div(div(bell, x)?, deviation_log)?)
+                        put_density(mut w, "e^(-($printed)^2 / 2) / (${plain(x)} x $s x 6.283185307179586476925286767^(1/2))", height)
                     }
                 }
             }
@@ -348,7 +346,7 @@ pub fn gamma_distribution(shape: decimal.Decimal, scale: decimal.Decimal, of: Ch
     check_curve_x(of)?
     let w: Worked = start("${curve_asked(of)}, gamma with the shape ${plain(shape)} and the scale ${plain(scale)}")
     if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
-        put_words(mut w, of, "gamma curve", "the incomplete gamma function", { x => try { gamma_tails(shape, div(x, scale)?)? } }, { x => try { div(gamma_height(shape, div(x, scale)?)?, scale)? } }, { p => try { mul(gamma_value(p, shape)?, scale)? } })?
+        put_words(mut w, of, "gamma curve", "the incomplete gamma function", { x => try { gamma_tails(shape, div(x, scale)?)? } }, { x => try { div(gamma_height(shape, div(x, scale)?)?, scale)? } }, { p => try { gamma_value(p, shape, scale)? } })?
     }
     put_moment(mut w, "mean", "${plain(shape)} x ${plain(scale)}", try { mul(shape, scale)? })
     put_moment(mut w, "variance", "${plain(shape)} x ${plain(scale)}^2", try { mul(shape, mul(scale, scale)?)? })
@@ -373,7 +371,7 @@ pub fn pareto(shape: decimal.Decimal, least: decimal.Decimal, of: ChanceOf) -> W
             .Below(x) => put_chance(mut w, "(1 - ($m / ${plain(x)})^$a) x 100", sub(one, pareto_above(x, shape, least)?)?)?,
             .Above(x) => put_chance(mut w, "($m / ${plain(x)})^$a x 100", pareto_above(x, shape, least)?)?,
             .Density(x) => put_density(mut w, "$a / ${plain(x)} x ($m / ${plain(x)})^$a", mul(div(shape, x)?, pareto_above(x, shape, least)?)?),
-            .Value(percent) => put_curve_value(mut w, "$m / (1 - ${chance_part_text(percent)})^(1 / $a)", exp(sub(ln(least)?, div(ln(sub(one, chance_part(percent)?)?)?, shape)?)?)?)?,
+            .Value(percent) => put_curve_value(mut w, "$m / (1 - ${chance_part_text(percent)})^(1 / $a)", value_from_ln(sub(ln(least)?, div(ln(sub(one, chance_part(percent)?)?)?, shape)?)?)?)?,
         }
     }
     if shape.gt(one) {
@@ -409,7 +407,7 @@ pub fn weibull(shape: decimal.Decimal, scale: decimal.Decimal, of: ChanceOf) -> 
     if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
         if of is .Value(percent) {
             let down: decimal.Decimal = ln(sub(one, chance_part(percent)?)?)?.neg()
-            put_curve_value(mut w, "$s x (-ln(1 - ${chance_part_text(percent)}))^(1 / $k)", mul(scale, chance_raised(down, div(one, shape)?)?)?)?
+            put_curve_value(mut w, "$s x (-ln(1 - ${chance_part_text(percent)}))^(1 / $k)", value_from_ln(add(ln(scale)?, div(ln(down)?, shape)?)?)?)?
         } else {
             let x: decimal.Decimal = match of { .Below(a) => a, .Above(a) => a, .Density(a) => a, .Value(a) => a }
             if x.is_zero() {

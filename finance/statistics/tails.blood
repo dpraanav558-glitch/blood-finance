@@ -289,7 +289,7 @@ priv fn tail_value(curve: TailCurve, below: decimal.Decimal, above: decimal.Deci
                 .Some(top) => if low.is_zero() { div(top, int(16))? } else { div(add(low, top)?, decimal.Decimal.TWO)? },
             }
         }
-        if next.lt(one_at(24)) { fail Trouble.Input("the number is so close to 0 that it has no digits here") }
+        if next.lt(one_at(24)) { fail value_too_small() }
         if same(next, x) { return x }
         x = next
     }
@@ -300,24 +300,62 @@ priv fn check_tail_part(part: decimal.Decimal) fails { Trouble } {
     if part.lt(one_at(12)) || part.gt(sub(tail_one(), one_at(12))?) { fail Trouble.Input("a part must be at least 10^-12 away from 0 and from 1") }
 }
 
-/// The number of the gamma distribution with scale 1 that has this part below it.
-pub fn gamma_value(part: decimal.Decimal, shape: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+priv fn value_too_small() -> Trouble { Trouble.Input("the number is so close to 0 that it has no digits here: it is below 10^-24") }
+priv fn value_too_large() -> Trouble { Trouble.Input("the number has more than 20 digits before the point, which is too large here") }
+
+/// A number above 0 as the result of a way back. It is refused when it is too small or too large to have enough digits.
+priv fn check_value(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.lt(one_at(24)) { fail value_too_small() }
+    if !x.lt(curve_number("100000000000000000000")) { fail value_too_large() }
+    x
+}
+
+/// The same from its logarithm, which can be far beyond what fits.
+priv fn value_from_ln(log: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if log.lt(int(-56)) { fail value_too_small() }
+    if log.gt(int(47)) { fail value_too_large() }
+    check_value(exp(log)?)?
+}
+
+/// Below this a number is so small that the first two terms of its series are right to 18 digits.
+priv fn value_is_tiny(log: decimal.Decimal) -> bool { log.lt(int(-21)) }
+
+/// The number of the gamma distribution that has this part below it. The scale counts before the number is judged, because
+/// it can make a tiny number a usual one.
+///
+/// A tiny number x comes straight from part = x^shape / G(shape + 1) (1 - shape x / (shape + 1) + ...).
+pub fn gamma_value(part: decimal.Decimal, shape: decimal.Decimal, scale: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     check_tail_part(part)?
-    tail_value(.Gamma(shape), part, sub(tail_one(), part)?, shape)?
+    if !scale.is_positive() { fail Trouble.Input("the scale must be above 0") }
+    let more: decimal.Decimal = add(shape, tail_one())?
+    let log: decimal.Decimal = div(add(ln(part)?, ln_gamma(more)?)?, shape)?
+    if value_is_tiny(log) { return value_from_ln(add(add(log, div(exp(log)?, more)?)?, ln(scale)?)?)? }
+    check_value(mul(tail_value(.Gamma(shape), part, sub(tail_one(), part)?, shape)?, scale)?)?
 }
 
 /// The number of the chi-square distribution that has this part below it.
 pub fn chi_square_value(part: decimal.Decimal, degrees: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     check_degrees(degrees)?
-    mul(gamma_value(part, mul(degrees, tail_half())?)?, decimal.Decimal.TWO)?
+    gamma_value(part, mul(degrees, tail_half())?, decimal.Decimal.TWO)?
 }
 
 /// The number of the F distribution that has this part below it.
+///
+/// With a = degrees_1 / 2, b = degrees_2 / 2 and F = b x / (a (1 - x)), a tiny x comes straight from
+/// part = x^a / (a B(a, b)) (1 + a (1 - b) x / (a + 1) + ...).
 pub fn f_value(part: decimal.Decimal, degrees_1: decimal.Decimal, degrees_2: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     check_tail_part(part)?
     check_degrees(degrees_1)?
     check_degrees(degrees_2)?
-    tail_value(.Ratio { degrees_1, degrees_2 }, part, sub(tail_one(), part)?, tail_one())?
+    let a: decimal.Decimal = mul(degrees_1, tail_half())?
+    let b: decimal.Decimal = mul(degrees_2, tail_half())?
+    let log: decimal.Decimal = div(add(add(ln(part)?, ln(a)?)?, tail_ln_beta(a, b)?)?, a)?
+    if value_is_tiny(add(log, ln(add(b, tail_one())?)?)?) {
+        let x: decimal.Decimal = exp(log)?
+        let exact: decimal.Decimal = add(log, div(mul(sub(b, tail_one())?, x)?, add(a, tail_one())?)?)?
+        return value_from_ln(add(add(exact, x)?, sub(ln(b)?, ln(a)?)?)?)?
+    }
+    check_value(tail_value(.Ratio { degrees_1, degrees_2 }, part, sub(tail_one(), part)?, tail_one())?)?
 }
 
 /// The number of the Student t distribution that has this part below it. Below 0.5 it is below 0.
@@ -325,11 +363,18 @@ pub fn t_value(part: decimal.Decimal, degrees: decimal.Decimal) -> decimal.Decim
     check_tail_part(part)?
     check_degrees(degrees)?
     let rest: decimal.Decimal = sub(tail_one(), part)?
-    if same(part, rest) { return decimal.Decimal.ZERO }
+    let off: decimal.Decimal = sub(part, tail_half())?
+    if off.is_zero() { return off }
+    if off.abs().lt(one_at(9)) {
+        // Next to 0 the square would have too few digits: off = h (t - (degrees + 1) t^3 / (6 degrees) + ...).
+        let t: decimal.Decimal = div(off, t_density(decimal.Decimal.ZERO, degrees)?)?
+        let bend: decimal.Decimal = div(mul(mul(mul(t, t)?, t)?, add(degrees, tail_one())?)?, mul(int(6), degrees)?)?
+        return add(t, bend)?
+    }
     let outside: decimal.Decimal = mul(std.num.min(part, rest), decimal.Decimal.TWO)?
     let square: decimal.Decimal = tail_value(.Ratio { degrees_1: tail_one(), degrees_2: degrees }, sub(tail_one(), outside)?, outside, tail_one())?
     let size: decimal.Decimal = root(square, 2)?
-    if part.lt(rest) { size.neg() } else { size }
+    if off.is_negative() { size.neg() } else { size }
 }
 
 /// The number of standard deviations that has this part of the normal distribution below it, with about 24 digits. It is

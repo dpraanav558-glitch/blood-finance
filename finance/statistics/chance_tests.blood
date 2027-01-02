@@ -59,6 +59,7 @@ test "the number of ways" {
     // A lottery with 6 of 49, and 3 scoops of 10 kinds of ice.
     assert combinations(49, 6, false)?.value.to_str() == "13983816" && combinations(10, 3, true)?.value.to_str() == "220" && combinations(60, 30, false)?.value.to_str() == "118264581564861424"
     assert combinations(5, 0, false)?.value.to_str() == "1" && permutations(5, 0, true)?.value.to_str() == "1" && combinations(1, CHANCE_MOST, true)?.value.to_str() == "1"
+    assert permutations(0, 0, false)?.value.to_str() == "1" && combinations(0, 0, true)?.value.to_str() == "1" && why_not(try combinations(0, 2, true)).contains("of 0 things")
     assert why_not(try permutations(2, 3, false)).contains("nobody can take 3 of 2") && why_not(try permutations(1000, 900, false)).contains("24 digits") && why_not(try combinations(CHANCE_MOST, 500_000, false)).contains("24 digits")
 }
 
