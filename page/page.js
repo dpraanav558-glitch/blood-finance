@@ -928,14 +928,19 @@ async function start() {
       });
     });
   }
+  let ready = false; // is the library there?
   const follow = () => {
-    const name = location.hash.slice(1);
-    if (!Object.hasOwn(QUESTIONS, name)) return;
+    const { name, only, fields } = wanted(location.hash);
+    if (!Object.hasOwn(QUESTIONS, name)) return "";
     choose($(`tab-${name}`));
     choose($(`tab-${$(name).parentElement.id}`));
+    // One question alone, for a frame on another page.
+    document.body.classList.toggle("only", only);
+    if (!QUESTIONS[name].request) for (const id of QUESTIONS[name].inputs) if (Object.hasOwn(fields, id)) $(id).value = fields[id];
+    return name;
   };
   follow();
-  addEventListener("hashchange", follow);
+  addEventListener("hashchange", () => { const name = follow(); if (name && ready) answer(name, { rested: true }); });
 
   // The line to install it --------------------------------------------------------------------------------------------
 
@@ -989,6 +994,7 @@ async function start() {
     }
     answer(name, { quiet: true, rested: true });
   }
+  ready = true;
 
   for (const radio of document.querySelectorAll("[name=style]")) {
     const change = () => {
@@ -1006,6 +1012,14 @@ async function start() {
     radio.addEventListener("change", change);
     if (radio.checked && radio.value !== style) change();
   }
+}
+
+/** What stands behind the # of an address: `loan`, or `loan?amount=50,00,000&rate=8.5&only`. A browser sends none of it. */
+export function wanted(hash) {
+  const [name, ...rest] = hash.replace(/^#/, "").split("?"), fields = new URLSearchParams(rest.join("?"));
+  const only = fields.has("only");
+  fields.delete("only");
+  return { name, only, fields: Object.fromEntries([...fields].map(([key, value]) => [`${name}-${key}`, value])) };
 }
 
 /** Numbers that a person typed, grouped in the other way. Commas between amounts stay. */

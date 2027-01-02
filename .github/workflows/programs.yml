@@ -1,0 +1,119 @@
+# The command `blood-finance` as one program for Linux, macOS and Windows. Every program is tried on its own system.
+# When a release is published on GitHub, the programs are added to it.
+name: programs
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # For every processor of its kind, and not only for the one that builds it.
+  BLOOD_CPU: generic
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
+      - name: A linker, and a C library that goes into the program, so that it runs on every Linux
+        run: sudo apt-get install -qq -y --no-install-recommends clang lld musl-dev > /dev/null
+      - run: |
+          blood pkg fetch
+          blood build tool.main --release --target ${{ matrix.target }} -o blood-finance
+          strip blood-finance
+          file blood-finance
+          sh tool/try.sh ./blood-finance
+          tar -czf blood-finance-${{ matrix.name }}.tar.gz blood-finance LICENSE
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: "blood-finance-*.tar.gz", if-no-files-found: error }
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
+      - run: |
+          blood pkg fetch
+          for one in arm64 x64; do
+            blood build tool.main --release --target macos-$one -o blood-finance
+            file blood-finance
+            sh tool/try.sh ./blood-finance
+            tar -czf blood-finance-macos-$one.tar.gz blood-finance LICENSE
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: "blood-finance-*.tar.gz", if-no-files-found: error }
+
+  # Blood writes the program for Windows on Linux, and Windows itself puts it together.
+  windows-code:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
+      - name: The compiler
+        run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
+      - run: |
+          blood pkg fetch
+          blood build tool.main --emit ir --release --target windows-x64 -o code
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-code, path: code, retention-days: 1 }
+
+  windows:
+    needs: windows-code
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with: { name: windows-code, path: code }
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          clang --version
+          $flags = ((Get-Content code/MANIFEST.txt | Where-Object { $_ -like 'cflags: *' })[0].Substring(8).Trim() -split '\s+') | Where-Object { $_ -notlike '-f*-compilation-dir=*' }
+          New-Item -ItemType Directory -Force objects | Out-Null
+          Get-ChildItem code/*.ll | ForEach-Object -Parallel {
+            & clang -c @using:flags $_.FullName -o "objects/$($_.BaseName).obj"
+            if ($LASTEXITCODE -ne 0) { throw "clang failed on $($_.Name)" }
+          } -ThrottleLimit ([Environment]::ProcessorCount)
+          $objects = Get-ChildItem objects/*.obj | ForEach-Object { '"' + $_.FullName.Replace('\', '/') + '"' }
+          [IO.File]::WriteAllLines("$PWD/objects.rsp", $objects)
+          & clang --target=x86_64-pc-windows-msvc -fuse-ld=lld -fms-runtime-lib=static "@objects.rsp" -o blood-finance.exe -lkernel32 -lsynchronization -lbcrypt -lws2_32 -ladvapi32 -llegacy_stdio_definitions '-Wl,/SUBSYSTEM:CONSOLE,/STACK:8388608,/OPT:REF,/OPT:ICF'
+          if ($LASTEXITCODE -ne 0) { throw 'the linker failed' }
+      - shell: bash
+        run: sh tool/try.sh ./blood-finance.exe
+      - shell: pwsh
+        run: Compress-Archive blood-finance.exe, LICENSE blood-finance-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-x64, path: blood-finance-windows-x64.zip, if-no-files-found: error }
+
+  release:
+    if: github.event_name == 'release'
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: programs, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd programs
+          rm -rf ./*.ll ./*.txt
+          sha256sum blood-finance-* > SHA256SUMS.txt
+          gh release upload "${{ github.event.release.tag_name }}" blood-finance-* SHA256SUMS.txt --clobber --repo "${{ github.repository }}"

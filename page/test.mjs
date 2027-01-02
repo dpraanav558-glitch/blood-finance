@@ -345,6 +345,13 @@ test("every question has its tab, its topic and a way for its link", () => {
   assert.equal(html.match(/class="topic"/g).length, 6);
 });
 
+test("an address can hold the question, the numbers, and the wish for one question alone", () => {
+  assert.deepEqual(page.wanted("#loan"), { name: "loan", only: false, fields: {} });
+  assert.deepEqual(page.wanted("#loan?amount=50,00,000&rate=8.5&only"), { name: "loan", only: true, fields: { "loan-amount": "50,00,000", "loan-rate": "8.5" } });
+  assert.deepEqual(page.wanted("#sum?parts=1%202%203&total=6").fields, { "sum-parts": "1 2 3", "sum-total": "6" });
+  assert.deepEqual(page.wanted(""), { name: "", only: false, fields: {} });
+});
+
 test("the switch rewrites what was typed", () => {
   assert.equal(page.regroup("10,00,000", "western"), "1,000,000");
   assert.equal(page.regroup("1,000,000", "indian"), "10,00,000");
