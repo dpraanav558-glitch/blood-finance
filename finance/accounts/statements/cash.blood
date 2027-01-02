@@ -150,10 +150,12 @@ pub fn fund_flow(profit: decimal.Decimal, lines: [AccountLine<FundGroup>], balan
     let places: u8 = accounts_places([profit])
     accounts_check(profit, "the profit")?
     if lines.len() > 0 { places = std.num.max(places, accounts_lines(lines)?) }
+    for l in lines { accounts_above(l.amount, l.name, "its group already says whether it is added or taken off, so give the amount above 0 in the group that fits")? }
     accounts_count(balances.len(), ACCOUNTS_MOST, "current assets and current liabilities")?
     for b in balances {
         accounts_check(b.before, b.name)?
         accounts_check(b.now, b.name)?
+        for x in [b.before, b.now] { accounts_above(x, b.name, "${if b.liability { "a liability that became a claim is a current asset" } else { "a bank account that is overdrawn is a current liability" }}, so give it above 0 in the other group")? }
         places = std.num.max(places, accounts_places([b.before, b.now]))
     }
     let t: Table = new_table("Working capital", ["account", "before", "now", "effect"])

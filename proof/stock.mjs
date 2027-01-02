@@ -45,6 +45,8 @@ function whole(reply, name, columns, want, anyOrder) {
   }
   return "";
 }
+/** The ratios of a table to their last decimal, also where the amounts beside them are not rounded. */
+const sharp = (reply, name, want, columns) => { const tb = table(reply, name); for (let i = 0; i < want.length; i++) for (const k of columns) { const given = tb.rows[i][k], right = want[i][k]; if (right ? !isNumber(given) || Q(plain(given)).sub(right).abs().cmp(Q(11n, 10n ** 16n)) > 0 : (given ?? "") !== "") return `"${name}", row ${i + 1}, ${tb.columns[k]}: ${given}, not ${right}`; } return ""; };
 const first = (...checks) => { for (const c of checks) { const why = c(); if (why) return why; } return ""; };
 /** The printed lines. Where a note says that a line was rounded up or down, what is typed in may be one unit away. */
 function typed(reply) {
@@ -190,9 +192,11 @@ function checkRetail(x, by, way) {
   const g = Object.fromEntries(["cost", "retail", "sales", "opening_cost", "opening_retail", "markups", "markdowns"].map((k) => [k, Q(x[k] ?? 0)]));
   const bought = g.retail.add(g.markups).sub(g.markdowns), all = g.opening_retail.add(bought), end = all.sub(g.sales), total = g.opening_cost.add(g.cost);
   if (end.sign < 0) return t.refuses("stock_retail", { ...x, by, round: way });
-  const under = { average: all, conventional: all.add(g.markdowns), fifo: bought }[by];
-  if (under.sign <= 0 || (by === "fifo" && end.gt(bought) && g.opening_retail.sign === 0)) return null;
-  const part = (by === "fifo" ? g.cost : total).div(under), old = by === "fifo" && end.gt(bought);
+  // Nothing was bought this year: what is there can only be from the opening stock, whatever its prices are now.
+  const none = by === "fifo" && g.cost.sign === 0 && g.retail.sign === 0;
+  const under = { average: all, conventional: all.add(g.markdowns), fifo: none ? all : bought }[by];
+  if (under.sign <= 0 || (by === "fifo" && !none && end.gt(bought) && g.opening_retail.sign === 0)) return null;
+  const part = (by === "fifo" && !none ? g.cost : total).div(under), old = by === "fifo" && !none && end.gt(bought);
   const stock = rounded(old ? g.cost.add(end.sub(bought).mul(g.opening_cost).div(g.opening_retail)) : end.mul(part), way);
   return t.check("stock_retail", { ...x, by, round: way }, { value: stock, exact: way !== "none", lines: false, test: (r) => typed(r) || whole(r, "Stock", [table(r, "Stock")?.columns[0], "amount"], [["stock at sale prices", end], ["stock at cost", stock], ["cost of sales", total.sub(stock)]]), steps: { "stock at sale prices": end, "share of cost": part.mul(100), "stock at cost": stock, "cost of sales": total.sub(stock) } });
 }
@@ -204,6 +208,13 @@ for (let i = 0; i < 2 * N; i++) {
   const all = Q(retail).add(x.opening_retail ?? 0).add(x.markups ?? 0).sub(x.markdowns ?? 0);
   x.sales = all.mul(t.one([0, 10, 50, 80, 95, 100, 100, 104])).div(100).round(2, "down").text();
   checkRetail(x, t.one(["average", "conventional", "fifo"]), how());
+  if (i % 6 === 0 && x.opening_retail && Q(x.opening_retail).add(x.markups ?? 0).sub(x.markdowns ?? 0).sign > 0) { // a year in which nothing was bought
+    const there = Q(x.opening_retail).add(x.markups ?? 0).sub(x.markdowns ?? 0);
+    checkRetail({ ...x, retail: "0", cost: "0", sales: there.mul(t.one([0, 30, 100])).div(100).round(2, "down").text() }, "fifo", how());
+  }
+}
+{ // the whole opening stock is still there, at its cost
+  checkRetail({ cost: "0", retail: "0", sales: "0", opening_cost: "5", opening_retail: "10" }, "fifo", "2");
 }
 t.refuses("stock_retail", { cost: "-1", retail: "5", sales: "1", by: "average" }, /cost|0/); t.refuses("stock_retail", { cost: "1", retail: "5", sales: "6", by: "average" }, /0|sales|more/); t.refuses("stock_retail", { cost: "1", retail: "5", sales: "1" }, /by/); t.refuses("stock_retail", { cost: "1", retail: "5", sales: "1", markdowns: "-1", by: "fifo" }, /markdowns|0/); t.refuses("stock_retail", { cost: "1", retail: "0", sales: "0", by: "average" });
 
@@ -233,7 +244,7 @@ for (let i = 0; i < N; i++) {
     return [label, stock, cost, gross, share(gross, sales), tax, profit.sub(tax), stock.sign ? cost.div(stock) : null, other !== undefined && debts !== undefined ? Q(other).add(stock).div(debts) : null]; });
   // Money that is not rounded has 15 decimals too, and a ratio of two such amounts is less sharp.
   slack = way === "none" ? Q(1n, 10n ** 13n) : Q(11n, 10n ** 16n);
-  t.check("stock_method_effect", { moves: rows(COLUMNS, list), sales, when, expenses, percent: pct, other_assets: other, liabilities: debts, round: way }, { value: cells[0][6].sub(cells[2][6]), exact: way !== "none", lines: false, test: (r) => first(() => typed(r), () => whole(r, "Methods", [table(r, "Methods")?.columns[0], "stock left", "cost of sales", "gross profit", "gross margin in percent", "tax", "profit after tax", "stock turned over", "current ratio"], cells)) });
+  t.check("stock_method_effect", { moves: rows(COLUMNS, list), sales, when, expenses, percent: pct, other_assets: other, liabilities: debts, round: way }, { value: cells[0][6].sub(cells[2][6]), exact: way !== "none", lines: false, test: (r) => first(() => typed(r), () => whole(r, "Methods", [table(r, "Methods")?.columns[0], "stock left", "cost of sales", "gross profit", "gross margin in percent", "tax", "profit after tax", "stock turned over", "current ratio"], cells), () => sharp(r, "Methods", cells, [4, 7, 8])) });
   slack = Q(11n, 10n ** 16n);
 }
 t.refuses("stock_method_effect", { moves: `${A}=in=5=1`, sales: "-1", when: "moving" }, /sales|0/); t.refuses("stock_method_effect", { moves: `${A}=in=5=1`, sales: "1", when: "moving", other_assets: "5", liabilities: "0" }, /liabilities|0/); t.refuses("stock_method_effect", { moves: `${A}=in=5=1`, when: "moving" }, /sales/); t.refuses("stock_method_effect", { moves: `${A}=in=5=1`, sales: "1", when: "moving", percent: "-3" }, /percent|0/);
@@ -335,6 +346,7 @@ for (let i = 0; i < 2 * N; i++) {
   if (r && i % 3 === 0) { const m = moves(), one = ask("stock_ledger", { moves: m.map(([d, k, q, p]) => [d, k, "X", "Y", q, k === "in" ? p : ""].join("=")).join(";"), by, round: way }), two = ask(by === "fifo" ? "stock_fifo" : "stock_average", { moves: rows(COLUMNS, m), when: by === "fifo" ? undefined : "moving", round: way }); t.holds("stock_ledger", { m, by }, one.ok && two.ok && Q(one.value).eq(two.value), `${one.value ?? one.error}, and ${two.value ?? two.error} by the single function`); }
 }
 const G = (moves_, by = "fifo") => ({ moves: moves_, by });
+for (const [round, want] of [["2", "0.00"], ["0", "0"], ["none", "0"]]) { const input = { moves: `${A}=in=X=P=5=2;${B}=out=X=P=5`, by: "fifo", round }, r = ask("stock_ledger", input); t.holds("stock_ledger", input, r.value === want, `an empty store is ${r.value}, and ${want} has the decimals that were asked for`); }
 t.refuses("stock_ledger", G(`${A}=in=X=P=5=1;${B}=out=X=R=1`), /X|R|more|only/); t.refuses("stock_ledger", G(`${A}=in=X=P=5=1==B1;${B}=out=X=P=1===B2`), /B2/); t.refuses("stock_ledger", G(`${A}=in=X=P=5=1;${B}=move=X=P=1`), /to/); t.refuses("stock_ledger", G(`${A}=in=X=P=5`), /price/); t.refuses("stock_ledger", G(`${B}=in=X=P=5=1;${A}=in=X=P=5=1`), /date|day|before|order/); t.refuses("stock_ledger", G(`${A}=in=X=P=0=1`), /0/); t.refuses("stock_ledger", G("")); t.refuses("stock_ledger", G(`${A}=in=X=P=5=1;${B}=move=X=P=1==P`), /P to P/); t.refuses("stock_ledger", G(`${A}=in=X=P=5=1`, "lifo"), /by|one of/);
 
 // Goods that are not there ---------------------------------------------------------------------------------------------------------------
@@ -395,7 +407,7 @@ for (let i = 0; i < N; i++) {
   const by = t.one(["fifo", "average", "lifo"]), way = how(), r = run(list, by);
   const cells = r.rows.map((x, k) => [x, k]).filter(([x]) => x.kind === "out").map(([x, k]) => { const p = Q(list[k][3]), s = rounded(x.q.mul(p), way), c = rounded(x.cost, way); return [x.date, x.q, p, s, c, s.sub(c), share(s.sub(c), s)]; }), add = (k) => sum(cells.map((c) => c[k]));
   slack = way === "none" ? Q(1n, 10n ** 13n) : Q(11n, 10n ** 16n);
-  t.check("gross_profit_by_sale", { moves: rows(COLUMNS, list), by, round: way }, { value: add(5), exact: way !== "none", lines: false, test: (x) => first(() => typed(x), () => { const last = table(x, "Sales")?.rows.at(-1) ?? []; return whole(x, "Sales", ["date", "quantity", "price", "sales", "cost", "profit", "margin in percent"], [...cells, ["total", (last[1] ?? "") === "" ? null : add(1), null, add(3), add(4), add(5), share(add(5), add(3))]]); }) });
+  t.check("gross_profit_by_sale", { moves: rows(COLUMNS, list), by, round: way }, { value: add(5), exact: way !== "none", lines: false, test: (x) => first(() => typed(x), () => { const last = table(x, "Sales")?.rows.at(-1) ?? []; return whole(x, "Sales", ["date", "quantity", "price", "sales", "cost", "profit", "margin in percent"], [...cells, ["total", (last[1] ?? "") === "" ? null : add(1), null, add(3), add(4), add(5), share(add(5), add(3))]]); }, () => sharp(x, "Sales", cells, [6])) });
   slack = Q(11n, 10n ** 16n);
 }
 t.refuses("gross_profit_by_sale", { moves: `${A}=in=5=1;${B}=out=5`, by: "fifo" }, /price/); t.refuses("gross_profit_by_sale", { moves: `${A}=in=5=1;${B}=out=5=2` }, /by/);

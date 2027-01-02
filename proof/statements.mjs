@@ -376,6 +376,7 @@ for (let i = 0; i < N; i++) {
   const base = Q(list[at][1]), cells = list.map(([n, x]) => [n, Q(x), share(x, base)]);
   t.check("common_size", { lines: rows("name amount", list), base: list[at][0] }, { value: cells.at(-1)[2], steps: Object.fromEntries(cells.map((c) => [c[0], c[2]])), test: (r) => whole(r, "Common size", ["line", "amount", "percent"], cells) });
 }
+{ const input = { lines: "A=5;B=6", base: "A " }, r = ask("common_size", input); t.holds("common_size", input, r.value === "120", "a blank after the name of the base must not matter"); }
 t.refuses("common_size", { lines: "A=5;B=6", base: "C" }, /C|base/); t.refuses("common_size", { lines: "A=0;B=6", base: "A" }, /above 0/); t.refuses("common_size", { lines: "A=-3;B=6", base: "A" }, /above 0/); t.refuses("common_size", { lines: "A=5;A=6", base: "A" }, /once|twice/); t.refuses("common_size", { lines: "A=5" }, /base/);
 
 for (let i = 0; i < N; i++) {
@@ -473,6 +474,9 @@ for (let i = 0; i < N; i++) {
   const label = names(20), list = label.slice(0, t.pick(1, 10)).map((n) => { const g = t.one(FUND); return line(n, plus(), g); }), acc = Array.from({ length: t.pick(1, 8) }, (_, k) => [`Account ${k}`, t.one(["asset", "liability"]), plus(), plus()]), profit = any();
   checkFund(profit, list, acc);
 }
+for (const g of FUND) t.refuses("fund_flow", { profit: "5", lines: `A=-5=${g}`, balances: "B=asset=1=2" }, /below 0.*group/);
+for (const g of ["asset", "liability"]) { t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: `B=${g}=-1=2` }, /below 0.*other group/); t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: `B=${g}=1=-2` }, /below 0.*other group/); }
+checkFund("-5", [line("A", "0", "source")], [["B", "asset", "0", "0"]]);
 t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: "" }, /balances|from 1 to 1000/); t.refuses("fund_flow", { lines: "A=5=source", balances: "A=asset=1=2" }, /profit/); t.refuses("fund_flow", { profit: "5", lines: "A=5=gift", balances: "A=asset=1=2" }, /group|one of/); t.refuses("fund_flow", { profit: "5", lines: "A=5=source", balances: "A=asset=1" }, /now/);
 
 // Value added -----------------------------------------------------------------------------------------------------------
@@ -491,6 +495,8 @@ for (let i = 0; i < N; i++) {
   if (t.chance(50)) list.push(line(label[n + 1], of(list, "sales", "income").sub(of(list, "bought", ...GOT, "depreciation")).text(), "kept")); // all of it is shared out
   checkValueAdded(list, t.one(["gross", "net"]));
 }
+for (const g of [...MADE, ...GOT].filter((x) => x !== "kept")) t.refuses("value_added_statement", { lines: `A=50=sales;B=-5=${g}`, by: t.one(["gross", "net"]) }, /below 0/);
+checkValueAdded([line("A", "50", "sales"), line("B", "60", "employees"), line("C", "-10", "kept")], "net");
 t.refuses("value_added_statement", { lines: "", by: "net" }, /lines/); t.refuses("value_added_statement", { lines: "A=5=sales" }, /by/); t.refuses("value_added_statement", { lines: "A=5=sales", by: "half" }, /by|one of/); t.refuses("value_added_statement", { lines: "A=5=gift", by: "net" }, /group|one of/);
 
 // A trader -------------------------------------------------------------------------------------------------------------
@@ -516,6 +522,7 @@ for (let i = 0; i < N; i++) {
   list.push(line("Own money", off.text(), "capital"));
   checkTrader(list, plus(), t.chance(70) ? some(Object.keys(PUT), plus, 7).map((a) => ({ ...a, name: `${a.name} later` })) : []);
 }
+for (const g of Object.keys(PUT)) t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "1", adjustments: `X=-5=${g}` }, /below 0/);
 t.refuses("trader_accounts", { trial: "A=5=sales;B=4=purchases", closing_stock: "0" }, /credit|debit|add up/i); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases" }, /closing_stock/); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "-1" }, /closing_stock|0/); t.refuses("trader_accounts", { trial: "A=5=sales;B=5=purchases", closing_stock: "1", adjustments: "X=5=gift" }, /group|one of/);
 
 // Parts, and what they share ----------------------------------------------------------------------------------------
@@ -528,12 +535,15 @@ function cutUp(amount, weights, places) {
 }
 for (let i = 0; i < N; i++) {
   const by = t.one([undefined, "sales", "key", "equal"]), places = t.one([undefined, 0, 2, 3, 6]), way = by ?? "sales", label = names(t.pick(1, 12)), same = t.chance(20) ? `${t.pick(1, 99999)}.25` : null;
-  // Sales with many decimals and shares with many places need more than 28 digits together, and are refused.
-  const short = (x) => Q(x).round(4, "down").text(), list = label.map((n, k) => [n, same ? short(same) : way === "sales" ? (k ? short(plus()) : `${t.pick(1, 9999)}`) : any(), any(), ...(way === "key" ? [k ? short(plus()) : `${t.pick(1, 99)}`] : [])]);
+  const short = (x) => (i % 3 ? Q(x).round(4, "down").text() : Q(x).text()), list = label.map((n, k) => [n, same ? short(same) : way === "sales" ? (k ? short(plus()) : `${t.pick(1, 9999)}`) : any(), any(), ...(way === "key" ? [k ? short(plus()) : `${t.pick(1, 99)}`] : [])]);
   const shared = t.chance(85) ? Q(plus()).round(Math.min(places ?? 2, 8), "down").text() : undefined;
   const parts = cutUp(Q(shared ?? 0), list.map((l) => Q(way === "sales" ? l[1] : way === "key" ? l[3] : 1)), places ?? 2);
   const made = list.map(([n, s, c], k) => { const before = Q(s).sub(c), p = before.sub(parts[k]); return [n, Q(s), Q(c), before, parts[k], p, share(p, s)]; }), all = [1, 2, 3, 4, 5].map((k) => sum(made.map((m) => m[k])));
   t.check("profit_by_part", { parts: rows("name sales costs key", list), shared, by, places }, { value: all[4], exact: true, test: (r) => (whole(r, "Profit by part", ["part", "sales", "own costs", "before shared costs", "shared costs", "profit", "profit in percent"], [...made, ["total", ...all, share(all[4], all[0])]])) });
+}
+{ // the products of the shared costs and the sales have more than 28 digits
+  const sales = ["498552031.4428981672", "3"].map((x) => Q(x)), parts = cutUp(Q("1000000.123456"), sales, 6);
+  t.check("profit_by_part", { parts: "A=498552031.4428981672=0;B=3=0", shared: "1000000.123456", places: "6" }, { value: sum(sales).sub("1000000.123456"), exact: true, cells: { "Profit by part / A / shared costs": parts[0], "Profit by part / B / shared costs": parts[1] } });
 }
 t.refuses("profit_by_part", { parts: "" }, /parts/); t.refuses("profit_by_part", { parts: "A=-5=1;B=10=1", shared: "5" }, /sales|0/); t.refuses("profit_by_part", { parts: "A=5=1", shared: "5.005" }, /decimal|shared/); t.refuses("profit_by_part", { parts: "A=5=1", shared: "-5" }, /shared|0/); t.refuses("profit_by_part", { parts: "A=5=1", shared: "5", by: "key" }, /key/); t.refuses("profit_by_part", { parts: "A=0=1;B=0=1", shared: "5" }, /0/); t.refuses("profit_by_part", { parts: "A=5=1", places: "11" }, /places|10/);
 
@@ -565,6 +575,7 @@ for (let i = 0; i < N; i++) {
     () => { const order = ["revenue", "spending", "transfer", "borrowing"]; return whole(x, "Lines", ["line", "fund", "amount"], order.flatMap((o) => list.filter((l) => l[2] === o)).map(([n, f, g, a]) => [n, f, g === "spending" ? Q(a).neg() : Q(a)])); },
     () => { const notes = `${x.steps}`; for (let k = 0; k < funds.length; k++) if (end[k].sign < 0 && !notes.includes(funds[k])) return `no note names ${funds[k]}, which ends at ${end[k]}`; return ""; }); } });
 }
+for (const g of ["revenue", "spending", "borrowing"]) t.refuses("government_funds", { opening: "A=5", lines: `X=A=${g}=-5` }, /below 0/);
 t.refuses("government_funds", { opening: "A=5;A=6", lines: "X=A=revenue=5" }, /once|twice/); t.refuses("government_funds", { opening: "A=5", lines: "X=B=revenue=5" }, /B/); t.refuses("government_funds", { opening: "A=5;B=5", lines: "X=A=transfer=5" }, /transfer/i); t.refuses("government_funds", { opening: "", lines: "X=A=revenue=5" }, /opening|from 1 to 50/); t.refuses("government_funds", { opening: "A=5", lines: "X=A=gift=5" }, /group|one of/); t.refuses("government_funds", { opening: Array.from({ length: 51 }, (_, i) => `F${i}=1`).join(";"), lines: "X=F1=revenue=5" }, /50/);
 
 t.end();

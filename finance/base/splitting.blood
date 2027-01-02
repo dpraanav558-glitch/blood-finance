@@ -15,6 +15,38 @@ priv fn split_product(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal
     x
 }
 
+/// A share cut off to whole units, and what the cut took away times the sum of the weights. Both are exact.
+@derive(Copy)
+priv struct SplitCut {
+    units: decimal.Decimal
+    rest: decimal.Decimal
+}
+
+/// `units x weight / all`, cut off. Where the product needs more than 28 digits, the units are taken digit by digit, as in
+/// a division on paper: nothing gets larger than 19 times the sum of the weights then.
+priv fn split_cut(units: decimal.Decimal, weight: decimal.Decimal, all: decimal.Decimal) -> SplitCut fails { Trouble } {
+    if exact_product(units, weight) is .Some(share) { return split_divided(share, all)? }
+    let cut_off: decimal.Decimal = decimal.Decimal.ZERO
+    let rest: decimal.Decimal = decimal.Decimal.ZERO
+    let digits: str = plain(units)
+    for i in 0..digits.len() {
+        let digit: decimal.Decimal = int((digits.byte(i) - '0').to_i64())
+        let .Some(next) = exact_sum(split_product(rest, decimal.Decimal.TEN)?, split_product(weight, digit)?) else { fail Trouble.TooLarge }
+        let one: SplitCut = split_divided(next, all)?
+        cut_off = add(mul(cut_off, decimal.Decimal.TEN)?, one.units)?
+        rest = one.rest
+    }
+    SplitCut { units: cut_off, rest }
+}
+
+priv fn split_divided(share: decimal.Decimal, all: decimal.Decimal) -> SplitCut fails { Trouble } {
+    let units: decimal.Decimal = div(share, all)?.trunc()
+    let rest: decimal.Decimal = sub(share, split_product(units, all)?)?
+    // A division that was rounded up to a whole number is one too high.
+    if rest.is_negative() { return SplitCut { units: sub(units, decimal.Decimal.ONE)?, rest: add(rest, all)? } }
+    SplitCut { units, rest }
+}
+
 /// How do I split an amount so that the rounded parts add up to it?
 ///
 /// The rule is the one of the largest remainder (Hamilton): every part is cut off, and the units that are left over go to
@@ -33,19 +65,14 @@ pub fn split_rounded(amount: decimal.Decimal, weights: [decimal.Decimal], places
     let minus: bool = amount.is_negative()
     let cuts: Vec<decimal.Decimal> = []
     let rests: Vec<SplitRest> = []
+    let exacts: Vec<decimal.Decimal> = []
     let left: decimal.Decimal = units
     for i in 0..weights.len() {
-        let share: decimal.Decimal = split_product(units, weights[i])?
-        let whole_units: decimal.Decimal = div(share, all)?.trunc()
-        let rest: decimal.Decimal = sub(share, split_product(whole_units, all)?)?
-        // A division that was rounded up to a whole number is one too high.
-        if rest.is_negative() {
-            whole_units = sub(whole_units, decimal.Decimal.ONE)?
-            rest = add(rest, all)?
-        }
-        cuts.push(whole_units)
-        rests.push(SplitRest { at: i, rest })
-        left = sub(left, whole_units)?
+        let one: SplitCut = split_cut(units, weights[i], all)?
+        cuts.push(one.units)
+        exacts.push(div(match exact_product(units, weights[i]) { .Some(share) => div(share, all)?, .None => add(one.units, div(one.rest, all)?)? }, scale)?)
+        rests.push(SplitRest { at: i, rest: one.rest })
+        left = sub(left, one.units)?
     }
     let more: u64 = left.to_u64_trunc() catch { std.Overflow {} => 0 }
     rests.sort_by { a, b =>
@@ -62,7 +89,7 @@ pub fn split_rounded(amount: decimal.Decimal, weights: [decimal.Decimal], places
     let t: Table = new_table("Parts", ["part", "exact", "rounded"])
     let w: Worked = start("${plain(amount)} split into ${count_of(weights.len(), "part")}")
     for i in 0..weights.len() {
-        let exact: decimal.Decimal = div(div(split_product(units, weights[i])?, all)?, scale)?
+        let exact: decimal.Decimal = exacts[i]
         let part: decimal.Decimal = round_to(div(cuts[i], scale)?, round)?
         if minus {
             exact = exact.neg()
