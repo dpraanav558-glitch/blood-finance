@@ -171,3 +171,15 @@ test "ten thousand returns are quick" {
     assert market_risk(many, many, int(5), 252, .Divided)?.beta.to_str() == "1"
     assert drawdown(Vec.filled(10_000, int(3)))?.percent.is_zero()
 }
+
+test "a loss of almost everything is not a loss of everything" {
+    // 0.0001 x 0.0001 x ... four times a year: 10^-16 is left.
+    let w: Worked = yearly_return(list("-99.99")?, 4)?
+    assert w.text(.Plain).contains("= -99.99999999999999%") && w.value.gt(int(-100))
+    assert yearly_return(list("-50")?, 60)?.text(.Plain).contains("= -99.9999999999999999133%")
+    assert time_weighted([Stretch { start: int(100), end: int(0) }])?.text(.Plain).contains("= -100%")
+    assert real_return(d("-99.99999999")?, int(5))?.text(.Plain).contains("= -99.99999999048%")
+    // One difference has no spread, and a sample of one says nothing.
+    assert tracking_error([int(3)], [int(1)], 12, .Population)?.value.is_zero()
+    assert (try tracking_error([int(3)], [int(1)], 12, .Sample)) is .Err(_)
+}

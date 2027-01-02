@@ -147,10 +147,14 @@ pub fn portfolio(holdings: [Holding], correlations: [Vec<decimal.Decimal>]) -> P
     }
     put_percent(mut w, "expected return", weighted_formula(printed, returns), percent)
     put(mut w, "variance", "every pair of holdings, with its correlation", variance, used(variance, digits))
-    put(mut w, "volatility", "${used(variance, digits)}^(1/2)", volatility, "${used(volatility, digits)}%")
-    put(mut w, "without spreading", weighted_formula(printed, risks), apart, "${used(apart, digits)}%")
+    // When spreading saves almost nothing, the two numbers need more places, so that the line below comes out.
+    let places: u8 = if gain.is_positive() { std.num.min(places_for(gain, 9), 24u8) } else { 0 }
+    let held: str = if places > 12 { show(volatility, places) } else { used(volatility, digits) }
+    let whole_risk: str = if places > 12 { show(apart, places) } else { used(apart, digits) }
+    put(mut w, "volatility", "${used(variance, digits)}^(1/2)", volatility, "$held%")
+    put(mut w, "without spreading", weighted_formula(printed, risks), apart, "$whole_risk%")
     remark(mut w, "the volatility if all holdings moved as one")
-    put_percent(mut w, "saved by spreading", "${used(apart, digits)} - ${used(volatility, digits)}", gain)
+    put_percent(mut w, "saved by spreading", "$whole_risk - $held", gain)
     w.value = kept(volatility)
     Portfolio { weights, percent: kept(percent), volatility: kept(volatility), spread_gain: kept(gain), worked: w }
 }
@@ -186,7 +190,7 @@ pub fn least_risk(volatility_a: decimal.Decimal, volatility_b: decimal.Decimal, 
     let s: str = used(share, digits)
     let outside: bool = !same(share, found)
     put(mut w, "share of the first", if outside { plain(share) } else { "${plain(top)} / ${plain(bottom)} x 100" }, share, "$s%")
-    if outside { remark(mut w, "${plain(top)} / ${plain(bottom)} x 100 is outside 0 to 100, and nothing is sold short, so one holding takes all") }
+    if outside { remark(mut w, "${plain(top)} / ${plain(bottom)} x 100 is ${used(found, digits)}, outside 0 to 100, and nothing is sold short, so one holding takes all") }
     let rest: str = "(100 - $s)"
     let formula: str = "(($s x $sa)^2 + ($rest x $sb)^2 + 2 x $s x $rest x $c x $sa x $sb)^(1/2) / 100"
     put_percent(mut w, "volatility then", formula, volatility)

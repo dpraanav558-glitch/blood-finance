@@ -79,9 +79,9 @@ priv fn check_a_year(a_year: u32) fails { Trouble } {
     if a_year == 0 || a_year > 366 { fail Trouble.Input("a year must have 1 to 366 periods") }
 }
 
-priv fn check_pair(a: [decimal.Decimal], b: [decimal.Decimal]) fails { Trouble } {
-    check_returns(a, 2)?
-    check_returns(b, 2)?
+priv fn check_pair(a: [decimal.Decimal], b: [decimal.Decimal], least: u64) fails { Trouble } {
+    check_returns(a, least)?
+    check_returns(b, least)?
     if a.len() != b.len() { fail Trouble.Input("the two lists must be of the same length") }
 }
 
@@ -172,7 +172,9 @@ priv fn put_average(mut w: Worked, name: str, xs: [decimal.Decimal], s: Scatter,
 
 /// Adds the last line: a percentage.
 priv fn put_percent(mut w: Worked, name: str, formula: str, value: decimal.Decimal) {
-    put(mut w, name, formula, kept(value), "${never_0(kept(value), 6)}%")
+    let short: decimal.Decimal = kept(value)
+    if same(short, int(-100)) { short = value.normalize() }
+    put(mut w, name, formula, short, "${never_all(short, 6)}%")
 }
 
 /// Adds the last line: a ratio.
@@ -295,11 +297,12 @@ pub fn volatility(returns: [decimal.Decimal], a_year: u32, spread: Spread) -> Wo
 
 /// How far the returns move away from those of a benchmark: the volatility of the differences.
 pub fn tracking_error(returns: [decimal.Decimal], benchmark: [decimal.Decimal], a_year: u32, spread: Spread) -> Worked fails { Trouble } {
-    check_pair(returns, benchmark)?
+    check_pair(returns, benchmark, 1)?
     check_a_year(a_year)?
+    check_spread(returns.len(), spread)?
     let gaps: Vec<decimal.Decimal> = []
     for i in 0..returns.len() { gaps.push(sub(returns[i], benchmark[i])?) }
-    let w: Worked = start("Tracking error of ${returns.len()} returns against a benchmark, $a_year a year, ${spread_words(spread)}")
+    let w: Worked = start("Tracking error of ${count_of(returns.len(), "return")} against a benchmark, $a_year a year, ${spread_words(spread)}")
     let s: Scatter = scatter(gaps)?
     put_average(mut w, "average difference", gaps, s, 16)?
     put_volatility(mut w, s, gaps, { i => "${plain(returns[i])} - ${in_brackets(plain(benchmark[i]))}" }, "difference", spread, a_year)?
@@ -455,7 +458,7 @@ priv fn correlation_formula(cross: decimal.Decimal, a: decimal.Decimal, b: decim
 
 /// Correlation: do two lists of returns move together (1), against each other (-1), or apart from each other (0)?
 pub fn correlation(a: [decimal.Decimal], b: [decimal.Decimal]) -> Worked fails { Trouble } {
-    check_pair(a, b)?
+    check_pair(a, b, 2)?
     let x: Scatter = scatter(a)?
     let y: Scatter = scatter(b)?
     if x.widest.is_zero() || y.widest.is_zero() { fail Trouble.Input("one of the lists never changes, so the two cannot move together") }
@@ -470,7 +473,7 @@ pub fn correlation(a: [decimal.Decimal], b: [decimal.Decimal]) -> Worked fails {
 
 /// Beta, alpha and the correlation of returns with those of a market. `risk_free` is in percent a year.
 pub fn market_risk(returns: [decimal.Decimal], market: [decimal.Decimal], risk_free: decimal.Decimal, a_year: u32, split: RateSplit) -> MarketRisk fails { Trouble } {
-    check_pair(returns, market)?
+    check_pair(returns, market, 2)?
     check_a_year(a_year)?
     let free: Free = free_a_period(risk_free, a_year, split)?
     let x: Scatter = scatter(returns)?

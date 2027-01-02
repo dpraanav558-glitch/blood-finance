@@ -279,7 +279,7 @@ pub fn real_return(percent: decimal.Decimal, inflation: decimal.Decimal) -> Work
     put(mut w, "growth of money", "1 + ${in_brackets(plain(percent))} / 100", money_growth, plain(money_growth))
     put(mut w, "growth of prices", "1 + ${in_brackets(plain(inflation))} / 100", prices, plain(prices))
     let result: decimal.Decimal = mul(div(sub(money_growth, prices)?, prices)?, decimal.Decimal.ONE_HUNDRED)?
-    put(mut w, "real return", "(${plain(money_growth)} / ${plain(prices)} - 1) x 100", kept(result), "${never_0(result, 6)}%")
+    put(mut w, "real return", "(${plain(money_growth)} / ${plain(prices)} - 1) x 100", kept(result), "${never_all(result, 6)}%")
     remark(mut w, "taking one from the other would give ${plain(sub(percent, inflation)?)}%, which is a little off")
     w
 }
