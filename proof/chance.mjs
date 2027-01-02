@@ -220,6 +220,16 @@ export function tables(t) {
       for (const short of f.also ?? []) { const same = ask(short, f.example); t.holds(short, f.example, same.ok && same.value === main.value && same.text === main.text, `${short} gives ${same.value ?? same.error}, and ${f.name} gives ${main.value}`); }
     }
   };
+  // A value such as -0.6109375 lies exactly between two numbers with 6 places. The printed formula has rounded numbers in
+  // it, so it may end a hair on the other side. Only then the other one of the two is right as well.
+  const strict = t.line;
+  t.line = (step) => {
+    const why = strict(step);
+    if (!why || !numeric(step.shown) || !numeric(step.value)) return why;
+    const places = (plain(step.shown).split(".")[1] ?? "").length, twice = Q(plain(step.value)).mul(2n * 10n ** BigInt(places));
+    if (twice.bottom !== 1n || twice.top % 2n === 0n) return why;
+    return strict({ ...step, shown: Q(plain(step.value)).round(places, plain(step.shown) === Q(plain(step.value)).round(places).text(places) ? "down" : "half-up").text(places) });
+  };
   const end = t.end;
   t.end = () => {
     if (SPOIL) console.log(`${changed} numbers in tables and lines were changed on purpose, and ${changed - missed} of these were found`);
