@@ -73,6 +73,8 @@ function pick(reply, what) {
   if (PLACES_IN_REPLY[what]) return `${PLACES_IN_REPLY[what](reply)}`;
   // "step year 1" is the line of this name.
   if (what.startsWith("step ")) return step(reply, what.slice(5));
+  // "field cess" is this part of the reply itself.
+  if (what.startsWith("field ")) return reply[what.slice(6)];
   const [, name, number] = /^(.+) (\d+)$/.exec(what);
   if (name === "rate") return reply.json.rates[number - 1];
   if (name === "charge") return reply.rows[number - 1][2];
