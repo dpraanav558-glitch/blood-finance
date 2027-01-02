@@ -1,0 +1,173 @@
+namespace finance
+
+priv fn risk_step(w: Worked, name: str) -> str {
+    match w.find(name) { .Some(s) => s.shown.clone(), .None => "" }
+}
+
+priv fn risk_value(w: Worked, name: str) -> decimal.Decimal {
+    match w.find(name) { .Some(s) => s.value, .None => decimal.Decimal.MIN }
+}
+
+test "returns from prices and their average" {
+    // 100 to 110 is +10%, 110 to 99 is -10%.
+    let r: Vec<decimal.Decimal> = returns_of(list("100 110 99")?)?
+    assert r.len() == 2 && r[0].to_str() == "10" && r[1].to_str() == "-10"
+    // (2 - 1 + 5) / 3 = 2.
+    let w: Worked = average_return(list("2 -1 5")?)?
+    assert w.value.to_str() == "2" && risk_step(w, "sum") == "6"
+    assert w.text(.Plain).contains("2 + (-1) + 5") && w.text(.Plain).contains("6 / 3")
+    assert average_return(Vec.filled(13, int(2)))?.text(.Plain).contains("all 13 numbers added")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "a yearly return is geometric" {
+    // Two years of 10% each: 1.21, and its root is 1.1.
+    let w: Worked = yearly_return(list("10 10")?, 1)?
+    assert is_about(w.value, "10.000000000")? && risk_step(w, "growth in all") == "1.21"
+    assert w.text(.Plain).contains("(1.21^(1/2) - 1) x 100")
+    // +50% and -50% leave 0.75, and not the 0% of the plain average.
+    assert yearly_return(list("50 -50")?, 2)?.value.to_str() == "-25"
+    // Returns that never change.
+    assert is_about(yearly_return(Vec.filled(12, int(1)), 12)?.value, "12.682503013")?
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "volatility of a sample and of all" {
+    // Average 4, squares 4 + 0 + 4 = 8. A sample: 8 / 2 = 4, its root 2, and 2 x 4^(1/2) = 4 a year.
+    let w: Worked = volatility(list("2 4 6")?, 4, .Sample)?
+    assert w.value.to_str() == "4" && risk_step(w, "sum of squares") == "8" && risk_step(w, "variance") == "4"
+    assert w.text(.Plain).contains("(6 - 4)^2") && w.text(.Plain).contains("2 x 4^(1/2)")
+    // All there are: (8 / 3)^(1/2) x 2 = 3.265986.
+    assert is_about(volatility(list("2 4 6")?, 4, .Population)?.value, "3.265986")?
+    // Once a year there is no year line.
+    let once: Worked = volatility(list("2 4 6")?, 1, .Sample)?
+    assert once.value.to_str() == "2" && once.find("volatility a year").is_none()
+    assert volatility(list("5 5 5")?, 12, .Sample)?.value.is_zero()
+    assert volatility(list("5")?, 12, .Population)?.value.is_zero()
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "downside risk counts only what is below the target" {
+    // Below 0: 9 + 16 = 25, divided by all 4 is 6.25, its root 2.5, and 2.5 x 4^(1/2) = 5.
+    let w: Worked = downside_risk(list("3 -3 -4 5")?, int(0), 4)?
+    assert w.value.to_str() == "5" && w.find("return 1").is_none() && risk_step(w, "return 2") == "9"
+    let none: Worked = downside_risk(list("3 4")?, int(0), 12)?
+    assert none.value.is_zero() && none.text(.Plain).contains("no return was below the target")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "the Sharpe ratio, with both ways to split a yearly rate" {
+    // 12% a year is 3% a quarter: (4 - 3) / 2 x 4^(1/2) = 1.
+    let w: Worked = sharpe(list("2 4 6")?, int(12), 4, .Divided, .Sample)?
+    assert w.value.to_str() == "1" && risk_step(w, "without risk") == "3%"
+    // 1.01^4 = 1.04060401, so by the root it is 1% a quarter: (4 - 1) / 2 x 2 = 3.
+    let r: Worked = sharpe(list("2 4 6")?, d("4.060401")?, 4, .Root, .Sample)?
+    assert is_about(r.value, "3.000000000")? && r.text(.Plain).contains("(1.04060401^(1/4) - 1) x 100")
+    // All there are: 1 / (8 / 3)^(1/2) x 2 = 1.224745.
+    assert is_about(sharpe(list("2 4 6")?, int(12), 4, .Divided, .Population)?.value, "1.224745")?
+    assert why_not(try sharpe(list("5 5")?, int(0), 12, .Divided, .Sample)).contains("never change")
+    assert why_not(try sharpe(list("5")?, int(0), 12, .Divided, .Sample)).contains("at least 2")
+    assert why_not(try sharpe(list("5 6")?, int(-100), 12, .Divided, .Sample)).contains("above -100%")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "the Sortino ratio" {
+    // Average 1, downside (25 / 4)^(1/2) = 2.5, and 1 / 2.5 x 4^(1/2) = 0.8.
+    let w: Worked = sortino(list("6 -3 -4 5")?, int(0), 4, .Divided)?
+    assert w.value.to_str() == "0.8" && risk_step(w, "downside a period") == "2.5%"
+    assert is_about(sortino(list("1 2 -1 3")?, int(6), 12, .Root)?.value, "3.556683")?
+    assert why_not(try sortino(list("6 7")?, int(0), 4, .Divided)).contains("no downside")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "correlations of 1, 0 and -1" {
+    let a: Vec<decimal.Decimal> = list("1 2 3")?
+    let w: Worked = correlation(a, list("2 4 6")?)?
+    assert w.value.to_str() == "1"
+    assert correlation(a, list("3 2 1")?)?.value.to_str() == "-1"
+    // -1 x 1/3 + 0 + 1 x 1/3 = 0.
+    assert correlation(a, list("1 0 1")?)?.value.is_zero()
+    assert why_not(try correlation(a, list("1 2")?)).contains("same length")
+    assert why_not(try correlation(a, list("4 4 4")?)).contains("never changes")
+    assert why_not(try correlation(list("1")?, list("2")?)).contains("at least 2")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "tracking error is the volatility of the differences" {
+    // The differences are 2, 4 and 6, so as for the volatility above: 2 x 4^(1/2) = 4.
+    let w: Worked = tracking_error(list("3 5 7")?, list("1 1 1")?, 4, .Sample)?
+    assert w.value.to_str() == "4" && risk_step(w, "average difference") == "4%" && w.text(.Plain).contains("(3 - 1 - 4)^2")
+    assert tracking_error(list("3 5 7")?, list("3 5 7")?, 4, .Sample)?.value.is_zero()
+    assert why_not(try tracking_error(list("3 5")?, list("1 1 1")?, 4, .Sample)).contains("same length")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "beta and alpha against a market" {
+    // The returns are 2 x market + 1: beta 2, and alpha 5 - 2 x 2 = 1 a month, 12 a year.
+    let m: MarketRisk = market_risk(list("3 5 7")?, list("1 2 3")?, int(0), 12, .Divided)?
+    assert m.beta.to_str() == "2" && m.alpha.to_str() == "12" && m.correlation.to_str() == "1" && m.explained.to_str() == "100"
+    assert m.worked.value.to_str() == "2"
+    let market: Vec<decimal.Decimal> = list("1.3 -2.7 0.4 3.9 -0.6")?
+    let own: MarketRisk = market_risk(market, market, int(6), 12, .Root)?
+    assert own.beta.to_str() == "1" && own.alpha.abs().lt(one_at(12))
+    let still: MarketRisk = market_risk(list("2 2 2")?, list("1 2 3")?, int(0), 12, .Divided)?
+    assert still.beta.is_zero() && still.correlation.is_zero() && still.explained.is_zero()
+    assert still.text(.Plain).contains("the returns never change")
+    assert why_not(try market_risk(list("1 2 3")?, list("2 2 2")?, int(0), 12, .Divided)).contains("market never changes")
+    let _ = std.json.format_pretty(m.json())?
+}
+
+test "time-weighted return leaves out the money that came in" {
+    // 1.1 x 0.9 = 0.99.
+    let w: Worked = time_weighted([Stretch { start: int(100), end: int(110) }, Stretch { start: int(150), end: int(135) }])?
+    assert w.value.to_str() == "-1" && risk_step(w, "stretch 2") == "0.9"
+    assert time_weighted([Stretch { start: int(5), end: int(0) }])?.value.to_str() == "-100"
+    assert why_not(try time_weighted([])).contains("at least 1")
+    assert why_not(try time_weighted([Stretch { start: int(0), end: int(1) }])).contains("start above 0")
+    assert why_not(try time_weighted([Stretch { start: int(1), end: int(-1) }])).contains("below 0")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "the deepest fall, and whether it was made up" {
+    // From 120 to 90 is a quarter. Back to 120 takes 120 / 90 - 1 = a third.
+    let x: Drawdown = drawdown(list("100 120 90 105 130 125")?)?
+    assert x.percent.to_str() == "25" && x.peak == 2 && x.low == 3 && x.recovered is .Some(5)
+    assert is_about(risk_value(x.worked, "to get back"), "33.333333")?
+    // A list that only falls. The peak is the first value.
+    let down: Drawdown = drawdown(list("100 80 50")?)?
+    assert down.percent.to_str() == "50" && down.peak == 1 && down.low == 3 && down.recovered is .None
+    // Equally deep falls: the first one. The peak is the last place with the highest value.
+    let twice: Drawdown = drawdown(list("100 100 75 100 75")?)?
+    assert twice.peak == 2 && twice.low == 3 && twice.recovered is .Some(4)
+    let up: Drawdown = drawdown(list("1 2 3")?)?
+    assert up.percent.is_zero() && up.peak == 1 && up.low == 1 && up.recovered is .None && up.text(.Plain).contains("never fell")
+    assert drawdown(list("5 0")?)?.worked.find("to get back").is_none()
+    assert why_not(try drawdown([])).contains("at least 1")
+    assert why_not(try drawdown(list("0 1")?)).contains("first value")
+    assert why_not(try drawdown(list("1 -1")?)).contains("below 0")
+    let _ = std.json.format_pretty(x.json())?
+}
+
+test "what the risk functions refuse" {
+    assert why_not(try average_return([])).contains("at least 1")
+    assert why_not(try average_return(list("-100")?)).contains("above -100%")
+    assert why_not(try average_return(Vec.filled(10_001, int(1)))).contains("at most")
+    assert why_not(try volatility(list("1 2")?, 0, .Sample)).contains("1 to 366")
+    assert why_not(try yearly_return(list("1 2")?, 367)).contains("1 to 366")
+    assert why_not(try returns_of(list("1")?)).contains("at least 2")
+    assert why_not(try returns_of(list("1 0")?)).contains("price")
+    assert why_not(try downside_risk([], int(0), 12)).contains("at least 1")
+    // Differences that 28 digits cannot square.
+    assert why_not(try volatility(list("1 1000000000")?, 12, .Sample)).contains("28 digits")
+    assert why_not(try volatility(list("1 1.0000000001")?, 12, .Sample)).contains("28 digits")
+}
+
+test "ten thousand returns are quick" {
+    let many: Vec<decimal.Decimal> = []
+    for i in 0..10_000 { many.push(div(int((i % 41).to_i64() - 20), int(10))?) }
+    assert volatility(many, 252, .Sample)?.value.is_positive()
+    assert sharpe(many, int(5), 252, .Root, .Sample)?.steps.len() == 5
+    assert yearly_return(many, 252)?.steps.len() == 2
+    assert market_risk(many, many, int(5), 252, .Divided)?.beta.to_str() == "1"
+    assert drawdown(Vec.filled(10_000, int(3)))?.percent.is_zero()
+}

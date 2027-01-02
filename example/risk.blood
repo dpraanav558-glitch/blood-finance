@@ -1,4 +1,28 @@
 namespace example
 
 priv fn risk(mut out: str) fails { finance.Trouble } {
+    // 1. Six monthly returns, against 6% a year without risk.
+    let months: Vec<decimal.Decimal> = list("2 -1 3 1.5 -2.5 4")?
+    out.push(finance.sharpe(months, n("6")?, 12, .Divided, .Sample)?.text(.Indian))
+    out.push("\n")
+
+    // 2. How deep did it fall?
+    out.push(finance.drawdown(list("100 120 90 105 130 125")?)?.text(.Indian))
+    out.push("\n")
+
+    // 3. Three holdings together.
+    let holdings: Vec<finance.Holding> = [
+        finance.Holding { name: "shares", amount: n("6,00,000")?, percent: n("12")?, volatility: n("18")? },
+        finance.Holding { name: "bonds", amount: n("3,00,000")?, percent: n("7")?, volatility: n("6")? },
+        finance.Holding { name: "gold", amount: n("1,00,000")?, percent: n("8")?, volatility: n("15")? },
+    ]
+    let together: Vec<Vec<decimal.Decimal>> = [list("1 0.2 0.1")?, list("0.2 1 0")?, list("0.1 0 1")?]
+    out.push(finance.portfolio(holdings, together)?.text(.Indian))
+    out.push("\n")
+
+    // 4. Back to 60, 30 and 10 percent, with new money.
+    let names: Vec<str> = ["shares", "bonds", "gold"]
+    let now: Vec<decimal.Decimal> = list("720000 310000 95000")?
+    out.push(finance.rebalance(names, now, list("60 30 10")?, n("50,000")?, finance.whole())?.text(.Indian))
+    out.push("\n")
 }

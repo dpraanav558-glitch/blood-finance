@@ -1,0 +1,589 @@
+/// How much returns move, what they bring for that risk, and how deep a fall went.
+///
+/// Every return is in percent and belongs to one period. `a_year` says how many periods a year has: 12, 52 or 252.
+namespace finance
+
+/// Are these returns all there are, or a sample of more?
+@derive(Copy)
+pub enum Spread {
+    /// A part of more returns: the squares are divided by n - 1.
+    Sample
+    /// All there are: the squares are divided by n.
+    Population
+}
+
+/// The value of a holding after money came in or went out, and the value right before the next time.
+@derive(Copy)
+pub struct Stretch {
+    pub start: decimal.Decimal
+    pub end: decimal.Decimal
+}
+
+/// How returns moved with those of a market.
+pub struct MarketRisk {
+    pub beta: decimal.Decimal
+    /// In percent a year: what came in beyond what the beta explains (Jensen).
+    pub alpha: decimal.Decimal
+    pub correlation: decimal.Decimal
+    /// The part of the movement that the market explains, in percent.
+    pub explained: decimal.Decimal
+    /// Its value is the beta.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn MarketRisk.text(x: MarketRisk, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn MarketRisk.json(x: MarketRisk) -> str { x.worked.json() }
+
+/// The deepest fall in a list of values.
+pub struct Drawdown {
+    /// Above 0: 25 means a fall of 25%.
+    pub percent: decimal.Decimal
+    /// The places of the peak and of the low. They count from 1.
+    pub peak: u32
+    pub low: u32
+    /// The first place after the low that is back at the peak, if there is one.
+    pub recovered: Option<u32>
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Drawdown.text(x: Drawdown, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn Drawdown.json(x: Drawdown) -> str { x.worked.json() }
+
+/// The longest list.
+priv const MOST_RETURNS: u64 = 10_000
+
+/// Differences larger than this have squares whose last places do not fit into 28 digits, so that the lines would
+/// not add up.
+priv const WIDEST_DIFFERENCE: i64 = 10_000_000
+
+/// A sum with more numbers than this is said in words.
+priv const MOST_TERMS: u64 = 12
+
+priv fn check_list(xs: [decimal.Decimal], least: u64, what: str) fails { Trouble } {
+    if xs.len() < least { fail Trouble.Input("at least ${count_of(least, what)} ${if least == 1 { "is" } else { "are" }} needed") }
+    if xs.len() > MOST_RETURNS { fail Trouble.Input("a list can have $MOST_RETURNS numbers at most") }
+}
+
+priv fn check_returns(xs: [decimal.Decimal], least: u64) fails { Trouble } {
+    check_list(xs, least, "return")?
+    for x in xs { if !x.gt(int(-100)) { fail Trouble.Input("a return must be above -100%, because nobody can lose more than everything") } }
+}
+
+priv fn check_a_year(a_year: u32) fails { Trouble } {
+    if a_year == 0 || a_year > 366 { fail Trouble.Input("a year must have 1 to 366 periods") }
+}
+
+priv fn check_pair(a: [decimal.Decimal], b: [decimal.Decimal]) fails { Trouble } {
+    check_returns(a, 2)?
+    check_returns(b, 2)?
+    if a.len() != b.len() { fail Trouble.Input("the two lists must be of the same length") }
+}
+
+priv fn all_alike(xs: [decimal.Decimal]) -> bool {
+    for x in xs { if !same(x, xs[0]) { return false } }
+    true
+}
+
+priv fn mean_of(xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    if all_alike(xs) { return xs[0] }
+    div(sum_of(xs)?, int(xs.len().to_i64()))?
+}
+
+/// The sum of the products of the differences from the two averages. With one list twice it is the sum of squares.
+///
+/// The differences are taken one by one. The shorter way, n x sum(x^2) - sum(x)^2, loses its digits when the returns
+/// are long or close to each other, and here an error in the average counts only with its square.
+priv fn together(a: [decimal.Decimal], mean_a: decimal.Decimal, b: [decimal.Decimal], mean_b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..a.len() { total = add(total, mul(sub(a[i], mean_a)?, sub(b[i], mean_b)?)?)? }
+    total
+}
+
+/// The average of a list, and the sum of the squared differences from it.
+@derive(Copy)
+priv struct Scatter {
+    mean: decimal.Decimal
+    squares: decimal.Decimal
+    /// The largest difference from the average.
+    widest: decimal.Decimal
+}
+
+priv fn scatter(xs: [decimal.Decimal]) -> Scatter fails { Trouble } {
+    let mean: decimal.Decimal = mean_of(xs)?
+    let squares: decimal.Decimal = together(xs, mean, xs, mean)?
+    let widest: decimal.Decimal = decimal.Decimal.ZERO
+    for x in xs { widest = std.num.max(widest, sub(x, mean)?.abs()) }
+    if !widest.is_zero() { check_squares(squares, widest)? }
+    Scatter { mean, squares, widest }
+}
+
+/// Very small squares have too few of the 28 digits left, and very large ones too.
+priv fn check_squares(squares: decimal.Decimal, widest: decimal.Decimal) fails { Trouble } {
+    if squares.lt(one_at(16)) || widest.gt(int(WIDEST_DIFFERENCE)) { fail Trouble.TooLarge }
+}
+
+// Numbers as text ---------------------------------------------------------------------------------------------------
+
+/// How many digits the numbers on the way need, when a number of this size is the result or a factor of a line. Up to
+/// 999 the usual twelve decimals are enough.
+priv fn digits_for(result: decimal.Decimal) -> u8 {
+    let whole: u64 = result.abs().trunc().normalize().to_str().len()
+    std.num.max(16u64, std.num.min(13 + whole, 28u64)).to_u8()
+}
+
+/// A very large number without the places that 28 digits cannot hold for certain.
+priv fn held_for_sure(x: decimal.Decimal) -> decimal.Decimal { if x.gt(int(1_000_000_000_000)) { cut(x, 2) } else { x } }
+
+/// `x` with this many decimals, or this many digits that count when it is below 1.
+priv fn sharp(x: decimal.Decimal, digits: u8) -> str { show(x, places_for(x, digits)) }
+
+/// A number that a later line uses again: as `carried` has it, and longer for a very large result.
+priv fn used(x: decimal.Decimal, digits: u8) -> str { if digits > 16 { sharp(x, digits) } else { carried(x) } }
+
+/// An average as it is printed. Differences are taken from it, so the wider they are the more places it needs.
+priv fn mean_text(s: Scatter, digits: u8) -> str { sharp(s.mean, std.num.max(digits, digits_for(s.widest) - 1)) }
+
+/// `1 + (-2) + 3`, or words for a long list.
+priv fn added(xs: [decimal.Decimal]) -> str {
+    if xs.len() > MOST_TERMS { return "all ${xs.len()} numbers added" }
+    let out: str = plain(xs[0])
+    for i in 1..xs.len() { out.push(" + ${in_brackets(plain(xs[i]))}") }
+    out
+}
+
+/// The terms of a sum, or words for a long one.
+priv fn sum_text(n: u64, term: (u64) -> str, words: str) -> str {
+    if n > MOST_TERMS { return words.clone() }
+    let out: str = term(0)
+    for i in 1..n { out.push(" + ${term(i)}") }
+    out
+}
+
+priv fn put_average(mut w: Worked, name: str, xs: [decimal.Decimal], s: Scatter, digits: u8) fails { Trouble } {
+    let top: str = if xs.len() > MOST_TERMS { plain(sum_of(xs)?) } else if xs.len() == 1 { plain(xs[0]) } else { "(${added(xs)})" }
+    put(mut w, name, "$top / ${xs.len()}", s.mean, "${mean_text(s, digits)}%")
+}
+
+/// Adds the last line: a percentage.
+priv fn put_percent(mut w: Worked, name: str, formula: str, value: decimal.Decimal) {
+    put(mut w, name, formula, kept(value), "${never_0(kept(value), 6)}%")
+}
+
+/// Adds the last line: a ratio.
+priv fn put_ratio(mut w: Worked, name: str, formula: str, value: decimal.Decimal) {
+    put(mut w, name, formula, kept(value), never_0(kept(value), 6))
+}
+
+priv fn per_year(a_year: u32) -> str { if a_year == 1 { "" } else { " x $a_year^(1/2)" } }
+
+priv fn spread_words(spread: Spread) -> str { if spread is .Sample { "of a sample" } else { "of all there are" } }
+
+/// By how much the sum of squares is divided.
+priv fn divisor(n: u64, spread: Spread) -> u64 { if spread is .Sample { n - 1 } else { n } }
+
+priv fn check_spread(n: u64, spread: Spread) fails { Trouble } {
+    if spread is .Sample && n < 2 { fail Trouble.Input("a sample needs at least 2 returns") }
+}
+
+// Returns -----------------------------------------------------------------------------------------------------------
+
+/// The returns in percent from a list of prices, each one against the price before it.
+pub fn returns_of(prices: [decimal.Decimal]) -> Vec<decimal.Decimal> fails { Trouble } {
+    check_list(prices, 2, "price")?
+    for p in prices { if !p.is_positive() { fail Trouble.Input("a price must be above 0") } }
+    let out: Vec<decimal.Decimal> = []
+    for i in 1..prices.len() {
+        out.push(kept(div(mul(sub(prices[i], prices[i - 1])?, decimal.Decimal.ONE_HUNDRED)?, prices[i - 1])?))
+    }
+    out
+}
+
+/// The plain average of returns.
+pub fn average_return(returns: [decimal.Decimal]) -> Worked fails { Trouble } {
+    check_returns(returns, 1)?
+    let n: u64 = returns.len()
+    let w: Worked = start("Average of ${count_of(n, "return")}")
+    let total: decimal.Decimal = sum_of(returns)?
+    put(mut w, "sum", added(returns), total, carried(total))
+    put_percent(mut w, "average return", "${carried(total)} / $n", div(total, int(n.to_i64()))?)
+    w
+}
+
+/// A growth factor that is built up one period after the other. Close to 0 it loses its digits for good.
+priv fn grown(so_far: decimal.Decimal, factor: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let next: decimal.Decimal = mul(so_far, factor)?
+    if !factor.is_zero() && !so_far.is_zero() && next.lt(one_at(10)) { fail Trouble.TooLarge }
+    next
+}
+
+/// A growth that is larger than this cannot be printed to 6 places of a percentage, and says nothing anyway.
+priv fn check_growth_size(growth: decimal.Decimal) fails { Trouble } {
+    if growth.gt(int(1_000_000_000_000)) { fail Trouble.TooLarge }
+}
+
+/// `1.01 x 0.98`, or words for a long list.
+priv fn multiplied(factors: [str], n: u64) -> str { if n > MOST_TERMS { "all $n multiplied together" } else { std.text.join(factors.to_vec(), " x ") } }
+
+/// The return a year that gives the same growth as all these periods together (geometric).
+pub fn yearly_return(returns: [decimal.Decimal], a_year: u32) -> Worked fails { Trouble } {
+    check_returns(returns, 1)?
+    check_a_year(a_year)?
+    let n: u64 = returns.len()
+    let growth: decimal.Decimal = decimal.Decimal.ONE
+    let factors: Vec<str> = []
+    for r in returns {
+        let factor: decimal.Decimal = as_growth(r)?
+        growth = grown(growth, factor)?
+        if n <= MOST_TERMS { factors.push(plain(factor)) }
+    }
+    let year: decimal.Decimal = power(root(growth, n.to_u32())?, a_year)?
+    check_growth_size(year)?
+    let value: decimal.Decimal = mul(sub(year, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    let g: str = sharp(held_for_sure(growth), digits_for(value))
+    let w: Worked = start("Return a year from ${count_of(n, "return")}, $a_year a year")
+    put(mut w, "growth in all", multiplied(factors, n), growth, g)
+    put_percent(mut w, "yearly return", "($g^($a_year/$n) - 1) x 100", value)
+    w
+}
+
+// Risk --------------------------------------------------------------------------------------------------------------
+
+/// The lines of a volatility: one for each difference from the average, then their squares added, divided and rooted.
+/// `of` gives a number as it stands in the formula, and `word` is its name.
+priv fn put_volatility(mut w: Worked, s: Scatter, xs: [decimal.Decimal], of: (u64) -> str, word: str, spread: Spread, a_year: u32) fails { Trouble } {
+    let n: u64 = xs.len()
+    let variance: decimal.Decimal = div(s.squares, int(divisor(n, spread).to_i64()))?
+    let period: decimal.Decimal = tidy(root(variance, 2)?)
+    let year: decimal.Decimal = mul(period, root(int(a_year.to_i64()), 2)?)?
+    let digits: u8 = digits_for(year)
+    let mean: str = in_brackets(mean_text(s, digits))
+    let squares: Vec<str> = []
+    for i in 0..n {
+        let off: decimal.Decimal = sub(xs[i], s.mean)?
+        let square: decimal.Decimal = mul(off, off)?
+        put(mut w, "$word ${i + 1}", "(${of(i)} - $mean)^2", square, used(square, digits))
+        if n <= MOST_TERMS { squares.push(used(square, digits)) }
+    }
+    let total: str = used(s.squares, digits)
+    put(mut w, "sum of squares", sum_text(n, { i => squares[i].clone() }, "all $n squares added"), s.squares, total)
+    put(mut w, "variance", "$total / ${divisor(n, spread)}", variance, used(variance, digits))
+    if a_year == 1 {
+        put_percent(mut w, "volatility a period", "${used(variance, digits)}^(1/2)", period)
+        return
+    }
+    put(mut w, "volatility a period", "${used(variance, digits)}^(1/2)", period, "${used(period, digits)}%")
+    put_percent(mut w, "volatility a year", "${used(period, digits)}${per_year(a_year)}", year)
+}
+
+/// Volatility: how far returns lie from their average (the standard deviation), for a whole year.
+pub fn volatility(returns: [decimal.Decimal], a_year: u32, spread: Spread) -> Worked fails { Trouble } {
+    check_returns(returns, 1)?
+    check_a_year(a_year)?
+    check_spread(returns.len(), spread)?
+    let w: Worked = start("Volatility of ${count_of(returns.len(), "return")}, $a_year a year, ${spread_words(spread)}")
+    let s: Scatter = scatter(returns)?
+    put_average(mut w, "average", returns, s, 16)?
+    put_volatility(mut w, s, returns, { i => plain(returns[i]) }, "return", spread, a_year)?
+    w
+}
+
+/// How far the returns move away from those of a benchmark: the volatility of the differences.
+pub fn tracking_error(returns: [decimal.Decimal], benchmark: [decimal.Decimal], a_year: u32, spread: Spread) -> Worked fails { Trouble } {
+    check_pair(returns, benchmark)?
+    check_a_year(a_year)?
+    let gaps: Vec<decimal.Decimal> = []
+    for i in 0..returns.len() { gaps.push(sub(returns[i], benchmark[i])?) }
+    let w: Worked = start("Tracking error of ${returns.len()} returns against a benchmark, $a_year a year, ${spread_words(spread)}")
+    let s: Scatter = scatter(gaps)?
+    put_average(mut w, "average difference", gaps, s, 16)?
+    put_volatility(mut w, s, gaps, { i => "${plain(returns[i])} - ${in_brackets(plain(benchmark[i]))}" }, "difference", spread, a_year)?
+    w
+}
+
+/// The squares of the returns below the target, added up, and how many returns there are below it.
+@derive(Copy)
+priv struct Shortfall {
+    squares: decimal.Decimal
+    below: u64
+}
+
+priv fn shortfall(returns: [decimal.Decimal], target: decimal.Decimal) -> Shortfall fails { Trouble } {
+    let squares: decimal.Decimal = decimal.Decimal.ZERO
+    let widest: decimal.Decimal = decimal.Decimal.ZERO
+    let below: u64 = 0
+    for r in returns {
+        if !r.lt(target) { continue }
+        let off: decimal.Decimal = sub(r, target)?
+        squares = add(squares, mul(off, off)?)?
+        widest = std.num.max(widest, off.abs())
+        below += 1
+    }
+    if below > 0 { check_squares(squares, widest)? }
+    Shortfall { squares, below }
+}
+
+/// Downside risk: as volatility, but only the returns below `target` (percent a period) count.
+pub fn downside_risk(returns: [decimal.Decimal], target: decimal.Decimal, a_year: u32) -> Worked fails { Trouble } {
+    check_returns(returns, 1)?
+    check_a_year(a_year)?
+    let n: u64 = returns.len()
+    let w: Worked = start("Downside risk of ${count_of(n, "return")} below ${plain(target)}% a period, $a_year a year")
+    let s: Shortfall = shortfall(returns, target)?
+    let period: decimal.Decimal = tidy(root(div(s.squares, int(n.to_i64()))?, 2)?)
+    let year: decimal.Decimal = mul(period, root(int(a_year.to_i64()), 2)?)?
+    let digits: u8 = digits_for(year)
+    let squares: Vec<str> = []
+    for i in 0..n {
+        if !returns[i].lt(target) { continue }
+        let off: decimal.Decimal = sub(returns[i], target)?
+        let square: decimal.Decimal = mul(off, off)?
+        put(mut w, "return ${i + 1}", "(${plain(returns[i])} - ${in_brackets(plain(target))})^2", square, used(square, digits))
+        if s.below <= MOST_TERMS { squares.push(used(square, digits)) }
+    }
+    let total: str = used(s.squares, digits)
+    let formula: str = if s.below == 0 { "0" } else { sum_text(s.below, { i => squares[i].clone() }, "all ${s.below} squares added") }
+    put(mut w, "sum of squares", formula, s.squares, total)
+    if s.below == 0 { remark(mut w, "no return was below the target") }
+    put(mut w, "downside a period", "($total / $n)^(1/2)", period, "${used(period, digits)}%")
+    put_percent(mut w, "downside a year", "${used(period, digits)} x $a_year^(1/2)", year)
+    w
+}
+
+// Return for the risk -----------------------------------------------------------------------------------------------
+
+/// The return without risk for one period, and its formula.
+priv struct Free {
+    percent: decimal.Decimal
+    formula: str
+}
+
+priv fn free_a_period(risk_free: decimal.Decimal, a_year: u32, split: RateSplit) -> Free fails { Trouble } {
+    let year: decimal.Decimal = as_growth(risk_free)?
+    if split is .Root {
+        let percent: decimal.Decimal = mul(sub(root(year, a_year)?, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+        return Free { percent: tidy(percent), formula: "(${plain(year)}^(1/$a_year) - 1) x 100" }
+    }
+    Free { percent: div(risk_free, int(a_year.to_i64()))?, formula: "${plain(risk_free)} / $a_year" }
+}
+
+/// The shared part of the Sharpe and the Sortino ratio: what came in beyond the return without risk, for each
+/// part of the risk a period, made into a year.
+priv fn put_reward(
+    mut w: Worked,
+    returns: [decimal.Decimal],
+    s: Scatter,
+    free: Free,
+    a_year: u32,
+    squares: decimal.Decimal,
+    by: u64,
+    risk_name: str,
+    name: str,
+) fails { Trouble } {
+    let excess: decimal.Decimal = sub(s.mean, free.percent)?
+    let risk: decimal.Decimal = tidy(root(div(squares, int(by.to_i64()))?, 2)?)
+    let ratio: decimal.Decimal = mul(div(excess, risk)?, root(int(a_year.to_i64()), 2)?)?
+    let digits: u8 = digits_for(ratio)
+    let mean: str = mean_text(s, digits)
+    let without: str = sharp(free.percent, std.num.max(digits, digits_for(s.widest) - 1))
+    put_average(mut w, "average", returns, s, digits)?
+    put(mut w, "without risk", free.formula, free.percent, "$without%")
+    put(mut w, "more than without risk", "$mean - ${in_brackets(without)}", excess, "${sharp(excess, digits)}%")
+    put(mut w, risk_name, "(${used(squares, digits)} / $by)^(1/2)", risk, "${sharp(risk, digits)}%")
+    remark(mut w, "${used(squares, digits)} is the sum of the squared differences ${if name == "Sharpe ratio" { "from the average" } else { "of the returns below the return without risk" }}")
+    put_ratio(mut w, name, "${sharp(excess, digits)} / ${sharp(risk, digits)}${per_year(a_year)}", ratio)
+}
+
+/// The Sharpe ratio: the return beyond one without risk, for each part of volatility. `risk_free` is in percent a year.
+pub fn sharpe(returns: [decimal.Decimal], risk_free: decimal.Decimal, a_year: u32, split: RateSplit, spread: Spread) -> Worked fails { Trouble } {
+    check_returns(returns, 1)?
+    check_a_year(a_year)?
+    check_spread(returns.len(), spread)?
+    let free: Free = free_a_period(risk_free, a_year, split)?
+    let s: Scatter = scatter(returns)?
+    if s.widest.is_zero() { fail Trouble.Input("the returns never change, so there is no risk to compare with") }
+    let w: Worked = start("Sharpe ratio of ${returns.len()} returns, $a_year a year, ${spread_words(spread)}, ${plain(risk_free)}% a year without risk")
+    put_reward(mut w, returns, s, free, a_year, s.squares, divisor(returns.len(), spread), "volatility a period", "Sharpe ratio")?
+    w
+}
+
+/// The Sortino ratio: as the Sharpe ratio, but only the returns below the one without risk count as risk.
+pub fn sortino(returns: [decimal.Decimal], risk_free: decimal.Decimal, a_year: u32, split: RateSplit) -> Worked fails { Trouble } {
+    check_returns(returns, 1)?
+    check_a_year(a_year)?
+    let free: Free = free_a_period(risk_free, a_year, split)?
+    let short: Shortfall = shortfall(returns, free.percent)?
+    if short.below == 0 { fail Trouble.Input("no return was below the one without risk, so there is no downside to compare with") }
+    let w: Worked = start("Sortino ratio of ${count_of(returns.len(), "return")}, $a_year a year, ${plain(risk_free)}% a year without risk")
+    put_reward(mut w, returns, scatter(returns)?, free, a_year, short.squares, returns.len(), "downside a period", "Sortino ratio")?
+    w
+}
+
+// Two lists ---------------------------------------------------------------------------------------------------------
+
+/// The lines that two lists share: both averages, and the sum of the products of the differences.
+priv fn put_together(mut w: Worked, a: [decimal.Decimal], b: [decimal.Decimal], x: Scatter, y: Scatter, cross: decimal.Decimal, names: [str], digits: u8) fails { Trouble } {
+    put_average(mut w, names[0], a, x, digits)?
+    put_average(mut w, names[1], b, y, digits)?
+    let mx: str = in_brackets(mean_text(x, digits))
+    let my: str = in_brackets(mean_text(y, digits))
+    let formula: str = sum_text(a.len(), { i => "(${plain(a[i])} - $mx) x (${plain(b[i])} - $my)" }, "all ${a.len()} products of the differences added")
+    put(mut w, "together", formula, cross, used(cross, digits))
+}
+
+/// Adds the sum of squares of one list.
+priv fn put_alone(mut w: Worked, name: str, xs: [decimal.Decimal], s: Scatter, digits: u8) {
+    let mean: str = in_brackets(mean_text(s, digits))
+    let formula: str = sum_text(xs.len(), { i => "(${plain(xs[i])} - $mean)^2" }, "all ${xs.len()} squares added")
+    put(mut w, name, formula, s.squares, used(s.squares, digits))
+}
+
+/// From -1 to 1. Both sums of squares are above 0.
+priv fn correlation_of(cross: decimal.Decimal, a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let r: decimal.Decimal = div(cross, mul(root(a, 2)?, root(b, 2)?)?)?
+    std.num.max(int(-1), std.num.min(decimal.Decimal.ONE, tidy(r)))
+}
+
+priv fn correlation_formula(cross: decimal.Decimal, a: decimal.Decimal, b: decimal.Decimal, digits: u8) -> str {
+    "${used(cross, digits)} / (${used(a, digits)}^(1/2) x ${used(b, digits)}^(1/2))"
+}
+
+/// Correlation: do two lists of returns move together (1), against each other (-1), or apart from each other (0)?
+pub fn correlation(a: [decimal.Decimal], b: [decimal.Decimal]) -> Worked fails { Trouble } {
+    check_pair(a, b)?
+    let x: Scatter = scatter(a)?
+    let y: Scatter = scatter(b)?
+    if x.widest.is_zero() || y.widest.is_zero() { fail Trouble.Input("one of the lists never changes, so the two cannot move together") }
+    let cross: decimal.Decimal = together(a, x.mean, b, y.mean)?
+    let w: Worked = start("Correlation of two lists of ${a.len()} returns")
+    put_together(mut w, a, b, x, y, cross, ["average of the first", "average of the second"], 16)?
+    put_alone(mut w, "first alone", a, x, 16)
+    put_alone(mut w, "second alone", b, y, 16)
+    put_ratio(mut w, "correlation", correlation_formula(cross, x.squares, y.squares, 16), correlation_of(cross, x.squares, y.squares)?)
+    w
+}
+
+/// Beta, alpha and the correlation of returns with those of a market. `risk_free` is in percent a year.
+pub fn market_risk(returns: [decimal.Decimal], market: [decimal.Decimal], risk_free: decimal.Decimal, a_year: u32, split: RateSplit) -> MarketRisk fails { Trouble } {
+    check_pair(returns, market)?
+    check_a_year(a_year)?
+    let free: Free = free_a_period(risk_free, a_year, split)?
+    let x: Scatter = scatter(returns)?
+    let y: Scatter = scatter(market)?
+    if y.widest.is_zero() { fail Trouble.Input("the market never changes, so there is nothing to measure against") }
+    let cross: decimal.Decimal = together(returns, x.mean, market, y.mean)?
+    let beta: decimal.Decimal = div(cross, y.squares)?
+    let expected: decimal.Decimal = add(free.percent, mul(beta, sub(y.mean, free.percent)?)?)?
+    let period: decimal.Decimal = sub(x.mean, expected)?
+    let alpha: decimal.Decimal = mul(period, int(a_year.to_i64()))?
+    // Every line after the beta multiplies it, so its two sums and it itself are always printed long.
+    let digits: u8 = std.num.max(17u8, digits_for(std.num.max(beta.abs(), alpha.abs())))
+    let w: Worked = start("Risk against the market from ${returns.len()} returns, $a_year a year, ${plain(risk_free)}% a year without risk")
+    put_together(mut w, returns, market, x, y, cross, ["average of the returns", "average of the market"], digits)?
+    put_alone(mut w, "market alone", market, y, digits)
+    // The beta is multiplied with the difference of two averages, so it needs more places than `carried` has.
+    let b: str = sharp(beta, digits)
+    put(mut w, "beta", "${used(cross, digits)} / ${used(y.squares, digits)}", beta, b.clone())
+    let without: str = sharp(free.percent, std.num.max(digits, digits_for(y.widest) - 1))
+    put(mut w, "without risk", free.formula, free.percent, "$without%")
+    let formula: str = "${mean_text(x, digits)} - ($without + ${in_brackets(b)} x (${mean_text(y, digits)} - ${in_brackets(without)}))"
+    put(mut w, "alpha a period", formula, period, "${used(period, digits)}%")
+    put_percent(mut w, "alpha a year", "${used(period, digits)} x $a_year", alpha)
+    let r: decimal.Decimal = decimal.Decimal.ZERO
+    if x.widest.is_zero() {
+        put(mut w, "correlation", "0", r, "0")
+        remark(mut w, "the returns never change, so the market explains nothing of them")
+    } else {
+        r = correlation_of(cross, x.squares, y.squares)?
+        put(mut w, "correlation", correlation_formula(cross, x.squares, y.squares, digits), r, used(r, digits))
+        remark(mut w, "${used(x.squares, digits)} is the sum of squares of the returns")
+    }
+    let explained: decimal.Decimal = mul(mul(r, r)?, decimal.Decimal.ONE_HUNDRED)?
+    put_percent(mut w, "explained by the market", "${in_brackets(used(r, digits))}^2 x 100", explained)
+    w.value = kept(beta)
+    MarketRisk { beta: kept(beta), alpha: kept(alpha), correlation: kept(r), explained: kept(explained), worked: w }
+}
+
+// Growth and falls --------------------------------------------------------------------------------------------------
+
+/// The time-weighted return: what the money grew by, whatever was paid in or taken out between the stretches.
+pub fn time_weighted(stretches: [Stretch]) -> Worked fails { Trouble } {
+    let n: u64 = stretches.len()
+    if n == 0 { fail Trouble.Input("at least 1 stretch is needed") }
+    if n > MOST_RETURNS { fail Trouble.Input("a list can have $MOST_RETURNS numbers at most") }
+    let growth: decimal.Decimal = decimal.Decimal.ONE
+    let factors: Vec<decimal.Decimal> = []
+    for s in stretches {
+        if !s.start.is_positive() { fail Trouble.Input("a stretch must start above 0") }
+        if s.end.is_negative() { fail Trouble.Input("a stretch must not end below 0") }
+        let factor: decimal.Decimal = div(s.end, s.start)?
+        if factor.is_zero() && !s.end.is_zero() { fail Trouble.TooLarge }
+        growth = grown(growth, factor)?
+        factors.push(factor)
+    }
+    check_growth_size(growth)?
+    let value: decimal.Decimal = mul(sub(growth, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    let digits: u8 = digits_for(value)
+    let w: Worked = start("Time-weighted return over ${if n == 1 { "1 stretch" } else { "$n stretches" }}")
+    let printed: Vec<str> = []
+    for i in 0..n {
+        put(mut w, "stretch ${i + 1}", "${plain(stretches[i].end)} / ${plain(stretches[i].start)}", factors[i], sharp(factors[i], digits))
+        if n <= MOST_TERMS { printed.push(sharp(factors[i], digits)) }
+    }
+    put_percent(mut w, "time-weighted return", "(${multiplied(printed, n)} - 1) x 100", value)
+    w
+}
+
+/// The deepest fall from a high value to a later low one. `values` are in the order of time.
+pub fn drawdown(values: [decimal.Decimal]) -> Drawdown fails { Trouble } {
+    check_list(values, 1, "value")?
+    for v in values { if v.is_negative() { fail Trouble.Input("a value must not be below 0") } }
+    if !values[0].is_positive() { fail Trouble.Input("the first value must be above 0") }
+    let n: u64 = values.len()
+    let high: u64 = 0
+    let peak: u64 = 0
+    let low: u64 = 0
+    let deepest: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        if !values[i].lt(values[high]) { high = i }
+        let fall: decimal.Decimal = div(mul(sub(values[high], values[i])?, decimal.Decimal.ONE_HUNDRED)?, values[high])?
+        if fall.gt(deepest) {
+            deepest = fall
+            peak = high
+            low = i
+        }
+    }
+    let top: decimal.Decimal = values[peak]
+    let bottom: decimal.Decimal = values[low]
+    let fell: bool = !deepest.is_zero()
+    let recovered: Option<u32> = .None
+    for i in low + 1..n {
+        if fell && !values[i].lt(top) {
+            recovered = .Some((i + 1).to_u32())
+            break
+        }
+    }
+    let w: Worked = start("Deepest fall in ${count_of(n, "value")}")
+    put(mut w, "highest before", "number ${peak + 1} of $n", top, plain(top))
+    put(mut w, "lowest after", "number ${low + 1} of $n", bottom, plain(bottom))
+    put_percent(mut w, "drawdown", "(${plain(top)} - ${plain(bottom)}) / ${plain(top)} x 100", deepest)
+    if !fell {
+        remark(mut w, "it never fell")
+    } else if recovered is .Some(at) {
+        remark(mut w, "back at the peak at number $at")
+    } else {
+        remark(mut w, "not back at the peak yet")
+    }
+    if fell && bottom.is_positive() {
+        let back: decimal.Decimal = div(mul(sub(top, bottom)?, decimal.Decimal.ONE_HUNDRED)?, bottom)?
+        put_percent(mut w, "to get back", "(${plain(top)} / ${plain(bottom)} - 1) x 100", back)
+        remark(mut w, "how far it must rise from the low")
+    }
+    w.value = kept(deepest)
+    Drawdown { percent: kept(deepest), peak: (peak + 1).to_u32(), low: (low + 1).to_u32(), recovered, worked: w }
+}

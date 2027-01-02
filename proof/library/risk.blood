@@ -1,7 +1,90 @@
 /// The requests of 0.5 about risk and portfolios.
 namespace proof
 
+priv fn spread_of(text: str) -> finance.Spread fails { finance.Trouble } {
+    if text == "sample" { return .Sample }
+    if text == "population" { return .Population }
+    fail unknown(text, "sample, population")
+}
+
+priv fn risk_split(text: str) -> finance.RateSplit fails { finance.Trouble } {
+    if text == "divided" { return .Divided }
+    if text == "root" { return .Root }
+    fail unknown(text, "divided, root")
+}
+
+/// `100>110 150>140`
+priv fn stretches(text: str) -> Vec<finance.Stretch> fails { finance.Trouble } {
+    let out: Vec<finance.Stretch> = []
+    if text == "" { return out }
+    for part in text.split(" ") {
+        let two: Vec<str> = part.split(">")
+        out.push(finance.Stretch { start: n(two, 0)?, end: n(two, 1)? })
+    }
+    out
+}
+
+/// `name=amount=percent=volatility;name=amount=percent=volatility`
+priv fn holdings(text: str) -> Vec<finance.Holding> fails { finance.Trouble } {
+    let out: Vec<finance.Holding> = []
+    if text == "" { return out }
+    for part in text.split(";") {
+        let four: Vec<str> = part.split("=")
+        out.push(finance.Holding { name: w(four, 0), amount: n(four, 1)?, percent: n(four, 2)?, volatility: n(four, 3)? })
+    }
+    out
+}
+
+/// Rows with `;`, numbers with blanks.
+priv fn table(text: str) -> Vec<Vec<decimal.Decimal>> fails { finance.Trouble } {
+    let out: Vec<Vec<decimal.Decimal>> = []
+    if text == "" { return out }
+    for row in text.split(";") { out.push(list(row)?) }
+    out
+}
+
+/// `["1.5","2"]`
+priv fn quoted(xs: [decimal.Decimal]) -> str {
+    let out: str = "["
+    for i in 0..xs.len() {
+        if i > 0 { out.push(",") }
+        out.push("\"${xs[i].to_str()}\"")
+    }
+    out.push("]")
+    out
+}
+
 /// The reply to a request about risk and portfolios, or nothing when the request is about something else.
 priv fn risk_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
+    if kind == "returns_of" { return .Some("{\"values\":${quoted(finance.returns_of(list(w(a, 0))?)?)}}") }
+    if kind == "average_return" { return .Some(worked(finance.average_return(list(w(a, 0))?)?, style)) }
+    if kind == "yearly_return" { return .Some(worked(finance.yearly_return(list(w(a, 0))?, u(a, 1)?)?, style)) }
+    if kind == "volatility" { return .Some(worked(finance.volatility(list(w(a, 0))?, u(a, 1)?, spread_of(w(a, 2))?)?, style)) }
+    if kind == "downside_risk" { return .Some(worked(finance.downside_risk(list(w(a, 0))?, n(a, 1)?, u(a, 2)?)?, style)) }
+    if kind == "sharpe" { return .Some(worked(finance.sharpe(list(w(a, 0))?, n(a, 1)?, u(a, 2)?, risk_split(w(a, 3))?, spread_of(w(a, 4))?)?, style)) }
+    if kind == "sortino" { return .Some(worked(finance.sortino(list(w(a, 0))?, n(a, 1)?, u(a, 2)?, risk_split(w(a, 3))?)?, style)) }
+    if kind == "correlation" { return .Some(worked(finance.correlation(list(w(a, 0))?, list(w(a, 1))?)?, style)) }
+    if kind == "tracking_error" { return .Some(worked(finance.tracking_error(list(w(a, 0))?, list(w(a, 1))?, u(a, 2)?, spread_of(w(a, 3))?)?, style)) }
+    if kind == "time_weighted" { return .Some(worked(finance.time_weighted(stretches(w(a, 0))?)?, style)) }
+    if kind == "market_risk" {
+        let m: finance.MarketRisk = finance.market_risk(list(w(a, 0))?, list(w(a, 1))?, n(a, 2)?, u(a, 3)?, risk_split(w(a, 4))?)?
+        return .Some("{\"beta\":\"${m.beta.to_str()}\",\"alpha\":\"${m.alpha.to_str()}\",\"correlation\":\"${m.correlation.to_str()}\",\"explained\":\"${m.explained.to_str()}\",\"json\":${m.json()},\"text\":${std.json.encode(m.text(style))}}")
+    }
+    if kind == "drawdown" {
+        let d: finance.Drawdown = finance.drawdown(list(w(a, 0))?)?
+        let recovered: str = match d.recovered { .Some(at) => "$at", .None => "null" }
+        return .Some("{\"percent\":\"${d.percent.to_str()}\",\"peak\":${d.peak},\"low\":${d.low},\"recovered\":$recovered,\"json\":${d.json()},\"text\":${std.json.encode(d.text(style))}}")
+    }
+    if kind == "portfolio" {
+        let p: finance.Portfolio = finance.portfolio(holdings(w(a, 0))?, table(w(a, 1))?)?
+        return .Some("{\"weights\":${quoted(p.weights)},\"percent\":\"${p.percent.to_str()}\",\"volatility\":\"${p.volatility.to_str()}\",\"spread_gain\":\"${p.spread_gain.to_str()}\",\"json\":${p.json()},\"text\":${std.json.encode(p.text(style))}}")
+    }
+    if kind == "least_risk" { return .Some(worked(finance.least_risk(n(a, 0)?, n(a, 1)?, n(a, 2)?)?, style)) }
+    if kind == "concentration" { return .Some(worked(finance.concentration(list(w(a, 0))?)?, style)) }
+    if kind == "rebalance" {
+        let names: Vec<str> = if w(a, 0) == "" { [] } else { w(a, 0).split(";") }
+        let r: finance.Rebalancing = finance.rebalance(names, list(w(a, 1))?, list(w(a, 2))?, n(a, 3)?, rounded(w(a, 4))?)?
+        return .Some("{\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))}}")
+    }
     .None
 }
