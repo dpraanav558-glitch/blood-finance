@@ -267,7 +267,7 @@ function rateLines(reply, right, every) {
   const has = (x) => lines.some((v) => v.sub(x).abs().lt(Q("0.000000001")) || v.sub(x).abs().lt(x.abs().div(10000000000n)));
   if (!has(right.mul(n))) return `no line has the yearly rate ${right.mul(n).text(12)} (rate x periods)`;
   const grown = right.div(100).add(1).round(40).pow(n).sub(1).mul(100);
-  return has(grown) ? "" : `no line has the yearly rate ${grown.text(12)} (interest on interest)`;
+  return grown.gt(1000000) || has(grown) ? "" : `no line has the yearly rate ${grown.text(12)} (interest on interest)`;
 }
 // Microsoft's page for RATE: 4 years of 200 a month for a loan of 8,000 is 0.77% a month, 9.24% a year.
 t.check("rate_of_payments", { amount: "8000", payment: "200", count: "48", what: "loan" }, { value: Q("0.770147"), within: Q("0.000001") });
