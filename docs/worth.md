@@ -58,7 +58,7 @@ Read the line under `enterprise value` first. It says how much of the result lie
 
 - After the last year: `.Growth(percent)`, `.Multiple { times, of }` for a sale, or `.Nothing`.
 - `.YearEnd` or `.MidYear`: does the cash come at the end of each year, or in the middle of it?
-- `implied_growth` turns the question round: which growth does a price expect?
+- `implied_growth` turns the question round: which growth does a price expect? The [README](../README.md#it-says-what-a-price-expects) has an example.
 - `free_cash_flow` works out the cash of one year from the operating profit.
 
 ## How much the answer moves

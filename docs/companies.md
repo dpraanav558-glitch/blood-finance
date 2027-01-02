@@ -72,7 +72,7 @@ Return on equity in three parts, with a profit of 760
   leverage           5,300 / 2,650                       = 2
   return on equity   8.042328042328 x 1.783018867925 x 2 = 28.679245%
   check              760 / 2,650 x 100                   = 28.679245%
-                     a second way to work it out: both agree to 20 decimals
+                     a second way to work it out: both agree to 16 decimals
 ```
 
 `dupont_five` splits the margin once more, into what tax takes, what interest takes and what the business itself earns.

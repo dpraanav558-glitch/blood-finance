@@ -65,7 +65,7 @@ That's all. It needs no internet, no files and no account while it runs.
 | What does a late payment cost? | `late_charge` |
 | What is a bond or a treasury bill worth, and what does it yield? | `bond_price`, `bond_yield`, `bill_yield` |
 | How does a lease stand in the books? | `lease` |
-| How healthy is a company? | `read_company`, or one of 37 ratios such as `quick_ratio` |
+| How is a company doing? | `read_company`, or a single number such as `quick_ratio` |
 | Where does its return come from? | `dupont` |
 | What does its money cost? | `cost_of_capital` |
 | What is it worth, and what does its price expect? | `dcf`, `sensitivity`, `implied_growth`, `peers` |
@@ -102,6 +102,23 @@ consistent: the difference of 1 is not more than rounding can make
   difference          20,000 - 19,999                                        = 1
   rounding can make   half of what each number is rounded to, with the total = 12.5
 ```
+
+### It says what a price expects
+
+A forecast hides many guesses. So turn it round. A company brings 100, 112, 125, 138 and 150 in the next five years, and somebody asks 2,400 for it. How fast would it have to grow after that, for ever?
+
+```
+What an enterprise value of 2,400 expects after 5 years, at 11.22% a year
+
+  first 5 years    all 5 together                                                              = 449.640459868823
+  left for later   2,400 - 449.640459868823                                                    = 1,950.359540131177
+  at the end       1,950.359540131177 x 1.1122^5                                               = 3,319.167219591301
+                   what all later years must be worth at that time
+  implied growth   (3,319.167219591301 x 11.22 / 100 - 150) / (3,319.167219591301 + 150) x 100 = 6.4110649029%
+  ...
+```
+
+More than 6% a year without end is a lot. Now you know what you would have to believe.
 
 ## Can I trust it?
 
