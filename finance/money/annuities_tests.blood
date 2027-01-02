@@ -1,0 +1,68 @@
+namespace finance
+
+priv fn annuity_step(w: Worked, name: str) -> str {
+    match w.find(name) { .Some(s) => show(s.value, 2), .None => "(none)" }
+}
+
+test "level payments, today and at the end" {
+    // Three payments of 1331 a year at 10%: 1210 + 1100 + 1000, and one year more each at the start.
+    let w: Worked = annuity(int(1331), int(10), 3, .Divided, 0, .Year, .End, paise())?
+    assert w.value.to_str() == "3310.00" && annuity_step(w, "worth at the end") == "4405.61" && annuity_step(w, "paid in all") == "3993"
+    assert annuity(int(1331), int(10), 3, .Divided, 0, .Year, .Beginning, paise())?.value.to_str() == "3641.00"
+    assert annuity(int(1331), int(10), 3, .Divided, 1, .Year, .Beginning, paise())?.value.to_str() == "3310.00"
+    // PV(8%/12, 240, 500) of Excel's help page.
+    assert annuity(int(500), int(8), 240, .Divided, 0, .Month, .End, paise())?.value.to_str() == "59777.15"
+    assert annuity(int(500), int(0), 240, .Root, 3, .Month, .Beginning, paise())?.value.to_str() == "120000.00"
+    assert annuity(int(1000), int(-5), 2, .Divided, 0, .Year, .End, paise())?.value.to_str() == "2160.66"
+    assert why_not(try annuity(int(0), int(8), 240, .Divided, 0, .Month, .End, paise())).contains("above 0")
+    assert why_not(try annuity(int(1), int(8), 0, .Divided, 0, .Month, .End, paise())).contains("at least one payment")
+}
+
+test "payments for ever" {
+    assert perpetuity(int(5), int(8), .Divided, int(0), .Year, .End, paise())?.value.to_str() == "62.50"
+    assert perpetuity(int(5), int(8), .Divided, int(3), .Year, .End, paise())?.value.to_str() == "100.00"
+    assert perpetuity(int(5), int(8), .Divided, int(3), .Year, .Beginning, paise())?.value.to_str() == "108.00"
+    assert why_not(try perpetuity(int(5), int(8), .Divided, int(8), .Year, .End, paise())).contains("must be above the rise")
+    assert why_not(try perpetuity(int(5), int(0), .Divided, int(0), .Year, .End, paise())).contains("above 0%")
+}
+
+test "payments that rise, by a percentage and by an amount" {
+    // 110 and 121 at 10% are 100 each today.
+    let w: Worked = growing_annuity(int(110), int(10), int(10), 2, .Divided, .Year, .End, paise())?
+    assert w.value.to_str() == "200.00" && annuity_step(w, "last payment") == "121" && annuity_step(w, "worth at the end") == "242"
+    // 110 / 1.1 + 132 / 1.21.
+    assert growing_annuity(int(110), int(10), int(20), 2, .Divided, .Year, .End, paise())?.value.to_str() == "209.09"
+    assert same(growing_annuity(int(100), int(12), int(0), 60, .Root, .Month, .Beginning, paise())?.value, annuity(int(100), int(12), 60, .Root, 0, .Month, .Beginning, paise())?.value)
+    // The root of 1.21 is 1.1, so this is the same rate as the rise.
+    assert growing_annuity(int(100), int(21), int(10), 8, .Root, .HalfYear, .Beginning, paise())?.value.to_str() == "800.00"
+    // 110 / 1.1 + 121 / 1.21 with a step of 11, and 200 falling to 0.
+    assert stepped_annuity(int(110), int(10), int(11), 2, .Divided, .Year, .End, paise())?.value.to_str() == "200.00"
+    assert stepped_annuity(int(200), int(0), int(-100), 3, .Divided, .Year, .End, paise())?.value.to_str() == "300.00"
+    assert same(stepped_annuity(int(100), int(12), int(0), 60, .Divided, .Month, .End, paise())?.value, annuity(int(100), int(12), 60, .Divided, 0, .Month, .End, paise())?.value)
+    assert why_not(try stepped_annuity(int(200), int(1), int(-101), 3, .Divided, .Year, .End, paise())).contains("would be -2")
+}
+
+test "continuous payments" {
+    // (1 - e^-0.5) / 0.05 = 7.8694.
+    let w: Worked = continuous_annuity(int(100), int(5), int(10), .Continuous, paise())?
+    assert w.value.to_str() == "786.94" && annuity_step(w, "worth at the end") == "1297.44"
+    // (1 - 1.05^-10) / ln 1.05 = 7.7217 / 0.97580 = 7.9132.
+    assert continuous_annuity(int(100), int(5), int(10), .Yearly, paise())?.value.to_str() == "791.32"
+    assert continuous_annuity(int(100), int(0), d("2.5")?, .Yearly, paise())?.value.to_str() == "250.00"
+    // Close to 0 the series takes over, and it must meet the formula.
+    assert is_about(annuity_evenly(d("0.0999999999")?)?, "0.95162581969")? && is_about(annuity_evenly(d("0.1")?)?, "0.95162581964")?
+    assert why_not(try continuous_annuity(int(100), int(5), int(0), .Yearly, paise())).contains("years")
+}
+
+test "payments more often than interest" {
+    // 12% once a year, paid every quarter: simple interest makes 4 + 0.12 x 6/4 = 4.18 of four payments.
+    assert annuity_often(int(100), int(12), 4, .Year, .Simple, .End, .Quarter, .End, paise())?.value.to_str() == "418.00"
+    assert annuity_often(int(100), int(12), 4, .Year, .Simple, .End, .Quarter, .Beginning, paise())?.value.to_str() == "430.00"
+    assert annuity_often(int(100), int(12), 8, .Year, .Simple, .End, .Quarter, .End, paise())?.value.to_str() == "886.16"
+    assert annuity_often(int(112), int(12), 4, .Year, .Simple, .Start, .Quarter, .End, paise())?.value.to_str() == "418.00"
+    // 21% once a year is 10% for a half-year.
+    assert annuity_often(int(100), int(21), 2, .Year, .Compound, .End, .HalfYear, .End, paise())?.value.to_str() == "210.00"
+    assert same(annuity_often(int(100), int(12), 60, .Month, .Compound, .Start, .Month, .Beginning, paise())?.value, annuity(int(100), int(12), 60, .Divided, 0, .Month, .Beginning, paise())?.value)
+    assert why_not(try annuity_often(int(100), int(12), 5, .Year, .Simple, .End, .Quarter, .End, paise())).contains("fill whole periods")
+    assert why_not(try annuity_often(int(100), int(12), 52, .Month, .Simple, .End, .Week, .End, paise())).contains("take compound")
+}

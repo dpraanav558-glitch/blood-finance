@@ -1,0 +1,47 @@
+namespace finance
+
+test "returns of the whole time" {
+    let w: Worked = holding_return(int(1000), int(1100), int(50))?
+    assert same(w.value, int(15)) && w.find("from the income") is .Some(s) && same(s.value, int(5))
+    assert same(holding_return(int(100), int(0), int(0))?.value, int(-100)) && why_not(try holding_return(int(0), int(1), int(0))).contains("above 0")
+    assert same(return_on_investment(int(80), int(100))?.value, int(25)) && same(return_on_investment(int(80), int(-8))?.value, int(-110))
+}
+
+test "a short return for a year" {
+    // 1.1 twice is 1.21.
+    assert same(yearly_from_short(int(10), 6, .Compound, 12)?.value, int(21)) && same(yearly_from_short(int(10), 6, .Simple, 12)?.value, int(20))
+    assert same(yearly_from_short(int(21), 730, .Compound, 365)?.value, int(10)) && yearly_from_short(int(0), 1, .Compound, 365)?.value.is_zero()
+    assert why_not(try yearly_from_short(int(5), 0, .Compound, 365)).contains("from 1 to") && why_not(try yearly_from_short(int(5), 1, .Compound, 367)).contains("366")
+}
+
+test "log returns add up" {
+    let w: Worked = log_returns(list("100 120 90 105")?)?
+    assert is_about(w.value, "4.879016417")?
+    let sum: decimal.Decimal = int(0)
+    for i in 0..3u64 { sum = add(sum, w.steps[i].value)? }
+    assert sub(sum, w.value)?.abs().lt(one_at(13))
+    assert log_returns(list("5 5")?)?.value.is_zero() && why_not(try log_returns(list("5 0")?)).contains("above 0") && why_not(try log_returns(list("5")?)).contains("from 2")
+}
+
+test "Dietz, both ways" {
+    let put_in: Vec<Dated> = dated("2026-01-11 50")?
+    // 30 days, and the deposit is there for 20 of them: 15 / (100 + 50 x 2/3) = 11.25%. Simple: 15 / 125.
+    assert same(dietz_return(int(100), int(165), day("2026-01-01")?, day("2026-01-31")?, put_in, .Modified)?.value, d("11.25")?)
+    assert same(dietz_return(int(100), int(165), day("2026-01-01")?, day("2026-01-31")?, put_in, .Simple)?.value, int(12))
+    assert same(dietz_return(int(100), int(110), day("2026-01-01")?, day("2026-01-31")?, [], .Modified)?.value, int(10))
+    // All of the first value is taken out on the first day.
+    assert why_not(try dietz_return(int(100), int(5), day("2026-01-01")?, day("2026-01-31")?, dated("2026-01-01 -100")?, .Modified)).contains("no money in it")
+    assert why_not(try dietz_return(int(100), int(5), day("2026-01-01")?, day("2026-01-31")?, dated("2026-02-01 1")?, .Modified)).contains("does not lie between")
+    assert why_not(try dietz_return(int(100), int(5), day("2026-01-01")?, day("2026-01-01")?, [], .Modified)).contains("must come after")
+}
+
+test "after fees and after tax" {
+    assert same(return_after_fees(int(10), int(10), 5, int(0), int(0))?.value, int(-1))
+    // 1.21 x 0.9 x 0.9 / ... over 2 years: 1.1 x 0.9 = 0.99 a year.
+    assert same(return_after_fees(int(10), int(0), 2, int(10), int(10))?.value, int(-1))
+    assert why_not(try return_after_fees(int(10), int(100), 2, int(0), int(0))).contains("below 100%") && why_not(try return_after_fees(int(10), int(1), 0, int(0), int(0))).contains("years")
+    assert same(return_after_tax(int(10), int(20), 7, .Yearly)?.value, int(8)) && same(return_after_tax(int(10), int(20), 1, .AtTheEnd)?.value, int(8))
+    // 1.1^10 = 2.59374, less 20% of 1.59374 is 2.27499, and its tenth root 1.08567.
+    assert is_about(return_after_tax(int(10), int(20), 10, .AtTheEnd)?.value, "8.56705")?
+    assert same(return_after_tax(int(-10), int(20), 10, .AtTheEnd)?.value, int(-10)) && return_after_tax(int(10), int(100), 10, .AtTheEnd)?.value.is_zero()
+}

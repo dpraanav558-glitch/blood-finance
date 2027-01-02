@@ -1,0 +1,45 @@
+namespace finance
+
+priv fn years_of(text: str) -> Vec<Named> fails { Trouble } {
+    let out: Vec<Named> = []
+    for one in text.split(" ") {
+        let two: Vec<str> = one.split("=")
+        out.push(Named { name: two[0].clone(), amount: number(two[1])? })
+    }
+    out
+}
+
+test "an index and another base" {
+    let s: Statement = price_index(years_of("2022=50 2023=52 2024=56")?, "2022", int(100), unrounded())?
+    assert s.worked.value.to_str() == "112" && s.number("index", "2023", "index") is .Some(x) && same(x, int(104))
+    assert s.number("index", "2023", "change in percent") is .Some(x) && same(x, int(4)) && s.text(.Plain).contains("7.6923")
+    let moved: Statement = rebase_index(years_of("2022=100 2023=104 2024=112")?, "2024", int(100), Rounded { places: 1, how: .HalfAwayFromZero })?
+    assert moved.worked.value.to_str() == "100.0" && moved.number("index", "2022", "index") is .Some(x) && x.to_str() == "89.3"
+    assert why_not(try price_index(years_of("2022=50")?, "2021", int(100), paise())).contains("not in the list")
+    assert why_not(try price_index(years_of("2022=50 2022=51")?, "2022", int(100), paise())).contains("twice")
+}
+
+test "a basket by three rules" {
+    let goods: Vec<Good> = [
+        Good { name: "Rice", price_before: int(40), price_now: int(50), quantity_before: .Some(int(10)), quantity_now: .Some(int(8)) },
+        Good { name: "Milk", price_before: int(50), price_now: int(55), quantity_before: .Some(int(20)), quantity_now: .Some(int(22)) },
+    ]
+    // 1600 / 1400 and 1610 / 1420.
+    assert is_about(basket_index(goods, .Laspeyres)?.value, "114.285714")? && is_about(basket_index(goods, .Paasche)?.value, "113.380282")?
+    assert is_about(basket_index(goods, .Fisher)?.value, "113.832098")?
+    goods[1].quantity_now = .None
+    assert basket_index(goods, .Laspeyres)?.value.is_positive() && why_not(try basket_index(goods, .Fisher)).contains("Milk needs its quantity now")
+}
+
+test "inflation by the month" {
+    assert same(inflation_rate(int(100), int(121), day("2024-03-31")?, day("2026-03-01")?)?.value, int(10))
+    assert same(inflation_rate(int(100), int(110), day("2026-01-01")?, day("2026-07-01")?)?.value, int(21))
+    assert why_not(try inflation_rate(int(100), int(121), day("2026-03-01")?, day("2026-03-31")?)).contains("must come after")
+}
+
+test "prices in fractions, with the examples of Excel's help pages" {
+    assert same(price_from_fraction(d("1.02")?, 16)?.value, d("1.125")?) && same(price_from_fraction(d("1.1")?, 32)?.value, d("1.3125")?)
+    assert same(price_to_fraction(d("1.125")?, 16)?.value, d("1.02")?) && same(price_to_fraction(d("1.125")?, 32)?.value, d("1.04")?)
+    assert same(price_from_fraction(d("-1.1")?, 32)?.value, d("-1.3125")?) && same(price_from_fraction(d("2.5")?, 8)?.value, d("2.625")?)
+    assert price_from_fraction(d("1.40")?, 32)?.text(.Plain).contains("strange") && why_not(try price_from_fraction(int(1), 1)).contains("from 2")
+}
