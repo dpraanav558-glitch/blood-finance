@@ -81,11 +81,403 @@ pub struct CostCentre {
     pub fixed: decimal.Decimal
 }
 
-pub fn branch_accounts(items: [BranchItem], markup_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn department_accounts(departments: [Department], shared: [SharedCost], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn foreign_branch(accounts: [ForeignAccount], closing_rate: decimal.Decimal, average_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn consignment(x: ConsignmentDeal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn venture_account(people: [Venturer], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn goods_on_approval(items: [ApprovalItem], markup_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn hire_purchase(down: decimal.Decimal, instalments: [decimal.Decimal], cash_price: Option<decimal.Decimal>, percent: Option<decimal.Decimal>, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn split_cost_centres(amount: decimal.Decimal, centres: [CostCentre], places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What did a branch earn when the head office keeps its books?
+///
+/// This is the debtors system: one account with everything that went to the branch on the debit side, and everything that
+/// came back or is still there on the credit side.
+pub fn branch_accounts(items: [BranchItem], markup_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    book_count(items.len(), 1, 500, "lines")?
+    book_percent(markup_percent, "the markup", 10000)?
+    let t: BookSheet = book_sheet("branch account", ["line"])
+    let w: Worked = start("Branch account")
+    let over: decimal.Decimal = add(decimal.Decimal.ONE_HUNDRED, markup_percent)?
+    let loadings: Vec<(str, decimal.Decimal)> = []
+    for i in items {
+        book_not_negative(i.amount, "the amount of ${i.name}")?
+        let (when, debit, goods) = match i.kind {
+            .StockStart => ("at the start", true, true),
+            .AssetStart => ("at the start", true, false),
+            .LiabilityStart => ("at the start", false, false),
+            .GoodsSent => ("sent", true, true),
+            .MoneySent => ("sent", true, false),
+            .GoodsBack => ("sent back", false, true),
+            .Received => ("received", false, false),
+            .StockEnd => ("at the end", false, true),
+            .AssetEnd => ("at the end", false, false),
+            .LiabilityEnd => ("at the end", true, false),
+        }
+        book_row(mut t, ["${i.name}, $when"], if debit { i.amount } else { i.amount.neg() })?
+        if goods && !markup_percent.is_zero() && !i.amount.is_zero() {
+            let x: decimal.Decimal = book_part(mut w, "loading in ${i.name}, $when", "${plain(i.amount)} x ${plain(markup_percent)} / (100 + ${plain(markup_percent)})", div(mul(i.amount, markup_percent)?, over)?, round)?
+            loadings.push(("loading in ${i.name}, $when", if debit { x.neg() } else { x }))
+        }
+    }
+    for l in loadings { book_row(mut t, [l.0.clone()], l.1)? }
+    let profit: decimal.Decimal = minus(book_open(t)?)
+    book_put_money(mut w, "profit of the branch", "credits ${plain(t.credit)} - debits ${plain(t.debit)}", profit, round)?
+    if profit.is_negative() { remark(mut w, "a loss") }
+    book_row(mut t, [if profit.is_negative() { "loss" } else { "profit" }], profit)?
+    book_proof(mut w, t.debit, t.credit)?
+    Statement { title: "Branch account in the books of the head office", tables: [book_close(mut t)?], worked: w }
+}
+
+/// What does each department of a shop earn?
+pub fn department_accounts(departments: [Department], shared: [SharedCost], round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = departments.len()
+    book_count(n, 1, 50, "departments")?
+    book_count(shared.len(), 0, 100, "shared costs")?
+    let names: Vec<str> = []
+    let sales: Vec<decimal.Decimal> = []
+    let purchases: Vec<decimal.Decimal> = []
+    for d in departments {
+        names.push(d.name.clone())
+        for x in [d.sales, d.stock_start, d.purchases, d.stock_end, d.expenses] { book_not_negative(x, "a number of ${d.name}")? }
+        sales.push(d.sales)
+        purchases.push(d.purchases)
+    }
+    book_names_once(names, "the department")?
+    let w: Worked = start("Accounts of ${count_of(n, "department")}")
+    let parts: Vec<decimal.Decimal> = Vec.filled(n, book_zero())
+    let heads: Vec<str> = ["department", "sales", "stock at the start", "purchases", "stock at the end", "gross profit", "own expenses"]
+    let columns: Vec<Vec<decimal.Decimal>> = []
+    for s in shared {
+        book_not_negative(s.amount, "the cost ${s.name}")?
+        if heads.contains(s.name) || s.name == "profit" || s.name == "" { fail Trouble.Input("the shared cost \"${s.name}\" needs a name of its own") }
+        let weights: Vec<decimal.Decimal> = match s.by {
+            .Sales => sales.clone(),
+            .Purchases => purchases.clone(),
+            .Equal => Vec.filled(n, decimal.Decimal.ONE),
+            .Ratio(given) => {
+                if given.len() != n { fail Trouble.Input("the ratio of ${s.name} has ${count_of(given.len(), "number")}, and there are ${count_of(n, "department")}") }
+                given.clone()
+            }
+        }
+        let split: Vec<decimal.Decimal> = book_shares(s.amount, weights, round, s.name)?
+        for k in 0..n { book_add(mut parts[k], split[k])? }
+        heads.push(s.name.clone())
+        columns.push(split)
+    }
+    heads.push("profit")
+    let t: Table = new_table("departments", heads)
+    let totals: Vec<decimal.Decimal> = Vec.filled(heads.len() - 1, book_zero())
+    let profits: Vec<decimal.Decimal> = []
+    for k in 0..n {
+        let d: view Department = departments[k]
+        let gross: decimal.Decimal = whole_sum(whole_sum(d.sales, d.stock_end)?, whole_sum(d.stock_start, d.purchases)?.neg())?
+        let profit: decimal.Decimal = whole_sum(gross, whole_sum(d.expenses, parts[k])?.neg())?
+        let line: Vec<decimal.Decimal> = [d.sales, d.stock_start, d.purchases, d.stock_end, gross, d.expenses]
+        for c in columns { line.push(c[k]) }
+        line.push(profit)
+        profits.push(profit)
+        let row: Vec<Cell> = [words_cell(d.name)]
+        for c in 0..line.len() {
+            row.push(book_cell(line[c]))
+            book_add(mut totals[c], line[c])?
+        }
+        t.rows.push(row)
+        if n <= 20 { book_put(mut w, "profit of ${d.name}", "${plain(d.sales)} + ${plain(d.stock_end)} - ${plain(d.stock_start)} - ${plain(d.purchases)} - ${plain(d.expenses)} - ${plain(parts[k])}", profit) }
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for x in totals { last.push(book_cell(x)) }
+    t.rows.push(last)
+    t.total = true
+    book_put_money(mut w, "profit", book_sum_text(profits), sum_of(profits)?, round)?
+    Statement { title: "Departments", tables: [t], worked: w }
+}
+
+/// How do the books of a branch in another currency look in the currency of the head office?
+pub fn foreign_branch(accounts: [ForeignAccount], closing_rate: decimal.Decimal, average_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    book_above_0(closing_rate, "the closing rate")?
+    book_above_0(average_rate, "the average rate")?
+    let own: Vec<BookAccount> = []
+    for a in accounts { own.push(BookAccount { name: a.name.clone(), kind: a.kind, debit: a.debit, credit: a.credit }) }
+    let set: BookSet = book_set(own)?
+    book_must_agree(set, "the accounts of the branch in its own currency")?
+    let t: BookSheet = book_sheet("trial balance", ["account", "kind", "rate"])
+    let w: Worked = start("Books of a branch in the currency of the head office")
+    let profit: decimal.Decimal = book_zero()
+    for i in 0..accounts.len() {
+        let a: view ForeignAccount = accounts[i]
+        let net: decimal.Decimal = set.nets[i]
+        let home: decimal.Decimal = book_zero()
+        let word: str = ""
+        if a.home is .Some(h) {
+            if a.rate is .Some(_) { fail Trouble.Input("${a.name} has a rate and an amount in the own currency; give one of them") }
+            book_not_negative(h, "the amount of ${a.name} in the own currency")?
+            home = if net.is_negative() { h.neg() } else { h }
+            if net.is_zero() && !h.is_zero() { fail Trouble.Input("${a.name} is 0 in the currency of the branch, so nobody can say on which side ${plain(h)} stands") }
+            word = "as given"
+        } else {
+            let rate: decimal.Decimal = match a.kind { .Asset | .Liability => closing_rate, _ => average_rate }
+            if a.rate is .Some(r) {
+                book_above_0(r, "the rate of ${a.name}")?
+                rate = r
+            } else if a.kind is .Equity { fail Trouble.Input("${a.name} is equity and needs its own rate, or in home the amount in the books of the head office") }
+            home = settle(mul(net, rate)?, round)?
+            word = plain(rate)
+            if accounts.len() <= 20 { book_put(mut w, a.name, "${typed(net)} x ${plain(rate)}", home) }
+        }
+        if a.kind is .Income | .Expense { profit = whole_sum(profit, home.neg())? }
+        book_row(mut t, [a.name.clone(), book_kind_words(a.kind), word], home)?
+    }
+    book_put(mut w, "profit before the exchange difference", "income less expenses in the own currency", profit)
+    let off: decimal.Decimal = book_open(t)?
+    book_put_money(mut w, "exchange difference", "debits ${plain(t.debit)} - credits ${plain(t.credit)}", off, round)?
+    remark(mut w, if off.is_negative() { "a loss, which is a debit" } else if off.is_positive() { "a gain, which is a credit" } else { "none" })
+    book_row(mut t, ["Exchange difference", "", ""], minus(off))?
+    book_proof(mut w, t.debit, t.credit)?
+    Statement { title: "Foreign branch", tables: [book_close(mut t)?], worked: w }
+}
+
+/// What do I earn on goods that an agent sells for me, and what does the agent owe me?
+///
+/// A loss that always happens is a part of the cost of the good pieces. A loss by accident is taken out at its cost, so
+/// that the profit of the consignment stays what it would have been.
+pub fn consignment(x: ConsignmentDeal, round: Rounded) -> Statement fails { Trouble } {
+    book_above_0(x.quantity, "the quantity")?
+    let given: [(decimal.Decimal, str); 11] = [(x.cost, "the cost of a piece"), (x.sent_costs, "sent_costs"), (x.sold, "the pieces sold"), (x.sales, "the sales"), (x.agent_costs, "agent_costs"), (x.selling_costs, "selling_costs"), (x.lost, "the pieces lost"), (x.normal_loss, "the normal loss"), (x.insurance, "the insurance"), (x.bad_debts, "the bad debts"), (x.advance, "the advance")]
+    for g in given { book_not_negative(g.0, g.1)? }
+    book_percent(x.commission_percent, "the commission", 100)?
+    book_percent(x.del_credere_percent, "the del credere commission", 100)?
+    let good: decimal.Decimal = whole_sum(x.quantity, whole_sum(x.lost, x.normal_loss)?.neg())?
+    let left: decimal.Decimal = whole_sum(good, x.sold.neg())?
+    if left.is_negative() { fail Trouble.Input("${plain(x.sold)} sold, ${plain(x.lost)} lost and ${plain(x.normal_loss)} of normal loss are more than the ${plain(x.quantity)} that were sent") }
+    if x.lost.is_zero() && !x.insurance.is_zero() { fail Trouble.Input("the insurance pays only when pieces were lost; give their number in lost") }
+    if x.bad_debts.gt(x.sales) { fail Trouble.Input("the bad debts cannot be more than the sales") }
+    if x.sold.is_zero() && !x.sales.is_zero() { fail Trouble.Input("there are sales of ${plain(x.sales)}, and no piece was sold") }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("Consignment of ${plain(x.quantity)} pieces")
+    let goods: decimal.Decimal = mul(x.quantity, x.cost)?
+    book_put(mut w, "cost of the goods", "${plain(x.quantity)} x ${plain(x.cost)}", goods)
+    let sent: decimal.Decimal = add(goods, x.sent_costs)?
+    let accident: decimal.Decimal = book_zero()
+    if !x.lost.is_zero() {
+        accident = book_part(mut w, "goods lost", "${plain(x.lost)} x (${plain(goods)} + ${plain(x.sent_costs)}) / ${plain(x.quantity)}", div(mul(sent, x.lost)?, x.quantity)?, round)?
+        let own: decimal.Decimal = whole_sum(accident, x.insurance.neg())?
+        book_put(mut w, "loss by accident", "${plain(accident)} - ${plain(x.insurance)}", own)
+        remark(mut w, if own.is_negative() { "below 0: the insurance paid more than the cost; this is a gain of its own" } else { "after the insurance; it goes to the profit and loss account and not into the consignment" })
+    }
+    let there: decimal.Decimal = add(sub(sent, accident)?, x.agent_costs)?
+    let stock: decimal.Decimal = book_zero()
+    if !left.is_zero() { stock = book_part(mut w, "goods left", "(${plain(goods)} + ${plain(x.sent_costs)} - ${plain(accident)} + ${plain(x.agent_costs)}) x ${plain(left)} / ${plain(good)}", div(mul(there, left)?, good)?, round)? }
+    let commission: decimal.Decimal = book_part(mut w, "commission", "${plain(x.sales)} x ${plain(x.commission_percent)} / 100", div(mul(x.sales, x.commission_percent)?, hundred)?, round)?
+    let extra: decimal.Decimal = book_zero()
+    if !x.del_credere_percent.is_zero() { extra = book_part(mut w, "del credere commission", "${plain(x.sales)} x ${plain(x.del_credere_percent)} / 100", div(mul(x.sales, x.del_credere_percent)?, hundred)?, round)? }
+    let bad: decimal.Decimal = if x.del_credere_percent.is_zero() { x.bad_debts } else { book_zero() }
+    let t: BookSheet = book_sheet("consignment account", ["line"])
+    let lines: Vec<(str, decimal.Decimal)> = [("goods sent", goods), ("my costs", x.sent_costs), ("costs of the agent", x.agent_costs), ("selling costs", x.selling_costs), ("commission", commission), ("del credere commission", extra), ("bad debts", bad), ("sales", x.sales.neg()), ("goods lost", accident.neg()), ("goods left", stock.neg())]
+    for l in lines { book_row(mut t, [l.0.clone()], l.1)? }
+    let profit: decimal.Decimal = minus(book_open(t)?)
+    let agent: BookSheet = book_sheet("agent's account", ["line"])
+    let owes: Vec<(str, decimal.Decimal)> = [("sales", x.sales), ("costs of the agent", x.agent_costs.neg()), ("selling costs", x.selling_costs.neg()), ("commission", commission.neg()), ("del credere commission", extra.neg()), ("bad debts", bad.neg()), ("advance", x.advance.neg())]
+    for l in owes { book_row(mut agent, [l.0.clone()], l.1)? }
+    let due: decimal.Decimal = book_open(agent)?
+    book_put(mut w, "the agent owes", "sales less all costs, commissions and the advance", due)
+    if due.is_negative() { remark(mut w, "below 0: I owe it to the agent") }
+    book_row(mut agent, [if due.is_negative() { "I owe the agent" } else { "the agent owes" }], minus(due))?
+    book_put_money(mut w, "profit", "credits ${plain(t.credit)} - debits ${plain(t.debit)}", profit, round)?
+    if profit.is_negative() { remark(mut w, "a loss") }
+    if !x.bad_debts.is_zero() && bad.is_zero() { remark(mut w, "the agent bears the bad debts, because of the del credere commission") }
+    book_row(mut t, [if profit.is_negative() { "loss" } else { "profit" }], profit)?
+    book_proof(mut w, t.debit, t.credit)?
+    Statement { title: "Consignment", tables: [book_close(mut t)?, book_close(mut agent)?], worked: w }
+}
+
+/// What did a deal that we did together bring, and who pays whom?
+pub fn venture_account(people: [Venturer], round: Rounded) -> Statement fails { Trouble } {
+    book_count(people.len(), 1, 50, "people")?
+    let names: Vec<str> = []
+    let weights: Vec<decimal.Decimal> = []
+    let sums: Vec<decimal.Decimal> = Vec.filled(4, book_zero())
+    for p in people {
+        names.push(p.name.clone())
+        weights.push(p.share)
+        let four: [decimal.Decimal; 4] = [p.paid, p.received, p.taken, p.earned]
+        for k in 0..4u64 {
+            book_not_negative(four[k], "a number of ${p.name}")?
+            book_add(mut sums[k], four[k])?
+        }
+    }
+    book_names_once(names, "the name")?
+    let w: Worked = start("A deal done together by ${people.len()}")
+    book_put(mut w, "received", "what came in from sales", sums[1])
+    book_put(mut w, "goods kept", "at the value that was agreed", sums[2])
+    book_put(mut w, "paid", "goods and costs", sums[0])
+    book_put(mut w, "commissions", "what was agreed for single ones", sums[3])
+    let profit: decimal.Decimal = whole_sum(whole_sum(sums[1], sums[2])?, whole_sum(sums[0], sums[3])?.neg())?
+    let parts: Vec<decimal.Decimal> = book_shares(profit, weights, round, "the profit")?
+    let t: Table = new_table("settlement", ["name", "paid", "earned", "part of the profit", "received", "taken", "gets"])
+    let check: decimal.Decimal = book_zero()
+    for k in 0..people.len() {
+        let p: view Venturer = people[k]
+        let gets: decimal.Decimal = whole_sum(whole_sum(whole_sum(p.paid, p.earned)?, parts[k])?, whole_sum(p.received, p.taken)?.neg())?
+        book_add(mut check, gets)?
+        t.rows.push([words_cell(p.name), book_cell(p.paid), book_cell(p.earned), book_cell(parts[k]), book_cell(p.received), book_cell(p.taken), book_cell(gets)])
+        if people.len() <= 20 {
+            book_put(mut w, "${p.name} gets", "${plain(p.paid)} + ${plain(p.earned)} + ${typed(parts[k])} - ${plain(p.received)} - ${plain(p.taken)}", gets)
+            if gets.is_negative() { remark(mut w, "below 0: ${p.name} pays this to the others") }
+        }
+    }
+    t.rows.push([words_cell("total"), book_cell(sums[0]), book_cell(sums[3]), book_cell(profit), book_cell(sums[1]), book_cell(sums[2]), book_cell(check)])
+    t.total = true
+    book_put(mut w, "profit", "${plain(sums[1])} + ${plain(sums[2])} - ${plain(sums[0])} - ${plain(sums[3])}", profit)
+    if profit.is_negative() { remark(mut w, "a loss") }
+    book_beside(mut w, "check", "what all of them get, together", check)
+    Statement { title: "Joint venture", tables: [t], worked: w }
+}
+
+/// Goods are with customers who may still give them back: what is sold, and what is my stock?
+pub fn goods_on_approval(items: [ApprovalItem], markup_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    book_count(items.len(), 1, 1000, "goods")?
+    book_percent(markup_percent, "the markup", 10000)?
+    let t: Table = new_table("goods", ["customer", "price", "state", "cost"])
+    let e: BookSheet = book_sheet("entries", ["customer", "account"])
+    let w: Worked = start("Goods on approval")
+    let sums: Vec<decimal.Decimal> = Vec.filled(3, book_zero())
+    let stock: decimal.Decimal = book_zero()
+    let over: decimal.Decimal = add(decimal.Decimal.ONE_HUNDRED, markup_percent)?
+    for i in items {
+        book_above_0(i.price, "the price for ${i.customer}")?
+        let (k, word) = match i.state { .Kept => (0u64, "kept"), .Returned => (1u64, "returned"), .Open => (2u64, "open") }
+        book_add(mut sums[k], i.price)?
+        let cost: decimal.Decimal = book_zero()
+        if k > 0 {
+            book_row(mut e, [i.customer.clone(), "Sales"], i.price)?
+            book_row(mut e, [i.customer.clone(), "Customers"], i.price.neg())?
+        }
+        if k == 2 {
+            let exact: decimal.Decimal = div(mul(i.price, decimal.Decimal.ONE_HUNDRED)?, over)?
+            cost = if items.len() <= 20 { book_part(mut w, "cost of the goods with ${i.customer}", "${plain(i.price)} x 100 / (100 + ${plain(markup_percent)})", exact, round)? } else { settle(exact, round)? }
+            book_add(mut stock, cost)?
+            book_row(mut e, [i.customer.clone(), "Stock with customers"], cost)?
+            book_row(mut e, [i.customer.clone(), "Profit and loss"], cost.neg())?
+        }
+        t.rows.push([words_cell(i.customer), book_cell(i.price), words_cell(word), if k == 2 { book_cell(cost) } else { .Empty }])
+    }
+    let all: decimal.Decimal = sum_of(sums)?
+    book_put(mut w, "stock with customers", "the cost of all open goods", stock)
+    book_put(mut w, "sales that count", "${plain(all)} - ${plain(sums[1])} - ${plain(sums[2])}", sums[0])
+    remark(mut w, "all goods that were sent, less those that came back and those that are open")
+    book_proof(mut w, e.debit, e.credit)?
+    Statement { title: "Goods on approval", tables: [t, book_close(mut e)?], worked: w }
+}
+
+/// How much interest is in each instalment when I buy something on hire purchase?
+pub fn hire_purchase(down: decimal.Decimal, instalments: [decimal.Decimal], cash_price: Option<decimal.Decimal>, percent: Option<decimal.Decimal>, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = instalments.len()
+    book_not_negative(down, "the payment on the first day")?
+    book_count(n, 1, 600, "instalments")?
+    let sum: decimal.Decimal = book_zero()
+    for x in instalments {
+        book_above_0(x, "an instalment")?
+        book_add(mut sum, x)?
+    }
+    let w: Worked = start("Hire purchase with ${count_of(n, "instalment")}")
+    let all: decimal.Decimal = whole_sum(down, sum)?
+    book_put(mut w, "price on hire purchase", "${plain(down)} + ${plain(sum)}", all)
+    let rate: decimal.Decimal = book_zero()
+    if percent is .Some(p) {
+        book_percent(p, "the rate", 1000)?
+        rate = div(p, int(100 * every.a_year().to_i64()))?
+        put(mut w, "rate of a period", "${plain(p)} / 100 / ${every.a_year()}", kept(rate), carried(rate))
+    }
+    let price: decimal.Decimal = book_zero()
+    if cash_price is .Some(c) {
+        book_above_0(c, "the cash price")?
+        price = c
+    } else {
+        if percent is .None { fail Trouble.Input("give the cash price, or the rate in percent, or both") }
+        let worth: decimal.Decimal = book_zero()
+        let terms: str = plain(down)
+        let growth: decimal.Decimal = add(decimal.Decimal.ONE, rate)?
+        let factor: decimal.Decimal = decimal.Decimal.ONE
+        for k in 0..n {
+            factor = mul(factor, growth)?
+            worth = add(worth, div(instalments[k], factor)?)?
+            terms.push(" + ${plain(instalments[k])} / (1 + ${carried(rate)})^${k + 1}")
+        }
+        price = book_part(mut w, "cash price", if n <= BOOK_MOST_WRITTEN { terms } else { "${plain(down)} + the value today of all $n instalments" }, add(down, worth)?, round)?
+    }
+    let interest: decimal.Decimal = whole_sum(all, price.neg())?
+    if interest.is_negative() { fail Trouble.Input("all payments together are ${plain(all)}, less than the cash price of ${plain(price)}") }
+    let owed: decimal.Decimal = whole_sum(price, down.neg())?
+    if !owed.is_positive() { fail Trouble.Input("the payment on the first day pays the whole cash price, so nothing is left for instalments") }
+    let parts: Vec<decimal.Decimal> = []
+    let last_by_rate: Option<decimal.Decimal> = .None
+    if percent is .Some(_) {
+        let now: decimal.Decimal = owed
+        for k in 0..n {
+            let own: decimal.Decimal = settle(mul(now, rate)?, round)?
+            let x: decimal.Decimal = if k + 1 == n { whole_sum(instalments[k], now.neg())? } else { own }
+            if k + 1 == n { last_by_rate = .Some(own) }
+            parts.push(x)
+            now = whole_sum(now, whole_sum(instalments[k], x.neg())?.neg())?
+        }
+    } else {
+        let weights: Vec<decimal.Decimal> = []
+        let open: decimal.Decimal = sum
+        for x in instalments {
+            weights.push(open)
+            open = whole_sum(open, x.neg())?
+        }
+        parts = book_shares(interest, weights, round, "the interest")?
+    }
+    let t: Table = new_table("instalments", ["number", "owed before", "instalment", "interest", "paid back", "owed after"])
+    let now: decimal.Decimal = owed
+    for k in 0..n {
+        let back: decimal.Decimal = whole_sum(instalments[k], parts[k].neg())?
+        let after: decimal.Decimal = whole_sum(now, back.neg())?
+        t.rows.push([words_cell("${k + 1}"), book_cell(now), book_cell(instalments[k]), book_cell(parts[k]), book_cell(back), book_cell(after)])
+        now = after
+    }
+    t.rows.push([words_cell("total"), .Empty, book_cell(sum), book_cell(interest), book_cell(whole_sum(sum, interest.neg())?), .Empty])
+    t.total = true
+    book_put_money(mut w, "interest", "${plain(all)} - ${plain(price)}", interest, round)?
+    if last_by_rate is .Some(x) && !same(x, parts[n - 1]) {
+        remark(mut w, "the last instalment holds ${plain(parts[n - 1])} of it, so that nothing is left; by the rate it would be ${plain(x)}")
+    }
+    if percent is .None { remark(mut w, "shared by what is still to be paid before each instalment") }
+    Statement { title: "Hire purchase", tables: [t], worked: w }
+}
+
+/// How do I split a cost over cost centres, when some pay a fixed amount and the rest is shared?
+pub fn split_cost_centres(amount: decimal.Decimal, centres: [CostCentre], places: u8) -> Statement fails { Trouble } {
+    book_not_negative(amount, "the amount")?
+    book_count(centres.len(), 1, 1000, "cost centres")?
+    let names: Vec<str> = []
+    let weights: Vec<decimal.Decimal> = []
+    let fixed_sum: decimal.Decimal = book_zero()
+    let shares: decimal.Decimal = book_zero()
+    for c in centres {
+        names.push(c.name.clone())
+        book_not_negative(c.share, "the share of ${c.name}")?
+        book_not_negative(c.fixed, "the fixed amount of ${c.name}")?
+        weights.push(c.share)
+        book_add(mut shares, c.share)?
+        book_add(mut fixed_sum, c.fixed)?
+    }
+    book_names_once(names, "the cost centre")?
+    let rest: decimal.Decimal = whole_sum(amount, fixed_sum.neg())?
+    if rest.is_negative() { fail Trouble.Input("the fixed amounts of ${plain(fixed_sum)} are more than the cost of ${plain(amount)}") }
+    if rest.is_positive() && shares.is_zero() { fail Trouble.Input("${plain(rest)} is left after the fixed amounts, and no centre has a share of it") }
+    let parts: Vec<decimal.Decimal> = Vec.filled(centres.len(), book_zero())
+    if rest.is_positive() {
+        let s: Statement = split_rounded(rest, weights, places)?
+        for k in 0..centres.len() { if s.tables[0].rows[k][2] is .Number { value, .. } { parts[k] = value } }
+    }
+    let t: Table = new_table("cost centres", ["centre", "share", "fixed", "shared", "total"])
+    let w: Worked = start("${plain(amount)} over ${count_of(centres.len(), "cost centre")}")
+    book_put(mut w, "fixed", "all fixed amounts together", fixed_sum)
+    for k in 0..centres.len() {
+        t.rows.push([words_cell(names[k]), number_cell(weights[k]), book_cell(centres[k].fixed), book_cell(parts[k]), book_cell(whole_sum(centres[k].fixed, parts[k])?)])
+        if centres.len() <= 20 && !weights[k].is_zero() {
+            let exact: decimal.Decimal = div(mul(rest, weights[k])?, shares)?
+            put(mut w, "${names[k]}, shared", "${plain(rest)} x ${plain(weights[k])} / ${plain(shares)}", tidy(exact), carried(tidy(exact)))
+            if !same(tidy(exact), parts[k]) { remark(mut w, "rounded: ${plain(parts[k])}") }
+        }
+    }
+    t.rows.push([words_cell("total"), number_cell(shares), book_cell(fixed_sum), book_cell(rest), book_cell(amount)])
+    t.total = true
+    book_put(mut w, "shared", "${plain(amount)} - ${plain(fixed_sum)}", rest)
+    Statement { title: "Cost centres", tables: [t], worked: w }
+}

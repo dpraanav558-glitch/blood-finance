@@ -27,6 +27,178 @@ pub fn DatedStatement.json(x: DatedStatement) -> str {
     "{\"date\":\"${date_text(x.on)}\",${all[1..all.len()]}"
 }
 
-pub fn bill_of_exchange(x: ExchangeBill, rule: DayRule, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn average_due_date(amounts: [Dated], base: Option<std.time.Date>) -> DatedStatement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn account_current(lines: [BookEntry], to: std.time.Date, percent: decimal.Decimal, rule: DayRule, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// When is a bill of exchange due, what does the bank pay for it, and how is it booked?
+///
+/// Days of grace are an input, because the law of each country has its own (India: 3). When a bank has the bill and it is
+/// dishonoured, the bank takes the whole amount back from the drawer.
+pub fn bill_of_exchange(x: ExchangeBill, rule: DayRule, round: Rounded) -> Statement fails { Trouble } {
+    book_above_0(x.amount, "the amount")?
+    book_not_negative(x.noting, "the cost of noting")?
+    if x.count == 0 || x.count > 1200 { fail Trouble.Input("a bill runs for 1 to 1200 months or days") }
+    if x.grace > 30 { fail Trouble.Input("there can be 30 days of grace at most") }
+    if !x.noting.is_zero() && !x.dishonoured { fail Trouble.Input("a bill is noted only when it is dishonoured; say dishonoured=yes") }
+    if x.discount_on is .Some(_) && x.discount_percent is .None { fail Trouble.Input("discount_on needs discount_percent, the rate of the bank") }
+    let drawn: i64 = std.time.days_from_civil(x.drawn)
+    let nominal: std.time.Date = if x.in_months { shifted(x.drawn, .Month, x.count.to_i64(), .SameDay)? } else { workday_date(drawn + x.count.to_i64())? }
+    let due: std.time.Date = workday_date(std.time.days_from_civil(nominal) + x.grace.to_i64())?
+    let dates: Table = new_table("dates", ["what", "date"])
+    dates.rows.push([words_cell("drawn"), words_cell(date_text(x.drawn))])
+    if x.grace > 0 { dates.rows.push([words_cell("without the days of grace"), words_cell(date_text(nominal))]) }
+    let w: Worked = start("Bill of exchange of ${plain(x.amount)}, due on ${date_text(due)}")
+    let long: i64 = std.time.days_from_civil(due) - drawn
+    book_put(mut w, "days until it is due", "${date_text(x.drawn)} to ${date_text(due)}", int(long))
+    remark(mut w, "${count_of(x.count.to_u64(), if x.in_months { "month" } else { "day" })} and ${count_of(x.grace.to_u64(), "day")} of grace")
+    let mine: BookSheet = book_sheet("books of the drawer", ["date", "account"])
+    let other: BookSheet = book_sheet("books of the acceptor", ["date", "account"])
+    let first: str = date_text(x.drawn)
+    let end: str = date_text(due)
+    book_row(mut mine, [first.clone(), "Bills receivable"], x.amount)?
+    book_row(mut mine, [first.clone(), "Acceptor"], x.amount.neg())?
+    book_row(mut other, [first.clone(), "Drawer"], x.amount)?
+    book_row(mut other, [first.clone(), "Bills payable"], x.amount.neg())?
+    let gets: decimal.Decimal = x.amount
+    if x.discount_percent is .Some(percent) {
+        book_percent(percent, "the rate of the bank", 1000)?
+        let on: std.time.Date = x.discount_on ?? x.drawn
+        if is_before(on, x.drawn) || is_before(due, on) { fail Trouble.Input("the bill can be sold to a bank from ${date_text(x.drawn)} to ${date_text(due)}, and not on ${date_text(on)}") }
+        dates.rows.push([words_cell("sold to the bank"), words_cell(date_text(on))])
+        let c: Counted = days(on, due, rule)?
+        put_days(mut w, on, due, c, rule)
+        let exact: decimal.Decimal = div(div(mul(mul(x.amount, percent)?, int(c.top))?, int(c.bottom))?, decimal.Decimal.ONE_HUNDRED)?
+        let discount: decimal.Decimal = book_part(mut w, "discount", "${plain(x.amount)} x ${plain(percent)} / 100 x ${in_sum(c)}", exact, round)?
+        gets = whole_sum(x.amount, discount.neg())?
+        if gets.is_negative() { fail Trouble.Input("the discount of ${plain(discount)} is more than the bill") }
+        book_put_money(mut w, "the bank pays", "${plain(x.amount)} - ${plain(discount)}", gets, round)?
+        book_row(mut mine, [date_text(on), "Bank"], gets)?
+        book_row(mut mine, [date_text(on), "Discount"], discount)?
+        book_row(mut mine, [date_text(on), "Bills receivable"], x.amount.neg())?
+    }
+    dates.rows.push([words_cell("due"), words_cell(end)])
+    let sold: bool = x.discount_percent is .Some(_)
+    if x.dishonoured {
+        let owes: decimal.Decimal = whole_sum(x.amount, x.noting)?
+        book_row(mut mine, [end.clone(), "Acceptor"], owes)?
+        if sold { book_row(mut mine, [end.clone(), "Bank"], owes.neg())? } else {
+            book_row(mut mine, [end.clone(), "Bills receivable"], x.amount.neg())?
+            book_row(mut mine, [end.clone(), "Bank"], x.noting.neg())?
+        }
+        book_row(mut other, [end.clone(), "Bills payable"], x.amount)?
+        book_row(mut other, [end.clone(), "Noting charges"], x.noting)?
+        book_row(mut other, [end.clone(), "Drawer"], owes.neg())?
+        book_put_money(mut w, "the acceptor owes", "${plain(x.amount)} + ${plain(x.noting)}", owes, round)?
+        if sold { remark(mut w, "the bank takes the same amount back from the drawer") }
+    } else {
+        if !sold {
+            book_row(mut mine, [end.clone(), "Bank"], x.amount)?
+            book_row(mut mine, [end.clone(), "Bills receivable"], x.amount.neg())?
+            book_put_money(mut w, "the drawer gets", "the amount, on the day when it is due", x.amount, round)?
+        }
+        book_row(mut other, [end.clone(), "Bills payable"], x.amount)?
+        book_row(mut other, [end.clone(), "Bank"], x.amount.neg())?
+    }
+    book_proof(mut w, mine.debit, mine.credit)?
+    Statement { title: "Bill of exchange, due on ${date_text(due)}", tables: [dates, book_close(mut mine)?, book_close(mut other)?], worked: w }
+}
+
+/// The part of a year inside a product: two parts stand in brackets.
+priv fn in_sum(c: Counted) -> str { if c.fraction().contains("+") { "(${c.fraction()})" } else { c.fraction() } }
+
+/// On which one day can I pay several bills, so that nobody loses interest?
+///
+/// The sum of amount x days stays the same, so with simple interest both sides get and pay the same.
+pub fn average_due_date(amounts: [Dated], base: Option<std.time.Date>) -> DatedStatement fails { Trouble } {
+    book_count(amounts.len(), 1, 1000, "amounts")?
+    let from: std.time.Date = base ?? amounts[0].on
+    if base is .None { for a in amounts { if is_before(a.on, from) { from = a.on } } }
+    let zero: i64 = std.time.days_from_civil(from)
+    let t: Table = new_table("products", ["date", "amount", "days", "product"])
+    let sum: decimal.Decimal = book_zero()
+    let products: decimal.Decimal = book_zero()
+    for a in amounts {
+        book_check(a.amount, "the amount of ${date_text(a.on)}")?
+        let many: i64 = std.time.days_from_civil(a.on) - zero
+        let product: decimal.Decimal = split_product(a.amount, int(many))?
+        book_add(mut sum, a.amount)?
+        book_add(mut products, product)?
+        t.rows.push([words_cell(date_text(a.on)), book_cell(a.amount), number_cell(int(many)), book_cell(product)])
+    }
+    if sum.is_zero() { fail Trouble.Input("the amounts are 0 together, so there is nothing to pay on any one day") }
+    t.rows.push([words_cell("total"), book_cell(sum), .Empty, book_cell(products)])
+    t.total = true
+    let w: Worked = start("Average due date, with days from ${date_text(from)}")
+    book_put(mut w, "amounts", "all together", sum)
+    book_put(mut w, "products", "amount x days, all together", products)
+    let exact: decimal.Decimal = div(products, sum)?
+    if exact.abs().gt(int(4_000_000)) { fail Trouble.Input("the amounts of both sides are almost the same, and that day lies outside the calendar") }
+    // Half a day goes up, before the base day as well, so that the base day changes nothing.
+    let rounded: decimal.Decimal = settle(add(exact, div(int(1), int(2))?)?, Rounded { places: 0, how: .Floor })?
+    put(mut w, "days", "${typed(products)} / ${typed(sum)}", kept(exact), never_0(kept(exact), 6))
+    remark(mut w, "rounded to a whole day, half a day up")
+    let days: i64 = (rounded.abs().to_u64_trunc() catch { std.Overflow {} => 0 }).to_i64()
+    let on: std.time.Date = workday_date(zero + if rounded.is_negative() { -days } else { days })?
+    put(mut w, "average due date", "${date_text(from)} and ${plain(rounded)} days", rounded.normalize(), date_text(on))
+    DatedStatement { on, statement: Statement { title: "Average due date: ${date_text(on)}", tables: [t], worked: w } }
+}
+
+/// What is the balance of a running account between two people, with interest?
+pub fn account_current(lines: [BookEntry], to: std.time.Date, percent: decimal.Decimal, rule: DayRule, round: Rounded) -> Statement fails { Trouble } {
+    book_count(lines.len(), 1, 1000, "rows")?
+    book_percent(percent, "the rate", 1000)?
+    let order: Vec<(i64, u64)> = []
+    for i in 0..lines.len() { order.push((std.time.days_from_civil(lines[i].on), i)) }
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let t: Table = new_table("account", ["date", "text", "debit", "credit", "days", "product"])
+    let debits: decimal.Decimal = book_zero()
+    let credits: decimal.Decimal = book_zero()
+    let products: decimal.Decimal = book_zero()
+    // Amount x part of a year, with the parts below one line for each bottom of the fraction.
+    let bottoms: Vec<i64> = []
+    let tops: Vec<decimal.Decimal> = []
+    let later: bool = false
+    for o in order {
+        let e: view BookEntry = lines[o.1]
+        let net: decimal.Decimal = book_net(e.debit, e.credit, "the row of ${date_text(e.on)}")?
+        book_add(mut debits, e.debit)?
+        book_add(mut credits, e.credit)?
+        let after: bool = is_before(to, e.on)
+        let c: Counted = if after { days(to, e.on, rule)? } else { days(e.on, to, rule)? }
+        let sign: i64 = if after { -1 } else { 1 }
+        if after { later = true }
+        let product: decimal.Decimal = split_product(net, int(sign * c.days))?
+        book_add(mut products, product)?
+        t.rows.push([words_cell(date_text(e.on)), words_cell(e.text), book_cell_or_empty(e.debit), book_cell_or_empty(e.credit), number_cell(int(sign * c.days)), book_cell(product)])
+        let at: u64 = bottoms.len()
+        for k in 0..bottoms.len() { if bottoms[k] == c.bottom { at = k } }
+        if at == bottoms.len() {
+            bottoms.push(c.bottom)
+            tops.push(book_zero())
+        }
+        let top: decimal.Decimal = whole_sum(tops[at], split_product(net, int(sign * c.top))?)?
+        tops[at] = top
+    }
+    let years: decimal.Decimal = book_zero()
+    for k in 0..bottoms.len() { years = add(years, div(tops[k], int(bottoms[k]))?)? }
+    let w: Worked = start("Account current to ${date_text(to)} with ${plain(percent)}% interest")
+    let balance: decimal.Decimal = whole_sum(debits, credits.neg())?
+    book_put(mut w, "balance without interest", "${plain(debits)} - ${plain(credits)}", balance)
+    book_put(mut w, "products", "amount x days, all together", products)
+    remark(mut w, rule.words())
+    if later { remark(mut w, "a row after the last day gives its interest back") }
+    let interest: decimal.Decimal = if bottoms.len() == 1 {
+        book_part(mut w, "interest", "${typed(tops[0])} x ${plain(percent)} / 100 / ${bottoms[0]}", div(mul(tops[0], percent)?, int(bottoms[0] * 100))?, round)?
+    } else {
+        put(mut w, "amount x part of a year", "all rows together", kept(years), carried(kept(years)))
+        book_part(mut w, "interest", "${in_brackets(carried(kept(years)))} x ${plain(percent)} / 100", div(mul(years, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+    }
+    let end: decimal.Decimal = whole_sum(balance, interest)?
+    if interest.is_negative() { book_add(mut credits, interest.neg())? } else { book_add(mut debits, interest)? }
+    t.rows.push([words_cell(date_text(to)), words_cell("interest"), if interest.is_positive() { book_cell(interest) } else { .Empty }, if interest.is_negative() { book_cell(interest.neg()) } else { .Empty }, .Empty, .Empty])
+    t.rows.push([words_cell(date_text(to)), words_cell("balance"), if end.is_negative() { book_cell(end.neg()) } else { .Empty }, if end.is_positive() { book_cell(end) } else { .Empty }, .Empty, .Empty])
+    if end.is_negative() { book_add(mut debits, end.neg())? } else { book_add(mut credits, end)? }
+    t.rows.push([words_cell("total"), .Empty, book_cell(debits), book_cell(credits), .Empty, book_cell(products)])
+    t.total = true
+    book_put_money(mut w, "balance at the end", "${typed(balance)} + ${typed(interest)}", end, round)?
+    remark(mut w, if end.is_negative() { "I owe it" } else if end.is_positive() { "the other one owes it to me" } else { "nobody owes anything" })
+    book_proof(mut w, debits, credits)?
+    Statement { title: "Account current", tables: [t], worked: w }
+}
