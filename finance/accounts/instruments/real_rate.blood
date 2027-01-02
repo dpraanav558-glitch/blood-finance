@@ -1,6 +1,10 @@
 /// Loans and bonds at the rate that they really cost (the effective interest method of IFRS 9), and what comes from it.
 namespace finance
 
+/// How fees are spread over the life of a loan: at its real rate, or in equal parts.
+@derive(Copy)
+pub enum FeeWay { RealRate, Equal }
+
 /// The terms of a loan after a change.
 pub struct NewTerms {
     pub payments: Vec<decimal.Decimal>
@@ -90,11 +94,12 @@ pub fn effective_interest(amount: decimal.Decimal, payments: [decimal.Decimal], 
 }
 
 /// How are fees and a premium spread over the life? IFRS 9, B5.4.1 to B5.4.4, wants the real rate; equal parts are the simple way.
-pub fn spread_fees(face: decimal.Decimal, percent: decimal.Decimal, count: u32, premium: decimal.Decimal, fees: decimal.Decimal, borrows: bool, real_rate: bool, every: Every, round: Rounded) -> Statement fails { Trouble } {
+pub fn spread_fees(face: decimal.Decimal, percent: decimal.Decimal, count: u32, premium: decimal.Decimal, fees: decimal.Decimal, borrows: bool, way: FeeWay, every: Every, round: Rounded) -> Statement fails { Trouble } {
     ratio_above_0(face, "the face value")?
     let _ = posted_growth(percent, "the rate")?
     if count == 0 || count > 1200 { fail Trouble.Input("there must be from 1 to 1200 periods") }
     let w: Worked = start("Fees and premium of a ${if borrows { "loan taken" } else { "loan given" }} of ${plain(face)}, over ${count_of(count.to_u64(), "period")}")
+    let real_rate: bool = way is .RealRate
     let times: i64 = every.a_year().to_i64()
     let coupon: decimal.Decimal = posted(mut w, "interest paid in a period", "${plain(face)} x ${plain(percent)} / 100 / $times", div(mul(face, percent)?, int(100 * times))?, round)?
     let first: decimal.Decimal = merge_sum(mut w, "on the first day", [face, premium, if borrows { minus(fees) } else { fees }])?

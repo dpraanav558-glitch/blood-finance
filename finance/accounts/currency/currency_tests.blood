@@ -1,0 +1,29 @@
+namespace finance
+
+test "deals and balances in another currency" {
+    let s: Statement = foreign_deal(int(10_000), [int(83), d("84.5")?, int(82)], false, paise())?
+    assert same(s.worked.value, int(-10_000)) && same(posted_at(s, "Steps", "at the end of year 1", "gain")?, int(15_000))
+    assert same(foreign_deal(int(10_000), [int(83), int(82)], true, paise())?.worked.value, int(10_000))
+    assert (try foreign_deal(int(10_000), [int(83)], true, paise())) is .Err(_)
+    let items: Vec<ForeignBalance> = [ForeignBalance { name: "Bank", kind: .Money, amount: int(5000), book: int(410_000), rate: .Some(int(84)) }, ForeignBalance { name: "Plant", kind: .Cost, amount: int(10_000), book: int(800_000), rate: .None }, ForeignBalance { name: "Shares", kind: .Fair, amount: int(100), book: int(8000), rate: .Some(int(84)) }]
+    let b: Statement = restate_balances(items, paise())?
+    assert same(b.worked.value, int(10_000)) && same(posted_line(b.worked, "differences of fair values")?, int(400))
+}
+
+priv fn foreign(name: str, kind: ForeignKind, amount: i64, rate: i64) -> ForeignLine { ForeignLine { name: name.clone(), kind, amount: int(amount), rate: if rate == 0 { .None } else { .Some(int(rate)) }, home: .None } }
+
+test "a foreign company, both ways" {
+    let lines: Vec<ForeignLine> = [foreign("Plant", .MoneyAsset, 800, 0), foreign("Cash", .MoneyAsset, 400, 0), foreign("Loan", .MoneyDebt, 300, 0), foreign("Capital", .Equity, 700, 70), foreign("Sales", .Income, 1000, 0), foreign("Costs", .Expense, 800, 0)]
+    let s: Statement = translate_statements(lines, int(80), int(78), paise())?
+    // 700 x 10 + 200 x 2.
+    assert same(s.worked.value, int(7400)) && same(posted_line(s.worked, "reserve without rounding")?, int(7400))
+    let t: Vec<ForeignLine> = [foreign("Plant", .OtherAsset, 800, 70), foreign("Cash", .MoneyAsset, 400, 0), foreign("Loan", .MoneyDebt, 300, 0), foreign("Capital", .Equity, 700, 70), foreign("Sales", .Income, 1000, 0), foreign("Depreciation", .Expense, 100, 70), foreign("Costs", .Expense, 700, 0)]
+    // 56000 + 32000 - 24000 - 49000 - (78000 - 7000 - 54600).
+    assert same(translate_temporal(t, int(80), int(78), paise())?.worked.value, int(-1400))
+    // In money of the last day: 1600 + 400 - 300 - 1400 - (1250 - 200 - 875).
+    let h: Vec<ForeignLine> = [foreign("Plant", .OtherAsset, 800, 100), foreign("Cash", .MoneyAsset, 400, 0), foreign("Loan", .MoneyDebt, 300, 0), foreign("Capital", .Equity, 700, 100), foreign("Sales", .Income, 1000, 0), foreign("Depreciation", .Expense, 100, 100), foreign("Costs", .Expense, 700, 0)]
+    assert same(hyperinflation(h, int(200), int(160), paise())?.worked.value, int(125))
+    assert (try translate_temporal(lines, int(80), int(78), paise())) is .Ok(_)
+    assert (try translate_temporal([foreign("Plant", .OtherAsset, 800, 0), foreign("Capital", .Equity, 800, 70)], int(80), int(78), paise())) is .Err(_)
+    assert (try translate_statements([foreign("Cash", .MoneyAsset, 800, 0), foreign("Capital", .Equity, 700, 70)], int(80), int(78), paise())) is .Err(_)
+}

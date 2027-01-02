@@ -1,0 +1,132 @@
+namespace finance
+
+test "a price, and the values found" {
+    let paid: PaidForCompany = PaidForCompany { cash: int(5_000_000), shares: int(100_000), share_price: int(42), later: int(1_100_000), later_percent: int(10), later_years: 1, earn_out: int(300_000), other: int(0), costs: int(150_000) }
+    let w: Worked = purchase_price(paid, paise())?
+    assert w.value.to_str() == "10500000.00" && same(posted_line(w, "costs of the deal")?, int(150_000))
+    assert (try purchase_price(PaidForCompany { cash: int(-1), ..paid.clone() }, paise())) is .Err(_)
+    let items: Vec<FairItem> = [FairItem { name: "Land", book: int(200), fair: int(350) }, FairItem { name: "Loan", book: int(-250), fair: int(-250) }]
+    let s: Statement = fair_value_allocation(int(300), items, int(0), int(20), paise())?
+    // 100 of net assets less 30 of deferred tax.
+    assert same(s.worked.value, int(230)) && same(posted_at(s, "Values", "net assets", "fair value")?, int(70))
+}
+
+test "goodwill, partial and full" {
+    assert same(goodwill(int(800), int(900), int(80), .None, int(0), paise())?.value, int(80))
+    // IFRS 3, illustrative example of a bargain purchase: 150 paid for 80%, net assets 200, the others 42: a gain of 8.
+    assert same(goodwill(int(150), int(200), int(80), .Some(int(42)), int(0), paise())?.value, int(-8))
+    assert same(bargain_purchase(int(150), int(200), int(42), int(0), [])?.value, int(8))
+    assert bargain_purchase(int(250), int(200), int(42), int(0), [])?.value.is_zero()
+    assert (try goodwill(int(800), int(900), int(100), .Some(int(1)), int(0), paise())) is .Err(_)
+    assert (try goodwill(int(800), int(900), int(0), .None, int(0), paise())) is .Err(_)
+}
+
+test "the share changes" {
+    let old: OldShare = OldShare { percent: int(30), book: int(300), fair: int(360), recycled: int(5) }
+    let w: Worked = step_acquisition(old, int(40), int(520), int(1000), .None, paise())?
+    assert same(w.value, int(180)) && same(posted_line(w, "gain on the old shares")?, int(65))
+    assert (try step_acquisition(old, int(71), int(520), int(1000), .None, paise())) is .Err(_)
+    assert same(part_disposal(int(900), int(1000), int(150), int(200), int(300), int(20))?.value, int(270))
+    assert same(ownership_change(int(80), int(90), int(150), int(240), .None, paise())?.value, int(-30))
+    let sold: Worked = ownership_change(int(100), int(80), int(250), int(0), .Some(int(1000)), paise())?
+    assert same(sold.value, int(50)) && same(posted_line(sold, "share of the outside owners afterwards")?, int(200))
+    assert (try ownership_change(int(100), int(80), int(250), int(0), .None, paise())) is .Err(_)
+    assert same(minority_interest(int(80), int(180), int(150), int(-10), int(0), int(50), paise())?.value, int(198))
+}
+
+test "a reverse acquisition of IFRS 3" {
+    // The illustrative example: 100 shares, 150 new ones for 60, each worth 40; the net assets of the legal parent are 1300.
+    let w: Worked = reverse_acquisition(int(100), int(150), int(60), int(40), int(1300), paise())?
+    assert same(w.value, int(300)) && same(posted_line(w, "price")?, int(1600)) && same(posted_line(w, "owners of the target hold")?, int(60))
+}
+
+priv fn deal(seller: str, buyer: str, sales: i64, unpaid: i64, in_stock: i64, in_opening: i64) -> InsideDeal { InsideDeal { seller: seller.clone(), buyer: buyer.clone(), sales: int(sales), unpaid: int(unpaid), in_stock: int(in_stock), in_opening: int(in_opening) } }
+
+test "deals inside a group" {
+    let companies: Vec<TradingCompany> = [TradingCompany { name: "P", sales: int(1000), costs: int(700), receivables: int(150), payables: int(90) }, TradingCompany { name: "S", sales: int(600), costs: int(450), receivables: int(80), payables: int(70) }]
+    let s: Statement = intragroup_removal(companies, [deal("P", "S", 200, 30, 10, 4)])?
+    assert same(s.worked.value, int(1400)) && same(posted_at(s, "Group", "costs", "group")?, int(956)) && same(posted_at(s, "Group", "payables", "group")?, int(130))
+    assert (try intragroup_removal(companies, [deal("S", "P", 601, 0, 0, 0)])) is .Err(_)
+    let w: Worked = unrealised_profit(int(120), int(25), .Cost, false, int(80), int(50), int(25), paise())?
+    assert same(w.value, int(24)) && same(posted_line(w, "outside owners bear")?, d("2.8")?) && same(posted_line(w, "deferred tax at the end")?, int(6))
+    assert same(unrealised_profit(int(120), int(25), .Price, true, int(80), int(0), int(0), paise())?.value, int(30))
+}
+
+priv fn associate(name: str, profit: i64, dividends: i64) -> AssociateYear { AssociateYear { name: name.clone(), profit: int(profit), other_income: int(0), dividends: int(dividends), impairment: int(0) } }
+
+test "associates" {
+    let s: Statement = equity_method(int(500), int(30), int(1500), [associate("1", 200, 50), associate("2", -100, 20)], paise())?
+    assert same(s.worked.value, int(509)) && same(posted_line(s.worked, "goodwill inside the cost")?, int(50))
+    // A loss of 120 meets a value of 100: 20 are noted, and the next gain of 50 counts with 30 only.
+    let t: Statement = equity_method(int(100), int(40), int(250), [associate("1", -300, 0), associate("2", 125, 200)], paise())?
+    assert posted_at(t, "Years", "1", "at the end")?.is_zero() && same(posted_at(t, "Years", "1", "losses noted")?, int(20))
+    assert t.worked.value.is_zero() && same(posted_at(t, "Years", "2", "dividends as income")?, int(50))
+    assert same(equity_method(int(100), int(40), int(300), [associate("1", 0, 0)], paise())?.worked.value, int(120))
+}
+
+test "joint ventures and operations" {
+    let w: Worked = joint_venture(int(50), int(200), int(120), int(40), int(300), int(500), 10, paise())?
+    assert same(w.value, int(650)) && same(posted_line(w, "gain that counts on the first day")?, int(100))
+    assert same(joint_venture(int(50), int(0), int(0), int(0), int(500), int(300), 10, paise())?.value, int(300))
+    let lines: Vec<JointLine> = [JointLine { name: "Sales", kind: .Income, own: int(800), joint: int(600), percent: .None }, JointLine { name: "Costs", kind: .Expense, own: int(600), joint: int(450), percent: .Some(int(50)) }]
+    assert same(joint_operation(int(40), lines, paise())?.worked.value, int(215))
+}
+
+priv fn merge_line(name: str, kind: MergeKind, buyer: i64, merged: i64) -> MergeLine { MergeLine { name: name.clone(), kind, buyer: int(buyer), merged: int(merged) } }
+
+test "mergers and a cut of capital" {
+    let lines: Vec<MergeLine> = [merge_line("Plant", .Asset, 500, 300), merge_line("Cash", .Asset, 200, 100), merge_line("Creditors", .Liability, 150, 80), merge_line("Capital", .Capital, 400, 200), merge_line("Reserves", .Reserve, 150, 120)]
+    let terms: MergeTerms = MergeTerms { new_capital: int(150), cash: int(20), cash_line: "Cash", between: int(0), receivable_line: "", payable_line: "" }
+    let s: Statement = common_control_merger(lines, terms)?
+    assert same(s.worked.value, int(30)) && same(posted_at(s, "Balance sheet", "Cash", "together")?, int(280)) && same(posted_line(s.worked, "reserves")?, int(300))
+    assert (try common_control_merger([merge_line("Plant", .Asset, 500, 300), merge_line("Capital", .Capital, 400, 300)], terms)) is .Err(_)
+    let m: Statement = amalgamation([MergedCompany { name: "N", value: int(1010), net_assets: int(900), shares: 50, cash: int(0) }], int(20), int(10))?
+    assert same(m.worked.value, int(50)) && same(posted_at(m, "Companies", "N", "cash")?, int(10)) && same(posted_at(m, "Companies", "N", "goodwill")?, int(110))
+    let c: Statement = capital_reduction([CutClass { name: "Equity", shares: 100, face: int(10), new_face: int(4) }], [NamedSum { name: "losses", amount: int(650) }], [NamedSum { name: "creditors", amount: int(30) }])?
+    assert same(c.worked.value, int(-20)) && same(posted_line(c.worked, "share capital afterwards")?, int(400))
+}
+
+test "who owns what in the end" {
+    let chain: Vec<ChainLink> = [ChainLink { name: "D", percent: int(80), direct: int(0), profit: int(200) }, ChainLink { name: "G", percent: int(60), direct: int(10), profit: int(100) }]
+    let s: Statement = chain_holding(chain, paise())?
+    assert same(s.worked.value, int(58)) && same(posted_at(s, "Chain", "total", "profit for the parent")?, int(218))
+    let two: Vec<NamedSum> = [NamedSum { name: "A", amount: int(100_000) }, NamedSum { name: "B", amount: int(60_000) }]
+    let c: Statement = cross_holding(two, [CrossShare { owner: "A", owned: "B", percent: int(80) }, CrossShare { owner: "B", owned: "A", percent: int(10) }], paise())?
+    assert c.worked.value.to_str() == "160869.57"
+    let a: decimal.Decimal = posted_at(c, "Companies", "A", "profit for outside owners")?
+    assert same(add(a, posted_at(c, "Companies", "B", "profit for outside owners")?)?, int(160_000))
+    assert (try cross_holding(two, [CrossShare { owner: "A", owned: "B", percent: int(100) }, CrossShare { owner: "B", owned: "A", percent: int(100) }], paise())) is .Err(_)
+}
+
+priv fn group_of(company: str, line: str, kind: BookKind, amount: i64) -> GroupLine { GroupLine { company: company.clone(), line: line.clone(), kind, amount: int(amount) } }
+
+priv fn group_case() -> Vec<GroupLine> {
+    [
+        group_of("P", "Investments", .Asset, 800), group_of("P", "Plant", .Asset, 1000), group_of("P", "Stock", .Asset, 200), group_of("P", "Receivables", .Asset, 300),
+        group_of("P", "Payables", .Liability, 250), group_of("P", "Capital", .Equity, 1000), group_of("P", "Reserves", .Equity, 750),
+        group_of("P", "Sales", .Income, 2000), group_of("P", "Dividends", .Income, 40), group_of("P", "Cost of sales", .Expense, 1400), group_of("P", "Other costs", .Expense, 340),
+        group_of("S", "Plant", .Asset, 700), group_of("S", "Stock", .Asset, 150), group_of("S", "Receivables", .Asset, 250), group_of("S", "Payables", .Liability, 200),
+        group_of("S", "Capital", .Equity, 500), group_of("S", "Reserves", .Equity, 300), group_of("S", "Dividends paid", .Equity, -50),
+        group_of("S", "Sales", .Income, 1000), group_of("S", "Cost of sales", .Expense, 700), group_of("S", "Other costs", .Expense, 150),
+    ]
+}
+
+test "the accounts of a group" {
+    let names: GroupNames = GroupNames { parent: "P", investment: "Investments", sales: "Sales", cost: "Cost of sales", receivable: "Receivables", payable: "Payables", stock: "Stock", dividend: "Dividends" }
+    let one: Subsidiary = Subsidiary { name: "S", percent: int(80), cost: int(800), equity_then: int(700), difference: int(100), others_value: .None, written_before: int(10), written_now: int(10), impaired_before: int(0), impaired_now: int(0), dividends: int(50) }
+    let deals: Vec<InsideDeal> = [deal("P", "S", 300, 60, 15, 0)]
+    let s: Statement = group_accounts(group_case(), [one.clone()], deals, names, paise())?
+    // Goodwill 800 + 160 - 800. Profit 300 - 40 + 150 - 10 - 15 = 385, of which 28 belong to the others.
+    assert same(s.worked.value, int(357)) && same(posted_at(s, "Subsidiaries", "S", "goodwill now")?, int(160)) && same(posted_at(s, "Subsidiaries", "S", "outside owners now")?, int(196))
+    assert same(posted_at(s, "Balance sheet", "all assets", "group")?, int(2765)) && same(posted_at(s, "Balance sheet", "all liabilities and equity", "group")?, int(2765))
+    assert same(posted_at(s, "Profit and loss", "Sales", "group")?, int(2700)) && same(posted_at(s, "Balance sheet", "Capital", "group")?, int(1000))
+    // Full goodwill, a part of it written off, and goods that the subsidiary sold. It checks by itself that every column balances.
+    let full: Subsidiary = Subsidiary { others_value: .Some(int(190)), impaired_before: int(20), impaired_now: int(30), ..one.clone() }
+    let f: Statement = group_accounts(group_case(), [full], [deal("S", "P", 100, 20, 12, 7)], names, paise())?
+    // 150 - 10 - 12 + 7 - 30 = 105, of it 21; the group earns 300 - 40 + 105 = 365.
+    assert same(f.worked.value, int(344)) && same(posted_at(f, "Subsidiaries", "S", "goodwill now")?, int(140))
+    assert (try group_accounts(group_case(), [Subsidiary { cost: int(801), ..one.clone() }], deals, names, paise())) is .Err(_)
+    let wrong: Vec<GroupLine> = group_case()
+    wrong[0].amount = int(900)
+    assert (try group_accounts(wrong, [one], deals, names, paise())) is .Err(_)
+}
