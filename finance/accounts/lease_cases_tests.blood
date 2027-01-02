@@ -1,0 +1,53 @@
+namespace finance
+
+priv fn rented(amount: i64, count: u64) -> Vec<decimal.Decimal> { Vec.filled(count, int(amount)) }
+
+test "less space and less time, as in the examples of IFRS 16" {
+    // Example 17: 5000 square metres become 2500; 210618 and 184002 before; 30000 a year at 5% afterwards.
+    let w: Worked = lease_reduction(int(210_618), int(184_002), int(50), .Space, rented(30_000, 5), int(5), .Year, .End, .Divided, whole())?
+    assert same(w.value, int(13_308)) && same(posted_line(w, "new liability")?, int(129_884)) && same(posted_line(w, "change of the asset")?, int(24_575))
+    // Example 18: three years in place of five, at the old rent; the rate goes from 6% to 5%.
+    let t: Worked = lease_reduction(int(210_618), int(184_002), int(60), .Time { payments: rented(50_000, 3), percent: int(6) }, rented(50_000, 3), int(5), .Year, .End, .Divided, whole())?
+    assert same(posted_line(t, "liability that is kept")?, int(133_651)) && same(t.value, int(3366)) && same(posted_line(t, "new liability")?, int(136_162))
+    assert (try lease_reduction(int(100), int(100), int(100), .Space, rented(1, 1), int(5), .Year, .End, .Divided, whole())) is .Err(_)
+}
+
+test "sold and rented back, as in example 24 of IFRS 16" {
+    // The standard has 240355, because it rounds the payments today to 1459200.
+    let w: Worked = sale_leaseback(int(2_000_000), int(1_800_000), int(1_000_000), rented(120_000, 18), d("4.5")?, true, .Year, .End, .Divided, whole())?
+    assert same(w.value, int(240_356)) && same(posted_line(w, "right-of-use asset")?, int(699_555)) && same(posted_line(w, "price above the fair value")?, int(200_000))
+    assert sale_leaseback(int(200), int(180), int(100), rented(10, 5), int(5), false, .Year, .End, .Divided, whole())?.value.is_zero()
+    assert (try sale_leaseback(int(200), int(180), int(100), rented(100, 5), int(5), true, .Year, .End, .Divided, whole())) is .Err(_)
+}
+
+test "a rent that follows an index, as in example 14A of IFRS 16" {
+    let s: Statement = indexed_lease(int(50_000), 10, [int(125), int(125), int(135)], int(5), .Year, .Beginning, .Divided, whole())?
+    assert same(s.worked.value, int(366_464)) && same(posted_line(s.worked, "liability on the first day")?, int(355_391)) && same(posted_line(s.worked, "asset on the first day")?, int(405_391))
+    assert same(posted_line(s.worked, "change")?, int(27_145)) && same(posted_at(s, "Periods", "10", "asset at the end")?, int(0)) && same(posted_at(s, "Periods", "9", "liability at the end")?, int(54_000))
+    // Without a change it is the lease that is there already.
+    let plain_one: Statement = indexed_lease(int(120_000), 5, [int(1)], int(9), .Year, .Beginning, .Divided, paise())?
+    assert same(plain_one.worked.value, lease(rented(120_000, 5), int(9), .Year, .Beginning, .Divided, only_payments(), 5, paise())?.liability)
+    assert same(indexed_lease(int(100), 3, [int(1), int(2), int(3)], int(0), .Month, .End, .Root, paise())?.worked.value, int(300))
+}
+
+test "short leases and the owner" {
+    let payments: Vec<decimal.Decimal> = [int(0), int(3000), int(3000), int(3000)]
+    let s: Statement = short_lease(payments, int(12), false, .None, .None, paise())?
+    assert same(s.worked.value, int(2250)) && posted_at(s, "Periods", "4", "in the balance sheet")?.is_zero()
+    assert (try short_lease(payments, int(13), false, .None, .None, paise())) is .Err(_)
+    assert (try short_lease(payments, int(36), true, .Some(int(4000)), .Some(int(5000)), paise())) is .Ok(_)
+    let f: Statement = lessor_finance_lease(rented(30_000, 3), int(10), int(10_000), .Some(int(80_000)), .Year, .End, .Divided, paise())?
+    assert f.worked.value.to_str() == "82118.71" && same(posted_at(f, "Periods", "3", "at the end")?, int(10_000))
+    let b: Statement = lessor_finance_lease(rented(100, 2), int(10), int(0), .None, .Year, .Beginning, .Divided, paise())?
+    assert b.worked.value.to_str() == "190.91" && posted_at(b, "Periods", "2", "at the end")?.is_zero()
+    let thing: RentedThing = RentedThing { cost: int(100_000), residual: int(20_000), life: .Some(10), deal_costs: int(600) }
+    let r: Statement = lessor_lease([int(0), int(12_000), int(12_000)], int(0), int(0), thing, paise())?
+    assert same(r.worked.value, int(8000)) && same(posted_at(r, "Periods", "1", "depreciation")?, int(8200)) && same(posted_at(r, "Periods", "3", "thing at the end")?, int(76_000)) && posted_at(r, "Periods", "3", "owed by the tenant")?.is_zero()
+}
+
+test "which kind of lease" {
+    let none: LeaseSigns = LeaseSigns { transfers: false, sure_option: false, special: false }
+    assert same(lease_kind(int(45), int(60), int(1), int(100), none, int(75), int(90))?.worked.value, int(1))
+    assert lease_kind(int(44), int(60), int(89), int(100), none, int(75), int(90))?.worked.value.is_zero()
+    assert same(lease_kind(int(1), int(60), int(1), int(100), LeaseSigns { special: true, ..none }, int(75), int(90))?.worked.value, int(1))
+}

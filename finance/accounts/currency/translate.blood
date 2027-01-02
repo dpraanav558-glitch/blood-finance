@@ -14,11 +14,131 @@ pub struct ForeignLine {
     pub home: Option<decimal.Decimal>
 }
 
-/// Not built yet.
-pub fn translate_statements(lines: [ForeignLine], closing_rate: decimal.Decimal, average_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How lines are turned into other money. `.None` means that a line of this sort must have its own rate.
+@derive(Copy)
+priv struct ForeignTurn {
+    money: decimal.Decimal
+    other: Option<decimal.Decimal>
+    flow: decimal.Decimal
+    /// The rates are price indexes: money of the last day is amount x closing index / index.
+    index: bool
+}
 
-/// Not built yet.
-pub fn translate_temporal(lines: [ForeignLine], closing_rate: decimal.Decimal, average_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// All lines in the new money.
+priv struct ForeignTurned {
+    assets: decimal.Decimal
+    debts: decimal.Decimal
+    equity: decimal.Decimal
+    profit: decimal.Decimal
+    table: Table
+}
 
-/// Not built yet.
-pub fn hyperinflation(lines: [ForeignLine], closing_index: decimal.Decimal, average_index: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn foreign_place(k: ForeignKind) -> u64 { match k { .MoneyAsset | .OtherAsset => 0, .MoneyDebt | .OtherDebt => 1, .Equity => 2, .Income => 3, .Expense => 4 } }
+
+/// Checks the lines, turns each one, rounded, and adds the lines of the working up to the profit.
+priv fn foreign_turned(mut w: Worked, lines: [ForeignLine], turn: ForeignTurn, round: Rounded) -> ForeignTurned fails { Trouble } {
+    posted_count(lines.len(), 500, "lines")?
+    let what: str = if turn.index { "index" } else { "rate" }
+    ratio_above_0(turn.money, "the closing $what")?
+    ratio_above_0(turn.flow, "the average $what")?
+    let t: Table = new_table("Accounts", ["line", "kind", "amount", what.clone(), "turned"])
+    let names: Vec<str> = []
+    let old: [decimal.Decimal; 5] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    let new: [decimal.Decimal; 5] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for l in lines {
+        names.push(l.name.clone())
+        accounts_check(l.amount, l.name)?
+        let k: u64 = foreign_place(l.kind)
+        old[k] = add(old[k], l.amount)?
+        let words: str = match k { 0 => "asset", 1 => "liability", 2 => "equity", 3 => "income", _ => "expense" }
+        if l.home is .Some(h) {
+            if k != 2 { fail Trouble.Input("${l.name}: only a line of equity can have its amount in home") }
+            if l.rate is .Some(_) { fail Trouble.Input("${l.name} has both home and an own $what; give one of them") }
+            new[k] = add(new[k], h)?
+            t.rows.push([words_cell(l.name), words_cell(words), number_cell(l.amount), .Empty, number_cell(h)])
+            continue
+        }
+        let usual: Option<decimal.Decimal> = match l.kind { .MoneyAsset | .MoneyDebt => .Some(turn.money), .OtherAsset | .OtherDebt => turn.other, .Equity => .None, _ => .Some(turn.flow) }
+        if l.rate is .Some(_) && l.kind is .MoneyAsset | .MoneyDebt { fail Trouble.Input("${l.name} is turned with the closing $what, so it must not have an own one") }
+        let own: Option<decimal.Decimal> = if l.rate is .Some(_) { l.rate } else { usual }
+        let .Some(rate) = own else { fail Trouble.Input("${l.name} needs its own $what${if k == 2 { ", or its amount in home" } else { "" }}") }
+        ratio_above_0(rate, "the $what of ${l.name}")?
+        let exact: decimal.Decimal = if turn.index { div(mul(l.amount, turn.money)?, rate)? } else { mul(l.amount, rate)? }
+        let text: str = if turn.index { "${typed(l.amount)} x ${plain(turn.money)} / ${plain(rate)}" } else { "${typed(l.amount)} x ${plain(rate)}" }
+        let value: decimal.Decimal = if lines.len() <= 50 { posted(mut w, l.name, text, exact, round)? } else { settle(exact, round)? }
+        new[k] = add(new[k], value)?
+        t.rows.push([words_cell(l.name), words_cell(words), number_cell(l.amount), number_cell(rate), money_cell(value, round)])
+    }
+    accounts_once(names, "line")?
+    let off: decimal.Decimal = sub(sub(sub(old[0], old[1])?, old[2])?, sub(old[3], old[4])?)?
+    if !off.is_zero() { fail Trouble.Input("the accounts do not balance: assets less liabilities, equity and profit is ${plain(off)} and not 0") }
+    posted_sum(mut w, "assets", "all assets added", new[0])
+    posted_sum(mut w, "liabilities", "all liabilities added", new[1])
+    posted_sum(mut w, "equity", "all lines of equity added", new[2])
+    let profit: decimal.Decimal = sub(new[3], new[4])?
+    posted_sum(mut w, if turn.other is .Some(_) { "profit" } else if turn.index { "profit before the gain on money" } else { "profit before the exchange gain" }, "${typed(new[3])} - ${typed(new[4])}", profit)
+    ForeignTurned { assets: new[0], debts: new[1], equity: new[2], profit, table: t }
+}
+
+/// What is missing for a balance.
+priv fn foreign_rest(mut w: Worked, x: ForeignTurned, name: str) -> decimal.Decimal fails { Trouble } {
+    let rest: decimal.Decimal = sub(sub(sub(x.assets, x.debts)?, x.equity)?, x.profit)?
+    posted_sum(mut w, name, "${typed(x.assets)} - ${typed(x.debts)} - ${typed(x.equity)} - ${typed(x.profit)}", rest)
+    rest
+}
+
+priv fn foreign_row(mut t: Table, name: str, kind: str, x: decimal.Decimal) { t.rows.push([words_cell(name), words_cell(kind), .Empty, .Empty, number_cell(x)]) }
+
+/// How do the accounts of a foreign company look in the currency of the group? The closing rate method of IAS 21, paragraphs 39 to
+/// 41: the difference is a part of equity, and goes to the profit only when the company is sold.
+pub fn translate_statements(lines: [ForeignLine], closing_rate: decimal.Decimal, average_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let w: Worked = start("Accounts of a foreign company, turned at the closing rate of ${plain(closing_rate)}")
+    let x: ForeignTurned = foreign_turned(mut w, lines, ForeignTurn { money: closing_rate, other: .Some(closing_rate), flow: average_rate, index: false }, round)?
+    // The same from the other side: all that came from the owners and from profit gained or lost with the rate since then.
+    let again: decimal.Decimal = decimal.Decimal.ZERO
+    let known: bool = true
+    for l in lines {
+        if l.home is .Some(_) { known = false }
+        if foreign_place(l.kind) < 2 { continue }
+        let moved: decimal.Decimal = mul(l.amount, sub(closing_rate, l.rate ?? average_rate)?)?
+        again = if l.kind is .Expense { sub(again, moved)? } else { add(again, moved)? }
+    }
+    if known {
+        posted_sum(mut w, "reserve without rounding", "for each line of equity and profit: amount x (${plain(closing_rate)} - its rate), all added", again)
+        remark(mut w, "this is where the reserve comes from")
+    }
+    let rest: decimal.Decimal = foreign_rest(mut w, x, "currency translation reserve")?
+    remark(mut w, "a part of equity, other comprehensive income, for all years until now")
+    let t: Table = x.table.clone()
+    foreign_row(mut t, "profit of the year", "equity", x.profit)
+    foreign_row(mut t, "currency translation reserve", "equity", rest)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How do the accounts of a foreign company look when it works like a part of the parent? The temporal method, which is how IAS 21,
+/// paragraphs 21 to 34, turns books kept in another currency than the functional one.
+pub fn translate_temporal(lines: [ForeignLine], closing_rate: decimal.Decimal, average_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let w: Worked = start("Accounts of a foreign company that works like a part of the parent, closing rate ${plain(closing_rate)}")
+    let x: ForeignTurned = foreign_turned(mut w, lines, ForeignTurn { money: closing_rate, other: .None, flow: average_rate, index: false }, round)?
+    foreign_gain(w, x, "exchange gain", "profit with the exchange gain")?
+}
+
+/// How do accounts look in money of the last day? IAS 29, paragraphs 11 to 28. Whoever has money loses, and whoever owes it gains.
+pub fn hyperinflation(lines: [ForeignLine], closing_index: decimal.Decimal, average_index: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let w: Worked = start("Accounts in money of the last day, with a price index of ${plain(closing_index)}")
+    let x: ForeignTurned = foreign_turned(mut w, lines, ForeignTurn { money: closing_index, other: .None, flow: average_index, index: true }, round)?
+    foreign_gain(w, x, "gain on money", "profit with the gain on money")?
+}
+
+priv fn foreign_gain(move begun: Worked, x: ForeignTurned, name: str, after: str) -> Statement fails { Trouble } {
+    let w: Worked = begun
+    let rest: decimal.Decimal = foreign_rest(mut w, x, name)?
+    remark(mut w, if rest.is_negative() { "below 0, so it is a loss; into the profit" } else { "into the profit" })
+    let all: decimal.Decimal = add(x.profit, rest)?
+    posted_sum(mut w, after, "${typed(x.profit)} + ${typed(rest)}", all)
+    w.value = rest
+    let t: Table = x.table.clone()
+    foreign_row(mut t, name, "income", rest)
+    foreign_row(mut t, after, "equity", all)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

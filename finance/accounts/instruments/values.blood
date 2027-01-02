@@ -27,11 +27,210 @@ pub struct PriceSource {
     pub volume: Option<decimal.Decimal>
 }
 
-/// Not built yet.
-pub fn fair_value_changes(values: [decimal.Decimal], kind: FairKind, costs: decimal.Decimal, amortised: [decimal.Decimal], sold: bool) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Where do the changes of a fair value go? IFRS 9, 5.7.1, 5.7.5, 5.7.10 and 5.1.1.
+pub fn fair_value_changes(values: [decimal.Decimal], kind: FairKind, costs: decimal.Decimal, amortised: [decimal.Decimal], sold: bool) -> Statement fails { Trouble } {
+    let n: u64 = values.len()
+    if n < 2 || n > 500 { fail Trouble.Input("there must be from 2 to 500 values: what was paid, and then the fair value on each later date") }
+    for v in values { rules_not_below_0(v, "a value")? }
+    for v in amortised { rules_not_below_0(v, "an amortised cost")? }
+    rules_not_below_0(costs, "the costs")?
+    if amortised.len() > 0 && !(kind is .Debt) { fail Trouble.Input("amortised is only used with debt") }
+    if amortised.len() > 0 && amortised.len() != n { fail Trouble.Input("there must be an amortised cost for each of the $n dates, and there are ${amortised.len()}") }
+    let w: Worked = start("Investment at fair value, ${match kind { .Profit => "changes into the profit", .Shares => "shares with changes into equity", .Debt => "debt with changes into equity" }}")
+    let t: Table = new_table("Dates", ["date", "value", "change", "into the profit", "into equity", "reserve in equity"])
+    let through: bool = kind is .Profit
+    let before: decimal.Decimal = if through { values[0] } else { add(values[0], costs)? }
+    let gains: Vec<decimal.Decimal> = []
+    let reserve: decimal.Decimal = decimal.Decimal.ZERO
+    if through && !costs.is_zero() {
+        gains.push(minus(costs))
+        posted_sum(mut w, "costs of buying", plain(costs), costs)
+        remark(mut w, "into the profit at once")
+    } else if !costs.is_zero() {
+        posted_sum(mut w, "first amount", "${plain(values[0])} + ${plain(costs)}", before)
+        remark(mut w, "the costs of buying are a part of it")
+    }
+    t.rows.push([words_cell("first day"), number_cell(before), .Empty, number_cell(if through { minus(costs) } else { decimal.Decimal.ZERO }), number_cell(decimal.Decimal.ZERO), number_cell(decimal.Decimal.ZERO)])
+    for i in 1..n {
+        let change: decimal.Decimal = sub(values[i], before)?
+        let last: bool = sold && i + 1 == n
+        let gain: decimal.Decimal = decimal.Decimal.ZERO
+        let into: decimal.Decimal = decimal.Decimal.ZERO
+        if through { gain = change } else {
+            into = change
+            if amortised.len() > 0 { into = sub(change, sub(amortised[i], amortised[i - 1])?)? }
+            reserve = add(reserve, into)?
+        }
+        if n <= 50 {
+            posted_sum(mut w, "change $i", "${plain(values[i])} - ${plain(before)}", change)
+            if amortised.len() > 0 { posted_sum(mut w, "into equity $i", "${typed(change)} - (${plain(amortised[i])} - ${plain(amortised[i - 1])})", into) }
+        }
+        if last && kind is .Debt { gain = reserve }
+        gains.push(gain)
+        t.rows.push([words_cell(if last { "sold" } else { "date $i" }), number_cell(values[i]), number_cell(change), number_cell(gain), number_cell(into), number_cell(reserve)])
+        before = values[i]
+    }
+    if !through {
+        posted_sum(mut w, "reserve in equity", "all changes that went into equity", reserve)
+        if sold { remark(mut w, if kind is .Debt { "it goes into the profit with the sale, and the reserve is 0 then" } else { "it moves to other reserves with the sale and never into the profit" }) }
+    }
+    let all: decimal.Decimal = merge_sum(mut w, "into the profit", gains)?
+    if kind is .Debt { remark(mut w, "without the interest, which goes there too") }
+    if kind is .Shares { remark(mut w, "only dividends go into the profit") }
+    w.value = all
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-/// Not built yet.
-pub fn investment_accounts(moves: [InvestmentMove], oldest_first: bool, worth: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Pieces that were bought together, with their cost.
+@derive(Copy)
+priv struct InvestmentLot {
+    pieces: decimal.Decimal
+    cost: decimal.Decimal
+}
 
-/// Not built yet.
-pub fn fair_value_level(sources: [PriceSource], quantity: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What do shares or bonds stand for at cost, and what was gained? An account of an investment as it is taught and kept everywhere.
+pub fn investment_accounts(moves: [InvestmentMove], oldest_first: bool, worth: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(moves.len(), 1000, "moves")?
+    let w: Worked = start("Investment account, ${if oldest_first { "the oldest pieces sold first" } else { "at the average cost" }}")
+    let t: Table = new_table("Moves", ["move", "pieces", "money", "gain", "income", "pieces held", "cost of them"])
+    let lots: Vec<InvestmentLot> = []
+    let held: decimal.Decimal = decimal.Decimal.ZERO
+    let cost: decimal.Decimal = decimal.Decimal.ZERO
+    let gains: Vec<decimal.Decimal> = []
+    let incomes: Vec<decimal.Decimal> = []
+    for i in 0..moves.len() {
+        let m: InvestmentMove = moves[i]
+        let place: str = "move ${i + 1}"
+        rules_not_below_0(m.amount, "the amount of $place")?
+        rules_not_below_0(m.interest, "the interest of $place")?
+        if m.what is .Buy | .Bonus | .Sell { ratio_above_0(m.quantity, "the quantity of $place")? }
+        let gain: decimal.Decimal = decimal.Decimal.ZERO
+        let income: decimal.Decimal = decimal.Decimal.ZERO
+        let word: str = ""
+        match m.what {
+            .Buy | .Bonus => {
+                word = if m.what is .Buy { "buy" } else { "bonus" }
+                lots.push(InvestmentLot { pieces: m.quantity, cost: m.amount })
+                held = add(held, m.quantity)?
+                cost = add(cost, m.amount)?
+                income = minus(m.interest)
+                if !oldest_first { lots = [InvestmentLot { pieces: held, cost }] }
+            }
+            .Sell => {
+                word = "sell"
+                if m.quantity.gt(held) { fail Trouble.Input("$place sells ${plain(m.quantity)} pieces, and only ${plain(held)} are there") }
+                let left: decimal.Decimal = m.quantity
+                let gone: decimal.Decimal = decimal.Decimal.ZERO
+                let text: str = ""
+                let parts: u64 = 0
+                let stay: Vec<InvestmentLot> = []
+                for lot in lots {
+                    if left.is_zero() {
+                        stay.push(lot)
+                        continue
+                    }
+                    let take: decimal.Decimal = lot.pieces.min(left)
+                    let part: decimal.Decimal = if same(take, lot.pieces) { lot.cost } else { settle(div(mul(lot.cost, take)?, lot.pieces)?, round)? }
+                    parts += 1
+                    if parts <= 5 { text.push("${if parts > 1 { " + " } else { "" }}${plain(lot.cost)} x ${plain(take)} / ${plain(lot.pieces)}") }
+                    gone = add(gone, part)?
+                    left = sub(left, take)?
+                    if take.lt(lot.pieces) { stay.push(InvestmentLot { pieces: sub(lot.pieces, take)?, cost: sub(lot.cost, part)? }) }
+                }
+                lots = stay
+                held = sub(held, m.quantity)?
+                cost = sub(cost, gone)?
+                gain = sub(m.amount, gone)?
+                income = m.interest
+                posted_sum(mut w, "cost of what is sold in $place", if parts > 5 { "the cost of the oldest $parts purchases" } else { text }, gone)
+                if parts > 1 && parts <= 5 { remark(mut w, "each part rounded") }
+                posted_sum(mut w, "gain of $place", "${plain(m.amount)} - ${plain(gone)}", gain)
+            }
+            .Income => {
+                word = "income"
+                income = m.amount
+            }
+            .Back => {
+                word = "back"
+                if m.amount.gt(cost) { fail Trouble.Input("$place gives back ${plain(m.amount)}, more than the cost of ${plain(cost)}; the rest is income") }
+                if m.amount.is_positive() {
+                    let weights: Vec<decimal.Decimal> = []
+                    for lot in lots { if lot.cost.is_positive() { weights.push(lot.cost) } }
+                    let parts: Vec<decimal.Decimal> = posted_shares(m.amount, weights, round)?
+                    let k: u64 = 0
+                    for lot in mut lots { if lot.cost.is_positive() {
+                        lot.cost = sub(lot.cost, parts[k])?
+                        k += 1
+                    } }
+                    cost = sub(cost, m.amount)?
+                }
+            }
+        }
+        gains.push(gain)
+        incomes.push(income)
+        t.rows.push([words_cell(word), if m.quantity.is_zero() { .Empty } else { number_cell(m.quantity) }, number_cell(m.amount), number_cell(gain), number_cell(income), number_cell(held), number_cell(cost)])
+    }
+    let gained: decimal.Decimal = merge_sum(mut w, "gains of all sales", gains)?
+    let earned: decimal.Decimal = merge_sum(mut w, "income", incomes)?
+    remark(mut w, "dividends and interest, less interest that was bought with a purchase")
+    t.rows.push([words_cell("total"), .Empty, .Empty, number_cell(gained), number_cell(earned), number_cell(held), number_cell(cost)])
+    t.total = true
+    posted_sum(mut w, "pieces held", "all bought and bonus pieces less those sold", held)
+    if worth is .Some(x) {
+        rules_not_below_0(x, "the market value")?
+        posted_sum(mut w, "market value less cost", "${plain(x)} - ${plain(cost)}", sub(x, cost)?)
+        remark(mut w, if x.lt(cost) { "worth less than the cost" } else { "not booked at cost" })
+    }
+    posted_sum(mut w, "cost of what is held", "all purchases less what was sold and what came back", cost)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Which price is the fair value? IFRS 13, paragraphs 16, 24 to 26 and 76 to 90, and its example 6.
+pub fn fair_value_level(sources: [PriceSource], quantity: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(sources.len(), 100, "sources")?
+    ratio_above_0(quantity, "the quantity")?
+    let best: u32 = 4
+    for s in sources {
+        for x in [(s.price, "the price"), (s.transport, "the transport"), (s.costs, "the costs")] { rules_not_below_0(x.0, "${x.1} of ${s.name}")? }
+        if s.volume is .Some(v) { rules_not_below_0(v, "the volume of ${s.name}")? }
+        if s.level == 0 || s.level > 3 { fail Trouble.Input("the level of ${s.name} must be 1, 2 or 3") }
+        best = std.num.min(best, s.level)
+    }
+    let all_volumes: bool = true
+    let count: u64 = 0
+    for s in sources { if s.level == best {
+        count += 1
+        if s.volume is .None { all_volumes = false }
+    } }
+    let t: Table = new_table("Sources", ["source", "level", "price", "transport", "costs", "price less both", "volume", "counts"])
+    let chosen: Option<u64> = .None
+    let top: decimal.Decimal = decimal.Decimal.ZERO
+    let nets: Vec<decimal.Decimal> = []
+    for i in 0..sources.len() {
+        let s: view PriceSource = sources[i]
+        let net: decimal.Decimal = sub(sub(s.price, s.transport)?, s.costs)?
+        nets.push(net)
+        if s.level != best { continue }
+        let score: decimal.Decimal = if all_volumes { s.volume ?? decimal.Decimal.ZERO } else { net }
+        if chosen is .None || score.gt(top) {
+            chosen = .Some(i)
+            top = score
+        }
+    }
+    let .Some(c) = chosen else { fail Trouble.TooLarge }
+    for i in 0..sources.len() {
+        let s: view PriceSource = sources[i]
+        t.rows.push([words_cell(s.name), number_cell(int(s.level.to_i64())), number_cell(s.price), number_cell(s.transport), number_cell(s.costs), number_cell(nets[i]), if s.volume is .Some(v) { number_cell(v) } else { .Empty }, words_cell(if i == c { "yes" } else { "no" })])
+    }
+    let s: view PriceSource = sources[c]
+    let w: Worked = start("Fair value from ${s.name}")
+    put(mut w, "level", "the lowest level that is there", int(best.to_i64()), "$best")
+    remark(mut w, match best { 1 => "a price for the same thing on an active market, taken as it is", 2 => "something that can be seen on a market", _ => "an own estimate; the notes must say how it was made" })
+    posted_sum(mut w, "price less transport and costs", "${plain(s.price)} - ${plain(s.transport)} - ${plain(s.costs)}", nets[c])
+    remark(mut w, if count == 1 { "the only source of this level" } else if all_volumes { "the principal market, the one with the largest volume" } else { "the most advantageous market: no other one of this level leaves more" })
+    let value: decimal.Decimal = sub(s.price, s.transport)?
+    if value.is_negative() { fail Trouble.Input("the transport to ${s.name} costs more than the price there") }
+    let _ = posted(mut w, "fair value", "${plain(quantity)} x (${plain(s.price)} - ${plain(s.transport)})", mul(quantity, value)?, round)?
+    remark(mut w, "the costs of selling do not come off")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

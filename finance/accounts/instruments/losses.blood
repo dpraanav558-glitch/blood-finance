@@ -19,11 +19,100 @@ pub struct StagedLoan {
     pub years: u32
 }
 
-/// Not built yet.
-pub fn credit_loss_table(ages: [DebtAge], opening: decimal.Decimal, written_off: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much is set aside for customers who may not pay, by the age of their bills? The simplified way of IFRS 9, 5.5.15 and B5.5.35.
+pub fn credit_loss_table(ages: [DebtAge], opening: decimal.Decimal, written_off: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(ages.len(), 50, "ages")?
+    rules_not_below_0(opening, "the allowance at the start")?
+    let w: Worked = start("Expected losses by the age of the bills")
+    let t: Table = new_table("Ages", ["age", "amount", "loss in percent", "allowance"])
+    let parts: Vec<decimal.Decimal> = []
+    let owed: Vec<decimal.Decimal> = []
+    for a in ages {
+        rules_not_below_0(a.amount, "the amount of ${a.name}")?
+        rules_percent(a.percent, "the loss of ${a.name}")?
+        let part: decimal.Decimal = merge_part(mut w, a.name, a.amount, a.percent, round)?
+        parts.push(part)
+        owed.push(a.amount)
+        t.rows.push([words_cell(a.name), number_cell(a.amount), number_cell(a.percent), money_cell(part, round)])
+    }
+    let all: decimal.Decimal = sum_of(parts)?
+    t.rows.push([words_cell("total"), number_cell(sum_of(owed)?), .Empty, money_cell(all, round)])
+    t.total = true
+    let _ = merge_sum(mut w, "allowance", parts)?
+    let before: decimal.Decimal = sub(opening, written_off)?
+    let cost: decimal.Decimal = sub(all, before)?
+    posted_sum(mut w, "cost of the year", "${plain(all)} - (${plain(opening)} - ${typed(written_off)})", cost)
+    remark(mut w, if cost.is_negative() { "below 0, so it is income" } else { "what must be added to the allowance that is still there" })
+    w.value = all
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-/// Not built yet.
-pub fn credit_loss_stages(loans: [StagedLoan], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much is set aside for loans in the three stages? IFRS 9, 5.5.3, 5.5.5 and 5.4.1: the next 12 months for a good loan, the whole
+/// life for a worse one.
+pub fn credit_loss_stages(loans: [StagedLoan], round: Rounded) -> Statement fails { Trouble } {
+    posted_count(loans.len(), 500, "loans")?
+    let w: Worked = start("Expected losses of ${count_of(loans.len(), "loan")} in three stages")
+    let t: Table = new_table("Loans", ["loan", "stage", "exposure", "allowance", "allowance in percent", "interest of the next year"])
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let parts: Vec<decimal.Decimal> = []
+    let sums: [decimal.Decimal; 2] = [decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for l in loans {
+        rules_not_below_0(l.exposure, "the exposure of ${l.name}")?
+        rules_percent(l.default_percent, "the chance of a failure of ${l.name}")?
+        rules_percent(l.loss_percent, "the loss of ${l.name}")?
+        let growth: decimal.Decimal = posted_growth(l.rate, "the rate of ${l.name}")?
+        if l.stage == 0 || l.stage > 3 { fail Trouble.Input("the stage of ${l.name} must be 1, 2 or 3") }
+        let loss: decimal.Decimal = div(mul(l.exposure, l.loss_percent)?, hundred)?
+        let lost: str = "${plain(l.exposure)} x ${plain(l.loss_percent)} / 100"
+        let part: decimal.Decimal = decimal.Decimal.ZERO
+        if l.stage == 3 {
+            part = posted(mut w, l.name, lost, loss, round)?
+            remark(mut w, "stage 3: it has failed already")
+        } else {
+            if l.stage == 2 && (l.years == 0 || l.years > 100) { fail Trouble.Input("the years of ${l.name} must be from 1 to 100") }
+            let one: decimal.Decimal = div(mul(loss, l.default_percent)?, mul(hundred, growth)?)?
+            let text: str = "$lost x ${plain(l.default_percent)} / 100 / ${plain(growth)}"
+            if l.stage == 1 || l.years == 1 {
+                part = posted(mut w, l.name, text, one, round)?
+                remark(mut w, if l.stage == 1 { "stage 1: the losses of the next 12 months" } else { "stage 2: the whole life, which is one year" })
+            } else {
+                // From one year to the next the loss shrinks by the chance to have lasted so long and by the discount.
+                let step: decimal.Decimal = div(sub(hundred, l.default_percent)?, mul(hundred, growth)?)?
+                let times: decimal.Decimal = decimal.Decimal.ONE
+                for _ in 1..l.years { times = add(mul(times, step)?, decimal.Decimal.ONE)? }
+                put(mut w, "from year to year, ${l.name}", "(1 - ${plain(l.default_percent)} / 100) / ${plain(growth)}", step, show(step, 20))
+                put(mut w, "years that count, ${l.name}", "1 + a + a^2 + ... with ${l.years} parts, where a is ${show(step, 20)}", times, show(times, 20))
+                part = posted(mut w, l.name, "$text x ${show(times, 20)}", mul(one, times)?, round)?
+                remark(mut w, "stage 2: the losses of all ${l.years} years")
+            }
+        }
+        let base: decimal.Decimal = if l.stage == 3 { sub(l.exposure, part)? } else { l.exposure }
+        let interest: decimal.Decimal = settle(div(mul(base, l.rate)?, hundred)?, round)?
+        sums[0] = add(sums[0], l.exposure)?
+        sums[1] = add(sums[1], interest)?
+        parts.push(part)
+        t.rows.push([words_cell(l.name), number_cell(int(l.stage.to_i64())), number_cell(l.exposure), money_cell(part, round), accounts_percent(part, l.exposure)?, money_cell(interest, round)])
+    }
+    let all: decimal.Decimal = merge_sum(mut w, "allowance", parts)?
+    t.rows.push([words_cell("total"), .Empty, number_cell(sums[0]), money_cell(all, round), accounts_percent(all, sums[0])?, money_cell(sums[1], round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-/// Not built yet.
-pub fn financial_guarantee(fee: decimal.Decimal, periods: u32, done: u32, expected_loss: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What does a guarantee stand for in the books of the one who gives it? IFRS 9, 4.2.1c: the larger one of the expected loss and the
+/// fee that has not been earned yet.
+pub fn financial_guarantee(fee: decimal.Decimal, periods: u32, done: u32, expected_loss: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(fee, "the fee")?
+    rules_not_below_0(expected_loss, "the expected loss")?
+    if periods == 0 || periods > 1200 { fail Trouble.Input("the guarantee must run for 1 to 1200 periods") }
+    if done > periods { fail Trouble.Input("only $periods periods there are, so $done cannot be over") }
+    let w: Worked = start("Guarantee for ${count_of(periods.to_u64(), "period")}, $done of them over")
+    let earned: decimal.Decimal = posted(mut w, "earned until then", "${plain(fee)} x $done / $periods", div(mul(fee, int(done.to_i64()))?, int(periods.to_i64()))?, round)?
+    let left: decimal.Decimal = merge_sum(mut w, "fee that is left", [fee, minus(earned)])?
+    let more: decimal.Decimal = sub(expected_loss, left)?.max(decimal.Decimal.ZERO)
+    posted_sum(mut w, "expected loss adds", if more.is_zero() { "0" } else { "${plain(expected_loss)} - ${plain(left)}" }, more)
+    remark(mut w, if more.is_zero() { "the fee that is left covers the expected loss" } else { "a cost in the profit, less what was added in earlier periods" })
+    let value: decimal.Decimal = left.max(expected_loss)
+    posted_sum(mut w, "liability", "the larger one of ${plain(left)} and ${plain(expected_loss)}", value)
+    w
+}
