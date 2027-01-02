@@ -1,0 +1,103 @@
+namespace finance
+
+/// `Rent 500; Power 300` as amounts with names.
+priv fn amounts_of(text: str) -> Vec<NamedAmount> fails { Trouble } {
+    let out: Vec<NamedAmount> = []
+    for one in text.split("; ") {
+        let two: Vec<str> = one.split(" ")
+        out.push(NamedAmount { name: two[0].clone(), amount: number(two[1])? })
+    }
+    out
+}
+
+/// `Rent 500 3 2; Power 300 1 1` as costs with their shares.
+priv fn weighted_of(text: str) -> Vec<WeightedCost> fails { Trouble } {
+    let out: Vec<WeightedCost> = []
+    for one in text.split("; ") {
+        let parts: Vec<str> = one.split(" ")
+        let weights: Vec<decimal.Decimal> = []
+        for p in parts[2..parts.len()] { weights.push(number(p)?) }
+        out.push(WeightedCost { name: parts[0].clone(), amount: number(parts[1])?, weights })
+    }
+    out
+}
+
+test "a cost sheet from material to profit" {
+    let lines: Vec<AccountLine<CostGroup>> = [
+        a_line("Before", 20000, .MaterialStart), a_line("Bought", 180000, .Material), a_line("Left", 30000, .MaterialEnd), a_line("Wages", 90000, .Wages), a_line("Factory", 60000, .Works),
+        a_line("Half before", 15000, .WorkStart), a_line("Half now", 25000, .WorkEnd), a_line("Scrap", 2000, .Scrap), a_line("Finished before", 40000, .FinishedStart), a_line("Finished now", 48000, .FinishedEnd),
+        a_line("Office", 25000, .Office), a_line("Selling", 35000, .Selling),
+    ]
+    let s: Statement = cost_sheet(lines, .Some(int(420000)), .Some(int(1000)), paise())?
+    assert is_value(s, "360000")? && has_step(s, "material used", "170000")? && has_step(s, "prime cost", "260000")? && has_step(s, "works cost", "308000")? && has_step(s, "cost of goods sold", "300000")?
+    assert has_step(s, "profit", "60000")? && has_step(s, "cost of one unit made", "308")? && has_cell(s, "Cost sheet", "Left", "amount", "-30000")?
+    assert why_not(try cost_sheet([a_line("Left", 5, .MaterialEnd)], .None, .None, paise())).contains("more material is left")
+    assert why_not(try cost_sheet([a_line("Wages", -5, .Wages)], .None, .None, paise())).contains("must not be below 0")
+}
+
+test "a job with overheads and a profit on the price" {
+    let lines: Vec<AccountLine<JobGroup>> = [a_line("Steel", 40000, .Material), a_line("Cutting", 15000, .Wages), a_line("Welding", 10000, .Wages), a_line("Drawing", 5000, .Direct)]
+    let terms: JobTerms = JobTerms { wages_percent: int(60), hours: int(50), hour_rate: int(100), office_percent: int(10), profit_percent: int(20), profit_on: .Price, units: int(100) }
+    let s: Statement = job_cost(lines, terms, paise())?
+    assert is_value(s, "99000")? && has_step(s, "works cost", "90000")? && has_step(s, "profit", "24750")? && has_step(s, "price of one", "1237.5")?
+    terms.profit_percent = int(100)
+    assert why_not(try job_cost(lines, terms, paise())).contains("below 100 percent")
+    terms.profit_on = .Cost
+    assert has_step(job_cost(lines, terms, paise())?, "price", "198000")?
+}
+
+test "units of a service, for every trip and with the average load" {
+    let costs: Vec<AccountLine<ServiceGroup>> = [a_line("Driver", 6000, .Fixed), a_line("Tyres", 1020, .Upkeep), a_line("Diesel", 6000, .Running)]
+    let trips: Vec<Trip> = [Trip { load: int(20), distance: int(40), times: int(1) }, Trip { load: int(25), distance: int(20), times: int(1) }]
+    let s: Statement = service_cost(costs, trips, .Absolute, int(25), .Cost, paise())?
+    assert has_step(s, "units of service", "1300")? && is_about(s.worked.value, "10.015385")? && has_step(s, "to charge", "16275")?
+    assert has_step(service_cost(costs, trips, .Commercial, int(0), .Cost, paise())?, "units of service", "1350")?
+    assert why_not(try service_cost(costs, [Trip { load: int(0), distance: int(9), times: int(1) }], .Absolute, int(0), .Cost, paise())).contains("no service")
+}
+
+priv fn a_gap(name: str, kind: BookLine, cost: i64, financial: i64) -> BookGap { BookGap { name: name.clone(), kind, cost_books: int(cost), financial_books: int(financial) } }
+
+test "from the cost books to the financial books and back" {
+    let gaps: Vec<BookGap> = [a_gap("Overhead", .Expense, 31200, 28080), a_gap("Loss", .Expense, 0, 5700), a_gap("Dividends", .Income, 0, 3200), a_gap("Stock", .ClosingStock, 14000, 12500)]
+    let s: Statement = cost_reconciliation(int(172400), gaps, true, .Some(int(171000)))?
+    assert is_value(s, "171520")? && has_step(s, "not explained", "-520")? && has_cell(s, "Reconciliation", "Stock", "change", "-1500")?
+    assert is_value(cost_reconciliation(int(171520), gaps, false, .None)?, "172400")?
+}
+
+test "the profit of a contract that is not finished" {
+    let costs: Vec<NamedAmount> = amounts_of("Material 400000; Wages 300000; Plant 200000; Overheads 50000")?
+    let work: ContractWork = ContractWork { price: int(2000000), left: int(170000), certified: int(1000000), uncertified: int(20000), cash: int(800000), to_complete: .None }
+    let s: Statement = contract_cost_account(costs, work, .Fractions, paise())?
+    assert is_value(s, "128000")? && has_step(s, "profit so far", "240000")? && has_step(s, "kept back", "112000")? && has_step(s, "still to get", "108000")?
+    assert why_not(try contract_cost_account(costs, work, .Stage, paise())).contains("needs to_complete")
+    work.to_complete = .Some(int(920000))
+    assert is_value(contract_cost_account(costs, work, .Stage, paise())?, "150000")?
+    // A loss in the end is taken at once, also when there is a profit so far.
+    work.to_complete = .Some(int(1300000))
+    assert is_value(contract_cost_account(costs, work, .Fractions, paise())?, "-80000")?
+    work.to_complete = .None
+    work.price = int(4000001)
+    assert is_value(contract_cost_account(costs, work, .Fractions, paise())?, "0")?
+    work.price = int(4000000)
+    assert is_value(contract_cost_account(costs, work, .Fractions, paise())?, "64000")?
+}
+
+test "wages with overtime and idle time" {
+    let h: WageHours = WageHours { hours: int(56), normal_hours: int(48), rate: int(100), premium_percent: int(100), idle_normal: int(2), idle_abnormal: int(3) }
+    let s: Statement = wage_cost(h, .Overhead, .Overhead, paise())?
+    assert is_value(s, "6400")? && has_cell(s, "Wages", "direct wages", "amount", "5100")? && has_cell(s, "Wages", "factory overhead", "amount", "1000")? && has_cell(s, "Wages", "loss", "amount", "300")?
+    let j: Statement = wage_cost(h, .Job, .Job, paise())?
+    assert has_cell(j, "Wages", "direct wages", "amount", "6100")? && has_cell(j, "Wages", "factory overhead", "amount", "0")?
+    h.idle_normal = int(53)
+    assert why_not(try wage_cost(h, .Job, .Job, paise())).contains("fewer than all hours")
+}
+
+test "two bonus plans and staff turnover" {
+    assert same(halsey_bonus(int(10), int(8), int(60), int(50), paise())?.value, int(60)) && same(rowan_bonus(int(10), int(8), int(60), paise())?.value, int(96))
+    // At half of the time both plans give the same.
+    assert same(halsey_bonus(int(10), int(5), int(60), int(50), paise())?.value, rowan_bonus(int(10), int(5), int(60), paise())?.value)
+    assert same(halsey_bonus(int(10), int(12), int(60), int(50), paise())?.value, int(0))
+    let s: Statement = staff_turnover(int(480), int(60), int(40), int(25), .Separation, int(3))?
+    assert is_about(s.worked.value, "8.163265")? && is_about(s.number("Turnover", "flux", "percent").unwrap_or(int(0)), "13.265306")? && is_about(s.number("Turnover", "separation", "percent a year").unwrap_or(int(0)), "32.653061")?
+    assert why_not(try staff_turnover(int(10), int(0), int(11), int(0), .Separation, int(12))).contains("more people left")
+}

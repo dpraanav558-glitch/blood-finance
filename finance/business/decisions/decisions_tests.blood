@@ -1,0 +1,105 @@
+namespace finance
+
+test "make or buy, an order, and dropping a product" {
+    let s: Statement = make_or_buy(MakeOrBuy { units: int(10000), price: int(52), buy_extra: int(5000), variable: int(40), fixed_saved: int(60000), other_use: int(25000), fixed_stays: int(80000) })?
+    assert is_value(s, "40000")? && has_step(s, "cost of making", "485000")? && is_about(s.worked.find("equally good at").unwrap_or(step_of("", "", int(0), "", "")).value, "6666.666667")? && has_cell(s, "Not counted", "fixed costs that stay", "amount", "80000")?
+    let o: SpecialOrder = SpecialOrder { units: int(3000), price: int(70), variable: int(50), extra: int(10000), free: .Some(int(2500)), normal_price: int(100), normal_variable: int(55), fixed_stays: int(0) }
+    let t: Statement = special_order(o)?
+    assert is_value(t, "27500")? && has_step(t, "lost on usual sales", "22500")? && is_about(t.worked.find("lowest price").unwrap_or(step_of("", "", int(0), "", "")).value, "60.833333")?
+    o.normal_price = int(0)
+    assert why_not(try special_order(o)).contains("normal_price")
+    o.free = .None
+    assert is_value(special_order(o)?, "50000")?
+    let c: Statement = drop_product(DropCase { sales: int(400000), variable: int(280000), fixed_saved: int(70000), fixed_stays: int(90000), others_lose: int(15000), other_use: int(0), closing: int(0) })?
+    assert is_value(c, "-65000")? && has_step(c, "result as it is shown now", "-40000")?
+}
+
+priv fn a_scarce(name: str, contribution: i64, need: i64, most: i64, least: i64) -> ScarceProduct { ScarceProduct { name: name.clone(), contribution: int(contribution), need: int(need), most: if most < 0 { .None } else { .Some(int(most)) }, least: int(least) } }
+
+test "the best use of what is short" {
+    let products: Vec<ScarceProduct> = [a_scarce("A", 60, 3, 2000, 0), a_scarce("B", 50, 2, 1800, 0), a_scarce("C", 40, 4, 1500, 200)]
+    let s: Statement = scarce_resource(products, int(10000), int(100000))?
+    assert is_value(s, "210000")? && has_step(s, "profit", "110000")? && has_step(s, "worth of one more", "20")? && has_step(s, "left over", "0")?
+    let all: Statement = scarce_resource(products, int(20000), int(0))?
+    assert is_value(all, "270000")? && has_step(all, "left over", "4400")? && has_step(all, "worth of one more", "0")?
+    assert why_not(try scarce_resource(products, int(700), int(0))).contains("the least numbers need 800")
+    assert is_value(scarce_resource([a_scarce("A", 10, 3, 0 - 1, 0), a_scarce("B", 0 - 5, 1, 0 - 1, 2)], int(302), int(0))?, "990")?
+}
+
+test "work on it or not, and throughput" {
+    let products: Vec<FurtherProduct> = [
+        FurtherProduct { name: "Oil", quantity: int(1000), price: int(50), later_price: int(70), further: int(15000), later_quantity: .None },
+        FurtherProduct { name: "Cake", quantity: int(800), price: int(20), later_price: int(30), further: int(9000), later_quantity: .None },
+    ]
+    let s: Statement = process_further(products, int(60000))?
+    assert is_value(s, "5000")? && has_cell(s, "Products", "Cake", "gain", "-1000")?
+    products[0].later_quantity = .Some(int(900))
+    assert is_value(process_further(products, int(0))?, "0")?
+    let made: Vec<ThroughputProduct> = [ThroughputProduct { name: "A", price: int(150), material: int(70), time: int(2), units: int(400) }, ThroughputProduct { name: "B", price: int(130), material: int(40), time: int(3), units: int(300) }]
+    let t: Statement = throughput(made, int(2000), int(50000))?
+    assert is_value(t, "1.18")? && has_step(t, "ratio of A", "1.6")? && has_step(t, "ratio of B", "1.2")? && has_step(t, "profit", "9000")?
+    assert why_not(try throughput(made, int(1699), int(50000))).contains("need 1700 hours")
+}
+
+test "prices from cost, and cost from a price" {
+    assert same(cost_plus_price(int(300), int(100000), int(1000), int(20), .Price, int(0), paise())?.value, int(500))
+    assert same(cost_plus_price(int(300), int(100000), int(1000), int(25), .Cost, int(0), paise())?.value, int(500))
+    assert same(cost_plus_price(int(300), int(100000), int(1000), int(20), .Capital, int(500000), paise())?.value, int(500))
+    assert why_not(try cost_plus_price(int(300), int(0), int(1), int(100), .Price, int(0), paise())).contains("below 100 percent")
+    let parts: Vec<TargetPart> = [TargetPart { name: "Motor", cost: int(450), weight: int(40) }, TargetPart { name: "Case", cost: int(250), weight: int(20) }, TargetPart { name: "Battery", cost: int(200), weight: int(40) }]
+    let s: Statement = target_cost(int(1000), int(20), .Price, .None, parts, paise())?
+    assert is_value(s, "800")? && has_step(s, "to save", "100")? && has_cell(s, "Parts", "Motor", "value index", "0.8")? && has_cell(s, "Parts", "Battery", "to save", "-120")?
+    assert is_value(target_cost(int(1000), int(25), .Cost, .Some(int(790)), [], paise())?, "800")?
+}
+
+test "the price with the most profit" {
+    let points: Vec<DemandPoint> = [DemandPoint { price: int(100), quantity: int(5000) }, DemandPoint { price: int(120), quantity: int(4000) }]
+    let w: Worked = best_price(points, int(60), int(50000), .Line, .None, paise())?
+    assert same(w.value, int(130)) && w.find("quantity") is .Some(q) && same(q.value, int(3500)) && w.find("profit") is .Some(p) && same(p.value, int(195000))
+    assert same(best_price(points, int(60), int(50000), .Line, .Some(int(3000)), paise())?.value, int(140))
+    assert same(best_price(points, int(60), int(50000), .Points, .None, paise())?.value, int(120)) && same(best_price(points, int(60), int(0), .Points, .Some(int(4000)), paise())?.value, int(120))
+    assert why_not(try best_price(points, int(200), int(0), .Line, .None, paise())).contains("nobody pays more")
+    points[1].quantity = int(5000)
+    assert why_not(try best_price(points, int(60), int(0), .Line, .None, paise())).contains("does not fall")
+}
+
+test "a price between two divisions" {
+    let t: InnerTrade = InnerTrade { units: int(5000), variable: int(40), free: int(2000), outside_price: .Some(int(70)), outside_variable: .Some(int(45)), buy_price: .Some(int(65)), final_price: .Some(int(130)), final_costs: int(60) }
+    let w: Worked = transfer_price(t)?
+    assert same(w.value, int(55)) && w.find("highest price") is .Some(h) && same(h.value, int(65)) && w.find("gain of the company") is .Some(g) && same(g.value, int(50000))
+    t.final_price = .Some(int(110))
+    assert transfer_price(t)?.find("gain of the company") is .Some(x) && same(x.value, int(-25000))
+    t.free = int(5000)
+    assert same(transfer_price(t)?.value, int(40))
+}
+
+test "replace, and the cost of a whole life" {
+    let c: ReplaceCase = ReplaceCase { price: int(200000), old_value: int(40000), old_costs: [int(90000), int(95000), int(100000)], new_costs: [int(40000), int(40000), int(45000)], old_end: int(0), new_end: int(60000), book_value: int(80000) }
+    let s: Statement = replace_or_keep(c, int(10), paise())?
+    assert is_value(s, "17310.29")? && has_step(s, "keeping today", "235462.06")? && has_step(s, "replacing today", "218151.77")?
+    assert is_value(replace_or_keep(c, int(0), paise())?, "60000")?
+    let costs: Vec<LifeCost> = [LifeCost { name: "Price", amount: int(1000), from: 0, to: 0, growth: int(0) }, LifeCost { name: "Power", amount: int(110), from: 1, to: 2, growth: int(10) }]
+    let l: Statement = life_cycle_cost(costs, int(10), .Some(int(100)), paise())?
+    assert is_value(l, "1200")? && has_step(l, "all costs", "1231")? && has_step(l, "cost of one", "12")? && has_step(l, "cost for a year", "691.43")?
+    assert is_value(life_cycle_cost(costs, int(0), .None, paise())?, "1231")?
+    costs[1].to = 0
+    assert why_not(try life_cycle_cost(costs, int(10), .None, paise())).contains("before it begins")
+}
+
+test "quality, and goods just in time" {
+    let s: Statement = quality_cost([a_line("Training", 40000, .Prevention), a_line("Tests", 60000, .Checking), a_line("Scrap", 90000, .Inside), a_line("Guarantee", 110000, .Outside)], .Some(int(5000000)))?
+    assert is_value(s, "300000")? && has_step(s, "cost of bad quality", "200000")? && has_cell(s, "Quality", "cost of quality", "percent of sales", "6")?
+    let changes: Vec<CostChange> = [CostChange { name: "Orders", now: int(50000), later: int(170000) }, CostChange { name: "Room", now: int(150000), later: int(60000) }, CostChange { name: "Lost sales", now: int(0), later: int(45000) }]
+    let j: Statement = just_in_time(int(2000000), int(400000), int(18), changes, paise())?
+    assert is_value(j, "213000")? && has_step(j, "money set free", "1600000")? && has_cell(j, "Year", "total", "saved", "213000")?
+}
+
+test "learning, with the numbers of Horngren, Cost Accounting, chapter on how costs behave" {
+    let hundred: decimal.Decimal = int(100)
+    let w: Worked = learning_curve(hundred, int(80), int(4), int(0), .Average, .None)?
+    assert same(w.value, int(256)) && same(learning_curve(hundred, int(80), int(2), int(0), .Average, .None)?.value, int(160)) && is_about(learning_curve(hundred, int(80), int(3), int(0), .Average, .None)?.value, "210.63")?
+    let u: Worked = learning_curve(hundred, int(80), int(4), int(0), .Unit, .Some(int(10)))?
+    assert is_about(u.value, "314.21")? && u.find("time of the last unit") is .Some(s) && same(s.value, int(64))
+    assert same(learning_curve(hundred, int(80), int(4), int(4), .Average, .None)?.value, d("153.6")?) && same(learning_curve(hundred, hundred, int(7), int(5), .Unit, .None)?.value, int(700))
+    assert why_not(try learning_curve(hundred, int(101), int(2), int(0), .Unit, .None)).contains("learning rate") && why_not(try learning_curve(hundred, int(80), int(10000), int(1), .Unit, .None)).contains("at most")
+}

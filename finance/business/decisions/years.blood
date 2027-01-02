@@ -1,0 +1,299 @@
+/// Costs over time: a machine that is replaced, a whole life, quality, less stock, and practice.
+namespace finance
+
+/// A machine that is there, and one that could take its place.
+pub struct ReplaceCase {
+    pub price: decimal.Decimal
+    pub old_value: decimal.Decimal
+    pub old_costs: Vec<decimal.Decimal>
+    pub new_costs: Vec<decimal.Decimal>
+    pub old_end: decimal.Decimal
+    pub new_end: decimal.Decimal
+    pub book_value: decimal.Decimal
+}
+
+/// A cost that comes once or every year.
+pub struct LifeCost {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub from: u32
+    pub to: u32
+    pub growth: decimal.Decimal
+}
+
+/// The four kinds of costs of quality.
+@derive(Copy, std.Eq)
+pub enum QualityGroup { Prevention, Checking, Inside, Outside }
+
+/// A cost as it is now and as it would be.
+pub struct CostChange {
+    pub name: str
+    pub now: decimal.Decimal
+    pub later: decimal.Decimal
+}
+
+/// What falls by the same percentage whenever the number of units doubles.
+@derive(Copy, std.Eq)
+pub enum LearningBy { Average, Unit }
+
+/// 1 / (1 + percent / 100), the value today of 1 that comes in a year.
+priv fn years_factor(percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    costing_percent(percent, 1000, "the interest")?
+    div(decimal.Decimal.ONE_HUNDRED, add(decimal.Decimal.ONE_HUNDRED, percent)?)?
+}
+
+/// `160000 + 40000 / 1.1 + 40000 / 1.1^2`, or a few words when there are many years.
+priv fn replace_text(xs: [decimal.Decimal], percent: decimal.Decimal) -> str {
+    if xs.len() > TIME_MOST_WRITTEN { return "each year's amount / (1 + ${plain(percent)} / 100)^year, added" }
+    if percent.is_zero() { return accounts_terms(xs) }
+    let base: str = plain((try as_growth(percent)).ok().unwrap_or(decimal.Decimal.ONE))
+    let out: str = plain(xs[0])
+    for y in 1..xs.len() { out.push("${if xs[y].is_negative() { " - " } else { " + " }}${plain(xs[y].abs())} / $base${if y == 1 { "" } else { "^$y" }}") }
+    out
+}
+
+/// Should I replace a machine now or keep it?
+///
+/// What the old machine cost once, and what it is worth in the books, is spent in both cases.
+pub fn replace_or_keep(c: ReplaceCase, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = c.old_costs.len()
+    if n == 0 || n > 100 { fail Trouble.Input("there must be the costs of 1 to 100 years") }
+    if c.new_costs.len() != n { fail Trouble.Input("both machines need the costs of the same years, and there are $n and ${c.new_costs.len()}") }
+    for x in [(c.price, "the price"), (c.old_value, "the value of the old machine"), (c.old_end, "the value of the old machine at the end"), (c.new_end, "the value of the new machine at the end"), (c.book_value, "the value in the books")] { accounts_not_below_0(x.0, x.1)? }
+    for x in c.old_costs { accounts_not_below_0(x, "a cost of the old machine")? }
+    for x in c.new_costs { accounts_not_below_0(x, "a cost of the new machine")? }
+    let v: decimal.Decimal = years_factor(percent)?
+    let keep: Vec<decimal.Decimal> = [decimal.Decimal.ZERO]
+    let change: Vec<decimal.Decimal> = [sub(c.price, c.old_value)?]
+    for y in 0..n {
+        keep.push(if y + 1 == n { sub(c.old_costs[y], c.old_end)? } else { c.old_costs[y] })
+        change.push(if y + 1 == n { sub(c.new_costs[y], c.new_end)? } else { c.new_costs[y] })
+    }
+    let t: Table = new_table("Years", ["year", "keep", "replace", "saved", "factor", "saved today"])
+    let sums: Vec<decimal.Decimal> = Vec.filled(3, decimal.Decimal.ZERO)
+    let keep_today: decimal.Decimal = decimal.Decimal.ZERO
+    let change_today: decimal.Decimal = decimal.Decimal.ZERO
+    for y in 0..keep.len() {
+        let factor: decimal.Decimal = raised(v, y.to_u32())?
+        let saved: decimal.Decimal = sub(keep[y], change[y])?
+        keep_today = add(keep_today, mul(keep[y], factor)?)?
+        change_today = add(change_today, mul(change[y], factor)?)?
+        sums[0] = add(sums[0], keep[y])?
+        sums[1] = add(sums[1], change[y])?
+        sums[2] = add(sums[2], saved)?
+        t.rows.push([number_cell(int(y.to_i64())), number_cell(keep[y].normalize()), number_cell(change[y].normalize()), number_cell(saved.normalize()), number_cell(kept(factor)), stock_cell(stock_round(mul(saved, factor)?, round)?, round)])
+    }
+    let w: Worked = start("Replace or keep, over ${count_of(n, "year")}")
+    let _ = stock_put(mut w, "keeping today", replace_text(keep, percent), keep_today, round)?
+    let _ = stock_put(mut w, "replacing today", replace_text(change, percent), change_today, round)?
+    let gain: decimal.Decimal = sub(keep_today, change_today)?
+    let value: decimal.Decimal = stock_put(mut w, "replacing is better by", "${carried(tidy(keep_today))} - ${in_brackets(carried(tidy(change_today)))}", gain, round)?
+    remark(mut w, if value.is_negative() { "below 0: keeping is better" } else if value.is_zero() { "both are equally good" } else { "replacing is better" })
+    t.rows.push([words_cell("total"), number_cell(sums[0].normalize()), number_cell(sums[1].normalize()), number_cell(sums[2].normalize()), .Empty, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t, costing_not_counted("value of the old machine in the books", c.book_value)], worked: w }
+}
+
+/// What does something cost over its whole life?
+///
+/// Life cycle costing, or total cost of ownership: the price is often the smaller part.
+pub fn life_cycle_cost(costs: [LifeCost], percent: decimal.Decimal, units: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(costs.len(), 200, "costs")?
+    if units is .Some(x) { costing_above_0(x, "the number of units")? }
+    let v: decimal.Decimal = years_factor(percent)?
+    let last_year: u32 = 0
+    let names: Vec<str> = []
+    for c in costs {
+        names.push(c.name.clone())
+        accounts_check(c.amount, c.name)?
+        if c.to < c.from { fail Trouble.Input("${c.name} ends in the year ${c.to}, before it begins in the year ${c.from}") }
+        if c.to > 100 { fail Trouble.Input("${c.name} can go to the year 100 at most") }
+        if !c.growth.gt(int(-100)) || c.growth.gt(int(1000)) || c.growth.normalize().scale() > 10 { fail Trouble.Input("the growth of ${c.name} must be above -100 and 1000 percent at most, with 10 decimals at most") }
+        last_year = std.num.max(last_year, c.to)
+    }
+    accounts_once(names, "cost")?
+    let years: Vec<decimal.Decimal> = Vec.filled(last_year.to_u64() + 1, decimal.Decimal.ZERO)
+    let factors: Vec<decimal.Decimal> = []
+    for y in 0..years.len() { factors.push(raised(v, y.to_u32())?) }
+    let w: Worked = start("Cost over ${count_of(last_year.to_u64(), "year")}")
+    let list: Table = new_table("Costs", ["cost", "all years", "today", "percent"])
+    let alls: Vec<decimal.Decimal> = []
+    let todays: Vec<decimal.Decimal> = []
+    for c in costs {
+        let amount: decimal.Decimal = c.amount
+        let g: decimal.Decimal = as_growth(c.growth)?
+        let all: decimal.Decimal = decimal.Decimal.ZERO
+        let today: decimal.Decimal = decimal.Decimal.ZERO
+        for y in c.from.to_u64()..c.to.to_u64() + 1 {
+            years[y] = add(years[y], amount)?
+            all = add(all, amount)?
+            today = add(today, mul(amount, factors[y])?)?
+            if y < c.to.to_u64() { amount = mul(amount, g)? }
+        }
+        alls.push(all)
+        todays.push(today)
+    }
+    let whole_cost: decimal.Decimal = sum_of(alls)?
+    let today: decimal.Decimal = decimal.Decimal.ZERO
+    let t: Table = new_table("Years", ["year", "cost", "factor", "today"])
+    for y in 0..years.len() {
+        let x: decimal.Decimal = mul(years[y], factors[y])?
+        today = add(today, x)?
+        t.rows.push([number_cell(int(y.to_i64())), stock_cell(stock_round(years[y], round)?, round), number_cell(kept(factors[y])), stock_cell(stock_round(x, round)?, round)])
+    }
+    for i in 0..costs.len() {
+        list.rows.push([words_cell(names[i]), stock_cell(stock_round(alls[i], round)?, round), stock_cell(stock_round(todays[i], round)?, round), if kept(tidy(today)).is_positive() { .Number { value: kept(div(mul(todays[i], decimal.Decimal.ONE_HUNDRED)?, today)?), places: .Some(2) } } else { .Empty }])
+        put(mut w, "${names[i]} today", cycle_text(costs[i], percent), kept(tidy(todays[i])), carried(tidy(todays[i])))
+    }
+    let _ = stock_put(mut w, "all costs", "the costs of all years added, without interest", whole_cost, round)?
+    if last_year > 0 {
+        let n: str = "$last_year"
+        let yearly: decimal.Decimal = if percent.is_zero() { div(today, int(last_year.to_i64()))? } else { div(mul(today, costing_hundred(decimal.Decimal.ONE, percent)?)?, sub(decimal.Decimal.ONE, raised(v, last_year)?)?)? }
+        let _ = stock_put(mut w, "cost for a year", if percent.is_zero() { "${in_brackets(carried(tidy(today)))} / $n" } else { "${in_brackets(carried(tidy(today)))} x ${plain(percent)} / 100 / (1 - (1 + ${plain(percent)} / 100)^(-$n))" }, yearly, round)?
+        remark(mut w, "the same amount every year that is worth as much as all costs")
+    }
+    if units is .Some(x) { let _ = costing_put(mut w, "cost of one", "${in_brackets(carried(tidy(today)))} / ${plain(x)}", div(today, x)?) }
+    let value: decimal.Decimal = stock_put(mut w, "cost of today", if costs.len() > TIME_MOST_WRITTEN { "today's value of all ${costs.len()} costs, added" } else { cycle_sum(todays) }, today, round)?
+    t.rows.push([words_cell("total"), stock_cell(stock_round(whole_cost, round)?, round), .Empty, stock_cell(value, round)])
+    t.total = true
+    list.rows.push([words_cell("total"), stock_cell(stock_round(whole_cost, round)?, round), stock_cell(value, round), if value.is_positive() { .Number { value: decimal.Decimal.ONE_HUNDRED, places: .Some(2) } } else { .Empty }])
+    list.total = true
+    Statement { title: w.title.clone(), tables: [t, list], worked: w }
+}
+
+/// The formula for one cost.
+priv fn cycle_text(c: LifeCost, percent: decimal.Decimal) -> str {
+    let rate: str = "(1 + ${plain(percent)} / 100)"
+    if c.from == c.to { return if c.from == 0 { plain(c.amount) } else { "${typed(c.amount)} / $rate^${c.from}" } }
+    if c.growth.is_zero() { return "${typed(c.amount)} / $rate^year, for the years ${c.from} to ${c.to}, added" }
+    "${typed(c.amount)} x (1 + ${typed(c.growth)} / 100)^(year - ${c.from}) / $rate^year, for the years ${c.from} to ${c.to}, added"
+}
+
+priv fn cycle_sum(xs: [decimal.Decimal]) -> str {
+    let out: str = ""
+    for x in xs { out.push("${if out.len() > 0 { " + " } else { "" }}${in_brackets(carried(tidy(x)))}") }
+    out
+}
+
+/// What does good and bad quality cost me?
+///
+/// Prevention, appraisal, internal and external failure (the PAF model). More of the first two often saves much of the last
+/// two.
+pub fn quality_cost(lines: [AccountLine<QualityGroup>], sales: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    let places: u8 = costing_lines(lines)?
+    if sales is .Some(x) {
+        accounts_not_below_0(x, "the sales")?
+        if !x.is_positive() { fail Trouble.Input("the sales must be above 0") }
+    }
+    let w: Worked = start("Cost of quality")
+    let sums: Vec<decimal.Decimal> = []
+    let rows: Vec<(str, decimal.Decimal)> = []
+    for l in lines { rows.push((l.name.clone(), l.amount)) }
+    for g in [(QualityGroup.Prevention, "prevention"), (QualityGroup.Checking, "checking"), (QualityGroup.Inside, "faults found inside"), (QualityGroup.Outside, "faults found by customers")] {
+        let xs: Vec<decimal.Decimal> = []
+        for l in lines { if l.group == g.0 { xs.push(l.amount) } }
+        sums.push(accounts_put(mut w, g.1, xs)?)
+    }
+    let good: decimal.Decimal = accounts_put(mut w, "cost of good quality", [sums[0], sums[1]])?
+    let bad: decimal.Decimal = accounts_put(mut w, "cost of bad quality", [sums[2], sums[3]])?
+    let all: decimal.Decimal = add(good, bad)?
+    if sales is .Some(x) { put_percent(mut w, "percent of sales", "(${plain(good)} + ${plain(bad)}) / ${plain(x)} x 100", div(mul(all, decimal.Decimal.ONE_HUNDRED)?, x)?) }
+    let _ = accounts_put(mut w, "cost of quality", [good, bad])?
+    for x in [("prevention", sums[0]), ("checking", sums[1]), ("faults found inside", sums[2]), ("faults found by customers", sums[3]), ("cost of good quality", good), ("cost of bad quality", bad), ("cost of quality", all)] { rows.push((x.0.clone(), x.1)) }
+    let t: Table = new_table("Quality", ["line", "amount", "percent of all", "percent of sales"])
+    for r in rows { t.rows.push([words_cell(r.0), accounts_cell(r.1, places), accounts_percent(r.1, all)?, match sales { .Some(x) => accounts_percent(r.1, x)?, .None => .Empty }]) }
+    Statement { title: "Cost of quality", tables: [t], worked: w }
+}
+
+/// What do I save a year when goods come just in time?
+pub fn just_in_time(stock_now: decimal.Decimal, stock_later: decimal.Decimal, percent: decimal.Decimal, changes: [CostChange], round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(stock_now, "the stock now")?
+    accounts_not_below_0(stock_later, "the stock later")?
+    costing_percent(percent, 1000, "the cost of the stock")?
+    if changes.len() > 200 { fail Trouble.Input("there must be 200 changes at most") }
+    let w: Worked = start("Goods just in time")
+    let free: decimal.Decimal = accounts_put(mut w, "money set free", [stock_now, minus(stock_later)])?
+    remark(mut w, "once, and not every year")
+    let saved: decimal.Decimal = costing_part(mut w, "saved on the stock", free, percent, round)?
+    let t: Table = new_table("Year", ["cost", "now", "later", "saved"])
+    let now: decimal.Decimal = stock_round(costing_hundred(stock_now, percent)?, round)?
+    let sums: Vec<decimal.Decimal> = [now, sub(now, saved)?]
+    let names: Vec<str> = ["cost of the stock"]
+    t.rows.push([words_cell(names[0]), stock_cell(now, round), stock_cell(sums[1], round), stock_cell(saved, round)])
+    let others: Vec<decimal.Decimal> = []
+    for c in changes {
+        accounts_not_below_0(c.now, "${c.name} now")?
+        accounts_not_below_0(c.later, "${c.name} later")?
+        names.push(c.name.clone())
+        let less: decimal.Decimal = sub(c.now, c.later)?
+        others.push(less)
+        sums[0] = add(sums[0], c.now)?
+        sums[1] = add(sums[1], c.later)?
+        t.rows.push([words_cell(c.name), number_cell(c.now.normalize()), number_cell(c.later.normalize()), number_cell(less.normalize())])
+    }
+    accounts_once(names, "cost")?
+    let other: decimal.Decimal = accounts_put(mut w, "saved on other costs", others)?
+    let all: decimal.Decimal = accounts_put(mut w, "saved in a year", [saved, other])?
+    remark(mut w, if all.is_negative() { "below 0: it costs more than now" } else { "before any cost of changing over" })
+    t.rows.push([words_cell("total"), number_cell(sums[0].normalize()), number_cell(sums[1].normalize()), number_cell(all.normalize())])
+    t.total = true
+    w.value = stock_round(all, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// The unit number `n` to the power of the learning index.
+priv fn learning_part(n: decimal.Decimal, index: decimal.Decimal) -> decimal.Decimal fails { Trouble } { if !n.gt(decimal.Decimal.ONE) || index.is_zero() { decimal.Decimal.ONE } else { exp(mul(ln(n)?, index)?)? } }
+
+/// How much time does work take when people get faster with practice?
+///
+/// T. P. Wright (1936) found it for the average of all units, and J. R. Crawford later for the single unit. The same 80%
+/// give less time with the first one, so one must know which of them a rate belongs to.
+pub fn learning_curve(first: decimal.Decimal, percent: decimal.Decimal, units: decimal.Decimal, before: decimal.Decimal, by: LearningBy, hour_rate: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    costing_above_0(first, "the time of the first unit")?
+    if first.gt(int(1_000_000_000)) { fail Trouble.Input("the time of the first unit can be 1000000000 at most") }
+    if !percent.is_positive() || percent.gt(int(100)) || percent.normalize().scale() > 10 { fail Trouble.Input("the learning rate must be above 0 and 100 percent at most; 80 means that the time falls to 80% whenever the units double") }
+    if !units.is_integer() || !units.is_positive() || !before.is_integer() || before.is_negative() { fail Trouble.Input("units must be a whole number from 1, and before one from 0") }
+    let all: decimal.Decimal = add(units, before)?
+    let most: i64 = if by == LearningBy.Average { 1_000_000_000 } else { 10_000 }
+    if all.gt(int(most)) { fail Trouble.Input("there can be $most units at most, with those before") }
+    if hour_rate is .Some(x) { stock_check(x, "the cost of an hour")? }
+    let w: Worked = start("${plain(units)} units with a learning rate of ${plain(percent)}%")
+    let index: decimal.Decimal = if same(percent, int(100)) { decimal.Decimal.ZERO } else { div(ln(div(percent, decimal.Decimal.ONE_HUNDRED)?)?, ln(decimal.Decimal.TWO)?)? }
+    let _ = costing_put(mut w, "learning index", "ln(${plain(percent)} / 100) / ln 2", index)
+    remark(mut w, "the power of the number of units")
+    let b: str = in_brackets(carried(index))
+    let f: str = plain(first)
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let sum_before: decimal.Decimal = decimal.Decimal.ZERO
+    let last: decimal.Decimal = decimal.Decimal.ZERO
+    if by == LearningBy.Average {
+        sum = tidy(mul(first, mul(all, learning_part(all, index)?)?)?)
+        if before.is_positive() { sum_before = tidy(mul(first, mul(before, learning_part(before, index)?)?)?) }
+        let fewer: decimal.Decimal = sub(all, decimal.Decimal.ONE)?
+        last = if fewer.is_zero() { first } else { sub(sum, mul(first, mul(fewer, learning_part(fewer, index)?)?)?)? }
+        let _ = costing_put(mut w, "time of all units", "$f x ${plain(all)} x ${plain(all)}^$b", sum)
+        remark(mut w, "${plain(all)} times the average time of all of them")
+        if before.is_positive() { let _ = costing_put(mut w, "time of the units before", "$f x ${plain(before)} x ${plain(before)}^$b", sum_before) }
+        let _ = costing_put(mut w, "time of the last unit", if fewer.is_zero() { f.clone() } else { "${carried(sum)} - $f x ${plain(fewer)} x ${plain(fewer)}^$b" }, tidy(last))
+    } else {
+        let count: u64 = all.to_u64_trunc() catch { std.Overflow {} => 0 }
+        let done: u64 = before.to_u64_trunc() catch { std.Overflow {} => 0 }
+        for i in 1..count + 1 {
+            last = learning_part(int(i.to_i64()), index)?
+            sum = add(sum, last)?
+            if i == done { sum_before = sum }
+        }
+        sum = tidy(mul(sum, first)?)
+        sum_before = tidy(mul(sum_before, first)?)
+        last = mul(last, first)?
+        let _ = costing_put(mut w, "time of all units", "$f x number^$b for the units 1 to $count, added", sum)
+        if before.is_positive() { let _ = costing_put(mut w, "time of the units before", "$f x number^$b for the units 1 to $done, added", sum_before) }
+        let _ = costing_put(mut w, "time of the last unit", "$f x $count^$b", tidy(last))
+    }
+    let time: decimal.Decimal = tidy(sub(sum, sum_before)?)
+    let _ = costing_put(mut w, "average time", "(${carried(sum)} - ${carried(sum_before)}) / ${plain(units)}", div(time, units)?)
+    if hour_rate is .Some(x) { let _ = costing_put(mut w, "cost", "(${carried(sum)} - ${carried(sum_before)}) x ${plain(x)}", mul(time, x)?) }
+    let _ = costing_put(mut w, "time", "${carried(sum)} - ${carried(sum_before)}", time)
+    remark(mut w, if by == LearningBy.Average { "the average time of all units falls to ${plain(percent)}% whenever they double (Wright)" } else { "the time of a single unit falls to ${plain(percent)}% whenever the number of the unit doubles (Crawford)" })
+    w
+}

@@ -1,0 +1,99 @@
+/// Costs and profit: contribution, leverage, several products, and how costs move with the units.
+namespace tool
+
+priv const SAME_TIME: str = "for the same time as the other amounts"
+priv fn price_one_in() -> Input { num("price", "what one unit brings, above 0") }
+priv fn variable_one_in() -> Input { num("variable", "the costs that each unit adds (variable costs), 0 or more") }
+priv fn fixed_in() -> Input { num("fixed", "the costs that stay the same however much is sold, 0 or more") }
+priv fn preferred_in() -> Input { num("preferred", "dividends on preference shares, 0 or more").or("0") }
+priv fn profit_tax_in() -> Input { pct("percent", "the tax on the profit in percent, from 0 to below 100") }
+
+priv fn made_inputs() -> Vec<Input> {
+    [num("made", "units made, above 0"), num("sold", "units sold, 0 or more, and not more than opening + made"), num("price", "what one unit brings, 0 or more"), num("variable", "the variable costs of making one unit, 0 or more"), num("fixed", "the fixed costs of making, for the period, 0 or more"),
+     num("opening", "units in stock at the start, 0 or more").or("0"), num("normal", "the units that are usually made, above 0; the fixed costs are spread over them. Without it they are spread over the units made").opt(), num("selling", "the variable costs of selling one unit, 0 or more").or("0"), num("other_fixed", "the fixed costs of office and selling, 0 or more").or("0"),
+     num("opening_fixed", "the fixed costs in one unit of the opening stock, 0 or more; without it the rate of this period is used").opt(), money_round()]
+}
+
+priv fn Args.made_and_sold(a: Args) -> finance.MadeAndSold fails { finance.Trouble } {
+    let made: decimal.Decimal = a.num("made")?
+    finance.MadeAndSold { opening: a.num("opening")?, made, sold: a.num("sold")?, price: a.num("price")?, variable: a.num("variable")?, fixed: a.num("fixed")?, normal: a.maybe_num("normal")?.unwrap_or(made), selling: a.num("selling")?, other_fixed: a.num("other_fixed")?, opening_fixed: a.maybe_num("opening_fixed")? }
+}
+
+priv const MADE_RULES: str = "Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table \"Reconciliation\" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal)"
+
+priv fn Args.cost_levels(a: Args) -> Vec<finance.CostLevel> fails { finance.Trouble } {
+    let out: Vec<finance.CostLevel> = []
+    for r in a.rows("levels", "units cost")? { out.push(finance.CostLevel { units: r.num("units")?, cost: r.num("cost")? }) }
+    out
+}
+
+fn costs_and_profit_funs() -> Vec<Fun> {
+    [
+        fun("break_even_mix", "How much must I sell to lose nothing when I sell several products?",
+            "the sales in money, rounded, at which all products together cover the fixed costs and the wanted profit, when they are always sold in the same mix. Steps: \"sales of one mix\" = all share x price; \"contribution of one mix\" = all share x (price - variable), which must be above 0; \"mixes\" = (fixed + profit) / contribution of one mix, not rounded; \"contribution in percent of sales\"; \"sales\" = mixes x sales of one mix. The table \"Products\" has the columns product, share, contribution of one, units (mixes x share, not rounded), whole units (always up), sales (rounded each by itself) and contribution (units x contribution of one, rounded), and a last row total, where sales and contribution are the rounded sums and not the sums of the cells",
+            [fixed_in(), rows_in("products", "the products; 100 at most", [text_in("name", "each name once"), num("price", "what one brings, above 0"), num("variable", "what each one costs, 0 or more; it can be more than the price"), num("share", "how many of it are in one mix, above 0: 3 and 2 when three of one are sold for two of the other")]), num("profit", "a profit to earn on top, 0 or more").or("0"), money_round()],
+            "fixed=180000|products=Chair=100=60=3;Table=250=130=2", "400000.00",
+            { a => try {
+                let products: Vec<finance.MixProduct> = []
+                for r in a.rows("products", "name price variable share")? { products.push(finance.MixProduct { name: r.str_of("name")?, price: r.num("price")?, variable: r.num("variable")?, share: r.num("share")? }) }
+                stated(finance.break_even_mix(a.num("fixed")?, products, a.num("profit")?, a.round("round")?)?, a)
+            } }),
+        fun("financial_leverage", "By how much does the profit of the owners move when the operating profit moves by 1%?",
+            "the financial leverage, with 15 decimals: ebit / (ebit - interest - preferred / (1 - percent / 100)). The part below the line is the step \"left for the owners before tax\"; when it is not above 0, it is refused",
+            [num("ebit", "the operating profit: before interest and tax, above 0"), num("interest", "the interest, 0 or more"), preferred_in(), profit_tax_in().or("0")],
+            "ebit=500000|interest=100000|preferred=75000|percent=25", "1.666666666666667",
+            { a => try { worked(finance.financial_leverage(a.num("ebit")?, a.num("interest")?, a.num("preferred")?, a.pct("percent")?)?, a) } }).known_as("dfl degree_of_financial_leverage"),
+        fun("total_leverage", "By how much does the profit of the owners move when the sales move by 1%?",
+            "the total leverage, with 15 decimals: contribution / (contribution - fixed - interest - preferred / (1 - percent / 100)). Steps: \"operating profit\" = contribution - fixed, \"operating leverage\" = contribution / operating profit, \"left for the owners before tax\", \"financial leverage\" = operating profit / that, and \"total leverage\", which is the one times the other. When the operating profit or what is left for the owners is not above 0, it is refused",
+            [num("contribution", "the sales less all variable costs, above 0"), fixed_in(), num("interest", "the interest, 0 or more").or("0"), preferred_in(), profit_tax_in().or("0")],
+            "contribution=800000|fixed=300000|interest=100000", "2",
+            { a => try { worked(finance.total_leverage(a.num("contribution")?, a.num("fixed")?, a.num("interest")?, a.num("preferred")?, a.pct("percent")?)?, a) } }).known_as("dtl dcl degree_of_total_leverage"),
+        fun("contribution", "What does each sale leave for the fixed costs and the profit (contribution)?",
+            "the contribution of all units, exactly: units x (price - variable); it can be below 0. Steps: \"contribution of one\" = price - variable; \"contribution in percent of sales\" (P/V ratio) = contribution of one / price x 100, with 15 decimals; \"contribution\"; only with fixed: \"profit\" = contribution - fixed; the value stays the contribution",
+            [price_one_in(), variable_one_in(), num("units", "how many are sold, 0 or more").or("1"), num("fixed", "the fixed costs, 0 or more, for the profit").opt()],
+            "price=250|variable=150|units=8000|fixed=500000", "800000",
+            { a => try { worked(finance.contribution(a.num("price")?, a.num("variable")?, a.num("units")?, a.maybe_num("fixed")?)?, a) } }),
+        fun("target_profit", "How much must I sell to earn a certain profit?",
+            "the whole units, always up. Give profit (an amount) or margin (a percentage of the sales), both after the tax in percent. Steps: \"from each unit\" = price - variable; with profit: \"profit before tax\" = profit / (1 - percent / 100) and \"units\" = (fixed + profit before tax) / from each unit; with margin: \"profit before tax in each unit\" = price x margin / (100 - percent) and \"units\" = fixed / (from each unit - that), which is refused when nothing is left there. Then \"whole units\", and \"sales\" = whole units x price. Units and the profit before tax are not rounded",
+            [fixed_in(), price_one_in(), num("variable", "the variable costs of one unit, 0 or more and below the price"), num("profit", "the wanted profit as an amount, 0 or more").opt(), pct("margin", "the wanted profit in percent of the sales, from 0 to below 100").opt(), profit_tax_in().or("0")],
+            "fixed=500000|price=250|variable=150|profit=300000|percent=25", "9000",
+            { a => try { worked(finance.target_profit(a.num("fixed")?, a.num("price")?, a.num("variable")?, a.maybe_num("profit")?, a.maybe_margin()?, a.pct("percent")?)?, a) } }),
+        fun("absorption_profit", "What is my profit when fixed costs are a part of the stock (absorption costing)?",
+            "the profit, rounded: sales - cost of what was sold (its variable and its fixed costs of making) - fixed costs that were not charged - selling costs. $MADE_RULES. The table \"Profit\" has the columns line and amount: sales; stock at the start, variable costs of making, fixed costs charged (made x rate), stock at the end (taken off), cost of sales; fixed costs not charged = fixed - made x rate (below 0 when too much was charged); gross profit = sales - cost of sales - fixed costs not charged; variable selling costs; other fixed costs; profit. Every line is rounded, and the sums are made of the rounded lines",
+            made_inputs(),
+            "opening=0|made=10000|sold=8000|price=50|variable=20|fixed=100000|selling=3|other_fixed=40000", "96000.00",
+            { a => try { stated(finance.absorption_profit(a.made_and_sold()?, a.round("round")?)?, a) } }),
+        fun("marginal_profit", "What is my profit when fixed costs are never a part of the stock (marginal or variable costing)?",
+            "the profit, rounded: sold x (price - variable - selling) - fixed - other_fixed. $MADE_RULES. The table \"Profit\" has the columns line and amount: sales, variable costs of what was sold, variable selling costs, contribution, fixed costs of making, other fixed costs, profit. Every line is rounded, and the sums are made of the rounded lines",
+            made_inputs(),
+            "opening=0|made=10000|sold=8000|price=50|variable=20|fixed=100000|selling=3|other_fixed=40000", "76000.00",
+            { a => try { stated(finance.marginal_profit(a.made_and_sold()?, a.round("round")?)?, a) } }),
+        fun("cost_behaviour", "Which part of a cost is fixed, and which part moves with the units?",
+            "the variable cost of one unit, with 15 decimals. high-low: (cost at the most units - cost at the fewest units) / (most units - fewest units); when several rows have the same number of units, the first one counts. line: the slope of the straight line through all rows (least squares). Steps: \"variable cost of one\", \"fixed cost\" = with high-low, cost at the most units - most units x variable cost of one; with line, average cost - average units x variable cost of one. It can be below 0, and a note says what that means. Only with units: \"cost of N units\" = fixed cost + units x variable cost of one, with a note when this is outside of the rows. With line also \"explained in percent\" (R squared x 100). Nothing is rounded but to 15 decimals. The value stays the variable cost of one",
+            [rows_in("levels", "periods with their units and their whole cost; 2 to 1000, with at least two different numbers of units", [num("units", "how much was made or worked, 0 or more"), num("cost", "the cost, 0 or more")]), pick("by", "how the line is found", "high-low: through the periods with the most and the fewest units|line: as close as possible to all periods (least squares)"), num("units", "a number of units for which you want the cost, 0 or more").opt()],
+            "levels=1000=52000;1500=61000;1200=55000;2000=72000|by=high-low|units=1800", "20",
+            { a => try { worked(finance.cost_behaviour(a.cost_levels()?, if a.word("by", "high-low line")? == 0 { .HighLow } else { .Line }, a.maybe_num("units")?)?, a) } }),
+        fun("scale_economies", "Does one unit get cheaper when I make more (economies of scale)?",
+            "the units with the lowest average cost; the fewest when several are equal. The table \"Scale\" has the columns units, cost, for one (cost / units), one more (the cost of each further unit since the row before: change of the cost / change of the units; empty in the first row), elasticity (one more / for one of the row before: below 1 the average falls) and effect (cheaper, same or dearer, by comparing the average with the row before; an empty text in the first row). Steps: \"lowest average cost\" and \"units with the lowest average cost\". Ratios have 15 decimals",
+            [rows_in("levels", "numbers of units with their whole cost, each number larger than the one before; 2 to 1000", [num("units", "the units, above 0"), num("cost", "what all of them cost, above 0")])],
+            "levels=1000=50000;2000=80000;4000=140000;8000=300000", "4000",
+            { a => try { stated(finance.scale_economies(a.cost_levels()?)?, a) } }),
+        fun("shutdown_point", "From which sales on is it better to keep a factory running than to close it for some time?",
+            "the units at which both are equally good, with 15 decimals: (fixed - stays - closing) / (price - variable); 0 when that is below 0, and then running is always better. Steps: \"saved by closing\" = fixed - stays - closing; \"from each unit\" = price - variable, which must be above 0; \"sales\" = units x price; only with units: \"result when running\" = units x from each unit - fixed, \"result when closed\" = -(stays + closing), \"running is better by\" = the one less the other. The value stays the units of the shutdown point",
+            [fixed_in(), num("stays", "the fixed costs that stay when it is closed, such as rent, from 0 to fixed"), price_one_in(), num("variable", "the variable costs of one unit, 0 or more and below the price"), num("closing", "the extra costs of closing and opening again, 0 or more").or("0"), num("units", "the units that you expect to sell, 0 or more").opt()],
+            "fixed=600000|stays=250000|price=100|variable=60|closing=50000|units=6000", "7500",
+            { a => try { worked(finance.shutdown_point(a.num("fixed")?, a.num("stays")?, a.num("price")?, a.num("variable")?, a.num("closing")?, a.maybe_num("units")?)?, a) } }),
+        fun("margin_levels", "What does each product and each group leave, level by level (contribution in several steps)?",
+            "the profit of the company, exactly: all sales - all variable costs - own fixed costs of the products - fixed costs of the groups - fixed costs of the company. The table \"Products\" has the columns product, group, sales, variable costs, contribution 1 (sales - variable costs), own fixed costs, contribution 2 (contribution 1 - own fixed costs) and percent (contribution 2 / sales x 100), and a last row total. The table \"Groups\" has the columns group, contribution 2 (of its products), fixed costs of the group and contribution 3 (the difference), in the order in which the groups first come, and a last row total. Steps: \"contribution 1\", \"contribution 2\", \"contribution 3\" and \"profit\"",
+            [rows_in("products", "the products; 500 at most", [text_in("name", "each name once"), text_in("group", "the group or the division that it belongs to"), num("sales", "its sales, 0 or more"), num("variable", "its variable costs, 0 or more"), num("fixed", "fixed costs that only this product has, such as its own machine or its advertising, 0 or more").or("0")]),
+             rows_in("groups", "fixed costs of a whole group; a group that is left out has none", [text_in("name", "the group, as in products; each one once"), num("amount", "its fixed costs, 0 or more")]).opt(), num("company", "the fixed costs of the whole company, 0 or more").or("0")],
+            "products=Milk=Dairy=500000=300000=50000;Cheese=Dairy=400000=220000=70000;Juice=Drinks=300000=210000=60000|groups=Dairy=90000;Drinks=40000|company=100000", "60000",
+            { a => try {
+                let products: Vec<finance.LevelProduct> = []
+                for r in a.rows("products", "name group sales variable fixed")? { products.push(finance.LevelProduct { name: r.str_of("name")?, group: r.str_of("group")?, sales: r.num("sales")?, variable: r.num("variable")?, fixed: r.num_or_0("fixed")? }) }
+                stated(finance.margin_levels(products, a.cost_amounts("groups")?, a.num("company")?)?, a)
+            } }),
+    ]
+}
+
+priv fn Args.maybe_margin(a: Args) -> Option<decimal.Decimal> fails { finance.Trouble } { if a.has("margin") { .Some(a.pct("margin")?) } else { .None } }
