@@ -1,0 +1,45 @@
+/// Prices: from the cost, back to the cost, for the most profit, and between own divisions.
+namespace finance
+
+/// What the percentage of a price from cost is counted on.
+@derive(Copy, std.Eq)
+pub enum MarkOn { Cost, Price, Capital }
+
+/// A part of a product: what it costs now, and how much it matters to the customer.
+pub struct TargetPart {
+    pub name: str
+    pub cost: decimal.Decimal
+    pub weight: decimal.Decimal
+}
+
+/// How many are sold at a price.
+@derive(Copy)
+pub struct DemandPoint {
+    pub price: decimal.Decimal
+    pub quantity: decimal.Decimal
+}
+
+/// Where the best price is looked for.
+@derive(Copy, std.Eq)
+pub enum DemandBy { Line, Points }
+
+/// A division that could sell to another one.
+@derive(Copy)
+pub struct InnerTrade {
+    pub units: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub free: decimal.Decimal
+    pub outside_price: Option<decimal.Decimal>
+    pub outside_variable: Option<decimal.Decimal>
+    pub buy_price: Option<decimal.Decimal>
+    pub final_price: Option<decimal.Decimal>
+    pub final_costs: decimal.Decimal
+}
+
+pub fn cost_plus_price(variable: decimal.Decimal, fixed: decimal.Decimal, units: decimal.Decimal, percent: decimal.Decimal, on: MarkOn, capital: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn target_cost(price: decimal.Decimal, percent: decimal.Decimal, on: ProfitOn, cost: Option<decimal.Decimal>, parts: [TargetPart], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn best_price(points: [DemandPoint], variable: decimal.Decimal, fixed: decimal.Decimal, by: DemandBy, most: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn transfer_price(t: InnerTrade) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

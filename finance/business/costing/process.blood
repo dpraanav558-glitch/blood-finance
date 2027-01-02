@@ -1,0 +1,77 @@
+/// Processes: goods that go from one process to the next, half-finished units, and several products from one process.
+namespace finance
+
+/// One process of a chain.
+pub struct ProcessStep {
+    pub name: str
+    /// Units put in from outside.
+    pub units: decimal.Decimal
+    pub material: decimal.Decimal
+    pub conversion: decimal.Decimal
+    pub loss_percent: decimal.Decimal
+    pub scrap: decimal.Decimal
+    /// Good units that were finished.
+    pub done: decimal.Decimal
+}
+
+/// Half-finished units at the start, with their cost.
+pub struct ProcessStart {
+    pub process: str
+    pub units: decimal.Decimal
+    pub before: decimal.Decimal
+    pub material: decimal.Decimal
+    pub conversion: decimal.Decimal
+    pub material_done: decimal.Decimal
+    pub conversion_done: decimal.Decimal
+}
+
+/// Half-finished units at the end.
+pub struct ProcessEnd {
+    pub process: str
+    pub units: decimal.Decimal
+    pub material_done: decimal.Decimal
+    pub conversion_done: decimal.Decimal
+}
+
+/// Is the work of the last period mixed with the work of this one?
+@derive(Copy, std.Eq)
+pub enum ProcessBy { Average, Fifo }
+
+/// What the percentage of normal loss is counted on.
+@derive(Copy, std.Eq)
+pub enum LossOf { Input, Throughput }
+
+/// Half-finished units of one period, for one kind of cost.
+@derive(Copy)
+pub struct HalfDone {
+    pub finished: decimal.Decimal
+    pub closing: decimal.Decimal
+    pub closing_done: decimal.Decimal
+    pub opening: decimal.Decimal
+    pub opening_done: decimal.Decimal
+    pub lost: decimal.Decimal
+}
+
+/// One of several products of a process.
+pub struct JointProduct {
+    pub name: str
+    pub quantity: decimal.Decimal
+    /// What one brings when it is sold right after the common process.
+    pub split_price: Option<decimal.Decimal>
+    /// What one brings after its further costs.
+    pub price: Option<decimal.Decimal>
+    /// The further costs of all of it.
+    pub further: decimal.Decimal
+}
+
+/// How a common cost is shared out over joint products.
+@derive(Copy, std.Eq)
+pub enum JointBy { Units, Sales, Net, Margin }
+
+pub fn process_cost(steps: [ProcessStep], opening: [ProcessStart], closing: [ProcessEnd], by: ProcessBy, loss_of: LossOf, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn equivalent_units(h: HalfDone, by: ProcessBy, cost: Option<decimal.Decimal>, opening_cost: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn joint_products(cost: decimal.Decimal, products: [JointProduct], by: JointBy, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn by_product(cost: decimal.Decimal, quantity: decimal.Decimal, by_quantity: decimal.Decimal, by_price: decimal.Decimal, by_costs: decimal.Decimal, as_income: bool, sold: Option<decimal.Decimal>, price: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

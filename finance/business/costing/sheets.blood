@@ -1,0 +1,79 @@
+/// The cost of a product, a job, a contract or a service, and cost books against financial books.
+namespace finance
+
+/// Where a line of a cost sheet belongs.
+@derive(Copy, std.Eq)
+pub enum CostGroup { MaterialStart, Material, MaterialEnd, Wages, Direct, Works, WorkStart, WorkEnd, Scrap, Admin, FinishedStart, FinishedEnd, Office, Selling }
+
+/// What a percentage of profit is measured against.
+@derive(Copy, std.Eq)
+pub enum ProfitOn { Cost, Price }
+
+/// What a job took directly.
+@derive(Copy, std.Eq)
+pub enum JobGroup { Material, Wages, Direct }
+
+/// How overheads and profit are added to a job.
+@derive(Copy)
+pub struct JobTerms {
+    pub wages_percent: decimal.Decimal
+    pub hours: decimal.Decimal
+    pub hour_rate: decimal.Decimal
+    pub office_percent: decimal.Decimal
+    pub profit_percent: decimal.Decimal
+    pub profit_on: ProfitOn
+    pub units: decimal.Decimal
+}
+
+/// The kinds of costs of a service.
+@derive(Copy, std.Eq)
+pub enum ServiceGroup { Fixed, Upkeep, Running }
+
+/// Trips of one kind: the load, how far it went, and how often. Patients and days work as well.
+@derive(Copy)
+pub struct Trip {
+    pub load: decimal.Decimal
+    pub distance: decimal.Decimal
+    pub times: decimal.Decimal
+}
+
+/// How the units of a service are counted.
+@derive(Copy, std.Eq)
+pub enum ServiceBy { Absolute, Commercial }
+
+/// What a line does to the profit.
+@derive(Copy, std.Eq)
+pub enum BookLine { Expense, Income, OpeningStock, ClosingStock }
+
+/// Something that the cost books and the financial books show differently.
+pub struct BookGap {
+    pub name: str
+    pub kind: BookLine
+    pub cost_books: decimal.Decimal
+    pub financial_books: decimal.Decimal
+}
+
+/// When the profit of a contract is taken.
+@derive(Copy, std.Eq)
+pub enum ContractRule { Fractions, Stage }
+
+/// How far a contract is.
+@derive(Copy)
+pub struct ContractWork {
+    pub price: decimal.Decimal
+    pub left: decimal.Decimal
+    pub certified: decimal.Decimal
+    pub uncertified: decimal.Decimal
+    pub cash: decimal.Decimal
+    pub to_complete: Option<decimal.Decimal>
+}
+
+pub fn cost_sheet(lines: [AccountLine<CostGroup>], sales: Option<decimal.Decimal>, units: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn job_cost(lines: [AccountLine<JobGroup>], terms: JobTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn service_cost(costs: [AccountLine<ServiceGroup>], trips: [Trip], by: ServiceBy, profit_percent: decimal.Decimal, profit_on: ProfitOn, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cost_reconciliation(profit: decimal.Decimal, gaps: [BookGap], from_cost: bool, other: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn contract_cost_account(costs: [NamedAmount], work: ContractWork, rule: ContractRule, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

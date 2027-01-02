@@ -1,0 +1,47 @@
+/// Costs over time: a machine that is replaced, a whole life, quality, less stock, and practice.
+namespace finance
+
+/// A machine that is there, and one that could take its place.
+pub struct ReplaceCase {
+    pub price: decimal.Decimal
+    pub old_value: decimal.Decimal
+    pub old_costs: Vec<decimal.Decimal>
+    pub new_costs: Vec<decimal.Decimal>
+    pub old_end: decimal.Decimal
+    pub new_end: decimal.Decimal
+    pub book_value: decimal.Decimal
+}
+
+/// A cost that comes once or every year.
+pub struct LifeCost {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub from: u32
+    pub to: u32
+    pub growth: decimal.Decimal
+}
+
+/// The four kinds of costs of quality.
+@derive(Copy, std.Eq)
+pub enum QualityGroup { Prevention, Checking, Inside, Outside }
+
+/// A cost as it is now and as it would be.
+pub struct CostChange {
+    pub name: str
+    pub now: decimal.Decimal
+    pub later: decimal.Decimal
+}
+
+/// What falls by the same percentage whenever the number of units doubles.
+@derive(Copy, std.Eq)
+pub enum LearningBy { Average, Unit }
+
+pub fn replace_or_keep(c: ReplaceCase, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn life_cycle_cost(costs: [LifeCost], percent: decimal.Decimal, units: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn quality_cost(lines: [AccountLine<QualityGroup>], sales: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn just_in_time(stock_now: decimal.Decimal, stock_later: decimal.Decimal, percent: decimal.Decimal, changes: [CostChange], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn learning_curve(first: decimal.Decimal, percent: decimal.Decimal, units: decimal.Decimal, before: decimal.Decimal, by: LearningBy, hour_rate: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

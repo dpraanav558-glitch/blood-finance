@@ -1,0 +1,29 @@
+/// Wages with overtime and idle time, bonus plans, and how many people leave.
+namespace finance
+
+/// Who bears a part of the wages.
+@derive(Copy, std.Eq)
+pub enum WageTo { Overhead, Job, Loss }
+
+/// The hours of a worker or of a group.
+@derive(Copy)
+pub struct WageHours {
+    pub hours: decimal.Decimal
+    pub normal_hours: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub premium_percent: decimal.Decimal
+    pub idle_normal: decimal.Decimal
+    pub idle_abnormal: decimal.Decimal
+}
+
+/// How staff turnover is counted.
+@derive(Copy, std.Eq)
+pub enum TurnoverBy { Separation, Replacement, Joining, Flux, FluxAll }
+
+pub fn wage_cost(h: WageHours, premium_to: WageTo, idle_to: WageTo, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn halsey_bonus(allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal, share: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn rowan_bonus(allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn staff_turnover(start_count: decimal.Decimal, joined: decimal.Decimal, left: decimal.Decimal, replaced: decimal.Decimal, by: TurnoverBy, months: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

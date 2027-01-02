@@ -1,0 +1,79 @@
+/// Choices between two ways: only what changes is counted, and what is left out is shown.
+namespace finance
+
+/// Make a part, or buy it.
+@derive(Copy)
+pub struct MakeOrBuy {
+    pub units: decimal.Decimal
+    pub price: decimal.Decimal
+    pub buy_extra: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub fixed_saved: decimal.Decimal
+    pub other_use: decimal.Decimal
+    pub fixed_stays: decimal.Decimal
+}
+
+/// An order outside of the usual business.
+@derive(Copy)
+pub struct SpecialOrder {
+    pub units: decimal.Decimal
+    pub price: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub extra: decimal.Decimal
+    pub free: Option<decimal.Decimal>
+    pub normal_price: decimal.Decimal
+    pub normal_variable: decimal.Decimal
+    pub fixed_stays: decimal.Decimal
+}
+
+/// A product or a branch that could go.
+@derive(Copy)
+pub struct DropCase {
+    pub sales: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub fixed_saved: decimal.Decimal
+    pub fixed_stays: decimal.Decimal
+    pub others_lose: decimal.Decimal
+    pub other_use: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// A product that needs something of which there is not enough.
+pub struct ScarceProduct {
+    pub name: str
+    pub contribution: decimal.Decimal
+    pub need: decimal.Decimal
+    pub most: Option<decimal.Decimal>
+    pub least: decimal.Decimal
+}
+
+/// A product that can be sold now, or after more work.
+pub struct FurtherProduct {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub later_quantity: Option<decimal.Decimal>
+    pub later_price: decimal.Decimal
+    pub further: decimal.Decimal
+}
+
+/// A product at the machine that limits everything.
+pub struct ThroughputProduct {
+    pub name: str
+    pub price: decimal.Decimal
+    pub material: decimal.Decimal
+    pub time: decimal.Decimal
+    pub units: decimal.Decimal
+}
+
+pub fn make_or_buy(m: MakeOrBuy) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn special_order(o: SpecialOrder) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn drop_product(c: DropCase) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn scarce_resource(products: [ScarceProduct], available: decimal.Decimal, fixed: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn process_further(products: [FurtherProduct], joint_cost: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn throughput(products: [ThroughputProduct], available: decimal.Decimal, costs: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

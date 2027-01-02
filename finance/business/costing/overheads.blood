@@ -1,0 +1,30 @@
+/// Overheads: shared out over departments and products, charged with a rate, and what was charged too much or too little.
+namespace finance
+
+/// A cost with what it is shared out by: one number for each department or product, in their order.
+pub struct WeightedCost {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub weights: Vec<decimal.Decimal>
+}
+
+/// How the cost of service departments reaches the production departments.
+@derive(Copy, std.Eq)
+pub enum ServiceMethod { Direct, Step, Repeated, Equations }
+
+/// A product with its units and its direct costs.
+pub struct CostedProduct {
+    pub name: str
+    pub units: decimal.Decimal
+    pub direct: decimal.Decimal
+}
+
+pub fn overhead_shares(departments: [str], costs: [WeightedCost], places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn service_departments(production: [NamedAmount], services: [WeightedCost], by: ServiceMethod, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn overhead_rate(overhead: decimal.Decimal, base: decimal.Decimal, as_percent: bool, used: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn overhead_difference(planned: decimal.Decimal, base_planned: decimal.Decimal, real: decimal.Decimal, base_real: decimal.Decimal, parts: [NamedAmount], places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn activity_costing(activities: [WeightedCost], products: [CostedProduct], places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
