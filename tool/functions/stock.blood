@@ -35,27 +35,27 @@ fn stock_funs() -> Vec<Fun> {
         fun("stock_fifo", "What is my stock worth when the oldest goods go out first (FIFO)?",
             "the value of the goods that are left. $STOCK_TABLES. The table \"Left\" has the goods that are left by the day on which they came, with the columns date, quantity, price and value. The working has \"came in\", \"left\" and \"cost of sales\". $STOCK_ROUNDING. $NOT_THERE",
             [moves_in(), money_round()],
-            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120", "",
+            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120", "1660.00",
             { a => try { stated(finance.stock_fifo(a.moves()?, a.round("round")?)?, a) } }).known_as("fifo"),
         fun("stock_average", "What is my stock worth at its weighted average cost?",
             "the value of the goods that are left: quantity left x average cost. With moving, the average is worked out again whenever goods come in: (value left + cost of the new ones) / (quantity left + new quantity). With period there is one average: the cost of all that came in / its quantity, and it is used for everything that went out, also before the last goods came. The average itself is not rounded. $STOCK_TABLES. The working has \"came in\", \"average cost\" (of the goods left; the last one when nothing is left), \"left\" and \"cost of sales\". $STOCK_ROUNDING. $NOT_THERE, with period too",
             [moves_in(), stock_when_in(), money_round()],
-            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|when=moving", "",
+            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|when=moving", "1560.00",
             { a => try { stated(finance.stock_average(a.moves()?, a.stock_when()?, a.round("round")?)?, a) } }),
         fun("stock_lifo", "What is my stock worth when the newest goods go out first (LIFO)?",
             "the value of the goods that are left. With moving, each sale takes the newest goods that are there on its day. With period, the goods left are the oldest ones of all that came in, whenever they were sold; then a single sale has no cost of its own, and the cells cost of goods that went out and value left are empty in the table Moves. $STOCK_TABLES. The table \"Left\" has the goods that are left, with the columns date, quantity, price and value. The working has \"came in\", \"left\" and \"cost of sales\". $STOCK_ROUNDING. $NOT_THERE, with period too. IAS 2 does not allow LIFO; the United States do",
             [moves_in(), stock_when_in(), money_round()],
-            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|when=moving", "",
+            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|when=moving", "1360.00",
             { a => try { stated(finance.stock_lifo(a.moves()?, a.stock_when()?, a.round("round")?)?, a) } }).known_as("lifo"),
         fun("lifo_reserve", "How do LIFO numbers become FIFO numbers (LIFO reserve)?",
-            "the LIFO reserve at the end: stock by FIFO less stock by LIFO. The working also has \"change of the reserve\" (reserve - before), \"cost of sales by FIFO\" (cost - change of the reserve), \"tax on the reserve\" (reserve x percent / 100, rounded) and \"equity by FIFO is higher by\" (reserve - that tax). Only the tax is rounded",
+            "the LIFO reserve at the end: stock by FIFO less stock by LIFO. The working also has \"change of the reserve\" (reserve - before), \"cost of sales by FIFO\" (cost - change of the reserve), \"tax on the reserve\" (reserve x percent / 100, rounded) and \"equity by FIFO is higher by\" (reserve - that tax). The table \"LIFO and FIFO\" has the rows stock and cost of sales, with the columns LIFO, FIFO and difference. Only the tax is rounded",
             [num("lifo", "the stock at the end by LIFO, 0 or more"), num("fifo", "the same stock by FIFO, or at today's cost, 0 or more"), num("before", "the LIFO reserve at the start of the year").or("0"), num("cost", "the cost of sales of the year by LIFO").or("0"), pct("percent", "the income tax in percent, from 0 to 100").or("0"), money_round()],
-            "lifo=80000|fifo=95000|before=11000|cost=400000|percent=25", "",
+            "lifo=80000|fifo=95000|before=11000|cost=400000|percent=25", "15000",
             { a => try { stated(finance.lifo_reserve(a.num("lifo")?, a.num("fifo")?, a.num("before")?, a.num("cost")?, a.pct("percent")?, a.round("round")?)?, a) } }),
         fun("stock_by_item", "What is my stock worth when each thing has its own cost (cars, jewels, houses)?",
             "the cost of the things that are not sold. The table \"Items\" has the columns item, cost, sold for, profit and left (the cost of a thing that is not sold; the other cells are empty then), and a last row total. The working has \"left\", \"cost of sales\", \"sales\" and \"profit\". These are sums only, and nothing is rounded",
             [rows_in("items", "the things; 1000 at most", [text_in("name", "what it is, such as the number of a car; each name once"), num("cost", "what it cost, 0 or more"), num("sold_for", "what it was sold for, 0 or more; leave it out when it is not sold").opt()])],
-            "items=Ring A=12000=15000;Ring B=18000;Ring C=9000=10500;Ring D=25000", "",
+            "items=Ring A=12000=15000;Ring B=18000;Ring C=9000=10500;Ring D=25000", "43000",
             { a => try {
                 let items: Vec<finance.StockItem> = []
                 for r in a.rows("items", "name cost sold_for")? { items.push(finance.StockItem { name: r.str_of("name")?, cost: r.num("cost")?, sold_for: r.maybe_num("sold_for")? }) }
@@ -65,11 +65,12 @@ fn stock_funs() -> Vec<Fun> {
             "the stock at the end at cost, rounded. First at sale prices: opening_retail + retail + markups - markdowns - sales, which must not be below 0. Then times the share of cost, which is not rounded. average: (opening_cost + cost) / (opening_retail + retail + markups - markdowns). conventional: the same without taking off the markdowns, which comes near to the lower of cost and sale value. fifo: cost / (retail + markups - markdowns), so that the stock at the end is from this year; what is more than that at sale prices is from the opening stock, at opening_cost / opening_retail. The working has \"stock at sale prices\", \"share of cost\" in percent, \"stock at cost\" and \"cost of sales\" (opening_cost + cost - the rounded stock)",
             [
                 num("cost", "what the goods bought cost, with freight and without returns, 0 or more"), num("retail", "the same goods at their first sale prices, 0 or more"), num("sales", "the sales, without returns, and with goods stolen or broken at sale prices; 0 or more"),
+                pick("by", "which share of cost counts", "average: all goods, after markdowns|conventional: all goods, before markdowns|fifo: only the goods bought this year"),
                 num("opening_cost", "the stock at the start, at cost").or("0"), num("opening_retail", "the stock at the start, at sale prices").or("0"),
                 num("markups", "by how much sale prices were raised later, less raises that were taken back; 0 or more").or("0"), num("markdowns", "by how much sale prices were lowered, less what was taken back; 0 or more").or("0"),
-                pick("by", "which share of cost counts", "average: all goods, after markdowns|conventional: all goods, before markdowns|fifo: only the goods bought this year"), money_round(),
+                money_round(),
             ],
-            "cost=64000|retail=100000|sales=92000|opening_cost=14000|opening_retail=20000|markups=5000|markdowns=3000|by=conventional", "",
+            "cost=64000|retail=100000|sales=92000|opening_cost=14000|opening_retail=20000|markups=5000|markdowns=3000|by=conventional", "18720.00",
             { a => try { stated(finance.stock_retail(a.num("cost")?, a.num("retail")?, a.num("sales")?, a.num("opening_cost")?, a.num("opening_retail")?, a.num("markups")?, a.num("markdowns")?, match a.word("by", "average conventional fifo")? { 0 => .Average, 1 => .Conventional, _ => .Fifo }, a.round("round")?)?, a) } }),
         fun("stock_lower_value", "Must my stock be written down, because it will bring less than it cost (lower of cost and net realisable value)?",
             "the value of the stock after the write-down (IAS 2). What one piece will bring is price - selling; when that is below 0 it counts as 0. For each item, quantity x cost and quantity x what one piece will bring are rounded. Then the smaller one of the two counts: for each item, or for the sums of each group, or for the sums of all. The table \"Stock\" has the columns item (or the name of the group, or all stock), cost, will bring, value and write-down, and a last row total. The working has \"cost\", \"write-down\" and \"value\"",
@@ -77,7 +78,7 @@ fn stock_funs() -> Vec<Fun> {
                 rows_in("items", "the goods; $STOCK_LIMITS", [text_in("name", "what it is"), num("quantity", "how many, 0 or more"), num("cost", "what one piece cost, 0 or more"), num("price", "the usual sale price of one piece, 0 or more"), num("selling", "what it costs to finish and to sell one piece, 0 or more").or("0"), text_in("group", "the group of goods, needed with by=group; groups come in the order in which they first appear").opt()]),
                 pick("by", "what is compared", "item: every item by itself, the rule of IAS 2|group: groups of goods of the same kind, which IAS 2 allows when items cannot be looked at one by one|all: everything together, which IAS 2 does not allow").or("item"), money_round(),
             ],
-            "items=Lamps=100=50=60=5;Chairs=40=120=110=10;Tables=10=300=290=0", "",
+            "items=Lamps=100=50=60=5;Chairs=40=120=110=10;Tables=10=300=290=0", "11900.00",
             { a => try {
                 let items: Vec<finance.StockValued> = []
                 for r in a.rows("items", "name quantity cost price selling group")? { items.push(finance.StockValued { name: r.str_of("name")?, quantity: r.num("quantity")?, cost: r.num("cost")?, price: r.num("price")?, selling: if r.has("selling") { r.num("selling")? } else { decimal.Decimal.ZERO }, group: if r.has("group") { .Some(r.str_of("group")?) } else { .None } }) }
@@ -86,12 +87,12 @@ fn stock_funs() -> Vec<Fun> {
         fun("stock_method_effect", "How do profit and ratios change with the method for stock: FIFO, average or LIFO?",
             "the profit after tax by FIFO less the profit after tax by LIFO. The table \"Methods\" has the rows FIFO, average and LIFO, and the columns stock left, cost of sales, gross profit (sales - cost of sales), gross margin in percent, tax, profit after tax, stock turned over (cost of sales / stock left) and current ratio ((other_assets + stock left) / liabilities). Stock left and cost of sales are as in stock_fifo, stock_average and stock_lifo with the same when. Tax is percent of gross profit - expenses, rounded, and 0 for a loss. Margin and ratios have 15 decimals in the data; a cell is empty when it would be a division by 0 or when its inputs are not given. $NOT_THERE",
             [moves_in(), num("sales", "what all goods that went out were sold for, 0 or more"), stock_when_in(), num("expenses", "all other expenses").or("0"), pct("percent", "the income tax in percent, from 0 to 100").or("0"), num("other_assets", "current assets without the stock, for the current ratio").opt(), num("liabilities", "current liabilities above 0, for the current ratio").opt(), money_round()],
-            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|sales=5400|when=moving|expenses=800|percent=25|other_assets=2000|liabilities=1500", "",
+            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|sales=5400|when=moving|expenses=800|percent=25|other_assets=2000|liabilities=1500", "225",
             { a => try { stated(finance.stock_method_effect(a.moves()?, a.num("sales")?, a.num("expenses")?, a.pct("percent")?, a.maybe_num("other_assets")?, a.maybe_num("liabilities")?, a.stock_when()?, a.round("round")?)?, a) } }),
         fun("stock_count", "How far is the stock that was counted from the stock in the books?",
             "the value of the differences, where less than in the books is below 0. For each item it is (counted - books) x cost, rounded. The table \"Count\" has the columns item, books, counted, difference, cost and value, and a last row total with the value. The working has \"too much\" (the values above 0 added), \"missing\" (those below 0 added), \"difference\" (both together), \"books\" (books x cost, rounded for each item and added) and \"items that fit\", the percentage of items without a difference, with 15 decimals",
             [rows_in("items", "the goods; $STOCK_LIMITS", [text_in("name", "what it is"), num("books", "the quantity in the books, 0 or more"), num("counted", "the quantity counted, 0 or more"), num("cost", "the cost of one piece, 0 or more")]), money_round()],
-            "items=Nails=1200=1150=0.5;Hammers=40=40=250;Saws=25=27=400", "",
+            "items=Nails=1200=1150=0.5;Hammers=40=40=250;Saws=25=27=400", "775.00",
             { a => try {
                 let items: Vec<finance.CountedItem> = []
                 for r in a.rows("items", "name books counted cost")? { items.push(finance.CountedItem { name: r.str_of("name")?, books: r.num("books")?, counted: r.num("counted")?, cost: r.num("cost")? }) }
@@ -103,7 +104,7 @@ fn stock_funs() -> Vec<Fun> {
                 rows_in("moves", "what came in and went out; for each product in the order of time. $STOCK_LIMITS", [text_in("item", "the product"), date_in("date", "the day; never before the last day of the same product"), pick("kind", "what happens", "in: goods come in|out: goods go out"), num("quantity", "how many, above 0"), cost_price_in()]),
                 date_in("from", "the first day"), date_in("to", "the last day"), stock_by_in(), money_round(),
             ],
-            "moves=Pens=2026-03-20=in=100=5;Pens=2026-04-05=in=200=6;Pens=2026-04-20=out=150;Books=2026-04-02=in=40=80;Books=2026-04-25=out=15|from=2026-04-01|to=2026-04-30|by=fifo", "",
+            "moves=Pens=2026-03-20=in=100=5;Pens=2026-04-05=in=200=6;Pens=2026-04-20=out=150;Books=2026-04-02=in=40=80;Books=2026-04-25=out=15|from=2026-04-01|to=2026-04-30|by=fifo", "2900.00",
             { a => try {
                 let moves: Vec<finance.ItemMove> = []
                 for r in a.rows("moves", "item date kind quantity price")? { moves.push(finance.ItemMove { item: r.str_of("item")?, move_of: r.a_move()? }) }
@@ -116,7 +117,7 @@ fn stock_funs() -> Vec<Fun> {
                 rows_in("costs", "the costs of the whole delivery; 20 at most", [text_in("name", "what it is, such as freight; each name once"), num("amount", "the amount, 0 or more, with no more decimals than places"), pick("by", "how it is shared out", "value: in the ratio of the amounts, as duty and insurance often are|weight: in the ratio of the weights, as freight often is|quantity: in the ratio of the quantities")]),
                 count_in("places", "the decimals of money, from 0 to 10").or("2"),
             ],
-            "items=Lamps=100=50000=200;Chairs=50=30000=600|costs=Freight=8000=weight;Duty=8800=value;Handling=1000=quantity", "",
+            "items=Lamps=100=50000=200;Chairs=50=30000=600|costs=Freight=8000=weight;Duty=8800=value;Handling=1000=quantity", "97800.00",
             { a => try {
                 let items: Vec<finance.LandedItem> = []
                 for r in a.rows("items", "name quantity amount weight")? { items.push(finance.LandedItem { name: r.str_of("name")?, quantity: r.num("quantity")?, amount: r.num("amount")?, weight: r.maybe_num("weight")? }) }
@@ -133,7 +134,7 @@ fn stock_funs() -> Vec<Fun> {
                 ]),
                 pick("by", "how goods get their cost", "fifo: the cost that they came in with, the oldest ones first|average: the average cost of the product in the place"), money_round(),
             ],
-            "moves=2026-04-01=in=Milk=Pune=100=40==B1;2026-04-03=in=Milk=Pune=50=44==B2;2026-04-05=move=Milk=Pune=60==Mumbai;2026-04-08=out=Milk=Pune=20===B2;2026-04-09=out=Milk=Mumbai=25|by=fifo", "",
+            "moves=2026-04-01=in=Milk=Pune=100=40==B1;2026-04-03=in=Milk=Pune=50=44==B2;2026-04-05=move=Milk=Pune=60==Mumbai;2026-04-08=out=Milk=Pune=20===B2;2026-04-09=out=Milk=Mumbai=25|by=fifo", "4320.00",
             { a => try {
                 let moves: Vec<finance.PlaceMove> = []
                 for r in a.rows("moves", "date kind item place quantity price to batch")? {
@@ -144,17 +145,17 @@ fn stock_funs() -> Vec<Fun> {
         fun("stock_short", "What happens when more goods go out than are there (negative stock)?",
             "the largest quantity that was missing at any time; 0 when there was always enough. The goods go out first in, first out. Goods that are not there get for the time being the price of the goods that came in last before that, or 0 when none came yet. When goods come in, they fill the gap first, the oldest gap first, and the cost is put right: quantity x (real price - price for the time being). The table \"Moves\" has the columns date, kind, quantity, price, cost (what came in, or the cost of what went out, with the price for the time being), correction (of the cost of what went out earlier) and quantity left, which is below 0 when goods are missing; its money is rounded for each cell by itself. The working has \"largest gap\", \"quantity left\", \"cost of sales\" (with all corrections, rounded at the end) and \"value left\" (rounded at the end; goods that are still missing count below 0, at their price for the time being)",
             [moves_in(), money_round()],
-            "moves=2026-04-01=in=50=10;2026-04-05=out=80;2026-04-09=in=100=12;2026-04-12=out=40", "",
+            "moves=2026-04-01=in=50=10;2026-04-05=out=80;2026-04-09=in=100=12;2026-04-12=out=40", "30",
             { a => try { stated(finance.stock_short(a.moves()?, a.round("round")?)?, a) } }),
         fun("stock_age", "How old is my stock?",
             "the average age of the goods left in days, weighted by quantity, with 15 decimals. The goods left are found first in, first out. The age is the number of days from the day on which they came in until on, so goods that came in on that day have age 0. The table \"Age\" has the columns days, quantity, value and percent (of the quantity, with 15 decimals in the data), and a last row total. With the bands 30 60 90 its rows are 0 to 30, 31 to 60, 61 to 90 and over 90. The value of each row is rounded, and the total is their sum. Moves after on are left out. $NOT_THERE. When nothing is left, it is refused",
             [moves_in(), date_in("on", "the day for which the age is asked"), list_in("bands", "the last day of each band: whole numbers, 0 or more, each one larger than the one before; 20 at most").or("30 60 90"), money_round()],
-            "moves=2026-01-10=in=100=10;2026-02-20=in=80=11;2026-03-25=in=60=12;2026-03-28=out=70|on=2026-04-30", "",
+            "moves=2026-01-10=in=100=10;2026-02-20=in=80=11;2026-03-25=in=60=12;2026-03-28=out=70|on=2026-04-30", "64.588235294117647",
             { a => try { stated(finance.stock_age(a.moves()?, a.date("on")?, a.numbers("bands")?, a.round("round")?)?, a) } }),
         fun("average_prices", "At what price did I buy and sell on average?",
-            "the average buying price: quantity x price of everything bought, added, / the quantity bought. The working also has \"average selling price\", worked out the same way, and \"difference\" (selling less buying), when something was sold. At least one row must be bought. The prices have 15 decimals",
+            "the average buying price: quantity x price of everything bought, added, / the quantity bought. The working also has \"average selling price\", worked out the same way, and \"difference\" (selling less buying), when something was sold. The table \"Average prices\" has the rows bought and sold, with the columns quantity, amount and average price. At least one row must be bought. The prices have 15 decimals",
             [rows_in("trades", "what was bought and sold, in any order; $STOCK_LIMITS", [pick("kind", "what it was", "bought: you paid|sold: you were paid"), num("quantity", "how many, above 0"), num("price", "the price of one, 0 or more")])],
-            "trades=bought=100=20;bought=300=24;sold=250=30", "",
+            "trades=bought=100=20;bought=300=24;sold=250=30", "23",
             { a => try {
                 let trades: Vec<finance.PricedTrade> = []
                 for r in a.rows("trades", "kind quantity price")? { trades.push(finance.PricedTrade { kind: if r.word("kind", "bought sold")? == 0 { .In } else { .Out }, quantity: r.num("quantity")?, price: r.num("price")? }) }
@@ -163,16 +164,16 @@ fn stock_funs() -> Vec<Fun> {
         fun("gross_profit_by_sale", "What did I earn on each sale?",
             "the gross profit of all sales together. For each sale, quantity x price and the cost of the goods are rounded, and the profit is the one less the other; the total adds these rows up. The cost is worked out at every move. The table \"Sales\" has the columns date, quantity, price, sales, cost, profit and margin in percent (profit / sales x 100, with 15 decimals in the data; empty when the sales are 0), and a last row total. $NOT_THERE",
             [rows_in("moves", "what came in and was sold, in the order of time; goods that were there at the start are the first row, with in. $STOCK_LIMITS", move_columns(num("price", "for in: what one of them cost; for out: what one was sold for; 0 or more"))), stock_by_in(), money_round()],
-            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150=18;2026-04-28=out=100=19|by=fifo", "",
+            "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150=18;2026-04-28=out=100=19|by=fifo", "1800.00",
             { a => try { stated(finance.gross_profit_by_sale(a.moves()?, a.stock_by()?, a.round("round")?)?, a) } }),
         fun("actual_costing", "What did goods really cost, when the differences from the standard price are known after the month?",
-            "the real cost of one piece: standard + all differences / (opening + received), with 15 decimals. All differences are opening_difference + the rows of differences. The working has \"differences\", \"difference for one\", \"real cost of one\", \"difference for sales\" (all differences x sold / (opening + received), rounded), \"difference for stock\" (the rest of all differences), \"cost of sales\" (sold x standard, rounded, + difference for sales) and \"stock left\" ((opening + received - sold) x standard, rounded, + difference for stock). All goods of the month have the same real cost",
+            "the real cost of one piece: standard + all differences / (opening + received), with 15 decimals. All differences are opening_difference + the rows of differences. The working has \"differences\", \"difference for one\", \"real cost of one\", \"difference for sales\" (all differences x sold / (opening + received), rounded), \"difference for stock\" (the rest of all differences), \"cost of sales\" (sold x standard, rounded, + difference for sales) and \"stock left\" ((opening + received - sold) x standard, rounded, + difference for stock). The table \"Real cost\" has the rows sold, left and total, with the columns quantity, at the standard price, difference and at real cost. All goods of the month have the same real cost",
             [
                 num("standard", "the standard price of one, at which the goods were booked in the month; 0 or more"), num("opening", "the quantity at the start of the month, 0 or more"), num("received", "the quantity that was bought or made, 0 or more"), num("sold", "the quantity that went out, 0 or more and not more than was there"),
                 num("opening_difference", "the difference that the goods at the start brought with them: their real cost less their cost at the standard price").or("0"),
                 rows_in("differences", "what the goods of the month cost more than the standard price, in total; less is below 0. 200 at most", [text_in("name", "what it is, such as price of material or wages"), num("amount", "the amount")]).opt(), money_round(),
             ],
-            "standard=50|opening=200|received=800|sold=700|opening_difference=300|differences=Material=2500;Wages=-800", "",
+            "standard=50|opening=200|received=800|sold=700|opening_difference=300|differences=Material=2500;Wages=-800", "52",
             { a => try {
                 let differences: Vec<finance.NamedAmount> = []
                 if a.has("differences") { differences = a.name_amounts("differences", "name amount")? }
@@ -185,7 +186,7 @@ fn stock_funs() -> Vec<Fun> {
                 num("opening_quantity", "the quantity at the start, 0 or more"), num("added_quantity", "the quantity that came in, 0 or more"), num("sold", "the quantity sold, 0 or more and not more than both together"),
                 count_in("places", "the decimals of money, from 0 to 10").or("2"),
             ],
-            "parts=Material=6000=30000;Wages=3000=14000;Other costs=1000=6000|opening_quantity=200|added_quantity=1000|sold=900", "",
+            "parts=Material=6000=30000;Wages=3000=14000;Other costs=1000=6000|opening_quantity=200|added_quantity=1000|sold=900", "45000.00",
             { a => try {
                 let parts: Vec<finance.CostPart> = []
                 for r in a.rows("parts", "name opening added")? { parts.push(finance.CostPart { name: r.str_of("name")?, opening: r.num("opening")?, added: r.num("added")? }) }
