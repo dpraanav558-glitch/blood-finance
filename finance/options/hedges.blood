@@ -1,0 +1,121 @@
+/// Options on currencies, the forward price, and a share that is protected with options.
+namespace finance
+
+/// A line or a reason that speaks of a share, for a foreign currency.
+priv fn hedge_words(text: str) -> str {
+    text.replace("the holder of an option gets no dividends", "the holder of an option gets no foreign interest").replace("kept of the share", "worth of 1 foreign unit later").replace("the price of the share", "the exchange rate").replace("the dividend", "the foreign rate").replace("the share", "the currency")
+}
+
+/// What is an option on a foreign currency worth? Garman and Kohlhagen's formula: that of Black, Scholes and Merton, where
+/// the foreign currency earns its own interest as a share earns a dividend.
+pub fn currency_option(c: Contract, percent: decimal.Decimal, foreign_percent: decimal.Decimal, volatility: decimal.Decimal, amount: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    let one: Worked = option_price(c, Market { percent, dividend: foreign_percent, volatility }, unrounded()) catch {
+        Trouble.Input { why } => fail Trouble.Input(hedge_words(why)),
+        other => fail other,
+    }
+    let w: Worked = start("Price of a ${option_kind_word(c.kind)} at ${plain(c.strike)} on ${plain(amount)} of a foreign currency at ${plain(c.spot)}, ${option_years_words(c.years)}, ${plain(percent)}% own and ${plain(foreign_percent)}% foreign interest, ${plain(volatility)}% volatility")
+    for s in one.steps {
+        if s.name == "rounded" { continue }
+        let name: str = if s.name == "price" { "price for one" } else { hedge_words(s.name) }
+        w.steps.push(step_of(name, s.formula, s.value, s.shown, hedge_words(s.note)))
+    }
+    let _ = put_money(mut w, "price", "${plain(amount)} x ${plain(one.value)}", mul(amount, one.value)?, round)?
+    w
+}
+
+/// At which price is a later sale fair today? Who buys now with borrowed money and waits must end at the same price.
+pub fn forward_price(spot: decimal.Decimal, percent: decimal.Decimal, years: decimal.Decimal, compounding: Compounding, income_percent: decimal.Decimal, incomes: [TimedAmount], round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(spot)?
+    curve_check_percent(percent, compounding)?
+    curve_check_percent(income_percent, compounding)?
+    curve_check_years(years, "the years", false)?
+    if incomes.len() > 200 { fail Trouble.Input("there can be 200 incomes at most") }
+    let w: Worked = start("Fair price of a sale in ${plain(years)} years, at ${plain(spot)} today and ${plain(percent)}% interest")
+    let worth: decimal.Decimal = decimal.Decimal.ZERO
+    for f in incomes {
+        curve_check_years(f.years, "the years of an income", true)?
+        if f.years.gt(years) { fail Trouble.Input("an income after ${plain(f.years)} years comes after the sale, so it does not count") }
+        if f.amount.abs().gt(stat_largest()) { fail Trouble.Input("an income must not be larger than 1000000000000") }
+        let one: decimal.Decimal = mul(f.amount, curve_factor(percent, f.years, compounding)?)?
+        worth = add(worth, one)?
+        put(mut w, "income after ${option_years_words(f.years)}", if f.years.is_zero() { typed(f.amount) } else { "${typed(f.amount)} / ${curve_growth_text(typed(percent), plain(f.years), compounding)}" }, tidy(one), show(one, 12))
+    }
+    if incomes.len() > 0 { put(mut w, "worth of the incomes", if incomes.len() == 1 { "the only one" } else { "all ${incomes.len()} added" }, tidy(worth), show(worth, 12)) }
+    let rest: decimal.Decimal = sub(spot, worth)?
+    if !rest.is_positive() { fail Trouble.Input("the incomes are worth as much as the thing itself, so there is no forward price") }
+    let growth: decimal.Decimal = curve_growth(percent, years, compounding)?
+    let growth_text: str = curve_growth_text(typed(percent), plain(years), compounding)
+    put(mut w, "growth", growth_text, growth, show(growth, 16))
+    remark(mut w, compounding_words(compounding))
+    let value: decimal.Decimal = mul(rest, growth)?
+    let text: str = "${if incomes.len() > 0 { "(${plain(spot)} - ${in_brackets(show(worth, 12))})" } else { plain(spot) }} x $growth_text"
+    if !income_percent.is_zero() {
+        value = div(value, curve_growth(income_percent, years, compounding)?)?
+        text.push(" / ${curve_growth_text(typed(income_percent), plain(years), compounding)}")
+    }
+    let _ = put_money(mut w, "forward price", text, value, round)?
+    w
+}
+
+priv fn hedge_check(above: [decimal.Decimal], not_below: [decimal.Decimal]) fails { Trouble } {
+    for x in above { if !x.is_positive() || x.gt(stat_largest()) { fail Trouble.Input("what the share cost, every strike and the number of shares must be above 0, and 1000000000000 at most") } }
+    for x in not_below { if x.is_negative() || x.gt(stat_largest()) { fail Trouble.Input("what an option cost and the price on the last day must be 0 or more, and 1000000000000 at most") } }
+}
+
+/// The line of an option on the last day: what it is worth then.
+priv fn hedge_put(mut w: Worked, name: str, high: decimal.Decimal, low: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let worth: decimal.Decimal = std.num.max(sub(high, low)?, decimal.Decimal.ZERO).normalize()
+    put(mut w, name, if worth.is_zero() { "0" } else { "${plain(high)} - ${plain(low)}" }, worth, plain(worth))
+    if worth.is_zero() { remark(mut w, "nobody uses it on the last day") }
+    worth
+}
+
+/// What is won or lost with a share that is protected by a put?
+pub fn protective_put(spot: decimal.Decimal, strike: decimal.Decimal, paid: decimal.Decimal, later: decimal.Decimal, shares: decimal.Decimal) -> Worked fails { Trouble } {
+    hedge_check([spot, strike, shares], [paid, later])?
+    let w: Worked = start("A share bought at ${plain(spot)} with a put at ${plain(strike)}, when it ends at ${plain(later)}")
+    let moved: decimal.Decimal = sub(later, spot)?.normalize()
+    put(mut w, "share", "${plain(later)} - ${plain(spot)}", moved, plain(moved))
+    let put_worth: decimal.Decimal = hedge_put(mut w, "put", strike, later)?
+    let one: decimal.Decimal = sub(add(moved, put_worth)?, paid)?.normalize()
+    put(mut w, "profit for one", "${typed(moved)} + ${plain(put_worth)} - ${plain(paid)}", one, plain(one))
+    let worst: decimal.Decimal = mul(sub(sub(strike, spot)?, paid)?, shares)?.normalize()
+    put(mut w, "worst result", "(${plain(strike)} - ${plain(spot)} - ${plain(paid)}) x ${plain(shares)}", worst, plain(worst))
+    remark(mut w, "when the share ends at the strike or below")
+    let even: decimal.Decimal = add(spot, paid)?
+    if !even.lt(strike) {
+        put(mut w, "break-even", "${plain(spot)} + ${plain(paid)}", even.normalize(), plain(even))
+        remark(mut w, "where the share must end so that nothing is won or lost")
+    }
+    let all: decimal.Decimal = mul(one, shares)?.normalize()
+    put(mut w, "profit", "${typed(one)} x ${plain(shares)}", all, plain(all))
+    if all.is_negative() { remark(mut w, "below 0, so this is a loss") }
+    w
+}
+
+/// What is won or lost with a share, a bought put and a sold call? The call pays for the put, and takes the gain above its
+/// strike.
+pub fn collar(spot: decimal.Decimal, put_strike: decimal.Decimal, put_paid: decimal.Decimal, call_strike: decimal.Decimal, call_got: decimal.Decimal, later: decimal.Decimal, shares: decimal.Decimal) -> Worked fails { Trouble } {
+    hedge_check([spot, put_strike, call_strike, shares], [put_paid, call_got, later])?
+    if call_strike.lt(put_strike) { fail Trouble.Input("the strike of the call must not be below that of the put") }
+    let w: Worked = start("A share bought at ${plain(spot)} with a put at ${plain(put_strike)} and a sold call at ${plain(call_strike)}, when it ends at ${plain(later)}")
+    let moved: decimal.Decimal = sub(later, spot)?.normalize()
+    put(mut w, "share", "${plain(later)} - ${plain(spot)}", moved, plain(moved))
+    let put_worth: decimal.Decimal = hedge_put(mut w, "put", put_strike, later)?
+    let call_worth: decimal.Decimal = hedge_put(mut w, "call", later, call_strike)?
+    if !call_worth.is_zero() { remark(mut w, "the buyer of the call gets this") }
+    let cost: decimal.Decimal = sub(put_paid, call_got)?.normalize()
+    put(mut w, "cost of the options", "${plain(put_paid)} - ${plain(call_got)}", cost, plain(cost))
+    let one: decimal.Decimal = sub(sub(add(moved, put_worth)?, call_worth)?, cost)?.normalize()
+    put(mut w, "profit for one", "${typed(moved)} + ${plain(put_worth)} - ${plain(call_worth)} - ${typed(cost)}", one, plain(one))
+    for (name, strike, note) in [("worst result", put_strike, "when the share ends at the strike of the put or below"), ("best result", call_strike, "when it ends at the strike of the call or above")] {
+        let all: decimal.Decimal = mul(sub(sub(strike, spot)?, cost)?, shares)?.normalize()
+        put(mut w, name, "(${plain(strike)} - ${plain(spot)} - ${typed(cost)}) x ${plain(shares)}", all, plain(all))
+        remark(mut w, note)
+    }
+    let all: decimal.Decimal = mul(one, shares)?.normalize()
+    put(mut w, "profit", "${typed(one)} x ${plain(shares)}", all, plain(all))
+    if all.is_negative() { remark(mut w, "below 0, so this is a loss") }
+    w
+}

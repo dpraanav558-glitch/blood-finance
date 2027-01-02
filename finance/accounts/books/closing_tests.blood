@@ -11,6 +11,7 @@ test "adjusting and closing entries" {
     let s: Statement = adjusting_entries(first, all)?
     assert same(s.worked.value, int(155)) && cell_is(s, "adjusted trial balance", "Goods", "debit", "460")? && cell_is(s, "adjusted trial balance", "Drawings", "debit", "40")?
     assert why_not(try adjusting_entries(first, [Adjustment { kind: .Depreciation, account: "Rent", amount: int(1) }])).contains("of the kind asset")
+    assert !s.worked.text(.Plain).contains("strange") && adjusting_entries(first, [Adjustment { kind: .BadDebt, account: "Customers", amount: int(190) }])?.worked.text(.Plain).contains("Customers is below 0 after the adjustments, at -10")
     let c: Statement = closing_entries(first, "Capital", .None)?
     assert same(c.worked.value, int(80)) && cell_is(c, "trial balance after closing", "Capital", "credit", "330")?
     let loss: Statement = closing_entries(accounts_of("Cash asset 60 0; Capital equity 0 100; Own equity 10 0; Rent expense 30 0")?, "Capital", .Some("Own"))?
@@ -93,6 +94,11 @@ test "amounts over months and repeating bills" {
     assert s.worked.value.to_str() == "41.00" && s.tables[0].rows.len() == 13
     assert spread_over_months(int(100), day("2026-01-01")?, day("2026-03-31")?, day("2026-01-31")?, false, paise())?.worked.value.to_str() == "33.33"
     assert spread_over_months(int(100), day("2026-01-01")?, day("2026-03-31")?, day("2025-12-31")?, false, paise())?.worked.value.is_zero() && same(spread_over_months(int(100), day("2026-01-01")?, day("2026-03-31")?, day("2026-03-31")?, false, paise())?.worked.value, int(100))
+    // A large amount: what is typed in gives the same to the last paisa. 8/30 of 8/30 + 1 + 11/30 months.
+    let large: Statement = spread_over_months(d("31857307801.99")?, day("2023-09-23")?, day("2023-11-11")?, day("2023-10-08")?, false, paise())?
+    let .Some(u) = large.worked.find("months until then") else { assert false; return }
+    let .Some(m) = large.worked.find("months in all") else { assert false; return }
+    assert same(cut(div(mul(d("31857307801.99")?, u.value)?, m.value)?, 2), cut(large.worked.value, 2)) && u.shown.len() > 17
     // 20 January to 19 February, and to 19 March; the third one has 12 of 31 days.
     let own: Statement = recurring_bill(int(310), day("2026-01-20")?, day("2026-03-31")?, .Month, false, .Days, paise())?
     assert own.worked.value.to_str() == "740.00"

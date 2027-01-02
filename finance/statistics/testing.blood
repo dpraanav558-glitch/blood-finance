@@ -152,14 +152,22 @@ priv struct SampleText {
     deviation: str
 }
 
+/// The smaller one of two numbers in size that is not 0. What only the last digits make counts as 0.
+priv fn finest_of(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal {
+    let x: decimal.Decimal = a.abs()
+    let y: decimal.Decimal = b.abs()
+    if x.lt(one_at(20)) { y } else if y.lt(one_at(20)) { x } else { std.num.min(x, y) }
+}
+
 /// Adds the lines for the average and the spread of a list. A sample that is given by its three numbers needs none.
-/// `of` stands after the names: ` of a`. The average has enough digits to be divided by `error`.
-priv fn put_sample(mut w: Worked, s: Sample, of: str, error: decimal.Decimal) -> SampleText fails { Trouble } {
+/// `of` stands after the names: ` of a`. The average is printed with enough digits for what is
+/// worked out from it: `finest` is the smallest number that comes next.
+priv fn put_sample(mut w: Worked, s: Sample, of: str, finest: decimal.Decimal) -> SampleText fails { Trouble } {
     let n: u64 = s.values.len()
     let deviation: decimal.Decimal = root(s.variance, 2)?
     if n == 0 { return SampleText { mean: plain(s.mean), deviation: plain(deviation) } }
-    let finest: u8 = if error.is_zero() { 16 } else { places_for(error, 12) }
-    let mean: str = show(s.mean, std.num.min(std.num.max(finest, 14), 24))
+    let places: u8 = if finest.is_zero() { 16 } else { places_for(finest, 14) }
+    let mean: str = show(s.mean, std.num.min(std.num.max(places, 14), 26))
     let squares: decimal.Decimal = mul(s.variance, int(n.to_i64() - 1))?
     let top: str = if n > MOST_TERMS { "all $n values added" } else { "(${added(s.values)})" }
     put(mut w, "mean$of", "$top / $n", s.mean, mean)
@@ -171,13 +179,21 @@ priv fn put_sample(mut w: Worked, s: Sample, of: str, error: decimal.Decimal) ->
     SampleText { mean, deviation: text }
 }
 
+/// A p-value that is not the level must not look like it: 5.00000001% and not 5%.
+priv fn apart_from(p: decimal.Decimal, level: decimal.Decimal, shown: str) -> str {
+    let places: u8 = chance_places(p)
+    if same(p, level) || !same(cut(p, places), level) { return shown.clone() }
+    while places < 28 && same(cut(p, places), level) { places += 1 }
+    "${show(p, places)}%"
+}
+
 /// Ends a test: the line with the p-value and what it means. `claim` is what the test looks for.
 priv fn finish_test(move w: Worked, statistic: decimal.Decimal, part: decimal.Decimal, formula: str, claim: str, level: decimal.Decimal) -> Tested fails { Trouble } {
     let p: decimal.Decimal = chance_percent(tail_part(part))?
     let shown: str = chance_text(p)
     put(mut w, "p-value", formula, p, shown)
     let rejected: bool = p.le(level)
-    let said: str = if p.lt(one_at(8)) { "less than 0.00000001%" } else { shown.clone() }
+    let said: str = if p.lt(one_at(8)) { "less than 0.00000001%" } else { apart_from(p, level, shown) }
     let words: str = if rejected {
         "More than chance: the p-value of $said is not above the level of ${plain(level)}%, so it looks as if $claim"
     } else {
@@ -235,21 +251,21 @@ priv fn finish_curve(move w: Worked, c: TestCurve, name: str, x: decimal.Decimal
     match side {
         .Less => {
             put_critical(mut w, c, "critical value", level)?
-            remark(mut w, "a $name that is not above it is more than chance")
+            remark(mut w, "${with_article(name)} that is not above it is more than chance")
         }
         .Greater => {
             put_critical(mut w, c, "critical value", sub(hundred, level)?)?
-            remark(mut w, "a $name that is not below it is more than chance")
+            remark(mut w, "${with_article(name)} that is not below it is more than chance")
         }
         .TwoSided => {
             let half: decimal.Decimal = div(level, decimal.Decimal.TWO)?
             if c.is_even() {
                 put_critical(mut w, c, "critical value", sub(hundred, half)?)?
-                remark(mut w, "a $name this far from 0 or farther, on either side, is more than chance")
+                remark(mut w, "${with_article(name)} this far from 0 or farther, on either side, is more than chance")
             } else {
                 put_critical(mut w, c, "critical value, low", half)?
                 put_critical(mut w, c, "critical value, high", sub(hundred, half)?)?
-                remark(mut w, "a $name that is not between the two is more than chance")
+                remark(mut w, "${with_article(name)} that is not between the two is more than chance")
             }
         }
     }
@@ -269,6 +285,9 @@ priv fn finish_curve(move w: Worked, c: TestCurve, name: str, x: decimal.Decimal
     }
     finish_test(move w, x, part, formula, claim, level)?
 }
+
+/// `a t`, and `an F`.
+priv fn with_article(name: str) -> str { if name == "F" { "an F" } else { "a $name" } }
 
 /// A statistic as it is printed: long where the next line types it in.
 priv fn statistic_text(c: TestCurve, x: decimal.Decimal) -> str {
@@ -297,8 +316,10 @@ pub fn confidence_interval(s: Sample, known: Option<decimal.Decimal>, confidence
     if known is .None && s.variance.is_zero() { fail no_spread() }
     let spread: decimal.Decimal = match known { .Some(k) => k, .None => root(s.variance, 2)? }
     let error: decimal.Decimal = div(spread, root(count_int(s.count), 2)?)?
+    let half_range: decimal.Decimal = mul(if known is .Some(_) { normal_value(confidence_part(confidence)?)? } else { t_value(confidence_part(confidence)?, count_int(s.count - 1))? }, error)?
+    let ends: decimal.Decimal = finest_of(sub(s.mean, half_range)?, add(s.mean, half_range)?)
     let w: Worked = start("Range that holds the true average with ${plain(confidence)}% confidence, from ${count_of(s.count.to_u64(), "value")}")
-    let text: SampleText = put_sample(mut w, s, "", error)?
+    let text: SampleText = put_sample(mut w, s, "", finest_of(ends, error))?
     let spread_text: str = match known { .Some(k) => plain(k), .None => text.deviation.clone() }
     let whole: u8 = chance_whole(error)
     let error_text: str = chance_carried(error, whole)
@@ -316,7 +337,8 @@ pub fn confidence_interval(s: Sample, known: Option<decimal.Decimal>, confidence
         put(mut w, "t", "the number with ${plain(mul(confidence_part(confidence)?, int(100))?)}% of the Student t curve below it", factor, factor_text)
     }
     let margin: decimal.Decimal = mul(factor, error)?
-    let margin_text: str = chance_carried(margin, whole)
+    // An end close to 0 is the difference of two numbers that are almost the same.
+    let margin_text: str = show(margin, std.num.min(std.num.max(places_for(margin, 13), std.num.max(whole + 9, places_for(ends, 8))), 24))
     put(mut w, "margin", "$factor_text x $error_text", chance_kept(margin), margin_text)
     let low: decimal.Decimal = chance_kept(sub(s.mean, margin)?)
     let high: decimal.Decimal = chance_kept(add(s.mean, margin)?)
@@ -340,7 +362,7 @@ pub fn test_mean(s: Sample, compare: decimal.Decimal, known: Option<decimal.Deci
     let c: TestCurve = if known is .Some(_) { .Normal } else { .T(count_int(s.count - 1)) }
     let name: str = if known is .Some(_) { "z" } else { "t" }
     let w: Worked = start("Is the average ${side_words(side)} ${plain(compare)}? From ${count_of(s.count.to_u64(), "value")}")
-    let text: SampleText = put_sample(mut w, s, "", error)?
+    let text: SampleText = put_sample(mut w, s, "", finest_of(sub(s.mean, compare)?, error))?
     let spread_text: str = match known { .Some(k) => plain(k), .None => text.deviation.clone() }
     let error_text: str = sharp(error, 16)
     put(mut w, "standard error", "$spread_text / ${s.count}^(1/2)", error, error_text)
@@ -373,8 +395,9 @@ pub fn test_two_means(a: Sample, b: Sample, spreads: Spreads, difference: decima
     let x: decimal.Decimal = option_clean(div(sub(sub(a.mean, b.mean)?, difference)?, error)?)
     let question: str = match side { .TwoSided => if difference.is_zero() { "Are the averages of two groups different?" } else { "Is the difference of two averages another one than ${plain(difference)}?" }, .Less => "Is the average of a less the average of b below ${plain(difference)}?", .Greater => "Is the average of a less the average of b above ${plain(difference)}?" }
     let w: Worked = start("$question From $n1 and $n2 values, ${if equal { "with one spread for both" } else { "each with its own spread (Welch)" }}")
-    let ta: SampleText = put_sample(mut w, a, " of a", error)?
-    let tb: SampleText = put_sample(mut w, b, " of b", error)?
+    let gap: decimal.Decimal = finest_of(sub(sub(a.mean, b.mean)?, difference)?, error)
+    let ta: SampleText = put_sample(mut w, a, " of a", gap)?
+    let tb: SampleText = put_sample(mut w, b, " of b", gap)?
     let degrees: decimal.Decimal = rest
     let error_text: str = sharp(error, 16)
     if equal {
@@ -411,6 +434,12 @@ pub fn test_two_means(a: Sample, b: Sample, spreads: Spreads, difference: decima
 
 // Spreads -----------------------------------------------------------------------------------------------------------
 
+/// x / y^2. A small y is divided by twice, because its square has few digits.
+priv fn divided_by_square(x: decimal.Decimal, y: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if y.lt(one_at(3)) { return div(div(x, y)?, y)? }
+    div(x, mul(y, y)?)?
+}
+
 /// Is the standard deviation different from `compare`? The chi-square test for one spread. It needs values that are close to
 /// normal, more than the tests for averages do.
 pub fn test_variance(s: Sample, compare: decimal.Decimal, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
@@ -420,7 +449,8 @@ pub fn test_variance(s: Sample, compare: decimal.Decimal, side: Side, level: dec
     let degrees: decimal.Decimal = count_int(s.count - 1)
     let ratio: decimal.Decimal = div(root(s.variance, 2)?, compare)?
     if ratio.gt(int(1_000_000)) { fail Trouble.Input("the standard deviation of the sample is more than 1000000 times the one to compare with; are both in the same unit?") }
-    let x: decimal.Decimal = mul(degrees, mul(ratio, ratio)?)?
+    // With the variance itself: its root is rounded, and a tie would fall on the wrong side.
+    let x: decimal.Decimal = tidy(divided_by_square(mul(degrees, s.variance)?, compare)?)
     let w: Worked = start("Is the standard deviation ${side_words(side)} ${plain(compare)}? From ${count_of(s.count.to_u64(), "value")}")
     let text: SampleText = put_sample(mut w, s, "", decimal.Decimal.ZERO)?
     let c: TestCurve = .ChiSquare(degrees)
@@ -439,7 +469,7 @@ pub fn test_two_variances(a: Sample, b: Sample, side: Side, level: decimal.Decim
     if b.variance.is_zero() { fail Trouble.Input("the values of the second group are all the same, so nothing can be divided by their spread") }
     let ratio: decimal.Decimal = div(root(a.variance, 2)?, root(b.variance, 2)?)?
     if ratio.gt(int(1_000_000)) { fail Trouble.Input("the first spread is more than 1000000 times the second; are both in the same unit?") }
-    let x: decimal.Decimal = mul(ratio, ratio)?
+    let x: decimal.Decimal = tidy(div(a.variance, b.variance)?)
     let w: Worked = start("Is the spread of a ${side_words(side)} that of b? From ${a.count} and ${b.count} values")
     let ta: SampleText = put_sample(mut w, a, " of a", decimal.Decimal.ZERO)?
     let tb: SampleText = put_sample(mut w, b, " of b", decimal.Decimal.ZERO)?
@@ -458,6 +488,9 @@ pub fn test_two_variances(a: Sample, b: Sample, side: Side, level: decimal.Decim
 pub fn test_correlation(r: decimal.Decimal, count: u32, side: Side, level: decimal.Decimal) -> Tested fails { Trouble } {
     check_level(level)?
     let w: Worked = start("Is a correlation of ${plain(r)} from $count pairs ${side_words(side)} 0?")
+    if r.abs().le(decimal.Decimal.ONE) {
+        put(mut w, "correlation", "given", r, plain(r))
+    }
     finish_correlation(move w, r, plain(r), count, side, level)?
 }
 

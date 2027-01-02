@@ -1,0 +1,63 @@
+namespace finance
+
+/// `1=5;2=6` as points.
+priv fn curve_of(text: str, compounding: Compounding, between: CurveBetween) -> RateCurve fails { Trouble } {
+    let points: Vec<CurvePoint> = []
+    for one in text.split(";") {
+        let two: Vec<str> = one.split("=")
+        points.push(CurvePoint { years: number(two[0])?, percent: number(two[1])? })
+    }
+    new_curve(points, compounding, between)?
+}
+
+priv fn timed_of(text: str) -> Vec<TimedAmount> fails { Trouble } {
+    let out: Vec<TimedAmount> = []
+    for one in text.split(";") {
+        let two: Vec<str> = one.split("=")
+        out.push(TimedAmount { years: number(two[0])?, amount: number(two[1])? })
+    }
+    out
+}
+
+priv fn quote_of(kind: QuoteKind, years: str, percent: str, price: str) -> CurveQuote fails { Trouble } {
+    CurveQuote { kind, years: number(years)?, percent: number(percent)?, price: .Some(number(price)?) }
+}
+
+test "rates between points and forward rates" {
+    let c: RateCurve = curve_of("2=6;1=5;5=7", .Times(1), .Rates)?
+    assert is_about(curve_rate(c, int(3))?.value, "6.333333333333")? && same(curve_rate(c, int(9))?.value, int(7)) && same(curve_rate(c, d("0.5")?)?.value, int(5))
+    // 1.06^2 / 1.05 - 1
+    assert is_about(forward_rate(c, int(1), int(2))?.value, "7.009523809523")? && same(forward_rate(c, int(0), int(2))?.value, int(6))
+    // Continuous rates: (6 x 2 - 5 x 1) / 1. Straight logarithms of the factors keep the forward rate between two points.
+    let e: RateCurve = curve_of("1=5;2=6", .Continuous, .Factors)?
+    assert same(forward_rate(e, int(1), int(2))?.value, int(7)) && same(forward_rate(e, d("1.2")?, d("1.7")?)?.value, int(7))
+    assert is_about(curve_rate(e, d("1.5")?)?.value, "5.666666666666")?
+    assert why_not(try forward_rate(c, int(2), int(1))).contains("later") && why_not(try curve_of("1=5;1=6", .Times(1), .Rates)).contains("twice")
+    assert why_not(try curve_of("1=-200", .Times(2), .Rates)).contains("above -100%")
+}
+
+test "a curve from market prices gives these prices again" {
+    // 6% for a year and a two-year bond with 8% at 100: (100 - 8 / 1.06) / 108 is the factor after two years.
+    let quotes: Vec<CurveQuote> = [quote_of(.Deposit, "1", "6", "100")?, quote_of(.Bond, "2", "8", "100")?, quote_of(.Bond, "5", "9", "101")?]
+    let s: Statement = rate_curve(quotes, .Year, .Times(1), .Rates)?
+    assert s.number("Curve", "2", "factor") is .Some(x) && is_about(x, "0.8560447239")?
+    assert s.number("Curve", "2", "par") is .Some(x) && same(cut(x, 12), int(8))
+    let points: Vec<CurvePoint> = []
+    for y in ["1", "2", "5"] { if s.number("Curve", y, "spot") is .Some(x) { points.push(CurvePoint { years: number(y)?, percent: x }) } }
+    let c: RateCurve = new_curve(points, .Times(1), .Rates)?
+    assert price_on_curve(timed_of("1=9;2=9;3=9;4=9;5=109")?, c, int(0), paise())?.worked.value.to_str() == "101.00"
+    assert is_about(par_rate(c, int(2), .Year)?.value, "8.0000000000")?
+    // A flat market is flat in every way, with coupons in a gap too.
+    let flat: Statement = rate_curve([quote_of(.Spot, "0.5", "6", "100")?, quote_of(.Bond, "3", "6", "100")?], .HalfYear, .Times(2), .Factors)?
+    assert same(cut(flat.worked.value, 12), int(6)) && flat.number("Curve", "3", "forward") is .Some(x) && same(cut(x, 12), int(6))
+    assert why_not(try rate_curve([quote_of(.Bond, "1.3", "6", "100")?], .HalfYear, .Times(2), .Rates)).contains("whole number")
+    assert why_not(try rate_curve([quote_of(.Spot, "1", "6", "99")?], .HalfYear, .Times(2), .Rates)).contains("no price")
+}
+
+test "a spread is found again" {
+    let c: RateCurve = curve_of("1=5;2=6;3=6.5", .Times(2), .Rates)?
+    let flows: Vec<TimedAmount> = timed_of("0.5=3;1=3;1.5=3;2=3;2.5=3;3=103")?
+    let price: decimal.Decimal = price_on_curve(flows, c, d("1.25")?, unrounded())?.worked.value
+    assert is_about(curve_spread(flows, price, c)?.value, "1.250000000000")?
+    assert why_not(try curve_spread(flows, int(1_000_000_000), c)).contains("between -50") && why_not(try curve_spread(timed_of("1=-5;2=10")?, int(3), c)).contains("below 0")
+}

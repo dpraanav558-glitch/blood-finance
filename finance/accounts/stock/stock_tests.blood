@@ -98,6 +98,7 @@ test "stock by place and batch" {
     assert is_value(stock_ledger(m, .Fifo, paise())?, "1320")?
     m.push(a_place("2026-04-12", .Out, "Pune", 31, 0, "", "B2")?)
     assert why_not(try stock_ledger(m, .Fifo, paise())).contains("batch B2, and only 30 are there")
+    assert stock_ledger([m[0].clone(), a_place("2026-04-02", .Out, "Pune", 100, 0, "", "")?], .Fifo, paise())?.worked.value.to_str() == "0.00"
     assert why_not(try stock_ledger([a_place("2026-04-01", .In, "Pune", 1, 1, "Pune", "")?], .Fifo, paise())).contains("only goods that are moved")
 }
 
@@ -109,6 +110,8 @@ test "each thing by itself, the retail method and the LIFO reserve" {
     for x in [(RetailBy.Conventional, 92000i64, "18720"), (RetailBy.Average, 92000i64, "19180.33"), (RetailBy.Fifo, 92000i64, "18823.53"), (RetailBy.Fifo, 10000i64, "71000")] {
         assert is_value(stock_retail(int(64000), int(100000), int(x.1), int(14000), int(20000), int(5000), int(3000), x.0, paise())?, x.2)?
     }
+    // Nothing was bought this year, so the stock is what is left of the opening stock.
+    assert is_value(stock_retail(int(0), int(0), int(0), int(5), int(10), int(0), int(0), .Fifo, paise())?, "5")? && is_value(stock_retail(int(0), int(0), int(4), int(5), int(10), int(0), int(2), .Fifo, paise())?, "2.5")?
     assert why_not(try stock_retail(int(1), int(10), int(11), int(0), int(0), int(0), int(0), .Average, paise())).contains("1 too much")
     let r: Statement = lifo_reserve(int(80000), int(95000), int(11000), int(400000), int(25), paise())?
     assert is_value(r, "15000")? && has_step(r, "cost of sales by FIFO", "396000")? && has_step(r, "equity by FIFO is higher by", "11250")?

@@ -1,0 +1,344 @@
+/// Overheads: shared out over departments and products, charged with a rate, and what was charged too much or too little.
+namespace finance
+
+/// A cost with what it is shared out by: one number for each department or product, in their order.
+pub struct WeightedCost {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub weights: Vec<decimal.Decimal>
+}
+
+/// How the cost of service departments reaches the production departments.
+@derive(Copy, std.Eq)
+pub enum ServiceMethod { Direct, Step, Repeated, Equations }
+
+/// A product with its units and its direct costs.
+pub struct CostedProduct {
+    pub name: str
+    pub units: decimal.Decimal
+    pub direct: decimal.Decimal
+}
+
+/// Checks costs that are shared out: money with few enough decimals, and as many weights as there are places for them.
+priv fn weighted_check(costs: [WeightedCost], most: u64, wide: u64, what: str, to: str, places: u8) fails { Trouble } {
+    accounts_count(costs.len(), most, if what == "activity" { "activities" } else { "${what}s" })?
+    if places > 10 { fail Trouble.Input("money can have 10 decimals at most") }
+    let names: Vec<str> = []
+    for c in costs {
+        names.push(c.name.clone())
+        cost_money(c.amount, "the amount of ${c.name}", places)?
+        if c.weights.len() != wide { fail Trouble.Input("${c.name} needs one share for each $to, which is $wide, and it has ${c.weights.len()}") }
+        for x in c.weights { stock_check(x, "a share of ${c.name}")? }
+    }
+    accounts_once(names, what)?
+}
+
+/// How are common costs shared out over departments?
+///
+/// Each cost goes by what causes it: rent by floor space, a canteen by the number of people (primary distribution).
+pub fn overhead_shares(departments: [str], costs: [WeightedCost], places: u8) -> Statement fails { Trouble } {
+    accounts_count(departments.len(), 50, "departments")?
+    accounts_once(departments, "department")?
+    weighted_check(costs, 200, departments.len(), "cost", "department", places)?
+    let heads: Vec<str> = ["cost"]
+    for d in departments { heads.push(d.clone()) }
+    heads.push("total")
+    let t: Table = new_table("Overheads", heads)
+    let w: Worked = start("Overheads shared out over ${count_of(departments.len(), "department")}")
+    let sums: Vec<Vec<decimal.Decimal>> = []
+    for _ in departments { sums.push([]) }
+    let amounts: Vec<decimal.Decimal> = []
+    for c in costs {
+        if sum_of(c.weights)?.is_zero() { fail Trouble.Input("${c.name} cannot be shared out, because all its shares are 0") }
+        let shares: Vec<decimal.Decimal> = accounts_shares(c.amount, c.weights, places)?
+        let row: Vec<Cell> = [words_cell(c.name)]
+        for i in 0..shares.len() {
+            sums[i].push(shares[i])
+            row.push(accounts_cell(shares[i], places))
+        }
+        row.push(accounts_cell(c.amount, places))
+        amounts.push(c.amount)
+        t.rows.push(row)
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for i in 0..departments.len() { last.push(accounts_cell(accounts_put(mut w, departments[i], sums[i])?, places)) }
+    let all: decimal.Decimal = accounts_put(mut w, "all costs", amounts)?
+    last.push(accounts_cell(all, places))
+    t.rows.push(last)
+    t.total = true
+    w.value = round_to(all, Rounded { places, how: .HalfAwayFromZero })?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// More turns than this are not made.
+priv const SERVICE_TURNS: u64 = 2000
+
+/// The amounts of all departments while service departments are closed one after the other.
+priv struct ServiceRun {
+    amounts: Vec<decimal.Decimal>
+    rows: Vec<Vec<Cell>>
+    places: u8
+}
+
+/// Closes one service department: its whole amount goes to others, in the ratio of their weights.
+priv fn ServiceRun.close(mut r: ServiceRun, name: str, at: u64, weights: [decimal.Decimal]) fails { Trouble } {
+    let all: decimal.Decimal = sum_of(weights)?
+    let gives: decimal.Decimal = r.amounts[at]
+    let row: Vec<Cell> = [words_cell(name)]
+    for i in 0..r.amounts.len() {
+        if i == at { row.push(accounts_cell(minus(cut(gives, r.places)), r.places)); continue }
+        if weights[i].is_zero() { row.push(.Empty); continue }
+        let share: decimal.Decimal = div(mul(gives, weights[i])?, all)?
+        r.amounts[i] = add(r.amounts[i], share)?
+        row.push(accounts_cell(cut(share, r.places), r.places))
+    }
+    r.amounts[at] = decimal.Decimal.ZERO
+    r.rows.push(row)
+}
+
+/// The whole cost of each service department for one unit of its service, from the equations of all of them.
+///
+/// With y as the cost of one unit: all its units x y = its own overhead + its use of the others x their y.
+priv fn service_equations(services: [WeightedCost], first: u64) -> Vec<decimal.Decimal> fails { Trouble } {
+    let rows: Vec<Vec<decimal.Decimal>> = []
+    let right: Vec<Vec<decimal.Decimal>> = []
+    for i in 0..services.len() {
+        let row: Vec<decimal.Decimal> = []
+        for j in 0..services.len() { row.push(if i == j { sum_of(services[i].weights)? } else { minus(services[j].weights[first + i]) }) }
+        rows.push(row)
+        right.push([services[i].amount])
+    }
+    let .Some(s) = matrix_solve(rows, right)? else { fail Trouble.Input("some service departments only serve each other, so their cost never reaches a production department") }
+    let out: Vec<decimal.Decimal> = []
+    for r in s.right { out.push(r[0]) }
+    out
+}
+
+/// How does the cost of departments that serve each other reach the production departments?
+///
+/// The four methods of textbooks (secondary distribution). Only the last two count everything that service departments do
+/// for each other, and they lead to the same numbers.
+pub fn service_departments(production: [NamedAmount], services: [WeightedCost], by: ServiceMethod, places: u8) -> Statement fails { Trouble } {
+    let p: u64 = production.len()
+    let names: Vec<str> = costing_named(production, 50, "production department")?
+    for x in production { cost_money(x.amount, "the overhead of ${x.name}", places)? }
+    weighted_check(services, 20, p + services.len(), "service department", "production department and for each service department", places)?
+    let own: Vec<decimal.Decimal> = []
+    for x in production { own.push(x.amount) }
+    for i in 0..services.len() {
+        let s: WeightedCost = services[i].clone()
+        names.push(s.name.clone())
+        own.push(s.amount)
+        if !s.weights[p + i].is_zero() { fail Trouble.Input("${s.name} must have 0 at its own place, which is number ${p + i + 1}, because what it uses itself is left out") }
+        let seen: u64 = if by == ServiceMethod.Direct { p } else { p + services.len() }
+        let used: decimal.Decimal = decimal.Decimal.ZERO
+        for k in 0..seen { if by != ServiceMethod.Step || k < p || k > p + i { used = add(used, s.weights[k])? } }
+        if used.is_zero() { fail Trouble.Input("${s.name} serves nobody who could take its cost with this method, because these shares are all 0") }
+    }
+    accounts_once(names, "department")?
+    let w: Worked = start("Service departments, ${match by { .Direct => "direct", .Step => "one after the other", .Repeated => "repeated until nothing is left", .Equations => "with equations" }}")
+    let r: ServiceRun = ServiceRun { amounts: own.clone(), rows: [], places }
+    let first: Vec<Cell> = [words_cell("own overhead")]
+    for x in own { first.push(accounts_cell(x, places)) }
+    r.rows.push(first)
+    match by {
+        .Direct | .Step => {
+            for i in 0..services.len() {
+                let weights: Vec<decimal.Decimal> = services[i].weights.clone()
+                for k in p..weights.len() { if by == ServiceMethod.Direct || k < p + i { weights[k] = decimal.Decimal.ZERO } }
+                let _ = costing_put(mut w, "cost of ${services[i].name}", if same(r.amounts[p + i], own[p + i]) { plain(own[p + i]) } else { "${plain(own[p + i])} + ${carried(sub(r.amounts[p + i], own[p + i])?)}" }, r.amounts[p + i])
+                r.close(services[i].name, p + i, weights)?
+            }
+        }
+        .Repeated => {
+            let _ = service_equations(services, p)?
+            let limit: decimal.Decimal = one_at(places + 2)
+            let turns: u64 = 0
+            loop {
+                let open: bool = false
+                for i in 0..services.len() {
+                    if !r.amounts[p + i].gt(limit) { continue }
+                    if turns == SERVICE_TURNS { fail Trouble.Input("after $SERVICE_TURNS turns there is still something left, because these departments work mostly for each other; use the method equations, which gives the same") }
+                    r.close(services[i].name, p + i, services[i].weights)?
+                    turns += 1
+                    open = true
+                }
+                if !open { break }
+            }
+            put(mut w, "turns", "closing one department after the other, until at most ${plain(limit)} is left in each", int(turns.to_i64()), "$turns")
+        }
+        .Equations => {
+            let one: Vec<decimal.Decimal> = service_equations(services, p)?
+            for i in 0..services.len() {
+                let whole_cost: decimal.Decimal = mul(one[i], sum_of(services[i].weights)?)?
+                let terms: str = plain(own[p + i])
+                let got: decimal.Decimal = own[p + i]
+                for j in 0..services.len() {
+                    if j == i || services[j].weights[p + i].is_zero() { continue }
+                    let all_of_j: decimal.Decimal = sum_of(services[j].weights)?
+                    terms.push(" + ${carried(tidy(mul(one[j], all_of_j)?))} x ${plain(services[j].weights[p + i])} / ${plain(all_of_j)}")
+                    got = add(got, mul(one[j], services[j].weights[p + i])?)?
+                }
+                let _ = costing_put(mut w, "whole cost of ${services[i].name}", terms, tidy(whole_cost))
+                r.amounts[p + i] = whole_cost
+            }
+            // All are closed at once, so what one of them gets from another is already in its whole cost.
+            for i in 0..services.len() {
+                let row: Vec<Cell> = [words_cell(services[i].name)]
+                let gives: decimal.Decimal = mul(one[i], sum_of(services[i].weights)?)?
+                for k in 0..own.len() {
+                    if k == p + i { row.push(accounts_cell(minus(cut(gives, places)), places)); continue }
+                    if services[i].weights[k].is_zero() { row.push(.Empty); continue }
+                    let share: decimal.Decimal = mul(one[i], services[i].weights[k])?
+                    if k < p { r.amounts[k] = add(r.amounts[k], share)? }
+                    row.push(accounts_cell(cut(share, places), places))
+                }
+                r.rows.push(row)
+            }
+            for i in 0..services.len() { r.amounts[p + i] = decimal.Decimal.ZERO }
+        }
+    }
+    let round: Rounded = Rounded { places, how: .HalfAwayFromZero }
+    let all: decimal.Decimal = sum_of(own)?
+    let heads: Vec<str> = ["step"]
+    for n in names { heads.push(n.clone()) }
+    let steps: Table = new_table("Distribution", heads)
+    steps.rows = move r.rows
+    let last: Vec<Cell> = [words_cell("total")]
+    let t: Table = new_table("Result", ["department", "own overhead", "from service departments", "total"])
+    let left: decimal.Decimal = all
+    let own_sum: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..p {
+        let total: decimal.Decimal = if i + 1 == p { left } else { settle(r.amounts[i], round)? }
+        left = sub(left, total)?
+        own_sum = add(own_sum, own[i])?
+        let from: decimal.Decimal = sub(total, own[i])?
+        let _ = accounts_put(mut w, names[i], [own[i], from])?
+        t.rows.push([words_cell(names[i]), accounts_cell(own[i], places), accounts_cell(from, places), accounts_cell(total, places)])
+        last.push(accounts_cell(total, places))
+    }
+    for _ in services { last.push(accounts_cell(decimal.Decimal.ZERO, places)) }
+    steps.rows.push(last)
+    steps.total = true
+    t.rows.push([words_cell("total"), accounts_cell(own_sum, places), accounts_cell(sub(all, own_sum)?, places), accounts_cell(all, places)])
+    t.total = true
+    let _ = accounts_put(mut w, "all overheads", own)?
+    w.value = round_to(all, round)?
+    Statement { title: w.title.clone(), tables: [t, steps], worked: w }
+}
+
+/// At what rate are overheads charged to the work?
+pub fn overhead_rate(overhead: decimal.Decimal, base: decimal.Decimal, as_percent: bool, used: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    accounts_not_below_0(overhead, "the overheads")?
+    accounts_not_below_0(base, "the base")?
+    if !base.is_positive() { fail Trouble.Input("the base must be above 0") }
+    let w: Worked = start("Overhead rate")
+    let rate: decimal.Decimal = div(if as_percent { mul(overhead, decimal.Decimal.ONE_HUNDRED)? } else { overhead }, base)?
+    if as_percent { put_percent(mut w, "rate", "${plain(overhead)} / ${plain(base)} x 100", rate) } else { let _ = costing_put(mut w, "rate", "${plain(overhead)} / ${plain(base)}", rate) }
+    let value: decimal.Decimal = w.value
+    if used is .Some(x) {
+        accounts_not_below_0(x, "what the job used")?
+        let _ = stock_put(mut w, "charged", "${plain(overhead)} x ${plain(x)} / ${plain(base)}", div(mul(overhead, x)?, base)?, round)?
+        w.value = value
+    }
+    w
+}
+
+/// Were too many or too few overheads charged?
+///
+/// The difference has two causes: the overheads were not those of the plan, and the work was not that of the plan.
+pub fn overhead_difference(planned: decimal.Decimal, base_planned: decimal.Decimal, real: decimal.Decimal, base_real: decimal.Decimal, parts: [NamedAmount], places: u8) -> Statement fails { Trouble } {
+    if places > 10 { fail Trouble.Input("money can have 10 decimals at most") }
+    cost_money(planned, "the planned overhead", places)?
+    cost_money(real, "the real overhead", places)?
+    costing_above_0(base_planned, "the planned base")?
+    stock_check(base_real, "the real base")?
+    let round: Rounded = Rounded { places, how: .HalfAwayFromZero }
+    let w: Worked = start("Overheads charged and real overheads")
+    let _ = costing_put(mut w, "rate", "${plain(planned)} / ${plain(base_planned)}", div(planned, base_planned)?)
+    let charged: decimal.Decimal = stock_put(mut w, "charged", "${plain(planned)} x ${plain(base_real)} / ${plain(base_planned)}", div(mul(planned, base_real)?, base_planned)?, round)?
+    let _ = accounts_put(mut w, "because of the costs", [planned, minus(real)])?
+    let _ = accounts_put(mut w, "because of the work", [charged, minus(planned)])?
+    let gap: decimal.Decimal = accounts_put(mut w, "difference", [charged, minus(real)])?
+    remark(mut w, if gap.is_zero() { "exactly the right amount was charged" } else if gap.is_negative() { "too little was charged, so the work cost more than the books say" } else { "too much was charged, so the work cost less than the books say" })
+    let t: Table = new_table("Overheads", ["line", "amount"])
+    for x in [("charged", charged), ("real", real), ("difference", gap)] { t.rows.push([words_cell(x.0), accounts_cell(x.1, places)]) }
+    let tables: Vec<Table> = [t]
+    if base_real.is_positive() { let _ = costing_put(mut w, "correction for one", "${typed(minus(gap))} / ${plain(base_real)}", div(minus(gap), base_real)?) }
+    if parts.len() > 0 {
+        let _ = costing_named(parts, 100, "part")?
+        let weights: Vec<decimal.Decimal> = []
+        for x in parts {
+            stock_check(x.amount, x.name)?
+            weights.push(x.amount)
+        }
+        let all: decimal.Decimal = sum_of(weights)?
+        if all.is_zero() { fail Trouble.Input("at least one part must have more than 0, or nothing can take the difference") }
+        let shares: Vec<decimal.Decimal> = accounts_shares(gap, weights, places)?
+        let list: Table = new_table("Parts", ["part", "charged on", "correction"])
+        for i in 0..parts.len() { list.rows.push([words_cell(parts[i].name), number_cell(weights[i].normalize()), accounts_cell(minus(shares[i]), places)]) }
+        list.rows.push([words_cell("total"), number_cell(all.normalize()), accounts_cell(minus(gap), places)])
+        list.total = true
+        tables.push(list)
+    }
+    w.value = round_to(gap, round)?
+    Statement { title: w.title.clone(), tables, worked: w }
+}
+
+/// What does each product cost when overheads follow the work that it causes?
+///
+/// Activity based costing: a product with many small batches bears more of the cost of setting up than its units would
+/// tell.
+pub fn activity_costing(activities: [WeightedCost], products: [CostedProduct], places: u8) -> Statement fails { Trouble } {
+    accounts_count(products.len(), 50, "products")?
+    weighted_check(activities, 100, products.len(), "activity", "product", places)?
+    let names: Vec<str> = []
+    for x in products {
+        names.push(x.name.clone())
+        costing_above_0(x.units, "the units of ${x.name}")?
+        cost_money(x.direct, "the direct cost of ${x.name}", places)?
+    }
+    accounts_once(names, "product")?
+    let t: Table = new_table("Activities", ["activity", "cost", "driver", "rate"])
+    let heads: Vec<str> = ["product", "units", "direct costs"]
+    let w: Worked = start("Costs by activities")
+    let shares: Vec<Vec<decimal.Decimal>> = []
+    for a in activities {
+        let all: decimal.Decimal = sum_of(a.weights)?
+        if all.is_zero() { fail Trouble.Input("${a.name} cannot be shared out, because all its shares are 0") }
+        let rate: decimal.Decimal = costing_put(mut w, "rate of ${a.name}", "${plain(a.amount)} / ${plain(all)}", div(a.amount, all)?)
+        t.rows.push([words_cell(a.name), accounts_cell(a.amount, places), number_cell(all.normalize()), costing_one(rate)])
+        shares.push(accounts_shares(a.amount, a.weights, places)?)
+        heads.push(a.name.clone())
+    }
+    heads.push("cost")
+    heads.push("for one")
+    let list: Table = new_table("Products", heads)
+    let directs: Vec<decimal.Decimal> = []
+    let all_costs: Vec<decimal.Decimal> = []
+    for i in 0..products.len() {
+        let terms: Vec<decimal.Decimal> = [products[i].direct]
+        let row: Vec<Cell> = [words_cell(names[i]), number_cell(products[i].units.normalize()), accounts_cell(products[i].direct, places)]
+        for s in shares {
+            terms.push(s[i])
+            row.push(accounts_cell(s[i], places))
+        }
+        let cost: decimal.Decimal = accounts_put(mut w, names[i], terms)?
+        let one: decimal.Decimal = kept(div(cost, products[i].units)?)
+        remark(mut w, "${carried(one)} for one")
+        row.push(accounts_cell(cost, places))
+        row.push(costing_one(one))
+        list.rows.push(row)
+        directs.push(products[i].direct)
+        all_costs.push(cost)
+    }
+    let last: Vec<Cell> = [words_cell("total"), .Empty, accounts_cell(sum_of(directs)?, places)]
+    for a in activities { last.push(accounts_cell(a.amount, places)) }
+    let all: decimal.Decimal = accounts_put(mut w, "cost of all products", all_costs)?
+    last.push(accounts_cell(all, places))
+    last.push(.Empty)
+    list.rows.push(last)
+    list.total = true
+    w.value = round_to(all, Rounded { places, how: .HalfAwayFromZero })?
+    Statement { title: "Costs by activities", tables: [t, list], worked: w }
+}

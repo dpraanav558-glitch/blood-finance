@@ -108,6 +108,9 @@ test "fund flow" {
     let s: Statement = fund_flow(int(50), [a_line("Depreciation", 12, .AddBack), a_line("Gain", 2, .TakeOff), a_line("Shares", 50, .Source), a_line("Machines", 85, .Use)], balances)?
     assert is_value(s, "25")? && has_step(s, "funds from operations", "60")? && has_step(s, "difference", "0")?
     assert has_step(fund_flow(int(50), [], balances)?, "difference", "25")?
+    assert why_not(try fund_flow(int(50), [a_line("Shares", -5, .Source)], balances)).contains("Shares is -5")
+    balances[0].now = int(-1)
+    assert why_not(try fund_flow(int(50), [], balances)).contains("overdrawn")
 }
 
 priv fn a_trial() -> Vec<TrialLine> {
@@ -152,7 +155,7 @@ test "percent of sales, and several years" {
     let lines: Vec<NamedAmount> = [NamedAmount { name: "Sales", amount: int(300) }, NamedAmount { name: "Costs", amount: int(-200) }, NamedAmount { name: "Profit", amount: int(100) }]
     let s: Statement = common_size(lines, "Sales")?
     assert is_value(s, "33.333333333333333")? && has_cell(s, "Common size", "Costs", "percent", "-66.666666666666667")?
-    assert why_not(try common_size(lines, "Costs")).contains("above 0") && why_not(try common_size(lines, "sales")).contains("no line")
+    assert why_not(try common_size(lines, "Costs")).contains("above 0") && why_not(try common_size(lines, "sales")).contains("no line") && is_value(common_size(lines, "Sales ")?, "33.333333333333333")?
     let years: Vec<LinePeriod> = []
     for x in [("Sales", "2022", 200i64), ("Sales", "2023", 230i64), ("Sales", "2024", 260i64), ("Profit", "2022", -20i64), ("Profit", "2024", 27i64)] { years.push(LinePeriod { line: x.0.clone(), period: x.1.clone(), amount: int(x.2) }) }
     let t: Statement = trend_table(years)?
@@ -199,6 +202,9 @@ test "funds of a town" {
     }
     let s: Statement = government_funds(opening, lines)?
     assert is_value(s, "32")? && has_cell(s, "Funds", "at the end", "General", "80")? && has_cell(s, "Funds", "at the end", "Roads", "-48")? && s.worked.text(.Plain).contains("Roads ends below 0")
+    lines[0].amount = int(-5)
+    assert why_not(try government_funds(opening, lines)).contains("Tax is -5")
+    lines[0].amount = int(300)
     lines[3].amount = int(29)
     assert why_not(try government_funds(opening, lines)).contains("add up to -1")
 }
@@ -213,6 +219,7 @@ test "final accounts of a trader" {
     let all: Vec<AccountLine<AdjustGroup>> = [a_line("a", 2000, .Unpaid), a_line("b", 1000, .Prepaid), a_line("c", 300, .IncomeDue), a_line("d", 500, .IncomeEarly), a_line("e", 4000, .Depreciation), a_line("f", 1500, .Doubtful)]
     s = trader_accounts(trial, int(25000), all)?
     assert is_value(s, "48300")? && has_step(s, "total assets", "105800")? && has_step(s, "capital and liabilities", "105800")?
+    assert why_not(try trader_accounts(trial, int(25000), [a_line("a", -5, .Unpaid)])).contains("the adjustment a is -5 and must not be below 0")
     trial[0].amount = int(20001)
     assert why_not(try trader_accounts(trial, int(25000), all)).contains("debits are 310001 and credits are 310000")
 }
@@ -221,6 +228,9 @@ test "value added" {
     let lines: Vec<AccountLine<ValueGroup>> = [a_line("Sales", 500, .Sales), a_line("Bought", 300, .Bought), a_line("Depreciation", 30, .Depreciation), a_line("Wages", 110, .Employees), a_line("Taxes", 20, .Government), a_line("Interest", 10, .Lenders), a_line("Dividend", 15, .Owners), a_line("Kept", 15, .Kept)]
     let gross: Statement = value_added_statement(lines, .Gross)?
     assert is_value(gross, "200")? && has_step(gross, "difference", "0")? && has_cell(gross, "Who got it", "Wages", "percent", "55")?
+    lines.push(a_line("Back", -1, .Bought))
+    assert why_not(try value_added_statement(lines, .Gross)).contains("Back is -1")
+    let _ = lines.pop()?
     let net: Statement = value_added_statement(lines, .Net)?
     assert is_value(net, "170")? && has_step(net, "difference", "0")?
 }

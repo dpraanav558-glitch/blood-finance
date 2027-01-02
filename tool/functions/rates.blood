@@ -1,0 +1,128 @@
+/// Rates over time: spot, forward and par rates, and what is worked out from a curve of rates.
+namespace tool
+
+const COMPOUNDING: str = "year: once a year|half-year: twice a year|quarter: 4 times a year|month: 12 times a year|continuous: all the time, so money grows by e^(rate x years)"
+
+fn compounding_in() -> Input { pick("compounding", "how often interest is added in a year", COMPOUNDING).or("year") }
+fn between_in() -> Input { pick("between", "how the curve goes between two points", "rates: a straight line between the two rates|factors: a straight line between the logarithms of the two discount factors, so that the forward rate stays the same between them").or("rates") }
+
+/// Amounts after some years.
+fn timed_in(name: str, about: str) -> Input { rows_in(name, "$about; 1200 at most", [num("years", "after how many years it comes, such as 0.5; 0 is today, and 100 is the most"), num("amount", "how much it is")]) }
+
+fn spot_curve_in() -> Input { rows_in("curve", "the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point", [num("years", "the years of this point, above 0 and 100 at most; each one once"), pct("percent", "the spot rate in percent a year, with interest added as compounding says")]) }
+
+fn Args.compounding(a: Args) -> finance.Compounding fails { finance.Trouble } {
+    match a.word("compounding", "year half-year quarter month continuous")? { 0 => .Times(1), 1 => .Times(2), 2 => .Times(4), 3 => .Times(12), _ => .Continuous }
+}
+
+priv fn Args.between(a: Args) -> finance.CurveBetween fails { finance.Trouble } { if a.word("between", "rates factors")? == 0 { .Rates } else { .Factors } }
+
+fn Args.timed(a: Args, name: str) -> Vec<finance.TimedAmount> fails { finance.Trouble } {
+    let out: Vec<finance.TimedAmount> = []
+    for r in a.rows(name, "years amount")? { out.push(finance.TimedAmount { years: r.num("years")?, amount: r.num("amount")? }) }
+    out
+}
+
+/// The same, or no amounts when they are left out.
+fn Args.maybe_timed(a: Args, name: str) -> Vec<finance.TimedAmount> fails { finance.Trouble } {
+    let none: Vec<finance.TimedAmount> = []
+    if a.has(name) { a.timed(name)? } else { none }
+}
+
+fn Args.spot_curve(a: Args) -> finance.RateCurve fails { finance.Trouble } {
+    let points: Vec<finance.CurvePoint> = []
+    for r in a.rows("curve", "years percent")? { points.push(finance.CurvePoint { years: r.num("years")?, percent: r.pct("percent")? }) }
+    finance.new_curve(points, a.compounding()?, a.between()?)?
+}
+
+/// A percentage that may be left out.
+fn Args.maybe_pct(a: Args, name: str) -> Option<decimal.Decimal> fails { finance.Trouble } {
+    if !a.has(name) { return .None }
+    .Some(a.pct(name)?)
+}
+
+priv fn pays_every_in() -> Input { pick("every", "how often interest is paid", "month: 12 times a year|quarter: 4 times a year|half-year: twice a year|year: once a year").or("half-year") }
+priv fn whole_years_in(about: str) -> Input { num("years", "$about; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years") }
+priv fn agreed_in(about: str) -> Input { num("amount", "$about, above 0") }
+priv const FACTOR: str = "The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous"
+priv const FORWARD: str = "The forward rate of a period is (factor at its start / factor at its end - 1) x m x 100, where m is how many payments a year has"
+
+priv fn cap_inputs() -> Vec<Input> {
+    [agreed_in("the loan"), pct("strike", "the agreed rate in percent a year, above 0"), pct("volatility", "how strongly the forward rates move, in percent a year, above 0; the same one for all periods"), whole_years_in("how long it lasts"), spot_curve_in(), pays_every_in(), compounding_in(), between_in(), money_round()]
+}
+
+priv const CAP_RULE: str = "Every period but the first one has an option of its own; the rate of the first period is known today, so nothing is paid for it. $FORWARD. With F the forward rate and K the strike as parts of 1, s = volatility / 100 and T the years until the period starts: d1 = (ln(F / K) + s^2 x T / 2) / (s x T^(1/2)) and d2 = d1 - s x T^(1/2). It is paid at the end of the period. This is Black's model, and every forward rate must be above 0. Each option is rounded, and the value is their sum"
+
+fn rate_funs() -> Vec<Fun> {
+    [
+        fun("rate_curve", "Which rates for every length of time are hidden in market prices (spot rates, bootstrapping)?",
+            "the spot rate of the last quote in percent. The quotes are worked through in the order of their years, and each one gives the spot rate at its years that makes its price right with the rates before it. deposit: simple interest, factor = price / (100 x (1 + percent / 100 x years)). spot: a rate that is known already, in the same compounding. bond: pays percent / m with every coupon and 100 at the end, where m is how many coupons a year has, and its price is the sum of all payments x their factors; coupons between the last known point and the end of the bond use the curve that goes to the new point. $FACTOR. The table \"Curve\" has the columns years, factor, spot, forward and par. forward is the rate from the point before (or from today) to this one, in the same compounding: with n = how often interest is added, ((factor before / factor)^(1 / (n x years between)) - 1) x n x 100. par is the coupon at which a bond of these years costs 100, as par_rate gives it; it is empty when the years are no whole number of coupons. Nothing is rounded",
+            [
+                rows_in("quotes", "the market, from 1 to 100 quotes, each with other years", [
+                    pick("kind", "what it is", "deposit: money lent with simple interest, paid back once|bond: a bond with a coupon, on a coupon day|spot: a spot rate that is known"),
+                    num("years", "the years until the end, above 0 and 50 at most; for a bond a whole number of coupons"), pct("percent", "the rate of the deposit, the coupon of the bond, or the spot rate, in percent a year"),
+                    num("price", "for a deposit or a bond: its price for 100, above 0. A bond at 100 is a par bond").or("100"),
+                ]),
+                pays_every_in(), compounding_in(), between_in(),
+            ],
+            "quotes=deposit=0.5=5;bond=1=5.4;bond=1.5=5.6;bond=2=6=100.3", "5.943238849703556",
+            { a => try {
+                let quotes: Vec<finance.CurveQuote> = []
+                for r in a.rows("quotes", "kind years percent price")? {
+                    let kind: finance.QuoteKind = match r.word("kind", "deposit bond spot")? { 0 => .Deposit, 1 => .Bond, _ => .Spot }
+                    quotes.push(finance.CurveQuote { kind, years: r.num("years")?, percent: r.pct("percent")?, price: r.maybe_num("price")? })
+                }
+                stated(finance.rate_curve(quotes, a.every("every")?, a.compounding()?, a.between()?)?, a)
+            } }).known_as("zero_curve"),
+        fun("forward_rate", "Which rate for a later time is hidden in the rates of today (forward rate)?",
+            "the forward rate in percent a year from after years_from to after years_to, in the same compounding as the curve: with n = how often interest is added, ((factor at years_from / factor at years_to)^(1 / (n x (years_to - years_from))) - 1) x n x 100, or ln(factor at years_from / factor at years_to) / (years_to - years_from) x 100 with continuous. $FACTOR. The working also has the two spot rates and the two factors",
+            [spot_curve_in(), num("years_from", "when the later loan starts, 0 or more"), num("years_to", "when it ends, after years_from and 100 at most"), compounding_in(), between_in()],
+            "curve=1=5;2=6|years_from=1|years_to=2", "7.00952380952381",
+            { a => try { worked(finance.forward_rate(a.spot_curve()?, a.num("years_from")?, a.num("years_to")?)?, a) } }),
+        fun("par_rate", "Which coupon must a new bond pay so that it costs exactly 100 (par rate)?",
+            "the coupon in percent a year: m x (1 - last factor) / (the sum of the factors at all coupons) x 100, where m is how many coupons a year has. $FACTOR",
+            [spot_curve_in(), whole_years_in("the years of the bond"), pays_every_in(), compounding_in(), between_in()],
+            "curve=1=5;2=6;3=6.5|years=3|every=year", "6.447052683200185",
+            { a => try { worked(finance.par_rate(a.spot_curve()?, a.num("years")?, a.every("every")?)?, a) } }),
+        fun("price_on_curve", "What are payments worth today when each time has its own rate?",
+            "the worth today, rounded: the sum of amount x factor. $FACTOR; the rate is that of the curve at t, with spread added. The table \"Payments\" has the columns years, amount, rate (with the spread), factor and worth today",
+            [timed_in("flows", "the payments"), spot_curve_in(), pct("spread", "percentage points on top of every rate, for the risk of the borrower").or("0"), compounding_in(), between_in(), money_round()],
+            "flows=1=6;2=6;3=106|curve=1=5;2=6;3=6.5", "98.81",
+            { a => try { stated(finance.price_on_curve(a.timed("flows")?, a.spot_curve()?, a.pct("spread")?, a.round("round")?)?, a) } }),
+        fun("curve_rate", "What is the rate between two points of a rate curve?",
+            "the spot rate at years in percent a year. With between=rates it lies on a straight line between the two points next to it. With between=factors the logarithm of the discount factor lies on a straight line, and the rate follows from it. Before the first point and after the last one the rate is that of the nearest point. The working also has \"factor\", the discount factor. $FACTOR",
+            [spot_curve_in(), num("years", "the time that is asked for, above 0 and 100 at most"), compounding_in(), between_in()],
+            "curve=1=5;2=6;5=7|years=3", "6.333333333333333",
+            { a => try { worked(finance.curve_rate(a.spot_curve()?, a.num("years")?)?, a) } }),
+        fun("curve_spread", "By how much does a bond yield more than a curve of safe rates (spread over the curve)?",
+            "the spread in percentage points that must be added to every rate of the curve so that the payments are worth price: the one at which price_on_curve, before rounding, gives this price. No payment may be below 0, so there is only one. It is searched between -50 and 1000 points",
+            [timed_in("flows", "the payments, none below 0, and one after today"), num("price", "what the payments cost today, with accrued interest; above 0"), spot_curve_in(), compounding_in(), between_in()],
+            "flows=1=6;2=6;3=106|price=97|curve=1=5;2=6;3=6.5", "0.696394493342342",
+            { a => try { worked(finance.curve_spread(a.timed("flows")?, a.num("price")?, a.spot_curve()?)?, a) } }).known_as("z_spread"),
+        fun("interest_swap", "What is an interest rate swap worth, and which fixed rate would be fair?",
+            "what the swap is worth today for the one who asks, rounded, on a day of payment: the fixed side less the floating side for side=gets_fixed, and the other way round for pays_fixed. Both sides pay on the same days. Fixed: amount x percent / 100 / m; floating: amount x the forward rate / 100 / m, or float_percent for the next payment when it is given. $FORWARD. $FACTOR. The table \"Payments\" has the columns years, factor, fixed, forward (in percent), floating and worth (the worth today of this payment to the one who asks). The working has \"fixed side\", \"floating side\", \"worth\" and \"fair rate\": the fixed rate in percent at which the swap is worth 0. Only the worth is rounded",
+            [agreed_in("the loan that the swap is for; it is never paid itself"), pct("percent", "the fixed rate in percent a year"), pick("side", "what the one who asks does", "pays_fixed: pays the fixed rate and gets the floating one, as a company with a floating loan that wants a fixed one|gets_fixed: gets the fixed rate and pays the floating one"), whole_years_in("the years that are left"), spot_curve_in(), pays_every_in(), pct("float_percent", "the floating rate of the next payment in percent a year, when it was fixed already").opt(), compounding_in(), between_in(), money_round()],
+            "amount=10000000|percent=6|side=pays_fixed|years=3|curve=1=5;2=6;3=6.5|every=year", "119373.19",
+            { a => try { stated(finance.interest_swap(a.num("amount")?, a.pct("percent")?, a.word("side", "pays_fixed gets_fixed")? == 0, a.num("years")?, a.spot_curve()?, a.every("every")?, a.maybe_pct("float_percent")?, a.round("round")?)?, a) } }),
+        fun("forward_rate_agreement", "What is paid for a forward rate agreement (FRA) when its day comes?",
+            "what the one who asks gets, rounded; below 0 it is paid. It is paid at the start of the time, so it is discounted: amount x (market_percent - percent) / 100 x days / year_days / (1 + market_percent / 100 x days / year_days) for side=buyer, and the same with the other sign for seller. The working also has \"difference at the end\", the same before it is discounted",
+            [agreed_in("the loan that it is for"), pct("percent", "the agreed rate in percent a year"), pct("market_percent", "the reference rate on the day on which it is fixed, in percent a year"), count_in("days", "the days of the loan, from 1 to 3660"), pick("side", "what the one who asks is", "buyer: wants to borrow, and gets money when the rate has risen|seller: wants to lend, and gets money when the rate has fallen"), count_in("year_days", "the days of a year: 360 or 365").or("360"), money_round()],
+            "amount=10000000|percent=6|market_percent=6.8|days=91|side=buyer", "19880.50",
+            { a => try { worked(finance.forward_rate_agreement(a.num("amount")?, a.pct("percent")?, a.pct("market_percent")?, a.count("days")?, a.word("side", "buyer seller")? == 0, a.count("year_days")?, a.round("round")?)?, a) } }).known_as("fra"),
+        fun("rate_cap", "What does it cost to make sure that the rate of a loan never goes above a limit (cap)?",
+            "the price of the cap today. $CAP_RULE. One option (caplet) is worth amount / m x factor at the end of the period x (F x N(d1) - K x N(d2)). $FACTOR. The table \"Periods\" has the columns from (years), to, forward (in percent), factor and price",
+            cap_inputs(),
+            "amount=10000000|strike=6.5|volatility=20|years=3|curve=1=5;2=6;3=6.5|every=year", "189011.88",
+            { a => try { stated(finance.rate_cap(a.num("amount")?, a.pct("strike")?, a.pct("volatility")?, a.num("years")?, a.spot_curve()?, a.every("every")?, a.round("round")?)?, a) } }),
+        fun("rate_floor", "What does it cost to make sure that a rate never goes below a limit (floor)?",
+            "the price of the floor today. $CAP_RULE. One option (floorlet) is worth amount / m x factor at the end of the period x (K x N(-d2) - F x N(-d1)). $FACTOR. The table \"Periods\" has the columns from (years), to, forward (in percent), factor and price",
+            cap_inputs(),
+            "amount=10000000|strike=6.5|volatility=20|years=3|curve=1=5;2=6;3=6.5|every=year", "60292.87",
+            { a => try { stated(finance.rate_floor(a.num("amount")?, a.pct("strike")?, a.pct("volatility")?, a.num("years")?, a.spot_curve()?, a.every("every")?, a.round("round")?)?, a) } }),
+        fun("rate_futures_hedge", "How many interest rate futures protect a loan, and which rate do I end up with?",
+            "the number of contracts: amount / contract_amount x months / contract_months, rounded by round. A borrower sells them, a lender buys them. When price_then and percent_then are given, the working also has \"interest\" (amount x percent_then / 100 x months / 12), \"gain on futures\" (contracts x contract_amount x (price_now - price_then) / 100 x contract_months / 12 for a borrower; for a lender price_then - price_now) and \"rate in the end\": for a borrower (interest - gain) and for a lender (interest + gain), divided by amount x months / 12, in percent a year. Prices are 100 less the rate",
+            [agreed_in("the loan, or the money to be lent"), num("months", "for how many months, above 0"), pick("side", "what the one who asks does", "borrow: will borrow, and fears higher rates|lend: will lend, and fears lower rates"), num("contract_amount", "the amount of one contract, above 0").or("1000000"), num("contract_months", "the months of one contract, above 0").or("3"), num("price_now", "the price of the futures now, such as 93.5; needed with price_then").opt(), num("price_then", "their price when the loan starts and the futures are closed").opt(), pct("percent_then", "the rate in percent a year at which the loan is really made then").opt(), round_in("round", "how the number of contracts is rounded: $ROUNDING").or("0")],
+            "amount=20000000|months=6|side=borrow|price_now=94|price_then=92.8|percent_then=7.1", "40",
+            { a => try { worked(finance.rate_futures_hedge(a.num("amount")?, a.num("months")?, a.word("side", "borrow lend")? == 0, a.num("contract_amount")?, a.num("contract_months")?, a.maybe_num("price_now")?, a.maybe_num("price_then")?, a.maybe_pct("percent_then")?, a.round("round")?)?, a) } }),
+    ]
+}

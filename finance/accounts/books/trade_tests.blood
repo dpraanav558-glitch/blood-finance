@@ -16,6 +16,11 @@ test "a bill that is kept, and one that is dishonoured at the bank" {
 test "one day for several bills, whatever the base day" {
     let all: Vec<Dated> = [Dated { on: day("2026-04-10")?, amount: int(100) }, Dated { on: day("2026-04-11")?, amount: int(100) }]
     assert date_text(average_due_date(all, .None)?.on) == "2026-04-11" && date_text(average_due_date(all, .Some(day("2026-12-31")?))?.on) == "2026-04-11"
+    let far: Vec<Dated> = [Dated { on: day("2026-04-01")?, amount: int(5) }, Dated { on: day("2026-12-31")?, amount: d("-4.99")? }]
+    assert why_not(try average_due_date(far, .None)).contains("for the most part")
+    // 300 on the 1st less 100 on the 11th: 5 days before the first one.
+    let near: DatedStatement = average_due_date([Dated { on: day("2026-04-01")?, amount: int(300) }, Dated { on: day("2026-04-11")?, amount: int(-100) }], .Some(day("2026-06-01")?))?
+    assert date_text(near.on) == "2026-03-27" && near.statement.worked.text(.Plain).contains("outside of the dates")
     all[1].amount = int(-100)
     assert why_not(try average_due_date(all, .None)).contains("0 together")
 }
@@ -73,7 +78,12 @@ test "a branch in another currency" {
     let bank: ForeignAccount = ForeignAccount { name: "Bank", kind: .Asset, debit: int(100), credit: int(0), rate: .None, home: .None }
     let office: ForeignAccount = ForeignAccount { name: "Office", kind: .Equity, debit: int(0), credit: int(100), rate: .Some(int(90)), home: .None }
     assert foreign_branch([bank.clone(), office.clone()], int(80), int(85), paise())?.worked.value.to_str() == "-1000.00"
+    // Rounded up: 0.99 x 22.5665 stands there as it is.
+    let small: Statement = foreign_branch([ForeignAccount { debit: d("0.99")?, ..bank.clone() }, ForeignAccount { credit: d("0.99")?, ..office.clone() }], d("22.5665")?, int(85), whole_up())?
+    assert small.worked.find("Bank") is .Some(b) && same(b.value, d("22.340835")?) && b.note == "rounded: 23"
     office.rate = .None
+    let none: ForeignAccount = ForeignAccount { name: "Gifts", credit: int(0), ..office.clone() }
+    assert foreign_branch([bank.clone(), ForeignAccount { home: .Some(int(8000)), ..office.clone() }, none], int(80), int(85), paise())?.worked.value.is_zero()
     assert why_not(try foreign_branch([bank, office], int(80), int(85), paise())).contains("needs its own rate")
 }
 
@@ -115,5 +125,7 @@ test "interest in the instalments of hire purchase" {
     // 400 / 1.1 + 400 / 1.21 + 400 / 1.331 = 994.74.
     let rate: Statement = hire_purchase(int(100), three, .None, .Some(int(10)), .Year, paise())?
     assert rate.worked.value.to_str() == "205.26" && cell_is(rate, "instalments", "3", "owed after", "0")? && cell_is(rate, "instalments", "1", "interest", "99.47")?
+    let fine: Statement = hire_purchase(int(0), three, .None, .Some(int(12)), .Fortnight, paise())?
+    assert fine.worked.find("rate of a period") is .Some(r) && r.value.to_str() == r.shown
     assert why_not(try hire_purchase(int(0), three, .None, .None, .Year, paise())).contains("cash price") && why_not(try hire_purchase(int(0), three, .Some(int(1300)), .None, .Year, paise())).contains("less than the cash price")
 }

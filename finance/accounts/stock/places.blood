@@ -255,6 +255,8 @@ pub fn stock_ledger(moves: [PlaceMove], by: PlaceBy, round: Rounded) -> Statemen
             quantity = add(quantity, place_quantity)?
             value = add(value, place_value)?
         }
+        // So that an empty store has its decimals too.
+        value = stock_round(value, round)?
         let whole_in: decimal.Decimal = stock_round(came[item], round)?
         let out: decimal.Decimal = sub(whole_in, value)?
         products.rows.push([words_cell(items[item]), stock_cell(whole_in, round), stock_cell(out, round), number_cell(quantity.normalize()), stock_cell(value, round)])

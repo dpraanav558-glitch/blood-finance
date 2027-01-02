@@ -117,6 +117,7 @@ pub fn adjusting_entries(accounts: [BookAccount], adjustments: [Adjustment]) -> 
     book_must_agree(set, "the accounts before the adjustments")?
     book_count(adjustments.len(), 0, 200, "adjustments")?
     let w: Worked = start("${count_of(adjustments.len(), "adjustment")} at the end of the year")
+    let at_first: Vec<decimal.Decimal> = set.nets.clone()
     let (income, expense) = book_profit(set)?
     let before: decimal.Decimal = whole_sum(income, expense.neg())?
     book_put(mut w, "profit before", "${typed(income)} - ${typed(expense)}", before)
@@ -146,6 +147,9 @@ pub fn adjusting_entries(accounts: [BookAccount], adjustments: [Adjustment]) -> 
     book_put(mut w, "income", "after the adjustments", more)
     book_put(mut w, "expenses", "after the adjustments", costs)
     book_put(mut w, "profit", "${typed(more)} - ${typed(costs)}", profit)
+    for i in 0..at_first.len() {
+        if set.kinds[i] is .Asset && set.nets[i].is_negative() && !at_first[i].is_negative() { remark(mut w, "strange: the asset ${set.names[i]} is below 0 after the adjustments, at ${plain(set.nets[i])}") }
+    }
     let trial: BookSheet = book_trial(set, "adjusted trial balance", true)?
     book_proof(mut w, trial.debit, trial.credit)?
     Statement { title: "Adjusting entries", tables: [book_close(mut t)?, book_close(mut trial)?], worked: w }
@@ -603,8 +607,11 @@ pub fn spread_over_months(amount: decimal.Decimal, from: std.time.Date, to: std.
         part = amount
         book_put(mut w, "until ${date_text(on)}", "the whole time is over", part)
     } else {
-        book_beside(mut w, "$unit until then", "${date_text(from)} to ${date_text(on)}", kept(until))
-        part = put_money(mut w, "until ${date_text(on)}", "${typed(amount)} x ${carried(until)} / ${carried(sum)}", div(mul(amount, until)?, sum)?, round)?
+        // A large amount needs more digits of the number of months.
+        let digits: u64 = amount.abs().trunc().normalize().to_str().len() + round.places.to_u64() + 4
+        let places: u8 = std.num.min(20u64, std.num.max(12u64, digits)).to_u8()
+        book_beside(mut w, "$unit until then", "${date_text(from)} to ${date_text(on)}", cut(until, places))
+        part = put_money(mut w, "until ${date_text(on)}", "${typed(amount)} x ${show(until, places)} / ${show(sum, places)}", div(mul(amount, until)?, sum)?, round)?
     }
     let value: decimal.Decimal = w.value
     book_put(mut w, "left for later", "${plain(amount)} - ${typed(part)}", whole_sum(amount, part.neg())?)

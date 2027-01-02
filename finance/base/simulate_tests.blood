@@ -26,3 +26,13 @@ test "new samples from own numbers" {
     assert stat_line(bootstrap(list("5 5 5")?, .Median, 10, 7, int(95))?, "standard error") == "0"
     assert stat_no(try bootstrap(Vec.filled(1000, int(1)), .Mean, 100_000, 7, int(95)), "draws")
 }
+
+test "noise is not below a limit" {
+    let die: Vec<Unknown> = [Unknown { name: "a", drawn: .Whole { low: int(1), high: int(6) } }]
+    let plain_die: Statement = simulate("a", die, 600, 1, int(4), 5)?
+    let s: Statement = simulate("a / 3 x 3", die, 600, 1, int(4), 5)?
+    assert s.tables[0].rows.len() == plain_die.tables[0].rows.len() && s.number("Results", "chance below the limit", "value") is .Some(c) && is_about(c, "48")?
+    for i in 0..5 { assert s.tables[1].rows[i][3] is .Number { value: x, .. } && plain_die.tables[1].rows[i][3] is .Number { value: y, .. } && same(x, y) }
+    let none: Statement = simulate("a / 3 x 3 - a", die, 600, 1, int(0), 5)?
+    assert none.worked.value.is_zero() && none.number("Results", "chance below 0", "value") is .Some(z) && z.is_zero() && none.tables[1].rows.len() == 1
+}

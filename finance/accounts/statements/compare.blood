@@ -1,6 +1,13 @@
 /// Numbers side by side: in percent of a total, over years, by month, quarter and year.
 namespace finance
 
+/// The line that is 100%. Blanks around a name do not count when no name is written in the same way.
+priv fn common_base(names: [str], base: str) -> Option<u64> {
+    if accounts_place(names, base) is .Some(i) { return .Some(i) }
+    for i in 0..names.len() { if names[i].trim() == base.trim() { return .Some(i) } }
+    .None
+}
+
 /// What is every line in percent of sales, or of all assets?
 ///
 /// Numbers of a large and of a small company can be compared that way.
@@ -14,7 +21,7 @@ pub fn common_size(lines: [NamedAmount], base: str) -> Statement fails { Trouble
         all.push(l.amount)
     }
     accounts_once(names, "line")?
-    let .Some(at) = accounts_place(names, base) else { fail Trouble.Input("there is no line $base, which should be 100%") }
+    let .Some(at) = common_base(names, base) else { fail Trouble.Input("there is no line $base, which should be 100%") }
     let under: decimal.Decimal = all[at]
     if !under.is_positive() { fail Trouble.Input("the amount of $base must be above 0") }
     let places: u8 = accounts_places(all)

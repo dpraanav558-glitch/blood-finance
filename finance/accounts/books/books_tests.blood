@@ -34,6 +34,7 @@ test "an entry that balances, and ideas when it does not" {
     assert same(two.worked.value, int(10)) && cell_is(two, "entries", "2", "difference", "-5")?
     // 540 and not 450: the difference of 90 can be divided by 9.
     assert journal_entry(entries_of("2026-04-01 Rent 540 0; 2026-04-01 Cash 0 450")?)?.worked.text(.Plain).contains("changed places")
+    assert journal_entry(entries_of("2026-04-01 Rent 70 0; 2026-04-01 Cash 70 0")?)?.worked.text(.Plain).contains("a row of 140 could be missing on the credit side")
     assert journal_entry(entries_of("2026-04-01 Rent 70 0; 2026-04-01 Cash 70 0")?)?.worked.text(.Plain).contains("wrong side")
     assert why_not(try journal_entry(entries_of("2026-04-01 Rent 5 5")?)).contains("two rows")
     assert why_not(try journal_entry(entries_of("2026-04-01 Rent 0 0")?)).contains("neither")

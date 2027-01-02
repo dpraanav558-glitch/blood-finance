@@ -45,6 +45,7 @@ Rules that are easy to forget:
 
 1. Read the descriptions, never the code and never the tests of the builder:
    `node tool/host.mjs tool/finance.wasm '{"catalog":true}'`
+   Build it first with `blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --dev -o tool/finance.wasm`. With `--dev` that takes seconds, with `--release` minutes.
 2. Work out how each answer is found, from what you know of the textbook, the standard or the law. When the description does not say enough to know the right answer, that is a fault of the description.
 3. Write `proof/NAME.mjs` with [`proof/kit.mjs`](../../proof/kit.mjs). At its top stands what it claims and how the right values are worked out. Use another way than the obvious one where there is one: count day by day, add up row by row, solve by halving.
 4. For each function: at least 100 random cases over the whole range that makes sense, among them small, large, equal and zero values; the edges; the refusals; and something that must hold between two results (what goes in comes out, parts add up to the whole, a special case is another function).

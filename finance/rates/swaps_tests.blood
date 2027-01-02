@@ -1,0 +1,44 @@
+namespace finance
+
+test "a swap at its fair rate is worth nothing" {
+    let c: RateCurve = curve_of("1=5;2=6;3=6.5", .Times(1), .Rates)?
+    let s: Statement = interest_swap(int(10_000_000), int(6), true, int(3), c, .Year, .None, paise())?
+    let .Some(fair) = s.worked.find("fair rate") else { fail Trouble.Input("no fair rate") }
+    // The fair rate is the coupon of a bond that costs 100.
+    assert same(fair.value, par_rate(c, int(3), .Year)?.value) && s.worked.value.is_positive()
+    let other: Statement = interest_swap(int(10_000_000), int(6), false, int(3), c, .Year, .None, paise())?
+    assert same(other.worked.value, s.worked.value.neg())
+    assert interest_swap(int(10_000_000), fair.value, true, int(3), c, .Year, .None, paise())?.worked.value.is_zero()
+    // A next payment that is fixed at today's rate changes nothing.
+    assert same(interest_swap(int(10_000_000), int(6), true, int(3), c, .Year, .Some(int(5)), paise())?.worked.value, s.worked.value)
+}
+
+test "a forward rate agreement" {
+    // 10,000,000 x 0.8% x 91 / 360 = 20222.22 at the end, divided by 1 + 6.8% x 91 / 360.
+    let w: Worked = forward_rate_agreement(int(10_000_000), int(6), d("6.8")?, 91, true, 360, paise())?
+    assert w.value.to_str() == "19880.50"
+    assert same(forward_rate_agreement(int(10_000_000), int(6), d("6.8")?, 91, false, 360, paise())?.value, w.value.neg())
+    assert why_not(try forward_rate_agreement(int(1), int(6), int(7), 91, false, 364, paise())).contains("360 or 365")
+}
+
+test "a caplet of Hull's book, and cap less floor is a swap" {
+    // Hull, Options, Futures, and Other Derivatives: 10,000,000, 7% a quarter, capped at 8%, volatility 20%, starting in a
+    // year, gives 5162. Here continuous 6.9394% is 7% with interest every quarter, and the quarter from 1 to 1.25 is row 1.
+    let flat: RateCurve = new_curve([CurvePoint { years: int(1), percent: int(7) }], .Times(4), .Rates)?
+    let s: Statement = rate_cap(int(10_000_000), int(8), int(20), d("1.25")?, flat, .Quarter, whole())?
+    assert s.number("Periods", "1", "price") is .Some(x) && x.to_str() == "5162"
+    let c: RateCurve = curve_of("1=5;2=6;3=6.5", .Times(1), .Rates)?
+    let r: Rounded = unrounded()
+    let cap: decimal.Decimal = rate_cap(int(1000), d("6.5")?, int(20), int(3), c, .Year, r)?.worked.value
+    let floor: decimal.Decimal = rate_floor(int(1000), d("6.5")?, int(20), int(3), c, .Year, r)?.worked.value
+    let swap: decimal.Decimal = interest_swap(int(1000), d("6.5")?, true, int(3), c, .Year, .Some(d("6.5")?), r)?.worked.value
+    assert is_about(sub(cap, floor)?, show(swap, 10))?
+    assert why_not(try rate_cap(int(1000), int(5), int(20), int(1), c, .Year, r)).contains("at least 2")
+}
+
+test "futures for a loan" {
+    let w: Worked = rate_futures_hedge(int(20_000_000), int(6), true, int(1_000_000), int(3), .Some(int(94)), .Some(d("92.8")?), .Some(d("7.1")?), whole())?
+    // Interest 710,000, and 40 x 1,000,000 x 1.2% / 4 = 120,000 won: 590,000 for half a year is 5.9%.
+    assert same(w.value, int(40)) && w.find("rate in the end") is .Some(x) && same(x.value, d("5.9")?)
+    assert why_not(try rate_futures_hedge(int(1), int(6), true, int(1), int(3), .Some(int(94)), .None, .None, whole())).contains("belong together")
+}

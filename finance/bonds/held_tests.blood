@@ -1,0 +1,65 @@
+namespace finance
+
+/// Another bond with a coupon every half-year, with accrued interest that is not rounded.
+priv fn half_yearly(maturity: str, coupon: str, days: BondDays, part_period: PartPeriod) -> Bond fails { Trouble, std.Malformed } {
+    Bond { maturity: day(maturity)?, coupon: d(coupon)?, every: .HalfYear, day: .SameDay, days, part_period, accrued: unrounded() }
+}
+
+// The examples on the help pages of Excel for ACCRINTM, PRICEMAT, YIELDMAT, TBILLEQ, RECEIVED and INTRATE.
+test "Microsoft's examples for papers that are held to the end" {
+    assert is_about(interest_at_maturity(int(1000), int(10), day("2008-04-01")?, day("2008-06-15")?, .Actual365, unrounded())?.value, "20.547945")?
+    assert is_about(price_at_maturity(d("6.1")?, d("6.1")?, day("2007-11-11")?, day("2008-02-15")?, day("2008-04-13")?, .Us30, unrounded())?.value, "99.984499")?
+    assert is_about(yield_at_maturity(d("6.25")?, d("100.0123")?, day("2007-11-08")?, day("2008-03-15")?, day("2008-11-03")?, .Us30)?.value, "6.0954333")?
+    assert is_about(bill_bond_yield(d("9.14")?, 62, 365)?.value, "9.4151494")?
+    assert is_about(received_at_maturity(int(1_000_000), d("5.75")?, day("2008-02-15")?, day("2008-05-15")?, .Actual360, unrounded())?.value, "1014584.654")?
+    assert is_about(invested_rate(int(1_000_000), int(1_014_420), day("2008-02-15")?, day("2008-05-15")?, .Actual360)?.value, "5.768")?
+}
+
+test "papers held to the end, edges and refusals" {
+    // What goes in comes out.
+    let price: decimal.Decimal = price_at_maturity(int(5), int(7), day("2026-01-15")?, day("2026-03-31")?, day("2027-06-30")?, .ActualActual, unrounded())?.value
+    assert is_about(yield_at_maturity(int(5), price, day("2026-01-15")?, day("2026-03-31")?, day("2027-06-30")?, .ActualActual)?.value, "7.00000000000")?
+    // At 182 and at 183 days the two formulas give nearly the same.
+    let a: decimal.Decimal = bill_bond_yield(int(5), 182, 365)?.value
+    let b: decimal.Decimal = bill_bond_yield(int(5), 183, 365)?.value
+    assert sub(b, a)?.abs().lt(d("0.01")?) && bill_bond_yield(int(5), 364, 365)?.value.lt(d("5.4")?)
+    assert why_not(try bill_bond_yield(int(5), 366, 365)).contains("from 1 to 365")
+    assert why_not(try received_at_maturity(int(1), int(100), day("2026-01-01")?, day("2027-01-01")?, .Actual365, paise())).contains("leaves nothing")
+    assert why_not(try interest_at_maturity(int(1), int(5), day("2026-01-01")?, day("2026-01-01")?, .Actual365, paise())).contains("must be later")
+    assert why_not(try yield_at_maturity(int(5), int(99), day("2026-01-01")?, day("2026-01-30")?, day("2026-01-31")?, .Euro30)).contains("0 days")
+}
+
+// The examples on the help pages of Excel for ODDFPRICE, ODDFYIELD, ODDLPRICE and ODDLYIELD.
+test "Microsoft's examples for odd first and last periods" {
+    let b: Bond = half_yearly("2021-03-01", "7.85", .ActualPeriod, .Compound)?
+    assert is_about(odd_first_price(b, day("2008-11-11")?, day("2008-10-15")?, day("2009-03-01")?, d("6.25")?, unrounded())?.value, "113.597717")?
+    let c: Bond = Bond { coupon: d("5.75")?, ..b }
+    assert is_about(odd_first_yield(Bond { days: .BondBasis30, ..c }, day("2008-11-11")?, day("2008-10-15")?, day("2009-03-01")?, d("84.5")?)?.value, "7.7245542")?
+    let e: Bond = half_yearly("2008-06-15", "3.75", .BondBasis30, .SimpleAtTheEnd)?
+    assert is_about(odd_last_price(e, day("2008-02-07")?, day("2007-10-15")?, d("4.05")?, unrounded())?.value, "99.878286")?
+    assert is_about(odd_last_yield(e, day("2008-04-20")?, day("2007-12-24")?, d("99.875")?)?.value, "4.52")?
+}
+
+test "an odd period that is not odd, and a long one" {
+    // With an issue on a normal coupon day, this is bond_price.
+    let b: Bond = half_yearly("2030-06-30", "6", .ActualPeriod, .Compound)?
+    let at: std.time.Date = day("2026-03-10")?
+    let same_way: decimal.Decimal = bond_price(b, at, int(7), unrounded())?.clean
+    assert is_about(odd_first_price(b, at, day("2025-12-30")?, day("2026-06-30")?, int(7), unrounded())?.value, show(same_way, 10))?
+    let last: Bond = Bond { maturity: day("2026-06-30")?, part_period: .SimpleAtTheEnd, ..b }
+    assert is_about(odd_last_price(last, at, day("2025-12-30")?, int(7), unrounded())?.value, show(bond_price(last, at, int(7), unrounded())?.clean, 10))?
+    // Issued 15 months before the first coupon, and bought on the day of issue: 2.5 coupons come at once.
+    let whole_part: Bond = Bond { days: .Euro30, ..b }
+    let long: Worked = odd_first_price(whole_part, day("2025-03-30")?, day("2025-03-30")?, day("2026-06-30")?, int(6), unrounded())?
+    assert long.find("first coupon") is .Some(x) && same(x.value, d("7.5")?) && long.find("accrued interest") is .Some(x) && x.value.is_zero()
+    for part in [PartPeriod.Compound, PartPeriod.Simple] {
+        let one: Bond = Bond { part_period: part, ..b }
+        let price: decimal.Decimal = odd_first_price(one, day("2025-05-11")?, day("2025-04-02")?, day("2026-06-30")?, int(8), unrounded())?.value
+        assert is_about(odd_first_yield(one, day("2025-05-11")?, day("2025-04-02")?, day("2026-06-30")?, price)?.value, "8.00000000000")?
+        let short: Bond = Bond { maturity: day("2027-02-10")?, ..one }
+        let end: decimal.Decimal = odd_last_price(short, day("2026-04-01")?, day("2026-03-30")?, int(8), unrounded())?.value
+        assert is_about(odd_last_yield(short, day("2026-04-01")?, day("2026-03-30")?, end)?.value, "8.00000000000")?
+    }
+    assert why_not(try odd_first_price(b, at, day("2025-12-30")?, day("2026-06-29")?, int(7), paise())).contains("2026-06-30 is one")
+    assert why_not(try odd_last_price(b, day("2025-12-01")?, day("2025-12-30")?, int(7), paise())).contains("before the last coupon")
+}

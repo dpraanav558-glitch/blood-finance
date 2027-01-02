@@ -1,0 +1,143 @@
+/// Papers that are bought and held to the end, with all interest at the end or sold at a discount.
+namespace finance
+
+/// The part of a year, with its line.
+priv fn held_part(mut w: Worked, name: str, from: std.time.Date, to: std.time.Date, rule: DayRule) -> (decimal.Decimal, str) fails { Trouble } {
+    let c: Counted = days(from, to, rule)?
+    put(mut w, name, "${date_text(from)} to ${date_text(to)}", int(c.days), "${c.days}")
+    remark(mut w, "days, ${rule.words()}; ${c.fraction()} of a year")
+    (div(int(c.top), int(c.bottom))?, if c.bottom == 365 * 366 { "(${c.fraction()})" } else { c.fraction() })
+}
+
+priv fn held_check(from: std.time.Date, to: std.time.Date, what: str) fails { Trouble } {
+    if !is_before(from, to) { fail Trouble.Input("$what: ${date_text(to)} must be later than ${date_text(from)}") }
+    if std.time.days_from_civil(to) - std.time.days_from_civil(from) > MOST_PERIODS { fail Trouble.Input("there can be $MOST_PERIODS days at most") }
+}
+
+priv fn held_check_rate(percent: decimal.Decimal, what: str) fails { Trouble } {
+    if percent.is_negative() || percent.gt(int(1000)) { fail Trouble.Input("$what must be from 0% to 1000%") }
+}
+
+priv fn held_no_days() -> Trouble { Trouble.Input("by this rule there are 0 days until the end, so there is no result") }
+
+/// How much interest is paid when all of it comes at the end? `amount x rate x part of a year`, as ACCRINTM.
+pub fn interest_at_maturity(amount: decimal.Decimal, percent: decimal.Decimal, from: std.time.Date, to: std.time.Date, rule: DayRule, round: Rounded) -> Worked fails { Trouble } {
+    if !amount.is_positive() { fail Trouble.Input("the amount must be above 0") }
+    held_check_rate(percent, "the interest")?
+    held_check(from, to, "the end of the time")?
+    let w: Worked = start("Interest on ${plain(amount)} at ${plain(percent)}%, all at the end")
+    let (part, text) = held_part(mut w, "days", from, to, rule)?
+    let _ = put_money(mut w, "interest", "${plain(amount)} x ${plain(percent)} / 100 x $text", div(mul(mul(amount, percent)?, part)?, int(100))?, round)?
+    w
+}
+
+/// The three parts of a year of a paper with interest at the end.
+priv struct HeldParts {
+    /// The interest of the whole time, for 100.
+    all: decimal.Decimal
+    all_text: str
+    accrued: decimal.Decimal
+    left: decimal.Decimal
+    left_text: str
+}
+
+priv fn held_parts(mut w: Worked, coupon: decimal.Decimal, issued: std.time.Date, settle: std.time.Date, maturity: std.time.Date, rule: DayRule) -> HeldParts fails { Trouble } {
+    held_check_rate(coupon, "the coupon")?
+    if is_before(settle, issued) { fail Trouble.Input("${date_text(settle)} lies before the day of issue, ${date_text(issued)}") }
+    held_check(settle, maturity, "the maturity")?
+    held_check(issued, maturity, "the maturity")?
+    let (all, all_text) = held_part(mut w, "days of interest", issued, maturity, rule)?
+    let (gone, gone_text) = held_part(mut w, "days gone", issued, settle, rule)?
+    let (left, left_text) = held_part(mut w, "days left", settle, maturity, rule)?
+    let accrued: decimal.Decimal = mul(coupon, gone)?
+    put(mut w, "accrued interest", "${plain(coupon)} x $gone_text", tidy(accrued), carried(accrued))
+    HeldParts { all: mul(coupon, all)?, all_text: "${plain(coupon)} x $all_text", accrued, left, left_text }
+}
+
+/// What is a paper worth that pays all its interest at the end? With simple interest, as PRICEMAT.
+pub fn price_at_maturity(coupon: decimal.Decimal, percent: decimal.Decimal, issued: std.time.Date, settle: std.time.Date, maturity: std.time.Date, rule: DayRule, round: Rounded) -> Worked fails { Trouble } {
+    let w: Worked = start("Price of a ${plain(coupon)}% paper with its interest at the end, at a yield of ${plain(percent)}%")
+    let p: HeldParts = held_parts(mut w, coupon, issued, settle, maturity, rule)?
+    let growth: decimal.Decimal = add(decimal.Decimal.ONE, div(mul(percent, p.left)?, int(100))?)?
+    if !growth.is_positive() { fail Trouble.Input("at a yield of ${plain(percent)}% there is no price") }
+    let dirty: decimal.Decimal = div(add(int(100), p.all)?, growth)?
+    put(mut w, "with interest", "(100 + ${p.all_text}) / (1 + ${typed(percent)} / 100 x ${p.left_text})", dirty, show(dirty, 12))
+    let _ = put_money(mut w, "price", "${show(dirty, 12)} - ${carried(p.accrued)}", sub(dirty, p.accrued)?, round)?
+    w
+}
+
+/// What does a paper yield that pays all its interest at the end? With simple interest, as YIELDMAT.
+pub fn yield_at_maturity(coupon: decimal.Decimal, clean: decimal.Decimal, issued: std.time.Date, settle: std.time.Date, maturity: std.time.Date, rule: DayRule) -> Worked fails { Trouble } {
+    if !clean.is_positive() { fail Trouble.Input("a price must be above 0") }
+    let w: Worked = start("Yield of a ${plain(coupon)}% paper with its interest at the end, at a price of ${plain(clean)}")
+    let p: HeldParts = held_parts(mut w, coupon, issued, settle, maturity, rule)?
+    if !p.left.is_positive() { fail held_no_days() }
+    let dirty: decimal.Decimal = add(clean, p.accrued)?
+    put(mut w, "with interest", "${plain(clean)} + ${carried(p.accrued)}", tidy(dirty), carried(dirty))
+    let end: decimal.Decimal = add(int(100), p.all)?
+    put_percent(mut w, "yield", "((100 + ${p.all_text}) / ${carried(dirty)} - 1) / (${p.left_text}) x 100", div(mul(sub(div(end, dirty)?, decimal.Decimal.ONE)?, int(100))?, p.left)?)
+    remark(mut w, "simple interest")
+    w
+}
+
+/// What does a United States treasury bill yield when it is compared with a bond? As TBILLEQ.
+///
+/// For more than half a year the bond would pay a coupon after half a year, and that earns interest until the end. The
+/// equation for it has a square in it: 31 CFR 356, Appendix B, and the page of the US Treasury on its par yield curve.
+pub fn bill_bond_yield(percent: decimal.Decimal, days_left: u32, year_days: u32) -> Worked fails { Trouble } {
+    if year_days != 365 && year_days != 366 { fail Trouble.Input("a year has 365 or 366 days here") }
+    if days_left == 0 || days_left > year_days { fail Trouble.Input("the days must be from 1 to $year_days") }
+    if percent.abs().gt(int(1000)) { fail Trouble.Input("the discount rate must be from -1000% to 1000%") }
+    let price: decimal.Decimal = price_less(percent, days_left)?
+    if !price.is_positive() { fail Trouble.Input("a discount of ${plain(percent)}% leaves nothing to pay") }
+    let w: Worked = start("Yield like a bond of a bill at a discount rate of ${plain(percent)}%, ${count_of(days_left.to_u64(), "day")} left")
+    put(mut w, "price", "100 - ${typed(percent)} x $days_left / 360", price, show(price, 16))
+    let p: str = show(price, 16)
+    if days_left * 2 <= year_days {
+        put_percent(mut w, "yield", "(100 - $p) / $p x $year_days / $days_left x 100", div(mul(mul(sub(int(100), price)?, int(100))?, int(year_days.to_i64()))?, mul(price, int(days_left.to_i64()))?)?)
+        remark(mut w, "simple interest on the price, because a bond would pay no coupon before the end")
+        return w
+    }
+    // P (1 + i/2) (1 + i (t - 1/2)) = 100 is a i^2 + t i + 1 - 100/P = 0 with a = t/2 - 1/4.
+    let t: decimal.Decimal = div(int(days_left.to_i64()), int(year_days.to_i64()))?
+    let a: decimal.Decimal = sub(div(t, int(2))?, d_quarter())?
+    let under: decimal.Decimal = sub(mul(t, t)?, mul(mul(int(4), a)?, sub(decimal.Decimal.ONE, div(int(100), price)?)?)?)?
+    if under.is_negative() { fail Trouble.Input("at a discount rate of ${plain(percent)}% there is no such yield") }
+    // Written this way nothing is lost when a is close to 0: 2c / (b + root) instead of (root - b) / 2a.
+    let top: decimal.Decimal = mul(int(2), sub(div(int(100), price)?, decimal.Decimal.ONE)?)?
+    let i: decimal.Decimal = div(top, add(t, root(under, 2)?)?)?
+    let a_text: str = "($days_left / $year_days / 2 - 0.25)"
+    put_percent(mut w, "yield", "2 x (100 / $p - 1) / ($days_left / $year_days + (($days_left / $year_days)^2 + 4 x $a_text x (100 / $p - 1))^(1/2)) x 100", mul(i, int(100))?)
+    remark(mut w, "a bond would pay a coupon after half a year, and that earns interest until the end")
+    let half: decimal.Decimal = add(decimal.Decimal.ONE, div(i, int(2))?)?
+    put_check(mut w, "the price, with interest for half a year and then for the rest", int(100), mul(mul(price, half)?, add(decimal.Decimal.ONE, mul(i, sub(t, div(decimal.Decimal.ONE, int(2))?)?)?)?)?)?
+    w
+}
+
+priv fn d_quarter() -> decimal.Decimal { decimal.Decimal.from_i64_scale(25, 2) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO } }
+
+/// How much comes back at the end for money in a paper that is sold at a discount? As RECEIVED.
+pub fn received_at_maturity(amount: decimal.Decimal, percent: decimal.Decimal, from: std.time.Date, to: std.time.Date, rule: DayRule, round: Rounded) -> Worked fails { Trouble } {
+    if !amount.is_positive() { fail Trouble.Input("the amount must be above 0") }
+    held_check_rate(percent, "the discount")?
+    held_check(from, to, "the end")?
+    let w: Worked = start("Paid back for ${plain(amount)} at a discount of ${plain(percent)}%")
+    let (part, text) = held_part(mut w, "days", from, to, rule)?
+    let rest: decimal.Decimal = sub(decimal.Decimal.ONE, div(mul(percent, part)?, int(100))?)?
+    if !rest.gt(one_at(9)) { fail Trouble.Input("a discount of ${plain(percent)}% for this time leaves nothing to pay in") }
+    let _ = put_money(mut w, "received", "${plain(amount)} / (1 - ${plain(percent)} / 100 x $text)", div(amount, rest)?, round)?
+    remark(mut w, "the discount is a part of what is paid back")
+    w
+}
+
+/// Which rate did a paper earn that was bought and held to the end? As INTRATE.
+pub fn invested_rate(amount: decimal.Decimal, received: decimal.Decimal, from: std.time.Date, to: std.time.Date, rule: DayRule) -> Worked fails { Trouble } {
+    if !amount.is_positive() || !received.is_positive() { fail Trouble.Input("both amounts must be above 0") }
+    held_check(from, to, "the end")?
+    let w: Worked = start("Rate earned when ${plain(amount)} became ${plain(received)}")
+    let (part, text) = held_part(mut w, "days", from, to, rule)?
+    if !part.is_positive() { fail held_no_days() }
+    put_percent(mut w, "rate", "(${plain(received)} / ${plain(amount)} - 1) / ($text) x 100", div(mul(div(sub(received, amount)?, amount)?, int(100))?, part)?)
+    remark(mut w, "a year, simple interest")
+    w
+}

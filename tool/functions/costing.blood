@@ -1,0 +1,288 @@
+/// The cost of a product: cost sheets, wages, overheads, processes, and several products from one process.
+namespace tool
+
+const COST_PLACES: str = "the decimals of money, from 0 to 10"
+const COST_LIMIT: str = "0 or more, with 10 decimals at most and not above 1000000000000000"
+priv const COST_COUNT: str = "with 10 decimals at most and not above 10000000000"
+priv const SHARE_RULE: str = "each share is cut off at places, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up exactly"
+
+fn cost_places_in() -> Input { count_in("places", COST_PLACES).or("2") }
+
+/// Rows with a name and an amount. Nothing when the input is not there.
+fn Args.cost_amounts(a: Args, name: str) -> Vec<finance.NamedAmount> fails { finance.Trouble } {
+    let out: Vec<finance.NamedAmount> = []
+    if !a.has(name) { return out }
+    for r in a.rows(name, "name amount")? { out.push(finance.NamedAmount { name: r.str_of("name")?, amount: r.num("amount")? }) }
+    out
+}
+
+priv fn Args.weighted(a: Args, name: str) -> Vec<finance.WeightedCost> fails { finance.Trouble } {
+    let out: Vec<finance.WeightedCost> = []
+    for r in a.rows(name, "name amount shares")? { out.push(finance.WeightedCost { name: r.str_of("name")?, amount: r.num("amount")?, weights: r.numbers("shares")? }) }
+    out
+}
+
+fn profit_on_in() -> Input { pick("profit_on", "what the profit in percent is counted on", "cost: on the whole cost|price: on the price, so that the cost is the rest") }
+fn Args.profit_on(a: Args, name: str) -> finance.ProfitOn fails { finance.Trouble } { if a.word(name, "cost price")? == 0 { .Cost } else { .Price } }
+
+priv const COST_GROUPS: str = "material-start material material-end wages direct works work-start work-end scrap admin finished-start finished-end office selling"
+
+priv fn Args.cost_group(r: Args) -> finance.CostGroup fails { finance.Trouble } {
+    match r.word("group", COST_GROUPS)? {
+        0 => .MaterialStart, 1 => .Material, 2 => .MaterialEnd, 3 => .Wages, 4 => .Direct, 5 => .Works, 6 => .WorkStart, 7 => .WorkEnd, 8 => .Scrap, 9 => .Admin,
+        10 => .FinishedStart, 11 => .FinishedEnd, 12 => .Office, _ => .Selling,
+    }
+}
+
+priv fn Args.process_steps(a: Args) -> Vec<finance.ProcessStep> fails { finance.Trouble } {
+    let out: Vec<finance.ProcessStep> = []
+    for r in a.rows("processes", "name done units material conversion loss scrap")? {
+        out.push(finance.ProcessStep { name: r.str_of("name")?, done: r.num("done")?, units: r.num_or_0("units")?, material: r.num_or_0("material")?, conversion: r.num_or_0("conversion")?, loss_percent: r.num_or_0("loss")?, scrap: r.num_or_0("scrap")? })
+    }
+    out
+}
+
+/// A percentage that is 100 when nothing is given.
+priv fn Args.done_or_all(a: Args, name: str) -> decimal.Decimal fails { finance.Trouble } { if a.has(name) { a.pct(name)? } else { decimal.Decimal.ONE_HUNDRED } }
+
+priv fn Args.process_start(a: Args) -> Vec<finance.ProcessStart> fails { finance.Trouble } {
+    let out: Vec<finance.ProcessStart> = []
+    if !a.has("opening") { return out }
+    for r in a.rows("opening", "process units conversion_done before material conversion material_done")? {
+        out.push(finance.ProcessStart { process: r.str_of("process")?, units: r.num("units")?, before: r.num_or_0("before")?, material: r.num_or_0("material")?, conversion: r.num_or_0("conversion")?, conversion_done: r.pct("conversion_done")?, material_done: r.done_or_all("material_done")? })
+    }
+    out
+}
+
+priv fn Args.process_end(a: Args) -> Vec<finance.ProcessEnd> fails { finance.Trouble } {
+    let out: Vec<finance.ProcessEnd> = []
+    if !a.has("closing") { return out }
+    for r in a.rows("closing", "process units conversion_done material_done")? { out.push(finance.ProcessEnd { process: r.str_of("process")?, units: r.num("units")?, conversion_done: r.pct("conversion_done")?, material_done: r.done_or_all("material_done")? }) }
+    out
+}
+
+priv fn process_by_in() -> Input { pick("by", "what happens with the work of the last period", "average: it is mixed with the work of this period (weighted average)|fifo: the units of the start are finished first, and this period's cost is spread over this period's work only") }
+priv fn Args.process_by(a: Args) -> finance.ProcessBy fails { finance.Trouble } { if a.word("by", "average fifo")? == 0 { .Average } else { .Fifo } }
+priv fn hours_in(name: str, about: str) -> Input { num(name, "$about, $COST_COUNT") }
+
+fn costing_funs() -> Vec<Fun> {
+    [
+        fun("cost_sheet", "What did my goods cost, step by step (cost sheet)?",
+            "the cost of sales, rounded. The table \"Cost sheet\" has the columns line and amount: all lines, and under them these sums, which are also in the working. \"material used\" = material-start + material - material-end. \"prime cost\" = material used + wages + direct. \"works cost\" = prime cost + works + work-start - work-end - scrap. \"cost of production\" = works cost + admin. \"cost of goods sold\" = cost of production + finished-start - finished-end. \"cost of sales\" = cost of goods sold + office + selling. Only with sales: \"profit\" = sales - cost of sales, and \"profit in percent of sales\" (15 decimals). Only with units: \"cost of one unit made\" = cost of production / units, rounded. Nothing else is rounded. What is taken off stands in the table with a minus",
+            [rows_in("lines", "all costs and stocks; a group can have several lines or none. 1000 at most", [
+                text_in("name", "what it is"),
+                pick("group", "where it belongs", "material-start: material in stock at the start|material: material bought, with its freight and less what was sent back|material-end: material in stock at the end|wages: direct wages|direct: other direct costs|works: overheads of the factory|work-start: half-finished goods at the start|work-end: half-finished goods at the end|scrap: what scrap of the factory brought in|admin: administration of the production|finished-start: finished goods at the start|finished-end: finished goods at the end|office: general administration|selling: selling and distribution"),
+                num("amount", "the amount, $COST_LIMIT. What is taken off is given without a minus")]),
+             num("sales", "the sales, for the profit").opt(), num("units", "how many were made, above 0, for the cost of one").opt(), money_round()],
+            "lines=Stock of material=material-start=20000;Material bought=material=180000;Material left=material-end=30000;Wages=wages=90000;Factory rent and power=works=60000;Half-finished before=work-start=15000;Half-finished now=work-end=25000;Scrap sold=scrap=2000;Finished before=finished-start=40000;Finished now=finished-end=48000;Office=office=25000;Selling=selling=35000|sales=420000|units=1000", "360000.00",
+            { a => try {
+                let lines: Vec<finance.AccountLine<finance.CostGroup>> = []
+                for r in a.rows("lines", "name group amount")? { lines.push(finance.AccountLine { name: r.str_of("name")?, group: r.cost_group()?, amount: r.num("amount")? }) }
+                stated(finance.cost_sheet(lines, a.maybe_num("sales")?, a.maybe_num("units")?, a.round("round")?)?, a)
+            } }),
+        fun("material_loss", "What does usable material cost when some of it is lost?",
+            "the cost of one good unit, not rounded (15 decimals). Normal loss is what cannot be avoided: its cost is borne by the good units. What is lost beyond it (abnormal loss) is a loss of its own, and less loss than normal is an abnormal gain. Steps: \"cost\" = quantity x price + extra; \"normal loss\" = quantity x loss / 100; \"normal scrap\" = normal loss x scrap_price; \"expected units\" = quantity - normal loss; \"cost of one\" = (cost - normal scrap) / expected units; \"good units\" = quantity - lost; \"cost of the good units\" = good units x cost of one, rounded; \"abnormal loss\" = lost - normal loss (units; below 0 it is a gain); \"cost of the abnormal loss\" = abnormal loss x cost of one, rounded; \"into the profit\" = abnormal loss x scrap_price - cost of the abnormal loss, the product rounded first (below 0: a loss). The table \"Material\" has the rows bought, normal loss, abnormal loss (or abnormal gain) and good units with the columns what, units and amount; for a gain the units and the amount are below 0, and normal loss has its scrap value",
+            [num("quantity", "how much was bought, above 0, $COST_COUNT"),
+             num("price", "what one unit cost, 0 or more, $COST_COUNT"),
+             pct("loss", "the normal loss in percent of the quantity, from 0 to below 100"),
+             num("lost", "how much was really lost, from 0 to below the quantity"),
+             num("extra", "freight and other costs of all of it, 0 or more").or("0"),
+             num("scrap_price", "what one lost unit brings in as scrap, 0 or more").or("0"),
+             money_round()],
+            "quantity=1000|price=50|extra=4000|loss=10|lost=130|scrap_price=5", "59.444444444444444",
+            { a => try { stated(finance.material_loss(a.num("quantity")?, a.num("price")?, a.num("extra")?, a.pct("loss")?, a.num("lost")?, a.num("scrap_price")?, a.round("round")?)?, a) } }),
+        fun("wage_cost", "What do wages cost with overtime and idle time, and who bears it?",
+            "all wages, rounded: hours x rate + overtime hours x rate x premium / 100. Overtime hours are hours - normal_hours, or 0. Three parts add up to it, and the table \"Wages\" has them as the rows direct wages, factory overhead, loss and total, with the column amount. Hours worked = hours - idle_normal - idle_abnormal; they are direct wages at the plain rate. Abnormal idle time at the plain rate is always a loss. Normal idle time at the plain rate goes where idle_to says, and the extra pay for overtime where premium_to says. Overhead and loss are rounded each, and the direct wages take the rest. Other steps: \"overtime\" (hours), \"extra pay for overtime\" (rounded), \"hours worked\", and \"one hour worked\" = all wages / hours worked, not rounded",
+            [hours_in("hours", "all hours that are paid, with idle time and overtime, above 0"),
+             hours_in("normal_hours", "the hours after which overtime begins, 0 or more"),
+             hours_in("rate", "the pay for one hour, 0 or more"),
+             pct("premium", "what is paid on top of the rate for an hour of overtime, in percent: 100 means double pay, 50 means one and a half. From 0 to 1000"),
+             pick("premium_to", "who bears the extra pay for overtime", "overhead: all jobs, when there is much work in general|job: the job, when the customer wanted it fast|loss: nobody, when it came from a fault"),
+             pick("idle_to", "who bears the normal idle time", "overhead: all jobs|job: the job, as a higher rate for an hour worked"),
+             hours_in("idle_normal", "idle hours that cannot be avoided, such as setting up, 0 or more").or("0"),
+             hours_in("idle_abnormal", "idle hours that should not be, such as a strike or a power cut, 0 or more. Together the idle hours must be fewer than hours").or("0"),
+             money_round()],
+            "hours=56|normal_hours=48|rate=100|premium=100|idle_normal=2|idle_abnormal=3|premium_to=overhead|idle_to=overhead", "6400.00",
+            { a => try {
+                let h: finance.WageHours = finance.WageHours { hours: a.num("hours")?, normal_hours: a.num("normal_hours")?, rate: a.num("rate")?, premium_percent: a.pct("premium")?, idle_normal: a.num("idle_normal")?, idle_abnormal: a.num("idle_abnormal")? }
+                let premium: finance.WageTo = match a.word("premium_to", "overhead job loss")? { 0 => .Overhead, 1 => .Job, _ => .Loss }
+                stated(finance.wage_cost(h, premium, if a.word("idle_to", "overhead job")? == 0 { .Overhead } else { .Job }, a.round("round")?)?, a)
+            } }),
+        fun("halsey_bonus", "What bonus does a worker get for saved time (Halsey)?",
+            "the bonus, rounded: (allowed - taken) x rate x share / 100, and 0 when no time was saved. Steps: \"time wages\" = taken x rate, rounded; \"time saved\"; \"earnings\" = time wages + bonus; \"earnings of one hour\" = earnings / taken, not rounded; \"bonus\" comes last. Slow workers keep their time wages",
+            [hours_in("allowed", "the hours that the work should take, above 0"), hours_in("taken", "the hours that it took, above 0"), hours_in("rate", "the pay for one hour, 0 or more"), pct("share", "the worker's share of what was saved, in percent, from 0 to 100; Halsey has 50, and Halsey-Weir 33.33").or("50"), money_round()],
+            "allowed=10|taken=8|rate=60", "60.00",
+            { a => try { worked(finance.halsey_bonus(a.num("allowed")?, a.num("taken")?, a.num("rate")?, a.pct("share")?, a.round("round")?)?, a) } }),
+        fun("rowan_bonus", "What bonus does a worker get for saved time (Rowan)?",
+            "the bonus, rounded: (allowed - taken) / allowed x taken x rate, and 0 when no time was saved. So it is never more than the time wages. Steps: \"time wages\" = taken x rate, rounded; \"time saved\"; \"earnings\" = time wages + bonus; \"earnings of one hour\" = earnings / taken, not rounded; \"bonus\" comes last",
+            [hours_in("allowed", "the hours that the work should take, above 0"), hours_in("taken", "the hours that it took, above 0"), hours_in("rate", "the pay for one hour, 0 or more"), money_round()],
+            "allowed=10|taken=8|rate=60", "96.00",
+            { a => try { worked(finance.rowan_bonus(a.num("allowed")?, a.num("taken")?, a.num("rate")?, a.round("round")?)?, a) } }),
+        fun("staff_turnover", "How many of my people leave (staff turnover)?",
+            "the turnover of the period in percent of the average staff, by the chosen method, with 15 decimals. Average staff = (start + end) / 2, and end = start + joined - left. The table \"Turnover\" has a row for every method, with the columns method, people, percent (of the period) and percent a year (percent x 12 / months). People: separation = left; replacement = replaced; joining = joined; flux = left + replaced; flux-all = left + joined",
+            [count_in("start", "the people at the start"),
+             count_in("joined", "how many came, in all"),
+             count_in("left", "how many left, not more than start + joined"),
+             pick("by", "the method for the value", "separation: those who left|replacement: those who were replaced|joining: all who came|flux: those who left and those who were replaced|flux-all: those who left and all who came"),
+             count_in("replaced", "how many of those who came took the place of somebody who left; not more than joined and not more than left").or("0"),
+             num("months", "how many months the period has, above 0 and 1200 at most").or("12")],
+            "start=480|joined=60|left=40|replaced=25|by=separation", "8.163265306122449",
+            { a => try { stated(finance.staff_turnover(a.num("start")?, a.num("joined")?, a.num("left")?, a.num("replaced")?, match a.word("by", "separation replacement joining flux flux-all")? { 0 => .Separation, 1 => .Replacement, 2 => .Joining, 3 => .Flux, _ => .FluxAll }, a.num("months")?)?, a) } }),
+        fun("overhead_shares", "How are common costs shared out over departments?",
+            "all costs together. Each cost is shared out by itself, in the ratio of its shares: $SHARE_RULE. The table \"Overheads\" has the columns cost, one for each department with its name, and total; a row for each cost, and a last row total",
+            [rows_in("departments", "the departments, such as Cutting;Sewing;Stores. 50 at most", [text_in("name", "each name once")]),
+             rows_in("costs", "the costs; 200 at most", [text_in("name", "what it is, such as rent; each name once"), num("amount", "the amount, 0 or more, with no more decimals than places"), list_in("shares", "one number for each department, in their order, with blanks between them, such as the floor space for rent: 300 500 200. 0 or more, and not all 0")]), cost_places_in()],
+            "departments=Cutting;Sewing;Stores|costs=Rent=50000=300 500 200;Power=12000=40 60 0;Canteen=9000=10 25 5", "71000.00",
+            { a => try {
+                let names: Vec<str> = []
+                for r in a.rows("departments", "name")? { names.push(r.str_of("name")?) }
+                stated(finance.overhead_shares(names, a.weighted("costs")?, a.few("places")?)?, a)
+            } }),
+        fun("service_departments", "How does the cost of departments that serve each other reach the production departments?",
+            "the overheads of all departments together, which is also what the production departments have at the end. Four methods. direct: each service department gives its cost to the production departments only, in the ratio of their shares. step: the service departments are closed one after the other, in the order in which they are given; each one gives its own cost and what it got to the production departments and to the service departments after it. repeated: as step, but to all departments, also to those before it, again and again in the same order, until no service department has more than a hundredth of the smallest unit (by places); more than 2000 turns are refused. equations: the whole cost of each service department is its own cost + its share of the whole cost of the others; these equations are solved exactly, and the whole cost is shared out once. repeated and equations give the same but for rounding. Inside nothing is rounded. The table \"Result\" has the columns department, own overhead, from service departments and total, a row for each production department, and a last row total: the totals are rounded half up, the last production department takes the rest so that they add up, and from service departments = total - own overhead. The table \"Distribution\" has the columns step and one for each department: the row own overhead, then a row for each department that was closed (what it gave away stands in its own column with a minus), then the row total; its cells are rounded each by itself. For equations the steps have the whole cost of each service department as \"whole cost of NAME\"",
+            [rows_in("production", "the production departments; 50 at most", [text_in("name", "each name once"), num("amount", "its own overhead, 0 or more, with no more decimals than places")]),
+             rows_in("services", "the service departments; 20 at most. Their order counts for step; usually the one that serves most others is first", [text_in("name", "each name once"), num("amount", "its own overhead, 0 or more, with no more decimals than places"), list_in("shares", "how its service is used: one number for each production department, and then one for each service department, in their order, with blanks between them. Percent, hours or anything else, 0 or more. Its own place must be 0, because what it uses itself is left out")]),
+             pick("method", "how the service departments are treated", "direct: as if they did not serve each other|step: one after the other|repeated: again and again, until nothing is left|equations: all at once (simultaneous equations)"), cost_places_in()],
+            "production=Machines=60000;Assembly=40000|services=Power=20000=50 30 0 20;Repairs=10000=40 50 10 0|method=equations", "130000.00",
+            { a => try { stated(finance.service_departments(a.cost_amounts("production")?, a.weighted("services")?, match a.word("method", "direct step repeated equations")? { 0 => .Direct, 1 => .Step, 2 => .Repeated, _ => .Equations }, a.few("places")?)?, a) } }),
+        fun("overhead_rate", "At what rate are overheads charged to the work?",
+            "the rate, with 15 decimals and not rounded: overhead / base, or overhead / base x 100 as percent. With used, the step \"charged\" = overhead x used / base, rounded; the value stays the rate",
+            [num("overhead", "the overheads, usually those of the plan, $COST_LIMIT"), num("base", "what they are spread over, above 0: machine hours, labour hours, units, or the amount of wages or of material"), pick("as", "how the rate is written", "each: an amount for each hour or unit|percent: a percentage, when the base is money"), num("used", "how much of the base one job took, 0 or more, for what it is charged").opt(), money_round()],
+            "overhead=450000|base=30000|as=each|used=12", "15",
+            { a => try { worked(finance.overhead_rate(a.num("overhead")?, a.num("base")?, a.word("as", "each percent")? == 1, a.maybe_num("used")?, a.round("round")?)?, a) } }),
+        fun("overhead_difference", "Were too many or too few overheads charged?",
+            "charged - real: above 0 too much was charged (over-absorbed), below 0 too little. Steps: \"rate\" = planned / base_planned; \"charged\" = planned x base_real / base_planned, rounded half up to places; \"difference\" = charged - real; \"because of the costs\" = planned - real; \"because of the work\" = charged - planned, and these two add up to the difference; \"correction for one\" = -difference / base_real, not rounded, only when base_real is above 0. With parts the difference is shared out in the ratio of their amounts: $SHARE_RULE. The table \"Parts\" then has the columns part, charged on and correction (what is added to its cost: above 0 when too little was charged), and a last row total",
+            [num("planned", "the overheads of the plan, 0 or more, with no more decimals than places"), num("base_planned", "the hours or units of the plan, above 0, $COST_COUNT"), num("real", "the overheads that came, 0 or more, with no more decimals than places"), num("base_real", "the hours or units that were really worked, 0 or more, $COST_COUNT"),
+             rows_in("parts", "where the work is now, when the difference is to be shared out: goods that were sold, finished goods, half-finished goods. 100 at most", [text_in("name", "each name once"), num("amount", "the hours, units or money in it, 0 or more, $COST_COUNT")]).opt(), cost_places_in()],
+            "planned=500000|base_planned=25000|real=530000|base_real=26000|parts=Sold=18000;Finished=5000;Half-finished=3000", "-10000.00",
+            { a => try { stated(finance.overhead_difference(a.num("planned")?, a.num("base_planned")?, a.num("real")?, a.num("base_real")?, a.cost_amounts("parts")?, a.few("places")?)?, a) } }),
+        fun("activity_costing", "What does each product cost when overheads follow the work that it causes (activity based costing, ABC)?",
+            "the cost of all products together: all direct costs + the cost of all activities. Each activity is shared out by itself, in the ratio of its shares: $SHARE_RULE. The table \"Activities\" has the columns activity, cost, driver (all shares added) and rate (cost / driver, not rounded). The table \"Products\" has the columns product, units, direct costs, one for each activity with its name, cost, and for one (cost / units, not rounded), and a last row total",
+            [rows_in("activities", "the activities; 100 at most", [text_in("name", "what is done, such as setting up; each name once"), num("amount", "what it costs in the period, 0 or more, with no more decimals than places"), list_in("shares", "how often each product needs it (the cost driver), in the order of the products, with blanks between them: 20 5. 0 or more, and not all 0")]),
+             rows_in("products", "the products; 50 at most", [text_in("name", "each name once"), num("units", "how many are made, above 0, $COST_COUNT"), num("direct", "the direct costs of all of them: material and wages, 0 or more, with no more decimals than places").or("0")]), cost_places_in()],
+            "activities=Setting up=60000=20 40;Machines=150000=3000 2000;Checking=24000=10 30|products=Plain=10000=400000;Special=2000=120000", "754000.00",
+            { a => try {
+                let products: Vec<finance.CostedProduct> = []
+                for r in a.rows("products", "name units direct")? { products.push(finance.CostedProduct { name: r.str_of("name")?, units: r.num("units")?, direct: r.num_or_0("direct")? }) }
+                stated(finance.activity_costing(a.weighted("activities")?, products, a.few("places")?)?, a)
+            } }).known_as("activity_based_costing"),
+        fun("job_cost", "What does a job cost, and what should it be sold for?",
+            "the whole cost of the job, rounded. The table \"Job\" has the columns line and amount: all lines, and these sums and additions, which are also in the working. \"prime cost\" = all lines. \"overhead on wages\" = all wages x wages_percent / 100. \"overhead by the hour\" = hours x hour_rate. \"works cost\" = prime cost + both. \"office overhead\" = works cost x office_percent / 100. \"total cost\" = works cost + office overhead. \"profit\" = total cost x profit / 100 when it is on cost, or total cost x profit / (100 - profit) when it is on price. \"price\" = total cost + profit. \"cost of one\" = total cost / units and \"price of one\" = price / units, not rounded. Each overhead and the profit are rounded when they are found, the others are their sums. An addition that is 0 is left out",
+            [rows_in("lines", "what the job took directly; 1000 at most", [text_in("name", "what it is"), pick("group", "what kind it is", "material: direct material|wages: direct wages|direct: other direct costs"), num("amount", "the amount, $COST_LIMIT")]),
+             pct("wages_percent", "overhead of the factory in percent of the wages, from 0 to 10000").or("0"), hours_in("hours", "hours of machines or people, 0 or more").or("0"), hours_in("hour_rate", "overhead of the factory for one hour, 0 or more").or("0"), pct("office_percent", "overhead of the office and of selling in percent of the works cost, from 0 to 10000").or("0"), pct("profit", "the profit in percent, from 0 to 10000, and below 100 when it is on the price").or("0"), profit_on_in().or("cost"), num("units", "how many pieces the job has, above 0, $COST_COUNT").or("1"), money_round()],
+            "lines=Steel=material=40000;Cutting=wages=15000;Welding=wages=10000;Drawing=direct=5000|wages_percent=60|hours=50|hour_rate=100|office_percent=10|profit=20|profit_on=price|units=100", "99000.00",
+            { a => try {
+                let lines: Vec<finance.AccountLine<finance.JobGroup>> = []
+                for r in a.rows("lines", "name group amount")? { lines.push(finance.AccountLine { name: r.str_of("name")?, group: match r.word("group", "material wages direct")? { 0 => .Material, 1 => .Wages, _ => .Direct }, amount: r.num("amount")? }) }
+                let terms: finance.JobTerms = finance.JobTerms { wages_percent: a.pct("wages_percent")?, hours: a.num("hours")?, hour_rate: a.num("hour_rate")?, office_percent: a.pct("office_percent")?, profit_percent: a.pct("profit")?, profit_on: a.profit_on("profit_on")?, units: a.num("units")? }
+                stated(finance.job_cost(lines, terms, a.round("round")?)?, a)
+            } }),
+        fun("batch_size", "How many should I make in one batch?",
+            "the batch with the lowest cost, exactly (15 decimals), which can be a part of a unit: the square root of 2 x demand x setup / holding. With makes, holding is first multiplied by (1 - demand / makes), because goods leave while others are made. The step \"whole units\" has the whole number with the lower cost of the two around it (the lower one when they cost the same, and at least 1). The table \"Costs\" has the columns batch (the words best, whole units and, with size, yours), units, batches a year (demand / units), setting up (batches x setup), holding (units / 2 x holding, with the factor above) and both. Nothing is rounded",
+            [num("demand", "how many are needed in a year, above 0, $COST_COUNT"), num("setup", "what it costs to get one batch ready, above 0, $COST_COUNT"), num("holding", "what it costs to keep one unit for a year, above 0, $COST_COUNT"), num("makes", "how many could be made in a year without a break, above the demand; without it a whole batch is there at once").opt(), num("size", "a batch of your own to compare, above 0").opt()],
+            "demand=24000|setup=300|holding=4|size=1500", "1897.366596101027599",
+            { a => try { stated(finance.batch_size(a.num("demand")?, a.num("setup")?, a.num("holding")?, a.maybe_num("makes")?, a.maybe_num("size")?)?, a) } }).known_as("ebq economic_batch_quantity"),
+        fun("contract_cost_account", "What did I earn so far on a contract that is not finished?",
+            "the profit that is taken now, rounded; below 0 it is a loss. Steps: \"cost of the work\" = all costs - left; \"value of the work\" = certified + uncertified; \"profit so far\" (notional profit) = value of the work - cost of the work; \"certified in percent\" = certified / price x 100. Only with to_complete: \"cost in the end\" = cost of the work + to_complete and \"profit in the end\" = price - cost in the end. Then \"profit taken\", \"kept back\" = profit so far - profit taken, \"work in progress\" = value of the work - kept back, and \"still to get\" = work in progress - cash (below 0: paid in advance). With fractions, the old cautious rule of textbooks: when the profit so far is a loss, all of it is taken; certified under 25%: nothing; from 25% to under 50%: 1/3 x profit so far x cash / certified; from 50% to under 90%: 2/3 x profit so far x cash / certified; from 90%: profit in the end x certified / price, which needs to_complete. With stage: profit in the end x certified / price, which always needs to_complete. In both, when the profit in the end is known and is a loss, all of that loss is taken now. The table \"Contract\" has the columns line and amount: all costs, and these amounts",
+            [rows_in("costs", "what was spent until now: material, wages, plant, overheads. 1000 at most", [text_in("name", "what it is"), num("amount", "the amount, $COST_LIMIT")]),
+             num("price", "the price of the whole contract, above 0"),
+             num("certified", "the work that was certified, at its price, from 0 to the price"),
+             num("cash", "the cash received, 0 or more; for fractions not more than certified"),
+             pick("rule", "when the profit is taken", "fractions: one third or two thirds of it, as textbooks of cost accounting have it|stage: in the ratio of the certified work, as IFRS 15 and Ind AS 115 have it for work measured by its output"),
+             num("left", "the value of material and plant that is still on the site, 0 or more, and not more than the costs").or("0"),
+             num("uncertified", "work that is done and not certified, at its cost, 0 or more").or("0"),
+             num("to_complete", "the costs that are still to come until the end, 0 or more").opt(),
+             money_round()],
+            "costs=Material=400000;Wages=300000;Plant=200000;Overheads=50000|price=2000000|left=170000|certified=1000000|uncertified=20000|cash=800000|rule=fractions", "128000.00",
+            { a => try {
+                let work: finance.ContractWork = finance.ContractWork { price: a.num("price")?, left: a.num("left")?, certified: a.num("certified")?, uncertified: a.num("uncertified")?, cash: a.num("cash")?, to_complete: a.maybe_num("to_complete")? }
+                stated(finance.contract_cost_account(a.cost_amounts("costs")?, work, if a.word("rule", "fractions stage")? == 0 { .Fractions } else { .Stage }, a.round("round")?)?, a)
+            } }),
+        fun("process_cost", "What do goods cost that go through several processes, with losses and half-finished units?",
+            "the cost of the good units of the last process. The good units of a process go to the next one with their rounded cost. Three kinds of cost are kept apart: from before (units of the process before, always fully done), material, and conversion (wages and overheads). For each process: units that came in = units from before + units put in. Normal loss = loss percent of them (or of opening + came in - closing, see loss_of); it bears no cost, and its scrap value (normal loss x scrap) is taken off the cost of this period: off from before when units came from the process before, otherwise off material. Abnormal loss = opening + came in - done - closing - normal loss; below 0 it is an abnormal gain. It counts as fully done in all three kinds. Equivalent units with average: done + closing x its degree + abnormal loss; the cost is that of the opening units + this period. With fifo: done - opening x its degree + closing x its degree + abnormal loss; the cost is that of this period only, and opening units are finished first, so done must not be less than opening. Cost of one = cost / equivalent units, for each kind, not rounded. Closing units, abnormal loss and scrap value are rounded half up to places, and the good units take the rest, so that everything adds up. For each process there is a table \"Cost of NAME\" with the columns line, units and amount: the rows opening units, from before, units put in (with the material), conversion, abnormal gain, to account for; then normal loss (with its scrap value), abnormal loss, good units, closing units, accounted for. Rows that are 0 in units and amount are left out. A table \"Units of NAME\" has the columns what, from before, material and conversion, and the rows good units, abnormal loss (below 0 for a gain), closing units, less opening units (only with fifo; below 0), equivalent units, cost, and cost of one; the column from before is empty in the first process. Steps for each process: \"NAME: good units\" (their cost), \"NAME: cost of one good unit\" = that / done, not rounded, and when there is one \"NAME: abnormal loss\" or \"NAME: abnormal gain\" = what it does to the profit: abnormal units x scrap, rounded, less their cost (above 0 for a gain)",
+            [rows_in("processes", "the processes in their order; 20 at most", [text_in("name", "each name once"), num("done", "the good units that were finished, above 0, $COST_COUNT"), num("units", "units put in from outside: all of them in the first process, and those that are added in a later one, 0 or more").or("0"), num("material", "the cost of these units and of other material of this process, 0 or more; no cost has more decimals than places").or("0"), num("conversion", "wages and overheads of this process, $COST_LIMIT").or("0"), pct("loss", "the normal loss in percent, from 0 to below 100").or("0"), num("scrap", "what one lost unit brings in, 0 or more").or("0")]),
+             rows_in("opening", "half-finished units at the start, for the processes that have some", [text_in("process", "the name of the process; each one once"),
+                num("units", "how many, above 0"),
+                pct("conversion_done", "how far the conversion was done, from 0 to 100 percent"),
+                num("before", "their cost from the processes before, 0 or more; must be 0 in the first process").or("0"),
+                num("material", "the cost of their material, 0 or more").or("0"),
+                num("conversion", "the cost of their wages and overheads, 0 or more").or("0"),
+                pct("material_done", "how far the material was put in, from 0 to 100 percent").or("100")]).opt(),
+             rows_in("closing", "half-finished units at the end, for the processes that have some", [text_in("process", "the name of the process; each one once"), num("units", "how many, above 0"), pct("conversion_done", "how far the conversion is done, from 0 to 100 percent"), pct("material_done", "how far the material was put in, from 0 to 100 percent").or("100")]).opt(),
+             process_by_in().or("average"), pick("loss_of", "what the normal loss is a percentage of", "input: of the units that came in during the period|throughput: of the units that went through, which is opening + came in - closing").or("input"), cost_places_in()],
+            "processes=Mixing=900=1000=50000=32000=5=10;Baking=870=0=6000=17000=4=0|closing=Mixing=40=50|by=average", "101562.91",
+            { a => try { stated(finance.process_cost(a.process_steps()?, a.process_start()?, a.process_end()?, a.process_by()?, if a.word("loss_of", "input throughput")? == 0 { .Input } else { .Throughput }, a.few("places")?)?, a) } }),
+        fun("equivalent_units", "How many whole units are half-finished units worth?",
+            "the equivalent units of one period for one kind of cost, such as material or wages. average: finished + lost + closing x closing_done / 100. fifo: that less opening x opening_done / 100. Not rounded. With cost, the step \"cost of one\" = (opening_cost + cost) / equivalent units with average, and cost / equivalent units with fifo, not rounded; the value stays the units. Units started = finished + lost + closing - opening, which must not be below 0",
+            [num("finished", "good units that were finished, with those that were half-finished at the start, 0 or more, $COST_COUNT"),
+             process_by_in(),
+             num("closing", "half-finished units at the end, 0 or more").or("0"),
+             pct("closing_done", "how far they are done for this kind of cost, from 0 to 100").or("0"),
+             num("opening", "half-finished units at the start, 0 or more; for fifo not more than finished").or("0"),
+             pct("opening_done", "how far they were done, from 0 to 100").or("0"),
+             num("lost", "units lost beyond the normal loss, fully done, 0 or more; a normal loss is left out").or("0"),
+             num("cost", "the cost of this period, $COST_LIMIT").opt(),
+             num("opening_cost", "the cost that the half-finished units had at the start, 0 or more").or("0")],
+            "finished=800|closing=200|closing_done=40|opening=100|opening_done=60|by=fifo|cost=41000", "820",
+            { a => try {
+                let h: finance.HalfDone = finance.HalfDone { finished: a.num("finished")?, closing: a.num("closing")?, closing_done: a.pct("closing_done")?, opening: a.num("opening")?, opening_done: a.pct("opening_done")?, lost: a.num("lost")? }
+                worked(finance.equivalent_units(h, a.process_by()?, a.maybe_num("cost")?, a.num("opening_cost")?)?, a)
+            } }),
+        fun("joint_products", "How is one cost shared out over several products of the same process?",
+            "the cost of all products together: the common cost + all further costs. units: in the ratio of the quantities. sales: in the ratio of quantity x split_price. net: in the ratio of quantity x price - further (net realisable value), which must not be below 0 for any of them. For these three, $SHARE_RULE. margin: so that every product has the same gross margin: the margin of all = (all sales - all further costs - cost) / all sales, and the share of a product = its sales x (1 - margin) - its further costs, rounded half up to places, and the last product takes the rest; a share can be below 0, and a note says so. The table \"Products\" has the columns product, quantity, share of the common cost, further costs, cost, for one (cost / quantity, not rounded), sales (quantity x price, or quantity x split_price when there is no price; empty without both), profit (sales - cost) and margin in percent of sales, and a last row total",
+            [num("cost", "the common cost, 0 or more, with no more decimals than places"), rows_in("products", "the products; 50 at most", [text_in("name", "each name once"), num("quantity", "how much of it came out, above 0, $COST_COUNT"), num("split_price", "what one brings when it is sold right after the common process, 0 or more; needed for sales").opt(), num("price", "what one brings after its further costs, 0 or more; needed for net and margin").opt(), num("further", "the further costs of all of it, 0 or more, with no more decimals than places").or("0")]),
+             pick("by", "how the common cost is shared out", "units: by the quantities|sales: by what they could bring in right after the common process|net: by what they bring in later, less their further costs|margin: so that all have the same gross margin"), cost_places_in()],
+            "cost=120000|products=Petrol=2000=40=55=20000;Diesel=3000=30=38=24000|by=net", "164000.00",
+            { a => try {
+                let products: Vec<finance.JointProduct> = []
+                for r in a.rows("products", "name quantity split_price price further")? { products.push(finance.JointProduct { name: r.str_of("name")?, quantity: r.num("quantity")?, split_price: r.maybe_num("split_price")?, price: r.maybe_num("price")?, further: r.num_or_0("further")? }) }
+                stated(finance.joint_products(a.num("cost")?, products, match a.word("by", "units sales net margin")? { 0 => .Units, 1 => .Sales, 2 => .Net, _ => .Margin }, a.few("places")?)?, a)
+            } }),
+        fun("by_product", "What does my main product cost when a side product brings in some money?",
+            "the cost of the main product, rounded. Steps: \"value of the side product\" = by_quantity x by_price - by_costs, rounded; \"cost of the main product\" = cost - that value with cost, or cost itself with income; \"cost of one\" = cost of the main product / quantity, not rounded. Only with sold and price: \"sales\" = sold x price, rounded; \"cost of what was sold\" = cost of the main product x sold / quantity, rounded; \"other income\" = the value of the side product, only with income; \"profit\" = sales - cost of what was sold + other income. The table \"Main product\" has these lines with the columns line and amount, without cost of one",
+            [num("cost", "the cost of the whole process, $COST_LIMIT"),
+             num("quantity", "how much of the main product came out, above 0, $COST_COUNT"),
+             num("by_quantity", "how much of the side product came out, 0 or more, $COST_COUNT"),
+             num("by_price", "what one unit of the side product brings, 0 or more"),
+             pick("by", "what happens with its value", "cost: it is taken off the cost of the main product, as in IAS 2, paragraph 14|income: it is other income, and the main product bears the whole cost"),
+             num("by_costs", "the costs of finishing and selling all of the side product, 0 or more").or("0"),
+             num("sold", "how much of the main product was sold, from 0 to quantity, for the profit; give price with it").opt(),
+             num("price", "what one unit of the main product brings, 0 or more").opt(),
+             money_round()],
+            "cost=200000|quantity=10000|by_quantity=500|by_price=24|by_costs=2000|by=cost|sold=8000|price=25", "190000.00",
+            { a => try { stated(finance.by_product(a.num("cost")?, a.num("quantity")?, a.num("by_quantity")?, a.num("by_price")?, a.num("by_costs")?, a.word("by", "cost income")? == 1, a.maybe_num("sold")?, a.maybe_num("price")?, a.round("round")?)?, a) } }),
+        fun("service_cost", "What does one unit of a service cost, such as a tonne carried for one kilometre?",
+            "the cost of one unit of service, not rounded (15 decimals): all costs / units of service. absolute: units = load x distance x times of every row, added. commercial: units = average load x all distance, where the average load = all (load x times) / all times, and all distance = all (distance x times). Steps: \"fixed costs\", \"upkeep\", \"running costs\" (the sums of their lines), \"all costs\", \"units of service\", \"profit\" = all costs x profit / 100 when it is on cost, or all costs x profit / (100 - profit) when it is on price, rounded; \"to charge\" = all costs + profit; \"price of one\" = to charge / units, not rounded; \"cost of one\" comes last. The table \"Service\" has the columns line, amount and for one (not rounded): all lines, the three sums, all costs, and with a profit also profit and to charge",
+            [rows_in("costs", "the costs of the period; 1000 at most", [text_in("name", "what it is"), pick("group", "what kind it is", "fixed: it comes in any case, such as tax, insurance and the pay of a driver by the month|upkeep: repairs, tyres, service|running: it follows the use, such as fuel"), num("amount", "the amount, $COST_LIMIT")]),
+             rows_in("trips", "the service of the period; 1000 at most. Empty trips have the load 0. For a hospital: beds in use and days; for a canteen: meals and 1", [num("load", "how much or how many, such as tonnes or passengers, 0 or more, $COST_COUNT"), num("distance", "how far or how long, such as kilometres or days, 0 or more, $COST_COUNT"), num("times", "how often, above 0, $COST_COUNT").or("1")]),
+             pick("units", "how the units are counted", "absolute: load x distance for every trip by itself|commercial: the average load x the whole distance"), pct("profit", "the profit in percent, from 0 to 10000, and below 100 when it is on the price").or("0"), profit_on_in().or("cost"), money_round()],
+            "costs=Driver=fixed=30000;Insurance=fixed=6000;Repairs=upkeep=9000;Diesel=running=45000|trips=8=120=25;6=120=25|units=absolute|profit=25|profit_on=price", "2.142857142857143",
+            { a => try {
+                let costs: Vec<finance.AccountLine<finance.ServiceGroup>> = []
+                for r in a.rows("costs", "name group amount")? { costs.push(finance.AccountLine { name: r.str_of("name")?, group: match r.word("group", "fixed upkeep running")? { 0 => .Fixed, 1 => .Upkeep, _ => .Running }, amount: r.num("amount")? }) }
+                let trips: Vec<finance.Trip> = []
+                for r in a.rows("trips", "load distance times")? { trips.push(finance.Trip { load: r.num("load")?, distance: r.num("distance")?, times: r.maybe_num("times")?.unwrap_or(decimal.Decimal.ONE) }) }
+                stated(finance.service_cost(costs, trips, if a.word("units", "absolute commercial")? == 0 { .Absolute } else { .Commercial }, a.pct("profit")?, a.profit_on("profit_on")?, a.round("round")?)?, a)
+            } }),
+        fun("cost_reconciliation", "Why do my cost books and my financial books show different profits?",
+            "the profit by the other books. From the cost books to the financial books, each line changes the profit by: cost_books - financial_books for an expense and for opening stock; financial_books - cost_books for income and for closing stock. From the financial books to the cost books the signs are the other way round. The table \"Reconciliation\" has the columns line, in the cost books, in the financial books and change: the first row is the profit that is given, then all lines, and the last row is the other profit, both in the column change. Steps: \"what makes it higher\", \"what makes it lower\" (below 0), \"profit by the financial books\" or \"profit by the cost books\". With other there is also \"not explained\" = other - the profit that was found; the value stays the profit that was found. Nothing is rounded",
+            [num("profit", "the profit that you start from; below 0 for a loss"), pick("from", "whose profit it is", "cost: of the cost books|financial: of the financial books"),
+             rows_in("lines", "everything that the two books show differently; what stands only in one of them has 0 in the other. 1000 at most", [text_in("name", "what it is, such as depreciation"), pick("kind", "what it is for the profit", "expense: a cost, a loss or an overhead|income: income such as interest or dividends|opening: stock at the start|closing: stock at the end"), num("cost_books", "the amount in the cost books").or("0"), num("financial_books", "the amount in the financial books").or("0")]),
+             num("other", "the profit by the other books, when you know it").opt()],
+            "profit=172400|from=cost|lines=Works overhead=expense=31200=28080;Loss on a sale=expense=0=5700;Dividends=income=0=3200;Closing stock=closing=14000=12500", "171520",
+            { a => try {
+                let gaps: Vec<finance.BookGap> = []
+                for r in a.rows("lines", "name kind cost_books financial_books")? { gaps.push(finance.BookGap { name: r.str_of("name")?, kind: match r.word("kind", "expense income opening closing")? { 0 => .Expense, 1 => .Income, 2 => .OpeningStock, _ => .ClosingStock }, cost_books: r.num_or_0("cost_books")?, financial_books: r.num_or_0("financial_books")? }) }
+                stated(finance.cost_reconciliation(a.num("profit")?, gaps, a.word("from", "cost financial")? == 0, a.maybe_num("other")?)?, a)
+            } }),
+        fun("backflush", "How do I find costs backwards from what was finished (backflush costing)?",
+            "the cost of sales at standard cost, rounded: sold x (material_one + conversion_one). The table \"Balances\" has the columns line and amount with the rows material and work in progress, finished goods, cost of sales, and conversion not charged (real conversion costs - those that were charged; below 0 when too much was charged). The table \"Entries\" has the columns when, debit, credit and amount. bought-finished-sold: material and work in progress = bought - finished x material_one; finished goods = (finished - sold) x (material_one + conversion_one); charged conversion = finished x conversion_one. bought-sold: everything that is not sold stays in material and work in progress at its material cost, bought - sold x material_one; finished goods = 0; charged conversion = sold x conversion_one. finished-sold: material is only written down when goods are finished, so material and work in progress = 0; the rest as with bought-finished-sold. All amounts are rounded each by itself. There is no stock at the start",
+            [num("bought", "the material that was bought, $COST_LIMIT"), num("conversion", "the real wages and overheads, $COST_LIMIT"), num("finished", "the units that were finished, 0 or more, $COST_COUNT"), num("sold", "the units that were sold, from 0 to finished"), num("material_one", "the standard cost of the material in one unit, 0 or more, $COST_COUNT"), num("conversion_one", "the standard cost of wages and overheads for one unit, 0 or more, $COST_COUNT"),
+             pick("points", "when something is written in the books", "bought-finished-sold: at all three moments|bought-sold: when material is bought and when goods are sold|finished-sold: when goods are finished and when they are sold"), money_round()],
+            "bought=520000|conversion=310000|finished=10000|sold=9500|material_one=50|conversion_one=30|points=bought-finished-sold", "760000.00",
+            { a => try {
+                let m: finance.BackflushMonth = finance.BackflushMonth { bought: a.num("bought")?, conversion: a.num("conversion")?, finished: a.num("finished")?, sold: a.num("sold")?, material_one: a.num("material_one")?, conversion_one: a.num("conversion_one")? }
+                stated(finance.backflush(m, match a.word("points", "bought-finished-sold bought-sold finished-sold")? { 0 => .BuyFinishSell, 1 => .BuySell, _ => .FinishSell }, a.round("round")?)?, a)
+            } }),
+    ]
+}

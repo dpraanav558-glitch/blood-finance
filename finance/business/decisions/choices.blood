@@ -1,0 +1,346 @@
+/// Choices between two ways: only what changes is counted, and what is left out is shown.
+namespace finance
+
+/// Make a part, or buy it.
+pub struct MakeOrBuy {
+    pub units: decimal.Decimal
+    pub price: decimal.Decimal
+    pub buy_extra: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub fixed_saved: decimal.Decimal
+    pub other_use: decimal.Decimal
+    pub fixed_stays: decimal.Decimal
+}
+
+/// An order outside of the usual business.
+pub struct SpecialOrder {
+    pub units: decimal.Decimal
+    pub price: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub extra: decimal.Decimal
+    pub free: Option<decimal.Decimal>
+    pub normal_price: decimal.Decimal
+    pub normal_variable: decimal.Decimal
+    pub fixed_stays: decimal.Decimal
+}
+
+/// A product or a branch that could go.
+pub struct DropCase {
+    pub sales: decimal.Decimal
+    pub variable: decimal.Decimal
+    pub fixed_saved: decimal.Decimal
+    pub fixed_stays: decimal.Decimal
+    pub others_lose: decimal.Decimal
+    pub other_use: decimal.Decimal
+    pub closing: decimal.Decimal
+}
+
+/// A product that needs something of which there is not enough.
+pub struct ScarceProduct {
+    pub name: str
+    pub contribution: decimal.Decimal
+    pub need: decimal.Decimal
+    pub most: Option<decimal.Decimal>
+    pub least: decimal.Decimal
+}
+
+/// A product that can be sold now, or after more work.
+pub struct FurtherProduct {
+    pub name: str
+    pub quantity: decimal.Decimal
+    pub price: decimal.Decimal
+    pub later_quantity: Option<decimal.Decimal>
+    pub later_price: decimal.Decimal
+    pub further: decimal.Decimal
+}
+
+/// A product at the machine that limits everything.
+pub struct ThroughputProduct {
+    pub name: str
+    pub price: decimal.Decimal
+    pub material: decimal.Decimal
+    pub time: decimal.Decimal
+    pub units: decimal.Decimal
+}
+
+/// Should I make a part myself or buy it?
+pub fn make_or_buy(m: MakeOrBuy) -> Statement fails { Trouble } {
+    costing_above_0(m.units, "the number of units")?
+    stock_check(m.price, "the price")?
+    stock_check(m.variable, "the cost of making one")?
+    for x in [(m.fixed_saved, "the fixed costs that end"), (m.other_use, "the other use"), (m.buy_extra, "the further costs of buying"), (m.fixed_stays, "the fixed costs that stay")] { accounts_not_below_0(x.0, x.1)? }
+    let w: Worked = start("Make or buy ${plain(m.units)} units")
+    let made: decimal.Decimal = mul(m.units, m.variable)?
+    let bought: decimal.Decimal = mul(m.units, m.price)?
+    let make: decimal.Decimal = sum_of([made, m.fixed_saved, m.other_use])?.normalize()
+    let buy: decimal.Decimal = add(bought, m.buy_extra)?.normalize()
+    put(mut w, "cost of making", "${plain(m.units)} x ${plain(m.variable)} + ${plain(m.fixed_saved)} + ${plain(m.other_use)}", make, plain(make))
+    remark(mut w, "with the fixed costs that end and what the room could earn")
+    put(mut w, "cost of buying", "${plain(m.units)} x ${plain(m.price)} + ${plain(m.buy_extra)}", buy, plain(buy))
+    let over: decimal.Decimal = sub(add(m.fixed_saved, m.other_use)?, m.buy_extra)?
+    let gap: decimal.Decimal = sub(m.price, m.variable)?
+    if !gap.is_zero() {
+        let same_at: decimal.Decimal = div(over, gap)?
+        if same_at.is_positive() {
+            let _ = costing_put(mut w, "equally good at", "(${plain(m.fixed_saved)} + ${plain(m.other_use)} - ${plain(m.buy_extra)}) / (${plain(m.price)} - ${plain(m.variable)})", same_at)
+            remark(mut w, if gap.is_positive() { "units; with more than this, making is cheaper" } else { "units; with more than this, buying is cheaper" })
+        }
+    }
+    let result: decimal.Decimal = accounts_put(mut w, "buying less making", [buy, minus(make)])?
+    remark(mut w, if result.is_positive() { "making is cheaper" } else if result.is_negative() { "buying is cheaper" } else { "both cost the same" })
+    let t: Table = new_table("Make or buy", ["line", "make", "buy"])
+    t.rows.push([words_cell("each unit"), number_cell(made.normalize()), number_cell(bought.normalize())])
+    t.rows.push([words_cell("fixed costs that end"), number_cell(m.fixed_saved.normalize()), number_cell(decimal.Decimal.ZERO)])
+    t.rows.push([words_cell("lost by making"), number_cell(m.other_use.normalize()), number_cell(decimal.Decimal.ZERO)])
+    t.rows.push([words_cell("further costs of buying"), number_cell(decimal.Decimal.ZERO), number_cell(m.buy_extra.normalize())])
+    t.rows.push([words_cell("total"), number_cell(make), number_cell(buy)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t, costing_not_counted("fixed costs that stay", m.fixed_stays)], worked: w }
+}
+
+/// Should I take an order at a lower price?
+///
+/// Any price above the costs that the order adds is a gain, as long as usual customers do not ask for it too.
+pub fn special_order(o: SpecialOrder) -> Statement fails { Trouble } {
+    costing_above_0(o.units, "the number of units")?
+    for x in [(o.price, "the price"), (o.variable, "the cost of one"), (o.normal_price, "the usual price"), (o.normal_variable, "the usual cost of one")] { stock_check(x.0, x.1)? }
+    accounts_not_below_0(o.extra, "the further costs")?
+    accounts_not_below_0(o.fixed_stays, "the fixed costs that stay")?
+    let w: Worked = start("An order for ${plain(o.units)} units at ${plain(o.price)}")
+    let gone: decimal.Decimal = decimal.Decimal.ZERO
+    if o.free is .Some(f) {
+        stock_check(f, "the free room")?
+        gone = sub(o.units, f)?.max(decimal.Decimal.ZERO).normalize()
+    }
+    if gone.is_positive() && o.normal_price.is_zero() { fail Trouble.Input("${plain(gone)} usual units cannot be made then, so normal_price and normal_variable are needed") }
+    put(mut w, "displaced units", if gone.is_zero() { "0" } else { "${plain(o.units)} - ${plain(o.free.unwrap_or(decimal.Decimal.ZERO))}" }, gone, plain(gone))
+    let lost: decimal.Decimal = mul(gone, sub(o.normal_price, o.normal_variable)?)?.normalize()
+    put(mut w, "lost on usual sales", if gone.is_zero() { "0" } else { "${plain(gone)} x (${plain(o.normal_price)} - ${plain(o.normal_variable)})" }, lost, plain(lost))
+    let _ = costing_put(mut w, "lowest price", "${plain(o.variable)} + (${plain(o.extra)} + ${typed(lost)}) / ${plain(o.units)}", add(o.variable, div(add(o.extra, lost)?, o.units)?)?)
+    remark(mut w, "at this price the order adds nothing and takes nothing away")
+    let sales: decimal.Decimal = mul(o.units, o.price)?.normalize()
+    let costs: decimal.Decimal = mul(o.units, o.variable)?.normalize()
+    let result: decimal.Decimal = accounts_put(mut w, "change of the profit", [sales, minus(costs), minus(o.extra), minus(lost)])?
+    remark(mut w, if result.is_positive() { "the order earns something" } else if result.is_zero() { "it makes no difference" } else { "the order loses money" })
+    let t: Table = new_table("Order", ["line", "amount"])
+    for x in [("sales of the order", sales), ("variable costs", minus(costs)), ("further costs", minus(o.extra)), ("lost on usual sales", minus(lost)), ("change of the profit", result)] { t.rows.push([words_cell(x.0), number_cell(x.1.normalize())]) }
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t, costing_not_counted("fixed costs that stay", o.fixed_stays)], worked: w }
+}
+
+/// Should I drop a product or close a branch?
+///
+/// A product that shows a loss can still bear a part of the fixed costs that stay. Without it the others must bear them.
+pub fn drop_product(c: DropCase) -> Statement fails { Trouble } {
+    for x in [(c.sales, "the sales"), (c.variable, "the variable costs"), (c.fixed_saved, "the fixed costs that end"), (c.fixed_stays, "the fixed costs that stay"), (c.other_use, "the other use"), (c.closing, "the costs of closing")] { accounts_not_below_0(x.0, x.1)? }
+    accounts_check(c.others_lose, "what other products lose")?
+    let w: Worked = start("Dropping a product or a branch")
+    let _ = accounts_put(mut w, "result as it is shown now", [c.sales, minus(c.variable), minus(c.fixed_saved), minus(c.fixed_stays)])?
+    let _ = accounts_put(mut w, "contribution after its own fixed costs", [c.sales, minus(c.variable), minus(c.fixed_saved)])?
+    remark(mut w, "what it gives to the costs that stay")
+    let xs: Vec<decimal.Decimal> = [minus(c.sales), c.variable, c.fixed_saved, minus(c.others_lose), c.other_use, minus(c.closing)]
+    let result: decimal.Decimal = accounts_put(mut w, "change of the profit", xs)?
+    remark(mut w, if result.is_positive() { "dropping is better" } else if result.is_zero() { "it makes no difference" } else { "keeping is better" })
+    let t: Table = new_table("Dropped", ["line", "amount"])
+    let names: Vec<str> = ["lost sales", "variable costs saved", "fixed costs saved", "lost on other products", "earned with the room", "costs of closing"]
+    for i in 0..names.len() { t.rows.push([words_cell(names[i]), number_cell(xs[i].normalize())]) }
+    t.rows.push([words_cell("change of the profit"), number_cell(result)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t, costing_not_counted("fixed costs that stay", c.fixed_stays)], worked: w }
+}
+
+/// The places of a list by the ratio of two numbers, the highest first. Equal ones stay in their order.
+priv fn choice_ranks(tops: [decimal.Decimal], unders: [decimal.Decimal]) -> Vec<u64> fails { Trouble } {
+    let order: Vec<u64> = []
+    for i in 0..tops.len() {
+        order.push(i)
+        let at: u64 = i
+        // Products are compared and not divisions, so equal ratios are equal.
+        while at > 0 {
+            let k: u64 = order[at - 1]
+            if !mul(tops[i], unders[k])?.gt(mul(tops[k], unders[i])?) { break }
+            order.swap(at, at - 1)
+            at -= 1
+        }
+    }
+    order
+}
+
+/// What should I make when there is not enough of something?
+///
+/// What counts is not what one unit earns, but what it earns for each hour or kilo of what is short. This is the best plan
+/// when one thing only is short and parts of units are possible.
+pub fn scarce_resource(products: [ScarceProduct], available: decimal.Decimal, fixed: decimal.Decimal) -> Statement fails { Trouble } {
+    accounts_count(products.len(), 200, "products")?
+    stock_check(available, "what there is")?
+    accounts_not_below_0(fixed, "the fixed costs")?
+    let names: Vec<str> = []
+    let tops: Vec<decimal.Decimal> = []
+    let needs: Vec<decimal.Decimal> = []
+    let units: Vec<decimal.Decimal> = []
+    let used: Vec<decimal.Decimal> = []
+    let earned: Vec<decimal.Decimal> = []
+    for x in products {
+        names.push(x.name.clone())
+        stock_check(x.contribution.abs(), "the contribution of ${x.name}")?
+        costing_above_0(x.need, "what ${x.name} needs")?
+        stock_check(x.least, "the least number of ${x.name}")?
+        if x.most is .Some(m) {
+            stock_check(m, "the largest number of ${x.name}")?
+            if x.least.gt(m) { fail Trouble.Input("of ${x.name} at least ${plain(x.least)} must be made, and only ${plain(m)} can be sold") }
+        }
+        tops.push(x.contribution)
+        needs.push(x.need)
+        units.push(x.least)
+        used.push(mul(x.least, x.need)?)
+        earned.push(mul(x.least, x.contribution)?)
+    }
+    accounts_once(names, "product")?
+    let bound: decimal.Decimal = sum_of(used)?
+    let left: decimal.Decimal = sub(available, bound)?
+    if left.is_negative() { fail Trouble.Input("the least numbers need ${plain(bound)}, and there are only ${plain(available)}") }
+    let order: Vec<u64> = choice_ranks(tops, needs)?
+    let next: decimal.Decimal = decimal.Decimal.ZERO
+    for i in order {
+        if !tops[i].is_positive() { break }
+        let wanted: Option<decimal.Decimal> = match products[i].most { .Some(m) => .Some(mul(sub(m, units[i])?, needs[i])?), .None => .None }
+        if wanted is .Some(x) {
+            if !x.gt(left) {
+                // All that can be sold is made.
+                let more: decimal.Decimal = sub(products[i].most.unwrap_or(units[i]), units[i])?
+                units[i] = add(units[i], more)?
+                used[i] = add(used[i], x)?
+                earned[i] = add(earned[i], mul(more, tops[i])?)?
+                left = sub(left, x)?
+                continue
+            }
+        }
+        units[i] = add(units[i], div(left, needs[i])?)?
+        used[i] = add(used[i], left)?
+        earned[i] = add(earned[i], div(mul(left, tops[i])?, needs[i])?)?
+        left = decimal.Decimal.ZERO
+        next = div(tops[i], needs[i])?
+        break
+    }
+    let t: Table = new_table("Plan", ["rank", "product", "contribution of one", "need", "for one unit of what is short", "units", "used", "contribution"])
+    let w: Worked = start("The best use of ${plain(available)}")
+    let terms: Vec<str> = []
+    for k in 0..order.len() {
+        let i: u64 = order[k]
+        t.rows.push([number_cell(int(k.to_i64() + 1)), words_cell(names[i]), number_cell(tops[i].normalize()), number_cell(needs[i].normalize()), costing_one(div(tops[i], needs[i])?), number_cell(kept(units[i])), number_cell(used[i].normalize()), number_cell(kept(earned[i]))])
+        put_ratio(mut w, "${names[i]} for one unit of what is short", "${typed(tops[i])} / ${plain(needs[i])}", div(tops[i], needs[i])?)
+        if !units[i].is_zero() { terms.push("${carried(units[i])} x ${typed(tops[i])}") }
+    }
+    let all: decimal.Decimal = kept(tidy(sum_of(earned)?))
+    let all_used: decimal.Decimal = sub(available, left)?
+    t.rows.push([.Empty, words_cell("total"), .Empty, .Empty, .Empty, .Empty, number_cell(all_used.normalize()), number_cell(all)])
+    t.total = true
+    put(mut w, "left over", "${plain(available)} - ${plain(all_used)}", left.normalize(), plain(left))
+    let _ = costing_put(mut w, "worth of one more", if next.is_zero() { "0" } else { "the contribution for one unit of what is short, of the product that comes next" }, next)
+    remark(mut w, if next.is_zero() { "nothing more could be sold with a gain" } else { "so much could be paid for one more, on top of its usual cost" })
+    let _ = costing_put(mut w, "contribution", if terms.len() == 0 { "0" } else if terms.len() > TIME_MOST_WRITTEN { "units x contribution of one, all ${terms.len()} added" } else { std.text.join(terms, " + ") }, all)
+    if fixed.is_positive() {
+        let _ = costing_put(mut w, "profit", "${in_brackets(carried(all))} - ${plain(fixed)}", sub(all, fixed)?)
+        w.value = all
+    }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Should I sell a product now, or work on it and sell it for more?
+///
+/// What was spent until now is gone in both cases, however it was shared out.
+pub fn process_further(products: [FurtherProduct], joint_cost: decimal.Decimal) -> Statement fails { Trouble } {
+    accounts_count(products.len(), 200, "products")?
+    accounts_not_below_0(joint_cost, "the common cost")?
+    let w: Worked = start("Sell now or work on")
+    let t: Table = new_table("Products", ["product", "sales now", "sales later", "further costs", "gain", "choice"])
+    let sums: Vec<decimal.Decimal> = Vec.filled(4, decimal.Decimal.ZERO)
+    let gains: Vec<decimal.Decimal> = []
+    let names: Vec<str> = []
+    for x in products {
+        names.push(x.name.clone())
+        let later: decimal.Decimal = x.later_quantity.unwrap_or(x.quantity)
+        costing_above_0(x.quantity, "the quantity of ${x.name}")?
+        stock_check(later, "the quantity of ${x.name} after the work")?
+        stock_check(x.price, "the price of ${x.name}")?
+        stock_check(x.later_price, "the later price of ${x.name}")?
+        accounts_not_below_0(x.further, "the further cost of ${x.name}")?
+        let now: decimal.Decimal = mul(x.quantity, x.price)?
+        let then: decimal.Decimal = mul(later, x.later_price)?
+        let gain: decimal.Decimal = sub(sub(then, now)?, x.further)?.normalize()
+        let yes: bool = gain.is_positive()
+        put(mut w, x.name, "${plain(later)} x ${plain(x.later_price)} - ${plain(x.quantity)} x ${plain(x.price)} - ${plain(x.further)}", gain, plain(gain))
+        remark(mut w, if yes { "work on it" } else { "sell it now" })
+        if yes { gains.push(gain) }
+        let row: Vec<Cell> = [words_cell(x.name)]
+        let xs: Vec<decimal.Decimal> = [now, then, x.further, gain]
+        for k in 0..4 {
+            sums[k] = add(sums[k], xs[k])?
+            row.push(number_cell(xs[k].normalize()))
+        }
+        row.push(words_cell(if yes { "work on" } else { "sell now" }))
+        t.rows.push(row)
+    }
+    accounts_once(names, "product")?
+    let last: Vec<Cell> = [words_cell("total")]
+    for x in sums { last.push(number_cell(x.normalize())) }
+    last.push(.Empty)
+    t.rows.push(last)
+    t.total = true
+    let _ = accounts_put(mut w, "gain of the right choices", gains)?
+    remark(mut w, "all gains above 0 added")
+    Statement { title: w.title.clone(), tables: [t, costing_not_counted("common cost", joint_cost)], worked: w }
+}
+
+/// Which product earns most at the machine that limits everything?
+///
+/// Throughput accounting: only material changes with a product, and all other costs of the factory are there anyway. A
+/// ratio below 1 means that the product earns less in an hour than the factory costs.
+pub fn throughput(products: [ThroughputProduct], available: decimal.Decimal, costs: decimal.Decimal) -> Statement fails { Trouble } {
+    accounts_count(products.len(), 200, "products")?
+    costing_above_0(available, "the hours that there are")?
+    accounts_not_below_0(costs, "the other costs")?
+    if !costs.is_positive() { fail Trouble.Input("the other costs must be above 0, or the ratio has no meaning") }
+    let names: Vec<str> = []
+    let tops: Vec<decimal.Decimal> = []
+    let times: Vec<decimal.Decimal> = []
+    let hours: decimal.Decimal = decimal.Decimal.ZERO
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    let terms: Vec<str> = []
+    let hour_terms: Vec<str> = []
+    for x in products {
+        names.push(x.name.clone())
+        stock_check(x.price, "the price of ${x.name}")?
+        stock_check(x.material, "the material of ${x.name}")?
+        costing_above_0(x.time, "the time of ${x.name}")?
+        stock_check(x.units, "the number of ${x.name}")?
+        let one: decimal.Decimal = sub(x.price, x.material)?
+        tops.push(one)
+        times.push(x.time)
+        hours = add(hours, mul(x.units, x.time)?)?
+        all = add(all, mul(x.units, one)?)?
+        terms.push("${plain(x.units)} x ${typed(one)}")
+        hour_terms.push("${plain(x.units)} x ${plain(x.time)}")
+    }
+    accounts_once(names, "product")?
+    if hours.gt(available) { fail Trouble.Input("these units need ${plain(hours)} hours, and there are only ${plain(available)}; scarce_resource finds the best plan") }
+    let many: bool = products.len() > TIME_MOST_WRITTEN
+    let w: Worked = start("Throughput")
+    let hour: decimal.Decimal = costing_put(mut w, "cost of one hour", "${plain(costs)} / ${plain(available)}", div(costs, available)?)
+    put(mut w, "hours used", if many { "units x time of all products, added" } else { std.text.join(hour_terms, " + ") }, hours.normalize(), plain(hours))
+    put(mut w, "throughput", if many { "units x (price - material) of all products, added" } else { std.text.join(terms, " + ") }, all.normalize(), plain(all))
+    let t: Table = new_table("Products", ["rank", "product", "throughput of one", "throughput of one hour", "ratio", "units", "hours", "throughput"])
+    let order: Vec<u64> = choice_ranks(tops, times)?
+    for k in 0..order.len() {
+        let i: u64 = order[k]
+        let ratio: decimal.Decimal = div(div(mul(tops[i], available)?, times[i])?, costs)?
+        put_ratio(mut w, "ratio of ${names[i]}", "${typed(tops[i])} / ${plain(times[i])} / ${carried(hour)}", ratio)
+        t.rows.push([number_cell(int(k.to_i64() + 1)), words_cell(names[i]), number_cell(tops[i].normalize()), costing_one(div(tops[i], times[i])?), costing_one(ratio), number_cell(products[i].units.normalize()), number_cell(mul(products[i].units, times[i])?.normalize()), number_cell(mul(products[i].units, tops[i])?.normalize())])
+    }
+    t.rows.push([.Empty, words_cell("total"), .Empty, .Empty, costing_one(div(all, costs)?), .Empty, number_cell(hours.normalize()), number_cell(all.normalize())])
+    t.total = true
+    let _ = accounts_put(mut w, "profit", [all, minus(costs)])?
+    put_ratio(mut w, "ratio", "${typed(all)} / ${plain(costs)}", div(all, costs)?)
+    remark(mut w, if all.lt(costs) { "below 1: the products do not earn what the factory costs" } else { "1 or more: the products earn what the factory costs" })
+    Statement { title: "Throughput", tables: [t], worked: w }
+}

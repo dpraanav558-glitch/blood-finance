@@ -1,7 +1,7 @@
 // What every newer proof needs, in one place: asking the library, exact fractions, 60-digit functions, random numbers,
 // comparing a reply, and counting. A proof made with it asks the core of all ways in (`tool/`), so it proves those too.
 //
-//   blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --release -o tool/finance.wasm
+//   blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --dev -o tool/finance.wasm
 //
 //   import { proof, Q, R } from "./kit.mjs";
 //   const t = proof("statistics");                  // reads the seed and --spoil from the command line

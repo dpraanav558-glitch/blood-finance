@@ -447,7 +447,7 @@ pub fn partner_death(partners: [Partner], terms: DeathTerms, round: Rounded) -> 
         if !x.profit_year.is_zero() { profit[at] = book_part(mut w, "profit until then", "${typed(x.profit_year)} x ${plain(x.months)} / 12 $part", div(mul(mul(x.profit_year, x.months)?, one.share)?, mul(all, int(12))?)?, round)? }
     }
     let suspense: decimal.Decimal = whole_sum(interest[at], profit[at])?
-    if !suspense.is_zero() { book_put(mut w, "profit and loss suspense", "${plain(interest[at])} + ${typed(profit[at])}", suspense); remark(mut w, "a debit until the profit of the year is known") }
+    if !suspense.is_zero() { book_put(mut w, "profit and loss suspense", "${plain(interest[at])} + ${typed(profit[at])}", suspense); remark(mut w, if suspense.is_negative() { "a credit until the profit of the year is known" } else { "a debit until the profit of the year is known" }) }
     let terms_of: Vec<decimal.Decimal> = [one.capital, drawn[at], saved[at], gains[at], policy[at], moved[at], interest[at], profit[at]]
     let (t, after) = partner_capitals(partners, [PartnerColumn { name: "drawings", amounts: drawn }, PartnerColumn { name: "reserves", amounts: saved }, PartnerColumn { name: "revaluation", amounts: gains }, PartnerColumn { name: "policy", amounts: policy }, PartnerColumn { name: "goodwill", amounts: moved }, PartnerColumn { name: "interest on the capital", amounts: interest }, PartnerColumn { name: "profit until then", amounts: profit }], "capital after")?
     let used: Vec<decimal.Decimal> = []
@@ -624,7 +624,9 @@ pub fn firm_to_company(items: [TakenOver], partners: [Partner], terms: TakeoverT
     if in_shares.gt(price) { fail Trouble.Input("${plain(in_shares)} in shares is more than the price of ${plain(price)}") }
     let over: decimal.Decimal = whole_sum(price, agreed.neg())?
     book_put(mut w, if over.is_negative() { "capital reserve of the company" } else { "goodwill of the company" }, if over.is_negative() { "${plain(agreed)} - ${plain(price)}" } else { "${plain(price)} - ${typed(agreed)}" }, over.abs())
-    book_row(mut firm, [if over.is_negative() { "Capital reserve" } else { "Goodwill" }, if over.is_negative() { "equity" } else { "asset" }], over)?
+    let goodwill: str = "Goodwill"
+    for i in items { if i.name == goodwill { goodwill = "Goodwill from the price" } }
+    book_row(mut firm, [if over.is_negative() { "Capital reserve" } else { goodwill.clone() }, if over.is_negative() { "equity" } else { "asset" }], over)?
     book_row(mut firm, ["Shares for the partners", "equity"], minus(in_shares))?
     let cash: decimal.Decimal = whole_sum(price, in_shares.neg())?
     book_row(mut firm, ["Cash for the firm", "asset"], minus(cash))?

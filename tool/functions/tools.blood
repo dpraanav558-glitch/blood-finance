@@ -8,7 +8,7 @@ priv const NORMALS: str = "mean + deviation x q, where q is the number below whi
 
 priv fn seed_in() -> Input { count_in("seed", GENERATOR) }
 
-priv fn formula_in() -> Input { text_in("formula", "a formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets. A name begins with a letter and has letters, digits and _; x alone is always the sign. Numbers have no commas. A power with a whole number from -1000 to 1000 is multiplied out; for any other one the number below must be above 0") }
+priv fn formula_in() -> Input { text_in("formula", "a formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets. A name begins with a letter and has letters, digits and _; x alone is always the sign. Numbers have no commas. A power with a whole number from -1000 to 1000 is multiplied out; for any other one the number below must be above 0, and a power that falls below 10^-28 is 0") }
 
 priv fn matrix_in(name: str, about: str) -> Input { text_in(name, "$about: blanks between the numbers of a row, and ; between the rows, such as 2 1;1 3") }
 
@@ -41,9 +41,9 @@ priv fn Args.unknown(r: Args) -> finance.Unknown fails { finance.Trouble } {
 
 fn tool_funs() -> Vec<Fun> {
     [
-        fun("random_numbers", "Can I have random numbers that come out the same every time?", "no single value; the numbers, one draw for each",
+        fun("random_numbers", "Can I have random numbers that come out the same every time?", "no single value; the numbers, one draw for each. In the data they are the list `values`",
             [count_in("count", "how many, from 1 to 10000"), seed_in(),
-                pick("kind", "what the numbers look like", "uniform: low + (high - low) x u|whole: whole numbers from low to high, both included: low + the whole part of u x (high - low + 1)|normal: $NORMALS").or("uniform"),
+                pick("kind", "what the numbers look like", "uniform: low + (high - low) x u|whole: whole numbers from low to high, both included, low + the whole part of u x (high - low + 1)|normal: $NORMALS").or("uniform"),
                 num("low", "for uniform and whole: the lower end").or("0"), num("high", "for uniform and whole: the upper end, not below the lower one").or("1"),
                 num("mean", "for normal: the average").or("0"), num("deviation", "for normal: the standard deviation, not below 0").or("1")],
             "count=5|seed=42", "",
@@ -53,13 +53,13 @@ fn tool_funs() -> Vec<Fun> {
                     1 => .Whole { low: a.num("low")?, high: a.num("high")? },
                     _ => .Normal { mean: a.num("mean")?, deviation: a.num("deviation")? },
                 }
-                let all: Vec<decimal.Decimal> = finance.random_numbers(a.count("count")?, a.count("seed")?.to_u64(), drawn)?
+                let all: Vec<decimal.Decimal> = finance.random_numbers(a.whole_from("count", 1, 10_000)?, a.count("seed")?.to_u64(), drawn)?
                 numbers_out(all, "${all.len()} random numbers, ${a.str_of("kind")?}, seed ${a.str_of("seed")?}")
             } }),
-        fun("simulate", "What can come out when several things are uncertain (Monte Carlo)?", "the average result. The table \"Results\" has the columns measure and value with the rows average, standard deviation (divided by runs - 1), standard error (of the average: standard deviation / runs^(1/2)), lowest, 5%, 10%, 25%, 50%, 75%, 90%, 95% (percentiles with the rule inclusive, see percentile), highest, \"chance below 0\" and \"chance below the limit\" (in percent of all runs; a result of exactly 0 or of the limit is not below). The table \"Groups\" shares the stretch from the lowest to the highest result into groups of equal width, with group (1, 2, ...), from, to, count and percent; the lower edge belongs to a group, and the highest result to the last one. The order of the draws: run after run, and in each run one draw u for every input that is not fixed, in the order of the inputs, also for an input that the formula does not use",
+        fun("simulate", "What can come out when several things are uncertain (Monte Carlo)?", "the average result. The table \"Results\" has the columns measure and value with the rows average, standard deviation (divided by runs - 1), standard error (of the average: standard deviation / runs^(1/2)), lowest, 5%, 10%, 25%, 50%, 75%, 90%, 95% (percentiles with the rule inclusive, see percentile), highest, \"chance below 0\" and \"chance below the limit\" (in percent of all runs; a result of exactly 0 or of the limit is not below). The table \"Groups\" shares the stretch from the lowest to the highest result into groups of equal width, with group (1, 2, ...), from, to, count and percent; the lower edge belongs to a group, and the highest result to the last one. When all results are equal there is one group. The noise of the last digits is taken off each result first, so that 4 / 3 x 3 is 4. The order of the draws: run after run, and in each run one draw u for every input that is not fixed, in the order of the inputs, also for an input that the formula does not use",
             [formula_in(), rows_in("inputs", "the names of the formula, each with what its numbers look like; 20 at most", [
                     text_in("name", "the name as it stands in the formula"),
-                    pick("kind", "what its numbers look like", "fixed: always the number in first|uniform: from first to second, low + (high - low) x u|whole: whole numbers from first to second, both included, low + the whole part of u x (high - low + 1)|triangular: from first to third with the most likely number in second. With d = high - low: when u is not above (likely - low) / d it is low + (u x d x (likely - low))^(1/2), otherwise high - ((1 - u) x d x (high - likely))^(1/2)|normal: the average in first and the standard deviation in second, $NORMALS|data: one of the n numbers in data, the one at the place 1 + the whole part of u x n"),
+                    pick("kind", "what its numbers look like", "fixed: always the number in first|uniform: from first to second, low + (high - low) x u|whole: whole numbers from first to second, both included, low + the whole part of u x (high - low + 1)|triangular: from first to third with the most likely number in second. With d = high - low, and when u is not above (likely - low) / d it is low + (u x d x (likely - low))^(1/2), otherwise high - ((1 - u) x d x (high - likely))^(1/2)|normal: the average in first and the standard deviation in second, $NORMALS|data: one of the n numbers in data, the one at the place 1 + the whole part of u x n"),
                     num("first", "fixed: the number; uniform, whole, triangular: the lowest; normal: the average").opt(),
                     num("second", "uniform, whole: the highest; triangular: the most likely; normal: the standard deviation").opt(),
                     num("third", "triangular: the highest").opt(),
@@ -70,17 +70,17 @@ fn tool_funs() -> Vec<Fun> {
             { a => try {
                 let all: Vec<finance.Unknown> = []
                 for r in a.rows("inputs", "name kind first second third data")? { all.push(r.unknown()?) }
-                stated(finance.simulate(a.str_of("formula")?, all, a.count("runs")?, a.count("seed")?.to_u64(), a.num("limit")?, a.count("groups")?)?, a)
+                stated(finance.simulate(a.str_of("formula")?, all, a.whole_from("runs", 2, 100_000)?, a.count("seed")?.to_u64(), a.num("limit")?, a.whole_from("groups", 1, 100)?)?, a)
             } }),
         fun("bootstrap", "How sure is my average or my median (bootstrap)?", "no single value; the range. In every run as many numbers are drawn from your own as there are, each one as likely as any other and put back after its draw (the one at the place 1 + the whole part of u x n), and their average or median is noted. The working has \"from your numbers\", \"average of the runs\", \"standard error\" (the standard deviation of the noted numbers, divided by runs - 1), \"low\" and \"high\": the percentiles of (100 - confidence) / 2 and of 100 less that, with the rule inclusive",
             [list_in("values", "your own numbers, from 2 to 10000"), count_in("runs", "how many new samples are drawn, from 2 to 100000; runs x numbers may be 5000000 at most"), seed_in(),
                 pick("of", "what is taken from each sample", "mean: the average|median: the median").or("mean"), pct("confidence", "how much of all runs lies in the range, in percent, above 0 and below 100").or("95")],
             "values=12 15 9 20 14 11|runs=1000|seed=7", "",
             { a => try {
-                let w: finance.Worked = finance.bootstrap(a.numbers("values")?, a.middle("of")?, a.count("runs")?, a.count("seed")?.to_u64(), a.pct("confidence")?)?
+                let w: finance.Worked = finance.bootstrap(a.numbers("values")?, a.middle("of")?, a.whole_from("runs", 2, 100_000)?, a.count("seed")?.to_u64(), a.pct("confidence")?)?
                 plain_out(.None, w.text(a.style), w.json())
             } }),
-        fun("goal_seek", "Which input makes the result what I want (goal seek)?", "the number for the name that is looked for, right to about 15 places. The result must go through the goal exactly once between low and high: the stretch is looked at in 200 equal steps, and the place is then found by halving. When the goal is reached at several places, or at none, it says so",
+        fun("goal_seek", "Which input makes the result what I want (goal seek)?", "the number for the name that is looked for, right to about 15 places. The result must go through the goal exactly once between low and high: the stretch is looked at in 200 equal steps, and the place is then found by halving. When the goal is reached at several places, or at none, it says so. A formula that only touches the goal, as (a - 3)^2 touches 0, does not go through it and is refused; at low and high themselves it is enough to reach the goal. Where the formula is very flat at the goal, as (a - 3)^5 + 1 is at 1, fewer places are right",
             [formula_in(), num("goal", "what the formula shall give"), text_in("find", "the name in the formula that is looked for"), num("low", "the lowest number that it can have"), num("high", "the highest number that it can have"),
                 rows_in("others", "the other names in the formula and their numbers", [text_in("name", "the name as it stands in the formula"), num("value", "its number")]).opt()],
             "formula=price x units - 20000|goal=0|find=units|low=0|high=10000|others=price=50", "400",
@@ -99,7 +99,7 @@ fn tool_funs() -> Vec<Fun> {
                 num("by", "what is added, or what it is multiplied with: 1.05 for 5% more each time"),
                 count_in("count", "how many numbers, from 1 to 1000000; left out, they go on without end, which has a sum only for multiply with by between -1 and 1: first / (1 - by)").opt()],
             "first=100|rule=multiply|by=1.1|count=3", "331",
-            { a => try { worked(finance.series_sum(a.num("first")?, if a.word("rule", "add multiply")? == 0 { .Add } else { .Multiply }, a.num("by")?, if a.has("count") { .Some(a.count("count")?) } else { .None })?, a) } }),
+            { a => try { worked(finance.series_sum(a.num("first")?, if a.word("rule", "add multiply")? == 0 { .Add } else { .Multiply }, a.num("by")?, if a.has("count") { .Some(a.whole_from("count", 1, 1_000_000)?) } else { .None })?, a) } }),
         fun("solve_equations", "Which numbers fit several equations at once?", "no single value; the table \"Solution\" with the columns unknown (1, 2, ...) and value. Equations that have no solution or more than one are refused",
             [matrix_in("matrix", "a row for each equation, with the number in front of each unknown"), list_in("right", "the right side of each equation")],
             "matrix=2 1;1 3|right=5 10", "",
@@ -108,7 +108,7 @@ fn tool_funs() -> Vec<Fun> {
             [matrix_in("a", "the first matrix, 20 rows and 20 columns at most"), matrix_in("b", "the second matrix, with as many rows as the first one has columns")],
             "a=1 2;3 4|b=5 6;7 8", "",
             { a => try { stated_without(finance.matrix_product(a.table("a")?, a.table("b")?)?, a) } }).known_as("mmult"),
-        fun("matrix_inverse", "What is the inverse of a matrix?", "no single value; the table \"Inverse\" with the columns row, 1, 2, ..., and the \"determinant\" in the working. A matrix with a determinant of 0 is refused",
+        fun("matrix_inverse", "What is the inverse of a matrix?", "no single value; the table \"Inverse\" with the columns row, 1, 2, ..., and the \"determinant\" in the working, or a note when it needs more than 28 digits. A matrix with a determinant of 0 is refused",
             [matrix_in("matrix", "as many rows as columns, 20 at most")],
             "matrix=4 7;2 6", "",
             { a => try { stated_without(finance.matrix_inverse(a.table("matrix")?)?, a) } }).known_as("minverse"),
@@ -135,6 +135,13 @@ fn tool_funs() -> Vec<Fun> {
                 plain_out(.Some(words.clone()), "$words\n", "{\"words\":${quoted(words)}}")
             } }).known_as("spell_number"),
     ]
+}
+
+/// A whole number with the limits of its own function.
+fn Args.whole_from(a: Args, name: str, low: i64, high: i64) -> u32 fails { finance.Trouble } {
+    let x: decimal.Decimal = a.num(name)?
+    if !x.is_integer() || x.lt(finance.int(low)) || x.gt(finance.int(high)) { fail a.fault(name, "$name must be a whole number from $low to $high") }
+    a.count(name)?
 }
 
 /// A small whole number, such as a number of decimals.

@@ -87,6 +87,9 @@ priv fn book_put_money(mut w: Worked, name: str, formula: str, x: decimal.Decima
     put(mut w, name, formula, value, money(value, round))
 }
 
+/// A number below 1 as `carried` prints it: the value of a line has the digits that stand there.
+priv fn book_carried(x: decimal.Decimal) -> decimal.Decimal { if x.abs().lt(decimal.Decimal.ONE) { cut(x, places_for(x, 16)).normalize() } else { kept(x) } }
+
 /// A line beside the result: the value stays what it was.
 priv fn book_beside(mut w: Worked, name: str, formula: str, x: decimal.Decimal) { put_beside(mut w, name, formula, x.normalize(), plain(x)) }
 

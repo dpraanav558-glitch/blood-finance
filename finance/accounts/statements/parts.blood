@@ -155,6 +155,7 @@ pub fn government_funds(opening: [NamedAmount], lines: [FundLine]) -> Statement 
     for l in lines {
         accounts_check(l.amount, l.name)?
         if accounts_place(names, l.fund) is .None { fail Trouble.Input("the fund ${l.fund} of ${l.name} is not in opening; give it there, with 0 when it is new") }
+        if l.group != PublicGroup.Transfer { accounts_above(l.amount, l.name, "revenue that was paid back is spending, a loan paid back is spending too, and only a transfer out of a fund is below 0")? }
         all.push(l.amount)
     }
     let places: u8 = accounts_places(all)

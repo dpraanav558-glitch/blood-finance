@@ -49,7 +49,7 @@ priv fn cell_text(c: Cell, style: Style) -> str {
     }
 }
 
-/// The table as text: words to the left, numbers to the right.
+/// The table as text: a column stands to the left when more than half of its filled cells are words, and otherwise to the right.
 pub fn Table.text(t: Table, style: Style) -> str {
     let all: Vec<Vec<str>> = []
     for row in t.rows {
@@ -61,13 +61,15 @@ pub fn Table.text(t: Table, style: Style) -> str {
     let left: Vec<bool> = []
     for c in 0..t.columns.len() {
         let widest: u64 = width_of(t.columns[c])
-        let words: bool = false
+        let words: u64 = 0
+        let filled: u64 = 0
         for r in 0..all.len() {
             widest = std.num.max(widest, width_of(all[r][c]))
-            if t.rows[r][c] is .Words(_) { words = true }
+            if !(t.rows[r][c] is .Empty) { filled += 1 }
+            if t.rows[r][c] is .Words(_) { words += 1 }
         }
         widths.push(widest)
-        left.push(words)
+        left.push(words * 2 > filled)
     }
     let out: str = "${t.name}\n\n"
     table_line(mut out, t.columns, widths, left)
@@ -100,12 +102,17 @@ pub fn Statement.text(s: Statement, style: Style) -> str {
 pub fn Statement.steps_text(s: Statement, style: Style) -> str { s.worked.text(style) }
 
 /// Everything as JSON, with every number as a string.
-pub fn Statement.json(s: Statement) -> str {
+pub fn Statement.json(s: Statement) -> str { statement_json(s, true) }
+
+/// The same for a result that has no single value.
+pub fn Statement.json_without_value(s: Statement) -> str { statement_json(s, false) }
+
+priv fn statement_json(s: Statement, with_value: bool) -> str {
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
     out.push_str("{\"title\":")
     quote(mut out, s.title)
     out.push_str(",\"value\":")
-    quote(mut out, s.worked.value.to_str())
+    if with_value { quote(mut out, s.worked.value.to_str()) } else { out.push_str("null") }
     out.push_str(",\"tables\":[")
     for i in 0..s.tables.len() {
         if i > 0 { out.push_str(",") }

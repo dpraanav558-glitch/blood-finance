@@ -64,6 +64,7 @@ test "a partner dies" {
     assert s.worked.value.to_str() == "365.00" && cell_is(s, "capital accounts", "A", "goodwill", "-20")?
     // By sales: 80 / 1000 x 300 x 1/4 = 6, and not 10.
     assert partner_death(three, DeathTerms { sales_year: .Some(int(1000)), sales_until: .Some(int(300)), ..x.clone() }, paise())?.worked.value.to_str() == "361.00"
+    assert s.worked.text(.Plain).contains("a debit until") && partner_death(three, DeathTerms { profit_year: int(-800), ..x.clone() }, paise())?.worked.text(.Plain).contains("a credit until")
     assert why_not(try partner_death(three, DeathTerms { who: "D", ..x.clone() }, paise())).contains("not in the list")
 }
 
@@ -88,5 +89,7 @@ test "a firm becomes a company" {
     assert s.worked.value.to_str() == "90" && cell_is(s, "partners", "A", "shares", "65.93")? && cell_is(s, "partners", "total", "cash", "-4")?
     let low: Statement = firm_to_company(items, two, TakeoverTerms { price: .Some(int(80)), in_shares: .Some(int(0)), expenses: int(0), by_capital: false }, paise())?
     assert cell_is(low, "books of the company", "Capital reserve", "credit", "10")? && cell_is(low, "partners", "B", "cash", "20")?
+    items[0].name = "Goodwill"
+    assert cell_is(firm_to_company(items, two, TakeoverTerms { price: .Some(int(99)), in_shares: .None, expenses: int(0), by_capital: false }, paise())?, "books of the company", "Goodwill from the price", "debit", "9")?
     assert why_not(try firm_to_company(items, firm("A 50 1")?, TakeoverTerms { price: .None, in_shares: .None, expenses: int(0), by_capital: false }, paise())).contains("must be the same")
 }
