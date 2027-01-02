@@ -12,8 +12,98 @@ pub struct BuildYear {
     pub price: Option<decimal.Decimal>
 }
 
-pub fn revenue_over_time(price: decimal.Decimal, done: decimal.Decimal, total: decimal.Decimal, at_cost: decimal.Decimal, before: decimal.Decimal, measurable: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much revenue belongs to this period when the work goes on over several periods? The part that is done decides (IFRS 15,
+/// paragraphs 39 to 45). Big things that were only bought bring revenue without a profit (paragraph B19).
+pub fn revenue_over_time(price: decimal.Decimal, done: decimal.Decimal, total: decimal.Decimal, at_cost: decimal.Decimal, before: decimal.Decimal, measurable: bool, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(price, "the price")?
+    rules_not_below_0(done, "what was done")?
+    ratio_above_0(total, "all that will be done")?
+    rules_not_below_0(at_cost, "the part at cost")?
+    if done.gt(total) { fail Trouble.Input("what was done, ${plain(done)}, must not be more than all that will be done, ${plain(total)}") }
+    let w: Worked = start("Revenue of a period from a price of ${plain(price)}")
+    let until: decimal.Decimal = decimal.Decimal.ZERO
+    if !measurable {
+        until = posted(mut w, "revenue until now", "the smaller one of ${plain(done)} and ${plain(price)}", done.min(price), round)?
+        remark(mut w, "only the costs count until somebody can say how far the work is")
+    } else {
+        if at_cost.gt(done) { fail Trouble.Input("the part at cost must not be more than what was done until now") }
+        if at_cost.gt(price) { fail Trouble.Input("the part at cost must not be more than the price") }
+        if !at_cost.lt(total) { fail Trouble.Input("the part at cost must be less than all that will be done") }
+        let top: decimal.Decimal = sub(done, at_cost)?
+        let bottom: decimal.Decimal = sub(total, at_cost)?
+        let simple: bool = at_cost.is_zero()
+        put_percent(mut w, "part done", if simple { "${plain(done)} / ${plain(total)} x 100" } else { "(${plain(done)} - ${plain(at_cost)}) / (${plain(total)} - ${plain(at_cost)}) x 100" }, div(mul(top, decimal.Decimal.ONE_HUNDRED)?, bottom)?)
+        let exact: decimal.Decimal = add(at_cost, div(mul(sub(price, at_cost)?, top)?, bottom)?)?
+        until = posted(mut w, "revenue until now", if simple { "${plain(price)} x ${plain(done)} / ${plain(total)}" } else { "${plain(at_cost)} + (${plain(price)} - ${plain(at_cost)}) x ${plain(top)} / ${plain(bottom)}" }, exact, round)?
+    }
+    let value: decimal.Decimal = sub(until, before)?
+    put(mut w, "revenue of this period", "${money(until, round)} - ${in_brackets(plain(before))}", value, money(value, round))
+    if value.is_negative() { remark(mut w, "below 0: earlier periods had too much") }
+    w
+}
 
-pub fn construction_contract(price: decimal.Decimal, years: [BuildYear], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How does a building contract over several years stand in the books? Revenue follows the costs (IFRS 15, paragraph B19), and a loss
+/// that is expected is booked at once as a contract that loses money (IAS 37, paragraph 66).
+pub fn construction_contract(price: decimal.Decimal, years: [BuildYear], round: Rounded) -> Statement fails { Trouble } {
+    ratio_above_0(price, "the price")?
+    posted_count(years.len(), 100, "years")?
+    let w: Worked = start("Building contract at a price of ${plain(price)}")
+    let t: Table = new_table("Years", ["year", "part done in percent", "revenue", "cost", "provision for the loss", "profit", "contract balance"])
+    let now: decimal.Decimal = price
+    let costs: decimal.Decimal = decimal.Decimal.ZERO
+    let revenue: decimal.Decimal = decimal.Decimal.ZERO
+    let bills: decimal.Decimal = decimal.Decimal.ZERO
+    let provision: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
+    let all_profit: decimal.Decimal = decimal.Decimal.ZERO
+    let last: decimal.Decimal = decimal.Decimal.ZERO
+    for y in years {
+        rules_not_below_0(y.cost, "${y.name}: the cost")?
+        rules_not_below_0(y.to_come, "${y.name}: the cost still to come")?
+        rules_not_below_0(y.billed, "${y.name}: what was billed")?
+        if y.price is .Some(x) {
+            ratio_above_0(x, "${y.name}: the price")?
+            now = x
+        }
+        costs = add(costs, y.cost)?
+        bills = add(bills, y.billed)?
+        let all: decimal.Decimal = add(costs, y.to_come)?
+        if all.is_zero() { fail Trouble.Input("${y.name}: without any costs, done or to come, nobody can say how far the work is") }
+        let until: decimal.Decimal = posted(mut w, "${y.name}: revenue until then", "${plain(now)} x ${plain(costs)} / (${plain(costs)} + ${plain(y.to_come)})", div(mul(now, costs)?, all)?, round)?
+        let of_year: decimal.Decimal = sub(until, revenue)?
+        let needed: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
+        if all.gt(now) {
+            needed = sub(sub(all, now)?, sub(costs, until)?)?.max(decimal.Decimal.ZERO)
+            put(mut w, "${y.name}: provision for the loss", "(${plain(all)} - ${plain(now)}) - (${plain(costs)} - ${plain(until)})", needed, money(needed, round))
+            remark(mut w, "all costs are more than the price, so the whole loss counts now")
+        }
+        let profit: decimal.Decimal = sub(sub(of_year, y.cost)?, sub(needed, provision)?)?
+        put(mut w, "${y.name}: profit", "${money(of_year, round)} - ${plain(y.cost)} - (${money(needed, round)} - ${money(provision, round)})", profit, money(profit, round))
+        t.rows.push([words_cell(y.name), .Number { value: kept(div(mul(costs, decimal.Decimal.ONE_HUNDRED)?, all)?), places: .Some(2) }, money_cell(of_year, round), money_cell(y.cost, round), money_cell(needed, round), money_cell(profit, round), money_cell(sub(until, bills)?, round)])
+        revenue = until
+        provision = needed
+        all_profit = add(all_profit, profit)?
+        last = profit
+    }
+    t.rows.push([words_cell("total"), .Empty, money_cell(revenue, round), money_cell(costs, round), .Empty, money_cell(all_profit, round), .Empty])
+    t.total = true
+    w.value = last
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn financing_in_price(amount: decimal.Decimal, percent: decimal.Decimal, years: u32, paid_later: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much of a price is really interest, because it is paid much later or much earlier? IFRS 15, paragraphs 60 to 65.
+pub fn financing_in_price(amount: decimal.Decimal, percent: decimal.Decimal, years: u32, paid_later: bool, round: Rounded) -> Statement fails { Trouble } {
+    ratio_above_0(amount, "the amount")?
+    let growth: decimal.Decimal = posted_growth(percent, "the rate")?
+    if years == 0 || years > 100 { fail Trouble.Input("the time must be from 1 to 100 years") }
+    let w: Worked = start("${plain(amount)} paid ${count_of(years.to_u64(), "year")} ${if paid_later { "after" } else { "before" }} the delivery, at ${plain(percent)}% a year")
+    let exact: decimal.Decimal = if paid_later { discounted(amount, growth, years)? } else { mul(amount, raised(growth, years)?)? }
+    let sign: str = if paid_later { "/" } else { "x" }
+    let value: decimal.Decimal = settle(exact, round)?
+    let first: decimal.Decimal = if paid_later { value } else { amount }
+    let last: decimal.Decimal = if paid_later { amount } else { value }
+    let interest: decimal.Decimal = sub(last, first)?
+    let rows: Vec<decimal.Decimal> = posted_interest(first, last, percent, years, round)?
+    let _ = posted(mut w, "revenue", "${plain(amount)} $sign (1 + ${plain(percent)} / 100)^$years", exact, round)?
+    put_beside(mut w, if paid_later { "interest income" } else { "interest cost" }, "${plain(last)} - ${plain(first)}", interest, plain(interest))
+    Statement { title: w.title.clone(), tables: [posted_growing(if paid_later { "What the customer owes" } else { "What is owed to the customer" }, first, rows, round)?], worked: w }
+}

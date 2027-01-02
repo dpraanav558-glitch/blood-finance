@@ -62,7 +62,7 @@ fn asset_funs() -> Vec<Fun> {
             "cost=2400|residual=300|percent=15|bought=2008-08-19|first_end=2008-12-31|period=1|rule=actact", "776",
             { a => try { worked(finance.french_declining(a.num("cost")?, a.num("residual")?, a.pct("percent")?, a.date("bought")?, a.date("first_end")?, a.count("period")?, a.rule("rule")?)?, a) } }).known_as("amordegrc"),
         fun("part_year_depreciation", "How much depreciation belongs to a year in which the asset was there only for a part?",
-            "the part of the yearly charge, rounded once at the end. What counts as the part is chosen with by",
+            "the part of the yearly charge, rounded once at the end, and never more than the whole charge. What counts as the part is chosen with by",
             [
                 num("yearly", "the depreciation for a whole year, not below 0"), date_in("from", "the first day in this year on which the asset was there"), date_in("to", "the last day in this year on which it was there; this day counts too. At most a year after from"),
                 pick("by", "how a part of a year is counted", "days: the days from from to to, both counted, over year_days|months: every month of the calendar in which it was there at all counts as a whole one, over 12|nearest: a month counts as a whole one or not at all: the first month when from is on the 15th or before, the last month when to is on the 16th or later, every month between them; a single month needs both; over 12|half-year: always half a year's charge|whole-year: always the whole charge"),

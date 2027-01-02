@@ -18,12 +18,160 @@ pub struct LateEvent {
     pub existed: bool
 }
 
-pub fn best_estimate(cases: [Outcome], likely: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How high is a provision when the amount is not certain? The expected value for many cases, and the most likely amount for a
+/// single one (IAS 37, paragraphs 39 and 40). A single case that will more likely not cost anything gets no provision.
+pub fn best_estimate(cases: [Outcome], likely: bool, round: Rounded) -> Worked fails { Trouble } {
+    posted_chances(cases)?
+    let w: Worked = start("Provision for ${count_of(cases.len(), "possible amount")}")
+    let must_pay: decimal.Decimal = decimal.Decimal.ZERO
+    let best: Option<Outcome> = .None
+    for c in cases {
+        rules_not_below_0(c.value, "an amount")?
+        if c.value.is_zero() { continue }
+        must_pay = add(must_pay, c.percent)?
+        if best is .Some(b) && (c.percent.lt(b.percent) || (same(c.percent, b.percent) && !c.value.gt(b.value))) { continue }
+        best = .Some(c)
+    }
+    put(mut w, "chance of having to pay", "the chances of all amounts above 0", must_pay, "${plain(must_pay)}%")
+    let (mean, text) = posted_expected(cases)?
+    if !likely {
+        let _ = posted(mut w, "provision", text, mean, round)?
+        remark(mut w, "the expected value, because there are many cases")
+        return w
+    }
+    put(mut w, "expected value", text, mean, carried(mean))
+    remark(mut w, "only to compare")
+    if !must_pay.gt(int(50)) {
+        let _ = posted(mut w, "provision", "0", decimal.Decimal.ZERO, round)?
+        remark(mut w, "a payment is not more likely than none, so it is only told in the notes")
+        return w
+    }
+    let amount: decimal.Decimal = match best { .Some(b) => b.value, .None => decimal.Decimal.ZERO }
+    let _ = posted(mut w, "provision", plain(amount), amount, round)?
+    remark(mut w, "the most likely amount; when the other amounts are mostly higher, the best estimate is higher too")
+    w
+}
 
-pub fn discounted_provision(amount: decimal.Decimal, percent: decimal.Decimal, years: u32, price_rise: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is a provision worth today when it must be paid only in some years? The discount grows back as a finance cost (IAS 37,
+/// paragraphs 45 to 47 and 60).
+pub fn discounted_provision(amount: decimal.Decimal, percent: decimal.Decimal, years: u32, price_rise: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    ratio_above_0(amount, "the amount")?
+    posted_years(years, "the time")?
+    let growth: decimal.Decimal = posted_growth(percent, "the rate")?
+    let dearer: decimal.Decimal = posted_growth(price_rise, "the rise of prices")?
+    let w: Worked = start("Provision for ${plain(amount)} in ${count_of(years.to_u64(), "year")}, at ${plain(percent)}% a year")
+    let later: decimal.Decimal = amount
+    if !price_rise.is_zero() {
+        later = posted(mut w, "amount to be paid", "${plain(amount)} x (1 + ${plain(price_rise)} / 100)^$years", mul(amount, raised(dearer, years)?)?, round)?
+    }
+    let value: decimal.Decimal = posted(mut w, "provision today", "${plain(later)} / (1 + ${plain(percent)} / 100)^$years", discounted(later, growth, years)?, round)?
+    let rows: Vec<decimal.Decimal> = posted_interest(value, later, percent, years, round)?
+    let interest: decimal.Decimal = sub(later, value)?
+    put_beside(mut w, "interest until then", "${plain(later)} - ${money(value, round)}", interest, plain(interest))
+    Statement { title: w.title.clone(), tables: [posted_growing("Years", value, rows, round)?], worked: w }
+}
 
-pub fn onerous_contract(income: decimal.Decimal, cost: decimal.Decimal, exit: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much must be set aside for a contract that will lose money? The lowest cost of getting out of it: carrying it out, or paying
+/// for not doing so (IAS 37, paragraphs 66 to 68A). Assets used only for it are tested for impairment first.
+pub fn onerous_contract(income: decimal.Decimal, cost: decimal.Decimal, exit: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    rules_not_below_0(income, "the income")?
+    rules_not_below_0(cost, "the cost")?
+    let w: Worked = start("Contract that still brings ${plain(income)} and costs ${plain(cost)}")
+    let loss: decimal.Decimal = sub(cost, income)?
+    posted_sum(mut w, "loss when it is carried out", "${plain(cost)} - ${plain(income)}", loss)
+    if exit is .Some(x) { rules_not_below_0(x, "the price for getting out")? }
+    if !loss.is_positive() {
+        posted_sum(mut w, "provision", "0", decimal.Decimal.ZERO)
+        remark(mut w, "the income covers the cost, so the contract loses nothing")
+    } else if exit is .Some(x) && x.lt(loss) {
+        posted_sum(mut w, "provision", "the smaller one of ${plain(loss)} and ${plain(x)}", x)
+        remark(mut w, "getting out is cheaper")
+    } else {
+        posted_sum(mut w, "provision", if exit is .Some(x) { "the smaller one of ${plain(loss)} and ${plain(x)}" } else { plain(loss) }, loss)
+        remark(mut w, "carrying it out is the cheapest way")
+    }
+    w
+}
 
-pub fn site_restoration(asset: decimal.Decimal, amount: decimal.Decimal, percent: decimal.Decimal, years: u32, change: Option<RestoreChange>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How does the later cost of clearing a site stand in the books? It is part of the cost of the asset (IAS 16, paragraph 16c), a
+/// provision at today's value (IAS 37), and a new estimate changes the asset too (IFRIC 1, for an asset at cost).
+pub fn site_restoration(asset: decimal.Decimal, amount: decimal.Decimal, percent: decimal.Decimal, years: u32, change: Option<RestoreChange>, round: Rounded) -> Statement fails { Trouble } {
+    rules_not_below_0(asset, "the cost of the asset")?
+    ratio_above_0(amount, "the cost of clearing")?
+    posted_years(years, "the time")?
+    let growth: decimal.Decimal = posted_growth(percent, "the rate")?
+    let w: Worked = start("Clearing a site in ${count_of(years.to_u64(), "year")} for ${plain(amount)}, at ${plain(percent)}% a year")
+    let first: decimal.Decimal = posted(mut w, "provision on the first day", "${plain(amount)} / (1 + ${plain(percent)} / 100)^$years", discounted(amount, growth, years)?, round)?
+    let cost: decimal.Decimal = add(asset, first)?
+    put(mut w, "cost of the asset", "${plain(asset)} + ${money(first, round)}", cost, plain(cost))
+    let t: Table = new_table("Years", ["year", "interest", "provision at the end", "depreciation", "asset at the end"])
+    let interest: Vec<decimal.Decimal> = posted_interest(first, amount, percent, years, round)?
+    let provision: decimal.Decimal = first
+    let base: decimal.Decimal = cost
+    let life: u32 = years
+    let begun: u32 = 0
+    let value: decimal.Decimal = cost
+    let result: decimal.Decimal = first
+    let changed: bool = false
+    for year in 1..=years {
+        let more: decimal.Decimal = interest[(year - begun).to_u64() - 1]
+        provision = add(provision, more)?
+        let charge: decimal.Decimal = decimal.Decimal.ZERO
+        if base.is_positive() {
+            let (part, end) = posted_year(base, decimal.Decimal.ZERO, life, year - begun, round)?
+            charge = part
+            value = end
+        }
+        t.rows.push([number_cell(int(year.to_i64())), money_cell(more, round), money_cell(provision, round), money_cell(charge, round), money_cell(value, round)])
+        if change is .Some(c) && c.after == year && year < years {
+            changed = true
+            rules_not_below_0(c.amount, "the new cost of clearing")?
+            let new_growth: decimal.Decimal = posted_growth(c.percent, "the new rate")?
+            life = years - year
+            begun = year
+            let old: decimal.Decimal = provision
+            provision = posted(mut w, "provision after the change", "${plain(c.amount)} / (1 + ${plain(c.percent)} / 100)^$life", discounted(c.amount, new_growth, life)?, round)?
+            result = provision
+            let apart: decimal.Decimal = sub(provision, old)?
+            put(mut w, "change of the provision", "${money(provision, round)} - ${money(old, round)}", apart, money(apart, round))
+            remark(mut w, "it goes to the asset, which stood at ${money(value, round)}")
+            let wanted: decimal.Decimal = add(value, apart)?
+            if wanted.is_negative() {
+                put(mut w, "income", "${money(apart.neg(), round)} - ${money(value, round)}", wanted.neg(), money(wanted.neg(), round))
+                remark(mut w, "the provision fell by more than the asset stood for")
+                wanted = decimal.Decimal.ZERO
+            }
+            base = wanted
+            value = wanted
+            let later: Vec<decimal.Decimal> = posted_interest(provision, c.amount, c.percent, life, round)?
+            interest = move later
+            t.rows.push([words_cell("change"), .Empty, money_cell(provision, round), .Empty, money_cell(value, round)])
+        }
+    }
+    if change is .Some(c) && !changed { fail Trouble.Input("the change must come at the end of a year from 1 to ${years - 1}, and not of year ${c.after}") }
+    put(mut w, "provision", if changed { "after the change" } else { "on the first day" }, result, money(result, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn events_after(profit: decimal.Decimal, year_end: std.time.Date, approved: std.time.Date, events: [LateEvent]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What happens after the end of the year: which events change the accounts, and which are only told? IAS 10, paragraphs 3 and 8 to
+/// 22. When the company cannot go on, all accounts change, and that is not for this function.
+pub fn events_after(profit: decimal.Decimal, year_end: std.time.Date, approved: std.time.Date, events: [LateEvent]) -> Statement fails { Trouble } {
+    posted_count(events.len(), 200, "events")?
+    if !is_before(year_end, approved) { fail Trouble.Input("the accounts must be approved after the end of the year") }
+    let w: Worked = start("Events between ${date_text(year_end)} and ${date_text(approved)}")
+    let t: Table = new_table("Events", ["event", "date", "amount", "what to do", "changes the profit by"])
+    let changes: Vec<decimal.Decimal> = []
+    for e in events {
+        if !is_before(year_end, e.on) { fail Trouble.Input("${e.name} came on ${date_text(e.on)}, not after the end of the year, so it belongs in the accounts anyway") }
+        let late: bool = is_before(approved, e.on)
+        let counts: bool = !late && e.existed
+        if counts { changes.push(e.amount) }
+        t.rows.push([words_cell(e.name), words_cell(date_text(e.on)), number_cell(e.amount), words_cell(if late { "the next accounts" } else if counts { "change the accounts" } else { "tell it in the notes" }), number_cell(if counts { e.amount } else { decimal.Decimal.ZERO })])
+    }
+    let all: decimal.Decimal = sum_of(changes)?
+    posted_sum(mut w, "changes", posted_terms(changes), all)
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, number_cell(all)])
+    t.total = true
+    posted_sum(mut w, "profit", "${in_brackets(plain(profit))} + ${in_brackets(plain(all))}", add(profit, all)?)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

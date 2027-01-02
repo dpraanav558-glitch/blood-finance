@@ -48,12 +48,173 @@ pub struct SoftwareCost {
     pub kind: SoftwareKind
 }
 
-pub fn amortisation(cost: decimal.Decimal, residual: decimal.Decimal, life: Option<u32>, legal_life: Option<u32>, months: u32, year: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much is written off each year from a patent, a licence or another intangible asset? Equal parts over the shorter one of its
+/// useful life and the time of the right; nothing when no end can be seen (IAS 38, paragraphs 94, 97 and 107).
+pub fn amortisation(cost: decimal.Decimal, residual: decimal.Decimal, life: Option<u32>, legal_life: Option<u32>, months: u32, year: u32, round: Rounded) -> Statement fails { Trouble } {
+    posted_asset(cost, residual)?
+    if months == 0 || months > 12 { fail Trouble.Input("the months of the first year must be from 1 to 12") }
+    if year == 0 { fail Trouble.Input("the first year is year 1") }
+    let used: u32 = 0
+    match (life, legal_life) {
+        (.Some(a), .Some(b)) => {
+            posted_years(b, "the time of the right")?
+            used = std.num.min(a, b)
+        }
+        (.Some(a), .None) => { used = a }
+        (.None, .Some(b)) => { used = b }
+        _ => {
+            let w: Worked = start("Intangible asset of ${plain(cost)} without an end that can be seen")
+            let none: decimal.Decimal = posted(mut w, "amortisation", "0", decimal.Decimal.ZERO, round)?
+            remark(mut w, "nothing is written off; it must be tested for impairment every year")
+            let t: Table = new_table("Years", ["year", "value at the start", "amortisation", "value at the end"])
+            t.rows.push([number_cell(int(year.to_i64())), money_cell(cost, round), money_cell(none, round), money_cell(cost, round)])
+            return Statement { title: w.title.clone(), tables: [t], worked: w }
+        }
+    }
+    posted_years(used, "the life")?
+    let s: Schedule = straight_line(cost, residual, used, FirstYear { days: months, year_days: 12 }, round)?
+    let w: Worked = start("Amortisation of ${plain(cost)} over ${count_of(used.to_u64(), "year")}")
+    if life is .Some(a) && legal_life is .Some(b) {
+        put(mut w, "life", "the shorter one of $a and $b", int(used.to_i64()), "$used")
+    }
+    let t: Table = new_table("Years", ["year", "value at the start", "amortisation", "value at the end"])
+    let value: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
+    let formula: str = "0"
+    for r in s.rows {
+        t.rows.push([number_cell(int(r.year.to_i64())), money_cell(r.opening, round), money_cell(r.charge, round), money_cell(r.closing, round)])
+        if r.year != year { continue }
+        value = add(r.charge, value)?
+        let last: bool = r.year.to_u64() == s.rows.len()
+        formula = if last { "${plain(r.opening)} - ${plain(residual)}" } else { "(${plain(cost)} - ${plain(residual)}) / $used${if year == 1 && months < 12 { " x $months / 12" } else { "" }}" }
+    }
+    t.rows.push([words_cell("total"), .Empty, money_cell(sub(cost, residual)?, round), .Empty])
+    t.total = true
+    put(mut w, "amortisation", formula, value, money(value, round))
+    if year.to_u64() > s.rows.len() { remark(mut w, "its life is over") }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn development_costs(costs: [DevelopmentCost], ready: Option<std.time.Date>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which costs of research and development become an asset? Research never does, and development only from the day on which
+/// all six conditions of IAS 38 paragraph 57 hold; what was a cost once stays one (paragraphs 54 and 71).
+pub fn development_costs(costs: [DevelopmentCost], ready: Option<std.time.Date>) -> Statement fails { Trouble } {
+    posted_count(costs.len(), 1000, "costs")?
+    let t: Table = new_table("Costs", ["cost", "date", "amount", "asset", "cost of the year"])
+    let assets: Vec<decimal.Decimal> = []
+    let spent: Vec<decimal.Decimal> = []
+    for c in costs {
+        rules_not_below_0(c.amount, "the amount of ${c.name}")?
+        let counts: bool = false
+        if ready is .Some(day) && c.kind is .Development { counts = !is_before(c.on, day) }
+        t.rows.push([words_cell(c.name), words_cell(date_text(c.on)), number_cell(c.amount), number_cell(if counts { c.amount } else { decimal.Decimal.ZERO }), number_cell(if counts { decimal.Decimal.ZERO } else { c.amount })])
+        if counts { assets.push(c.amount) } else { spent.push(c.amount) }
+    }
+    let asset: decimal.Decimal = sum_of(assets)?
+    let year: decimal.Decimal = sum_of(spent)?
+    t.rows.push([words_cell("total"), .Empty, number_cell(add(asset, year)?), number_cell(asset), number_cell(year)])
+    t.total = true
+    let w: Worked = start("Costs of research and development")
+    posted_sum(mut w, "cost of the year", posted_terms(spent), year)
+    posted_sum(mut w, "asset", posted_terms(assets), asset)
+    remark(mut w, if ready is .Some(day) { "development from ${date_text(day)} on" } else { "the conditions are not met yet, so nothing is an asset" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn goodwill_impairment(goodwill: decimal.Decimal, net_assets: decimal.Decimal, recoverable: decimal.Decimal, owned_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Is the goodwill of a part of a company still worth what it stands for? The test is that of IAS 36; for a part of the goodwill
+/// it is first made up to the whole (appendix C, paragraph C4).
+pub fn goodwill_impairment(goodwill: decimal.Decimal, net_assets: decimal.Decimal, recoverable: decimal.Decimal, owned_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(goodwill, "the goodwill")?
+    rules_not_below_0(recoverable, "what the unit can bring")?
+    if !owned_percent.is_positive() || owned_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the part that is owned must be above 0% and at most 100%") }
+    let w: Worked = start("Goodwill test: goodwill ${plain(goodwill)}, other assets ${plain(net_assets)}, the unit can bring ${plain(recoverable)}")
+    let whole_part: bool = same(owned_percent, decimal.Decimal.ONE_HUNDRED)
+    let gross: decimal.Decimal = if whole_part { goodwill } else { div(mul(goodwill, decimal.Decimal.ONE_HUNDRED)?, owned_percent)? }
+    if !whole_part {
+        put(mut w, "whole goodwill", "${plain(goodwill)} / ${plain(owned_percent)} x 100", gross, carried(gross))
+        remark(mut w, "with the part of the other owners")
+    }
+    let g: str = if whole_part { plain(goodwill) } else { carried(gross) }
+    let loss: decimal.Decimal = sub(add(gross, net_assets)?, recoverable)?.max(decimal.Decimal.ZERO)
+    put(mut w, "loss of the unit", if loss.is_zero() { "0" } else { "$g + ${in_brackets(plain(net_assets))} - ${plain(recoverable)}" }, loss, carried(loss))
+    if loss.is_zero() { remark(mut w, "the unit can bring at least what it stands for") }
+    let taken: decimal.Decimal = loss.min(gross)
+    put(mut w, "from the whole goodwill", "the smaller one of $g and ${carried(loss)}", taken, carried(taken))
+    let others: decimal.Decimal = sub(loss, taken)?
+    put(mut w, "for the other assets", "${carried(loss)} - ${carried(taken)}", others, carried(others))
+    if others.is_positive() { remark(mut w, "impairment_of_unit shares it out") }
+    let exact: decimal.Decimal = if loss.ge(gross) { goodwill } else { div(mul(taken, owned_percent)?, decimal.Decimal.ONE_HUNDRED)? }
+    let value: decimal.Decimal = settle(exact, round)?
+    let left: decimal.Decimal = sub(goodwill, value)?
+    put(mut w, "goodwill left", "${plain(goodwill)} - ${money(value, round)}", left, plain(left))
+    let _ = posted(mut w, "goodwill written off", if whole_part { carried(taken) } else { "${carried(taken)} x ${plain(owned_percent)} / 100" }, exact, round)?
+    w
+}
 
-pub fn exploration_cost(places: [SearchCost], full: bool, reserves: Option<decimal.Decimal>, produced: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which costs of searching for oil, gas or minerals become an asset? IFRS 6 lets a company keep its own rule, and the two that
+/// are used are successful efforts and full cost. Places where nothing is known yet are not written off by what is taken out.
+pub fn exploration_cost(places: [SearchCost], full: bool, reserves: Option<decimal.Decimal>, produced: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(places.len(), 1000, "places")?
+    if (reserves is .Some(_)) != (produced is .Some(_)) { fail Trouble.Input("give reserves and produced together, or none of them") }
+    let t: Table = new_table("Places", ["place", "cost", "asset", "cost of the year"])
+    let assets: Vec<decimal.Decimal> = []
+    let spent: Vec<decimal.Decimal> = []
+    let waiting: decimal.Decimal = decimal.Decimal.ZERO
+    for p in places {
+        rules_not_below_0(p.cost, "the cost of ${p.name}")?
+        let counts: bool = full || p.result is .Found | .Open
+        if p.result is .Open { waiting = add(waiting, p.cost)? }
+        t.rows.push([words_cell(p.name), money_cell(p.cost, round), money_cell(if counts { p.cost } else { decimal.Decimal.ZERO }, round), money_cell(if counts { decimal.Decimal.ZERO } else { p.cost }, round)])
+        if counts { assets.push(p.cost) } else { spent.push(p.cost) }
+    }
+    let asset: decimal.Decimal = sum_of(assets)?
+    let year: decimal.Decimal = sum_of(spent)?
+    t.rows.push([words_cell("total"), money_cell(add(asset, year)?, round), money_cell(asset, round), money_cell(year, round)])
+    t.total = true
+    let w: Worked = start("Cost of a search, ${if full { "full cost" } else { "successful efforts" }}")
+    posted_sum(mut w, "cost of the year", posted_terms(spent), year)
+    posted_sum(mut w, "asset before", posted_terms(assets), asset)
+    let charge: decimal.Decimal = decimal.Decimal.ZERO
+    if reserves is .Some(all) && produced is .Some(out) {
+        ratio_above_0(all, "the reserves")?
+        if out.is_negative() || out.gt(all) { fail Trouble.Input("what was taken out must be from 0 to the reserves of ${plain(all)}") }
+        charge = posted(mut w, "written off by what was taken out", "(${plain(asset)} - ${plain(waiting)}) x ${plain(out)} / ${plain(all)}", div(mul(sub(asset, waiting)?, out)?, all)?, round)?
+        remark(mut w, "without the places that are not decided yet")
+    }
+    let value: decimal.Decimal = add(sub(asset, charge)?, round_to(decimal.Decimal.ZERO, round)?)?
+    put(mut w, "asset", "${plain(asset)} - ${plain(charge)}", value, money(value, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn software_cost(costs: [SoftwareCost], control: bool, years: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which costs of software or of a cloud service become an asset? Software that a company controls follows IAS 38. For a service in
+/// the cloud the two decisions of the IFRS interpretations committee hold, of March 2019 and of April 2021.
+pub fn software_cost(costs: [SoftwareCost], control: bool, years: u32, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(costs.len(), 1000, "costs")?
+    posted_years(years, "the time")?
+    let t: Table = new_table("Costs", ["cost", "amount", "asset", "paid ahead", "cost of the year"])
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for c in costs {
+        rules_not_below_0(c.amount, "the amount of ${c.name}")?
+        let at: u64 = match c.kind {
+            .Building => 1,
+            .Setup => if control { 1 } else { 3 },
+            .Tailoring => if control { 1 } else { 2 },
+            _ => 3,
+        }
+        let line: Vec<Cell> = [words_cell(c.name), money_cell(c.amount, round)]
+        sums[0] = add(sums[0], c.amount)?
+        sums[at] = add(sums[at], c.amount)?
+        for k in 1u64..4 { line.push(money_cell(if k == at { c.amount } else { decimal.Decimal.ZERO }, round)) }
+        t.rows.push(line)
+    }
+    t.rows.push([words_cell("total"), money_cell(sums[0], round), money_cell(sums[1], round), money_cell(sums[2], round), money_cell(sums[3], round)])
+    t.total = true
+    let w: Worked = start(if control { "Costs of own software" } else { "Costs of a cloud service" })
+    let n: decimal.Decimal = int(years.to_i64())
+    posted_sum(mut w, "cost at once", "of ${plain(sums[0])} in all", sums[3])
+    posted_sum(mut w, "paid ahead", "changes by the supplier inside its service", sums[2])
+    let charge: decimal.Decimal = posted(mut w, "asset written off in a year", "${plain(sums[1])} / $years", div(sums[1], n)?, round)?
+    let part: decimal.Decimal = posted(mut w, "paid ahead used in a year", "${plain(sums[2])} / $years", div(sums[2], n)?, round)?
+    let first: decimal.Decimal = add(add(sums[3], charge)?, part)?
+    posted_sum(mut w, "cost of the first year", "${plain(sums[3])} + ${plain(charge)} + ${plain(part)}", first)
+    posted_sum(mut w, "asset", if control { "building, setting up and tailoring" } else { "building of own code" }, sums[1])
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

@@ -36,12 +36,193 @@ pub struct TaxReason {
     pub is_tax: bool
 }
 
-pub fn current_tax(profit: decimal.Decimal, percent: decimal.Decimal, changes: [NamedSum], losses: decimal.Decimal, credits: decimal.Decimal, earlier: decimal.Decimal, paid: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much tax belongs to the year, and how much of it is still to be paid? IAS 12, paragraphs 5, 12 and 80.
+pub fn current_tax(profit: decimal.Decimal, percent: decimal.Decimal, changes: [NamedSum], losses: decimal.Decimal, credits: decimal.Decimal, earlier: decimal.Decimal, paid: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_percent(percent, "the tax rate")?
+    if changes.len() > 200 { fail Trouble.Input("there can be 200 changes at most") }
+    rules_not_below_0(losses, "the losses")?
+    rules_not_below_0(credits, "the credits")?
+    rules_not_below_0(paid, "what was paid")?
+    let w: Worked = start("Tax of the year on a profit of ${plain(profit)}, at ${plain(percent)}%")
+    let sums: Vec<decimal.Decimal> = [profit]
+    for c in changes { sums.push(c.amount) }
+    let income: decimal.Decimal = sum_of(sums)?
+    posted_sum(mut w, "income before losses", posted_terms(sums), income)
+    let used: decimal.Decimal = losses.min(income.max(decimal.Decimal.ZERO))
+    if !losses.is_zero() {
+        posted_sum(mut w, "losses used", "the smaller one of ${plain(losses)} and ${plain(income)}, and not below 0", used)
+        posted_sum(mut w, "losses left", "${plain(losses)} - ${plain(used)}", sub(losses, used)?)
+    }
+    let taxable: decimal.Decimal = sub(income.max(decimal.Decimal.ZERO), used)?
+    posted_sum(mut w, "taxable income", if income.is_negative() { "0" } else { "${plain(income)} - ${plain(used)}" }, taxable)
+    if income.is_negative() { remark(mut w, "a loss of ${plain(income.neg())}, so there is no tax; it may count in other years") }
+    let tax: decimal.Decimal = posted(mut w, "tax", "${plain(taxable)} x ${plain(percent)} / 100", div(mul(taxable, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+    let less: decimal.Decimal = credits.min(tax)
+    if !credits.is_zero() {
+        posted_sum(mut w, "credits used", "the smaller one of ${plain(credits)} and ${plain(tax)}", less)
+    }
+    let of_year: decimal.Decimal = sub(tax, less)?
+    let open: decimal.Decimal = sub(of_year, paid)?
+    posted_sum(mut w, "still to be paid", "${plain(tax)} - ${plain(less)} - ${plain(paid)}", open)
+    remark(mut w, if open.is_negative() { "below 0: more was paid than is due, so it is an asset" } else { "for this year alone" })
+    let value: decimal.Decimal = add(of_year, earlier)?
+    put(mut w, "current tax", "${plain(tax)} - ${plain(less)} + ${in_brackets(plain(earlier))}", value, money(value, round))
+    w
+}
 
-pub fn deferred_tax(items: [TaxItem], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What deferred tax comes from values that differ between the books and the tax law? IAS 12, paragraphs 15, 24, 47 and 58.
+///
+/// Exceptions such as goodwill, and the first booking of an asset outside a purchase of a company, are for the caller to leave out.
+pub fn deferred_tax(items: [TaxItem], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(items.len(), 500, "items")?
+    rules_percent(percent, "the tax rate")?
+    let w: Worked = start("Deferred tax of ${count_of(items.len(), "item")} at ${plain(percent)}%")
+    let t: Table = new_table("Items", ["item", "in the books", "for tax", "difference", "deferred tax", "a year ago", "change", "goes into"])
+    let debts: Vec<decimal.Decimal> = []
+    let assets: Vec<decimal.Decimal> = []
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for i in items {
+        rules_not_below_0(i.book, "${i.name}: the value in the books")?
+        rules_not_below_0(i.tax, "${i.name}: the value for tax")?
+        let rate: decimal.Decimal = i.percent.unwrap_or(percent)
+        rules_percent(rate, "${i.name}: the tax rate")?
+        let apart: decimal.Decimal = if i.debt { sub(i.tax, i.book)? } else { sub(i.book, i.tax)? }
+        let tax: decimal.Decimal = posted(mut w, i.name, "${if i.debt { "(${plain(i.tax)} - ${plain(i.book)})" } else { "(${plain(i.book)} - ${plain(i.tax)})" }} x ${plain(rate)} / 100", div(mul(apart, rate)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        if tax.is_negative() { assets.push(tax.neg()) } else if tax.is_positive() { debts.push(tax) }
+        let change: decimal.Decimal = sub(tax, i.before)?
+        sums[0] = add(sums[0], tax)?
+        sums[1] = add(sums[1], i.before)?
+        sums[2] = add(sums[2], change)?
+        if i.equity { sums[3] = add(sums[3], change)? }
+        t.rows.push([words_cell(i.name), money_cell(i.book, round), money_cell(i.tax, round), money_cell(apart, round), money_cell(tax, round), money_cell(i.before, round), money_cell(change, round), words_cell(if i.equity { "equity" } else { "profit" })])
+    }
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, money_cell(sums[0], round), money_cell(sums[1], round), money_cell(sums[2], round), .Empty])
+    t.total = true
+    let debt: decimal.Decimal = sum_of(debts)?
+    let asset: decimal.Decimal = sum_of(assets)?
+    let into_profit: decimal.Decimal = sub(sums[2], sums[3])?
+    posted_sum(mut w, "tax debt", posted_terms(debts), debt)
+    posted_sum(mut w, "tax asset", posted_terms(assets), asset)
+    if asset.is_positive() { remark(mut w, "only as far as there will be enough income to use it") }
+    posted_sum(mut w, "into the profit", "the changes of all items that go there", into_profit)
+    remark(mut w, if into_profit.is_negative() { "below 0, so it makes the profit higher" } else { "a cost when it is above 0" })
+    posted_sum(mut w, "into equity", "the changes of all items that go there", sums[3])
+    let value: decimal.Decimal = add(sub(debt, asset)?, round_to(decimal.Decimal.ZERO, round)?)?
+    put(mut w, "deferred tax", "${plain(debt)} - ${plain(asset)}", value, money(value, round))
+    let sides: Table = new_table("Both sides", ["what", "amount"])
+    let names: [str; 5] = ["tax debt", "tax asset", "debt less asset", "change into the profit", "change into equity"]
+    let values: [decimal.Decimal; 5] = [debt, asset, value, into_profit, sums[3]]
+    for k in 0..5 { sides.rows.push([words_cell(names[k]), money_cell(values[k], round)]) }
+    Statement { title: w.title.clone(), tables: [t, sides], worked: w }
+}
 
-pub fn loss_tax_asset(losses: [OldLoss], incomes: [IncomeYear], percent: decimal.Decimal, most_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much of old losses may stand in the books as a tax asset? Only what the income of coming years will use (IAS 12, paragraphs
+/// 34 to 36).
+pub fn loss_tax_asset(losses: [OldLoss], incomes: [IncomeYear], percent: decimal.Decimal, most_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(losses.len(), 50, "losses")?
+    posted_count(incomes.len(), 50, "years with an income")?
+    rules_percent(percent, "the tax rate")?
+    rules_percent(most_percent, "the part that losses may take away")?
+    let left: Vec<decimal.Decimal> = []
+    let order: Vec<u64> = []
+    for i in 0..losses.len() {
+        if !losses[i].amount.is_positive() { fail Trouble.Input("the loss of ${losses[i].year} must be above 0") }
+        if losses[i].last is .Some(end) && end < losses[i].year { fail Trouble.Input("the loss of ${losses[i].year} cannot end before its own year") }
+        left.push(losses[i].amount)
+        order.push(i)
+    }
+    // The one that ends first comes first.
+    order.sort_by { a, b =>
+        let x: u32 = losses[a].last.unwrap_or(4_000_000_000)
+        let y: u32 = losses[b].last.unwrap_or(4_000_000_000)
+        if x == y { a.cmp(b) } else { x.cmp(y) }
+    }
+    let coming: Vec<IncomeYear> = []
+    for i in 0..incomes.len() {
+        for k in 0..i { if incomes[k].year == incomes[i].year { fail Trouble.Input("the year ${incomes[i].year} is there twice") } }
+        coming.push(incomes[i])
+    }
+    coming.sort_by { a, b => a.year.cmp(b.year) }
+    let w: Worked = start("Tax asset for ${count_of(losses.len(), "old loss").replace("losss", "losses")} at ${plain(percent)}%")
+    let t: Table = new_table("Years", ["year", "income", "can take", "losses used"])
+    let uses: Vec<decimal.Decimal> = []
+    for y in coming {
+        let most: decimal.Decimal = div(mul(y.amount.max(decimal.Decimal.ZERO), most_percent)?, decimal.Decimal.ONE_HUNDRED)?
+        let room: decimal.Decimal = most
+        for i in order {
+            if losses[i].year >= y.year { continue }
+            if losses[i].last is .Some(end) && end < y.year { continue }
+            let take: decimal.Decimal = left[i].min(room)
+            left[i] = sub(left[i], take)?
+            room = sub(room, take)?
+        }
+        let used: decimal.Decimal = sub(most, room)?
+        uses.push(used)
+        t.rows.push([number_cell(int(y.year.to_i64())), money_cell(y.amount, round), money_cell(most, round), money_cell(used, round)])
+        put(mut w, "used in ${y.year}", "at most ${plain(y.amount.max(decimal.Decimal.ZERO))} x ${plain(most_percent)} / 100", used, carried(used))
+    }
+    let all: decimal.Decimal = sum_of(uses)?
+    t.rows.push([words_cell("total"), .Empty, .Empty, money_cell(all, round)])
+    t.total = true
+    let each: Table = new_table("Losses", ["year", "loss", "last year", "will be used", "will not be used"])
+    let rest: decimal.Decimal = decimal.Decimal.ZERO
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..losses.len() {
+        each.rows.push([number_cell(int(losses[i].year.to_i64())), money_cell(losses[i].amount, round), match losses[i].last { .Some(end) => number_cell(int(end.to_i64())), .None => .Empty }, money_cell(sub(losses[i].amount, left[i])?, round), money_cell(left[i], round)])
+        rest = add(rest, left[i])?
+        sum = add(sum, losses[i].amount)?
+    }
+    each.rows.push([words_cell("total"), money_cell(sum, round), .Empty, money_cell(all, round), money_cell(rest, round)])
+    each.total = true
+    put(mut w, "losses that will be used", posted_terms(uses), all, carried(all))
+    put(mut w, "losses that will not be used", "${plain(sum)} - ${carried(all)}", rest, carried(rest))
+    remark(mut w, "no tax asset for these; they are told in the notes")
+    let _ = posted(mut w, "tax asset", "${carried(all)} x ${plain(percent)} / 100", div(mul(all, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+    Statement { title: w.title.clone(), tables: [each, t], worked: w }
+}
 
-pub fn tax_reconciliation(profit: decimal.Decimal, percent: decimal.Decimal, tax: decimal.Decimal, reasons: [TaxReason], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Why is the tax in the books not the rate of the law times the profit? It is the table that IAS 12 asks for in paragraph 81c.
+pub fn tax_reconciliation(profit: decimal.Decimal, percent: decimal.Decimal, tax: decimal.Decimal, reasons: [TaxReason], round: Rounded) -> Statement fails { Trouble } {
+    if profit.is_zero() { fail Trouble.Input("without a profit or a loss there is no rate; the profit must not be 0") }
+    rules_percent(percent, "the tax rate")?
+    posted_count(reasons.len(), 200, "reasons")?
+    let w: Worked = start("From ${plain(percent)}% of a profit of ${plain(profit)} to a tax of ${plain(tax)}")
+    let t: Table = new_table("Reasons", ["reason", "tax", "percent of the profit"])
+    let sum: decimal.Decimal = posted(mut w, "tax at the rate of the law", "${in_brackets(plain(profit))} x ${plain(percent)} / 100", div(mul(profit, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+    let parts: Vec<decimal.Decimal> = [sum]
+    t.rows.push([words_cell("tax at the rate of the law"), money_cell(sum, round), reason_part(sum, profit)?])
+    for r in reasons {
+        let amount: decimal.Decimal = if r.is_tax { posted(mut w, r.name, plain(r.amount), r.amount, round)? } else { posted(mut w, r.name, "${in_brackets(plain(r.amount))} x ${plain(percent)} / 100", div(mul(r.amount, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)? }
+        parts.push(amount)
+        t.rows.push([words_cell(r.name), money_cell(amount, round), reason_part(amount, profit)?])
+    }
+    let known: decimal.Decimal = sum_of(parts)?
+    let open: decimal.Decimal = sub(tax, known)?
+    posted_sum(mut w, "not explained", "${in_brackets(plain(tax))} - (${posted_terms(parts)})", open)
+    remark(mut w, if open.is_zero() { "the reasons explain all of it" } else { "a reason is missing, or one of them is wrong" })
+    t.rows.push([words_cell("not explained"), money_cell(open, round), reason_part(open, profit)?])
+    t.rows.push([words_cell("tax in the books"), money_cell(tax, round), reason_part(tax, profit)?])
+    t.total = true
+    put_percent(mut w, "real rate", "${in_brackets(plain(tax))} / ${in_brackets(plain(profit))} x 100", div(mul(tax, decimal.Decimal.ONE_HUNDRED)?, profit)?)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn effective_tax_rate(profit: decimal.Decimal, tax: decimal.Decimal, paid: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// An amount in percent of the profit, for a table.
+priv fn reason_part(amount: decimal.Decimal, profit: decimal.Decimal) -> Cell fails { Trouble } { .Number { value: kept(div(mul(amount, decimal.Decimal.ONE_HUNDRED)?, profit)?), places: .Some(2) } }
+
+/// Which part of its profit does a company really pay as tax, in the books and in cash?
+pub fn effective_tax_rate(profit: decimal.Decimal, tax: decimal.Decimal, paid: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    if profit.is_zero() { fail Trouble.Input("without a profit or a loss there is no rate; the profit must not be 0") }
+    let w: Worked = start("Tax of ${plain(tax)} on a profit of ${plain(profit)}")
+    let under: str = in_brackets(plain(profit))
+    let books: decimal.Decimal = div(mul(tax, decimal.Decimal.ONE_HUNDRED)?, profit)?
+    if paid is .Some(x) {
+        let cash: decimal.Decimal = div(mul(x, decimal.Decimal.ONE_HUNDRED)?, profit)?
+        put_percent(mut w, "rate in cash", "${in_brackets(plain(x))} / $under x 100", cash)
+        put_percent(mut w, "difference", "(${in_brackets(plain(tax))} - ${in_brackets(plain(x))}) / $under x 100", div(mul(sub(tax, x)?, decimal.Decimal.ONE_HUNDRED)?, profit)?)
+        remark(mut w, "tax that is paid in other years than in the books: deferred tax, and what is still open")
+    }
+    put_percent(mut w, "rate in the books", "${in_brackets(plain(tax))} / $under x 100", books)
+    if profit.is_negative() { remark(mut w, "the company made a loss, so this rate says little") }
+    w
+}

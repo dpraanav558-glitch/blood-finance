@@ -15,12 +15,116 @@ pub struct RegulatedYear {
     pub billed: decimal.Decimal
 }
 
-pub fn loyalty_points(sales: decimal.Decimal, point_value: decimal.Decimal, expected: decimal.Decimal, used: decimal.Decimal, expected_now: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much of the sales belongs to points that customers will use later? Points are a promise of their own, so they get a share of
+/// the price (IFRS 15, paragraphs B39 to B43).
+pub fn loyalty_points(sales: decimal.Decimal, point_value: decimal.Decimal, expected: decimal.Decimal, used: decimal.Decimal, expected_now: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    ratio_above_0(sales, "the sales")?
+    ratio_above_0(point_value, "what a point is worth")?
+    ratio_above_0(expected, "the points that will be used")?
+    ratio_above_0(expected_now, "the points that will be used, as it is thought now,")?
+    if used.is_negative() || used.gt(expected_now) { fail Trouble.Input("the points used until now must be from 0 to ${plain(expected_now)}, the number that is expected") }
+    let w: Worked = start("Points worth ${plain(point_value)} each, given with sales of ${plain(sales)}")
+    let worth: decimal.Decimal = mul(point_value, expected)?
+    posted_sum(mut w, "points worth", "${plain(point_value)} x ${plain(expected)}", worth)
+    let share: decimal.Decimal = posted(mut w, "share of the points", "${plain(sales)} x ${plain(worth)} / (${plain(sales)} + ${plain(worth)})", div(mul(sales, worth)?, add(sales, worth)?)?, round)?
+    let goods: decimal.Decimal = sub(sales, share)?
+    put(mut w, "revenue from the goods", "${plain(sales)} - ${money(share, round)}", goods, money(goods, round))
+    let taken: decimal.Decimal = posted(mut w, "revenue from points used", "${money(share, round)} x ${plain(used)} / ${plain(expected_now)}", div(mul(share, used)?, expected_now)?, round)?
+    let left: decimal.Decimal = sub(share, taken)?
+    put(mut w, "debt for points", "${money(share, round)} - ${money(taken, round)}", left, money(left, round))
+    w
+}
 
-pub fn warranty_provision(sold: decimal.Decimal, faults: [Fault], opening: decimal.Decimal, spent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much must be set aside for repairs under warranty? The expected value of all pieces sold (IAS 37, paragraph 39).
+pub fn warranty_provision(sold: decimal.Decimal, faults: [Fault], opening: decimal.Decimal, spent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(sold, "the number of pieces sold")?
+    posted_count(faults.len(), 100, "faults")?
+    rules_not_below_0(opening, "the provision at the start")?
+    rules_not_below_0(spent, "what was spent")?
+    let w: Worked = start("Provision for the warranty of ${plain(sold)} ${if same(sold, decimal.Decimal.ONE) { "piece" } else { "pieces" }}")
+    let chances: decimal.Decimal = decimal.Decimal.ZERO
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let terms: str = ""
+    for f in faults {
+        rules_percent(f.percent, "${f.name}: how often it comes")?
+        rules_not_below_0(f.cost, "${f.name}: the cost")?
+        chances = add(chances, f.percent)?
+        let each: decimal.Decimal = div(mul(f.percent, f.cost)?, decimal.Decimal.ONE_HUNDRED)?
+        sum = add(sum, each)?
+        posted_sum(mut w, f.name, "${plain(f.percent)} / 100 x ${plain(f.cost)}", each)
+        terms.push("${if terms.len() > 0 { " + " } else { "" }}${plain(each)}")
+    }
+    if chances.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("all faults together come in ${plain(chances)}% of the pieces, and that is more than 100%") }
+    let value: decimal.Decimal = posted(mut w, "provision at the end", "${plain(sold)} x ${if faults.len() == 1 { terms } else { "($terms)" }}", mul(sold, sum)?, round)?
+    let left: decimal.Decimal = sub(opening, spent)?
+    let cost: decimal.Decimal = sub(value, left)?
+    put_beside(mut w, "cost of the year", "${money(value, round)} - (${plain(opening)} - ${plain(spent)})", cost, money(cost, round))
+    if cost.is_negative() { remark(mut w, "below 0: too much was set aside before, so it is income") }
+    w
+}
 
-pub fn contract_cost(amount: decimal.Decimal, periods: u32, done: u32, only_if_won: bool, still_expected: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Is the cost of winning a contract an asset or a cost of the year? It is an asset when it would not be there without the
+/// contract, and it is written off while the contract brings something (IFRS 15, paragraphs 91 to 104).
+pub fn contract_cost(amount: decimal.Decimal, periods: u32, done: u32, only_if_won: bool, still_expected: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    ratio_above_0(amount, "the cost")?
+    if periods == 0 || periods > 10_000 { fail Trouble.Input("there must be from 1 to 10000 periods") }
+    if done > periods { fail Trouble.Input("the periods that have passed must not be more than $periods") }
+    if still_expected is .Some(x) { rules_not_below_0(x, "what is still expected")? }
+    let w: Worked = start("Cost of ${plain(amount)} for winning a contract over ${count_of(periods.to_u64(), "period")}")
+    if !only_if_won {
+        posted_sum(mut w, "cost at once", plain(amount), amount)
+        remark(mut w, "it would be there without the contract too")
+        let _ = posted(mut w, "asset", "0", decimal.Decimal.ZERO, round)?
+        return w
+    }
+    let used: decimal.Decimal = posted(mut w, "written off until now", "${plain(amount)} x $done / $periods", div(mul(amount, int(done.to_i64()))?, int(periods.to_i64()))?, round)?
+    let left: decimal.Decimal = sub(amount, used)?
+    if still_expected is .Some(x) && x.lt(left) {
+        put(mut w, "asset before the test", "${plain(amount)} - ${money(used, round)}", left, money(left, round))
+        let loss: decimal.Decimal = sub(left, x)?
+        put(mut w, "loss", "${money(left, round)} - ${plain(x)}", loss, money(loss, round))
+        remark(mut w, "the customer will not bring more than that")
+        let value: decimal.Decimal = add(x, round_to(decimal.Decimal.ZERO, round)?)?
+        put(mut w, "asset", plain(x), value, money(value, round))
+        return w
+    }
+    put(mut w, "asset", "${plain(amount)} - ${money(used, round)}", left, money(left, round))
+    w
+}
 
-pub fn principal_or_agent(price: decimal.Decimal, supplier: decimal.Decimal, controls: bool, responsible: bool, stock_risk: bool, sets_price: bool) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Is the whole price my revenue, or only my commission? Who controls the goods before the customer gets them has the whole price
+/// as revenue; the other signs only help to see it (IFRS 15, paragraphs B34 to B38).
+pub fn principal_or_agent(price: decimal.Decimal, supplier: decimal.Decimal, controls: bool, responsible: bool, stock_risk: bool, sets_price: bool) -> Worked fails { Trouble } {
+    rules_not_below_0(price, "the price")?
+    rules_not_below_0(supplier, "the part of the other company")?
+    let w: Worked = start("Revenue from ${plain(price)}, of which another company gets ${plain(supplier)}")
+    let signs: i64 = 0
+    for sign in [responsible, stock_risk, sets_price] { if sign == controls { signs += 1 } }
+    put(mut w, "signs that fit", "of 3: who makes it good, who carries the stock, who sets the price", int(signs), "$signs")
+    if signs < 2 { remark(mut w, "most signs speak against your answer; look again at who controls the goods") }
+    let net: decimal.Decimal = sub(price, supplier)?
+    posted_sum(mut w, "profit", "${plain(price)} - ${plain(supplier)}", net)
+    remark(mut w, if net.is_negative() { "strange: the other company gets more than the customer pays" } else { "the same both ways" })
+    if controls { posted_sum(mut w, "revenue", plain(price), price) } else { posted_sum(mut w, "revenue", "${plain(price)} - ${plain(supplier)}", net) }
+    remark(mut w, if controls { "you are the principal: the whole price is revenue, and the other company's part is a cost" } else { "you are an agent: only what you keep is revenue" })
+    w
+}
 
-pub fn regulatory_balance(years: [RegulatedYear], opening: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What may a company with prices set by the state still charge, or what must it give back? IFRS 14 keeps such balances apart from
+/// all other assets and debts.
+pub fn regulatory_balance(years: [RegulatedYear], opening: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(years.len(), 200, "years")?
+    let _ = posted_growth(percent, "the interest")?
+    let w: Worked = start("Balance of a company with prices set by the state, at ${plain(percent)}% a year")
+    let t: Table = new_table("Years", ["year", "at the start", "interest", "allowed", "billed", "at the end"])
+    let value: decimal.Decimal = opening
+    for y in years {
+        let interest: decimal.Decimal = settle(div(mul(value, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+        let end: decimal.Decimal = sub(add(add(value, interest)?, y.allowed)?, y.billed)?
+        put(mut w, y.name, "${in_brackets(plain(value))} + ${in_brackets(plain(value))} x ${plain(percent)} / 100 + ${plain(y.allowed)} - ${in_brackets(plain(y.billed))}", end, money(end, round))
+        t.rows.push([words_cell(y.name), money_cell(value, round), money_cell(interest, round), money_cell(y.allowed, round), money_cell(y.billed, round), money_cell(end, round)])
+        value = end
+    }
+    remark(mut w, if value.is_negative() { "below 0: it must be given back to the customers" } else if value.is_zero() { "nothing is open" } else { "above 0: it may still be charged" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
