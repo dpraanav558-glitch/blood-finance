@@ -1,0 +1,150 @@
+namespace finance
+
+/// `in` rows as 100x10, and `out` rows as 150, one a day from 1 April 2026.
+priv fn moves_of(text: str) -> Vec<StockMove> fails { Trouble, std.Malformed } {
+    let out: Vec<StockMove> = []
+    for one in text.split(" ") {
+        let n: u64 = out.len() + 1
+        let on: std.time.Date = day("2026-04-${if n < 10 { "0" } else { "" }}$n")?
+        let two: Vec<str> = one.split("x")
+        out.push(if two.len() == 2 { StockMove { on, kind: .In, quantity: number(two[0])?, price: .Some(number(two[1])?) } } else { StockMove { on, kind: .Out, quantity: number(one)?, price: .None } })
+    }
+    out
+}
+
+test "three methods for the same goods" {
+    let m: Vec<StockMove> = moves_of("100x10 200x12 150 100x13 120")?
+    let fifo: Statement = stock_fifo(m, paise())?
+    assert is_value(fifo, "1660")? && has_step(fifo, "cost of sales", "3040")? && has_cell(fifo, "Left", "2026-04-02", "quantity", "30")?
+    let moving: Statement = stock_average(m, .Moving, paise())?
+    assert is_value(moving, "1560")? && has_step(moving, "average cost", "12")? && has_cell(moving, "Moves", "2026-04-03", "cost", "1700")?
+    assert is_value(stock_average(m, .Period, paise())?, "1527.5")?
+    assert is_value(stock_lifo(m, .Moving, paise())?, "1360")? && has_cell(stock_lifo(m, .Moving, paise())?, "Moves", "2026-04-05", "cost", "1540")?
+    // Sold before the newest goods came: only the method for the period takes those.
+    let early: Vec<StockMove> = moves_of("10x1 10 10x2")?
+    assert is_value(stock_lifo(early, .Moving, paise())?, "20")? && is_value(stock_lifo(early, .Period, paise())?, "10")?
+    assert why_not(try stock_fifo(moves_of("10x1 11")?, paise())).contains("11 go out and only 10 are there")
+    assert why_not(try stock_average(moves_of("10x1 11 5x1")?, .Period, paise())).contains("only 10 are there")
+}
+
+test "an average that does not end, and stock that ends at 0" {
+    let m: Vec<StockMove> = moves_of("1x1 2x2 1 1 1")?
+    let s: Statement = stock_average(m, .Moving, paise())?
+    assert is_value(s, "0")? && has_step(s, "cost of sales", "5")? && has_cell(s, "Moves", "2026-04-03", "cost", "1.67")?
+    assert is_value(stock_average(m, .Period, paise())?, "0")? && is_value(stock_average(moves_of("3x10 7x11 4")?, .Moving, unrounded())?, "64.2")?
+    let back: Vec<StockMove> = [m[1], m[0]]
+    assert why_not(try stock_fifo(back, paise())).contains("order of time")
+}
+
+test "profit of each sale, and what the method changes" {
+    let m: Vec<StockMove> = moves_of("100x10 200x12 150 100")?
+    assert why_not(try gross_profit_by_sale(m, .Fifo, paise())).contains("sale price")
+    m[2].price = .Some(int(18))
+    m[3].price = .Some(int(19))
+    let s: Statement = gross_profit_by_sale(m, .Fifo, paise())?
+    assert is_value(s, "1800")? && has_cell(s, "Sales", "2026-04-03", "profit", "1100")? && has_cell(s, "Sales", "total", "cost", "2800")?
+    let e: Statement = stock_method_effect(moves_of("100x10 200x12 150 100x13 120")?, int(5400), int(800), int(25), .Some(int(2000)), .Some(int(1500)), .Moving, paise())?
+    assert is_value(e, "225")? && has_cell(e, "Methods", "FIFO", "profit after tax", "1170")? && has_cell(e, "Methods", "LIFO", "current ratio", "2.24")? && has_cell(e, "Methods", "average", "tax", "365")?
+}
+
+test "age of the stock" {
+    let m: Vec<StockMove> = moves_of("100x10 80x11 60x12 70")?
+    for x in [(0u64, "2026-01-10"), (1u64, "2026-02-20"), (2u64, "2026-03-25"), (3u64, "2026-03-28")] { m[x.0].on = day(x.1)? }
+    let bands: Vec<decimal.Decimal> = [int(30), int(60), int(90)]
+    let s: Statement = stock_age(m, day("2026-04-30")?, bands, paise())?
+    assert is_about(s.worked.value, "64.588235")? && has_cell(s, "Age", "over 90", "quantity", "30")? && has_cell(s, "Age", "31 to 60", "value", "720")? && has_cell(s, "Age", "total", "quantity", "170")?
+    // On 20 February nothing has been sold, and what came in on that day has age 0.
+    assert is_about(stock_age(m, day("2026-02-20")?, bands, paise())?.worked.value, "22.777778")?
+    assert why_not(try stock_age(m, day("2026-01-01")?, bands, paise())).contains("no goods came in") && why_not(try stock_age(m, day("2026-04-30")?, [int(30), int(30)], paise())).contains("later than")
+}
+
+test "goods that are missing" {
+    let s: Statement = stock_short(moves_of("50x10 80 100x12 40")?, paise())?
+    assert is_value(s, "30")? && has_step(s, "cost of sales", "1340")? && has_step(s, "value left", "360")? && has_cell(s, "Moves", "2026-04-03", "correction", "60")?
+    // Nothing came in yet, so there is no price; at the end 5 are still missing.
+    let none: Statement = stock_short(moves_of("10 4x3 1x5")?, paise())?
+    assert is_value(none, "10")? && has_step(none, "quantity left", "-5")? && has_step(none, "cost of sales", "17")? && has_step(none, "value left", "0")?
+    assert is_value(stock_short(moves_of("5x1 5")?, paise())?, "0")?
+}
+
+test "a summary for each product" {
+    let m: Vec<ItemMove> = []
+    for x in [("Pens", "2026-03-20", "100x5"), ("Pens", "2026-04-05", "200x6"), ("Pens", "2026-04-20", "150"), ("Books", "2026-04-02", "40x80"), ("Books", "2026-04-25", "15"), ("Books", "2026-05-01", "99")] {
+        let move_of: StockMove = moves_of(x.2)?[0]
+        move_of.on = day(x.1)?
+        m.push(ItemMove { item: x.0.clone(), move_of })
+    }
+    let s: Statement = stock_summary(m, day("2026-04-01")?, day("2026-04-30")?, .Fifo, paise())?
+    assert is_value(s, "2900")? && has_cell(s, "Summary", "Pens", "opening value", "500")? && has_cell(s, "Summary", "Pens", "out value", "800")? && has_cell(s, "Summary", "total", "in value", "4400")?
+    assert why_not(try stock_summary(m, day("2026-04-01")?, day("2026-05-30")?, .Fifo, paise())).contains("Books: on 2026-05-01 99 go out")
+}
+
+priv fn a_place(on: str, kind: PlaceKind, place: str, quantity: i64, price: i64, to: str, batch: str) -> PlaceMove fails { std.Malformed } {
+    PlaceMove { on: day(on)?, kind, item: "Milk", place: place.clone(), quantity: int(quantity), price: if price > 0 { .Some(int(price)) } else { .None }, to: if to == "" { .None } else { .Some(to.clone()) }, batch: if batch == "" { .None } else { .Some(batch.clone()) } }
+}
+
+test "stock by place and batch" {
+    let m: Vec<PlaceMove> = [
+        a_place("2026-04-01", .In, "Pune", 100, 40, "", "B1")?, a_place("2026-04-03", .In, "Pune", 50, 44, "", "B2")?, a_place("2026-04-05", .Move, "Pune", 60, 0, "Mumbai", "")?,
+        a_place("2026-04-08", .Out, "Pune", 20, 0, "", "B2")?, a_place("2026-04-09", .Out, "Mumbai", 25, 0, "", "")?,
+    ]
+    let s: Statement = stock_ledger(m, .Fifo, paise())?
+    assert is_value(s, "4320")? && has_cell(s, "Products", "Milk", "went out", "1880")? && has_cell(s, "Places", "Milk", "quantity", "70")? && s.tables[2].rows.len() == 3
+    // At the average of 6200 / 150 everywhere.
+    assert is_value(stock_ledger(m, .Average, paise())?, "4340")?
+    // Goods that come back stand where they stood before, so the oldest ones still go first.
+    m.push(a_place("2026-04-10", .Move, "Mumbai", 35, 0, "Pune", "B1")?)
+    m.push(a_place("2026-04-11", .Out, "Pune", 75, 0, "", "")?)
+    assert is_value(stock_ledger(m, .Fifo, paise())?, "1320")?
+    m.push(a_place("2026-04-12", .Out, "Pune", 31, 0, "", "B2")?)
+    assert why_not(try stock_ledger(m, .Fifo, paise())).contains("batch B2, and only 30 are there")
+    assert why_not(try stock_ledger([a_place("2026-04-01", .In, "Pune", 1, 1, "Pune", "")?], .Fifo, paise())).contains("only goods that are moved")
+}
+
+test "each thing by itself, the retail method and the LIFO reserve" {
+    let items: Vec<StockItem> = []
+    for x in [("A", 12000i64, 15000i64), ("B", 18000i64, -1i64), ("C", 9000i64, 10500i64), ("D", 25000i64, -1i64)] { items.push(StockItem { name: x.0.clone(), cost: int(x.1), sold_for: if x.2 < 0 { .None } else { .Some(int(x.2)) } }) }
+    let s: Statement = stock_by_item(items)?
+    assert is_value(s, "43000")? && has_step(s, "profit", "4500")?
+    for x in [(RetailBy.Conventional, 92000i64, "18720"), (RetailBy.Average, 92000i64, "19180.33"), (RetailBy.Fifo, 92000i64, "18823.53"), (RetailBy.Fifo, 10000i64, "71000")] {
+        assert is_value(stock_retail(int(64000), int(100000), int(x.1), int(14000), int(20000), int(5000), int(3000), x.0, paise())?, x.2)?
+    }
+    assert why_not(try stock_retail(int(1), int(10), int(11), int(0), int(0), int(0), int(0), .Average, paise())).contains("1 too much")
+    let r: Statement = lifo_reserve(int(80000), int(95000), int(11000), int(400000), int(25), paise())?
+    assert is_value(r, "15000")? && has_step(r, "cost of sales by FIFO", "396000")? && has_step(r, "equity by FIFO is higher by", "11250")?
+}
+
+test "the lower of cost and sale value, and the count" {
+    let items: Vec<StockValued> = []
+    for x in [("Lamps", 100i64, 50i64, 60i64, 5i64, "house"), ("Chairs", 40i64, 120i64, 110i64, 10i64, "house"), ("Tables", 10i64, 300i64, 290i64, 0i64, "garden")] { items.push(StockValued { name: x.0.clone(), quantity: int(x.1), cost: int(x.2), price: int(x.3), selling: int(x.4), group: .Some(x.5.clone()) }) }
+    let s: Statement = stock_lower_value(items, .Item, paise())?
+    assert is_value(s, "11900")? && has_step(s, "write-down", "900")? && has_cell(s, "Stock", "Chairs", "value", "4000")?
+    assert is_value(stock_lower_value(items, .Group, paise())?, "12400")? && is_value(stock_lower_value(items, .All, paise())?, "12400")?
+    items[0].selling = int(70)
+    items[1].group = .None
+    assert is_value(stock_lower_value(items, .Item, paise())?, "6900")? && why_not(try stock_lower_value(items, .Group, paise())).contains("Chairs needs a group")
+    let count: Statement = stock_count([
+        CountedItem { name: "Nails", books: int(1200), counted: int(1150), cost: d("0.5")? }, CountedItem { name: "Hammers", books: int(40), counted: int(40), cost: int(250) }, CountedItem { name: "Saws", books: int(25), counted: int(27), cost: int(400) },
+    ], paise())?
+    assert is_value(count, "775")? && has_step(count, "missing", "-25")? && has_step(count, "books", "20600")? && has_step(count, "items that fit", "33.333333333333333")?
+}
+
+test "landed cost, average prices, real cost and the parts of cost" {
+    let items: Vec<LandedItem> = [LandedItem { name: "Lamps", quantity: int(100), amount: int(50000), weight: .Some(int(200)) }, LandedItem { name: "Chairs", quantity: int(50), amount: int(30000), weight: .Some(int(600)) }]
+    let costs: Vec<LandedCharge> = [LandedCharge { name: "Freight", amount: int(8000), by: .Weight }, LandedCharge { name: "Duty", amount: int(8800), by: .Value }, LandedCharge { name: "Handling", amount: int(1000), by: .Quantity }]
+    let s: Statement = landed_cost(items, costs, 2)?
+    assert is_value(s, "97800")? && has_cell(s, "Landed cost", "Lamps", "landed cost", "58166.67")? && has_cell(s, "Landed cost", "Chairs", "Handling", "333.33")? && has_cell(s, "Landed cost", "Chairs", "for one", "792.6666")?
+    items[0].weight = .None
+    assert why_not(try landed_cost(items, costs, 2)).contains("Lamps needs its weight")
+
+    let trades: Vec<PricedTrade> = [PricedTrade { kind: .In, quantity: int(100), price: int(20) }, PricedTrade { kind: .In, quantity: int(300), price: int(24) }, PricedTrade { kind: .Out, quantity: int(250), price: int(30) }]
+    assert is_value(average_prices(trades)?, "23")? && has_step(average_prices(trades)?, "difference", "7")? && why_not(try average_prices([trades[2]])).contains("nothing was bought")
+
+    let real: Statement = actual_costing(int(50), int(200), int(800), int(700), int(300), [NamedAmount { name: "Material", amount: int(2500) }, NamedAmount { name: "Wages", amount: int(-800) }], paise())?
+    assert is_value(real, "52")? && has_step(real, "cost of sales", "36400")? && has_step(real, "stock left", "15600")?
+    assert why_not(try actual_costing(int(50), int(2), int(8), int(11), int(0), [], paise())).contains("only 10 were there")
+
+    let parts: Vec<CostPart> = [CostPart { name: "Material", opening: int(1), added: int(0) }, CostPart { name: "Wages", opening: int(1), added: int(0) }, CostPart { name: "Other", opening: int(0), added: int(1) }]
+    let split: Statement = cost_split(parts, int(1), int(2), int(1), 2)?
+    assert is_value(split, "1")? && has_cell(split, "Parts", "Material", "cost of sales", "0.34")? && has_cell(split, "Parts", "Other", "left", "0.67")? && has_cell(split, "Parts", "total", "left", "2")?
+}

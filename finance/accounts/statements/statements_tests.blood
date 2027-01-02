@@ -1,0 +1,226 @@
+namespace finance
+
+priv fn a_line<G>(name: str, amount: i64, move group: G) -> AccountLine<G> { AccountLine { name: name.clone(), amount: int(amount), group } }
+
+priv fn is_value(s: Statement, text: str) -> bool fails { Trouble } { same(s.worked.value, d(text)?) }
+
+/// Is this step there with this value?
+priv fn has_step(s: Statement, name: str, text: str) -> bool fails { Trouble } {
+    for x in s.worked.steps { if x.name == name && same(x.value, d(text)?) { return true } }
+    false
+}
+
+priv fn has_cell(s: Statement, table: str, row: str, column: str, text: str) -> bool fails { Trouble } {
+    match s.number(table, row, column) { .Some(x) => same(x, d(text)?), .None => false }
+}
+
+test "profit and loss, with the numbers of the guidance to IAS 1" {
+    let lines: Vec<AccountLine<IncomeGroup>> = [
+        a_line("Revenue", 390000, .Revenue), a_line("Cost of sales", 245000, .Cost), a_line("Other income", 20667, .Income), a_line("Distribution", 9000, .Expense),
+        a_line("Administration", 20000, .Expense), a_line("Other expenses", 2100, .Expense), a_line("Finance costs", 8000, .FinanceCost), a_line("Associates", 35100, .Associate), a_line("Income tax", 40417, .Tax),
+    ]
+    let s: Statement = income_statement(lines)?
+    assert is_value(s, "121250")? && has_step(s, "gross profit", "145000")? && has_step(s, "profit before tax", "161667")?
+    assert has_cell(s, "Profit and loss", "Cost of sales", "amount", "-245000")? && s.number("Profit and loss", "total comprehensive income", "amount") is .None
+    lines.push(a_line("Stopped", -30500, .Discontinued))
+    lines.push(a_line("Revaluation", -14000, .OtherComprehensive))
+    s = income_statement(lines)?
+    assert is_value(s, "90750")? && has_step(s, "total comprehensive income", "76750")? && has_step(s, "profit from continuing business", "121250")?
+    assert why_not(try income_statement([])).contains("from 1 to 1000 lines")
+}
+
+test "the groups of IFRS 18" {
+    let s: Statement = income_statement_groups([a_line("Sales", 367000, .Operating), a_line("Costs", -296400, .Operating), a_line("Associates", 5400, .Investing), a_line("Interest", -10800, .Financing), a_line("Tax", -16300, .Tax), a_line("Stopped", -5500, .Discontinued)])?
+    assert is_value(s, "70600")? && has_step(s, "profit before financing and income taxes", "76000")? && has_step(s, "profit for the year", "43400")?
+}
+
+test "a stopped business" {
+    let lines: Vec<StoppedLine> = [
+        StoppedLine { name: "Sales", group: .Income, total: int(100000), stopped: int(15000) },
+        StoppedLine { name: "Costs", group: .Expense, total: int(80000), stopped: int(17000) },
+        StoppedLine { name: "Tax", group: .Tax, total: int(5000), stopped: int(-500) },
+    ]
+    let s: Statement = discontinued_part(lines, int(-3000), int(-750))?
+    let table: str = "With and without the stopped business"
+    assert is_value(s, "-3750")? && has_cell(s, table, "profit after tax", "going on", "16500")? && has_cell(s, table, "profit for the year", "whole company", "12750")?
+}
+
+test "a quarter with the tax rate of the year" {
+    // IAS 34, B16: a tax of 30% on 10000 in each quarter.
+    let one: InterimLine = InterimLine { name: "Profit", group: .Income, to_date: int(20000), earlier: int(10000) }
+    assert is_value(interim_report([one.clone()], int(30), .None, whole())?, "7000")?
+    // The rate was 25% in the first quarter: the second one catches up.
+    let s: Statement = interim_report([one.clone()], int(30), .Some(int(2500)), whole())?
+    assert is_value(s, "6500")? && has_cell(s, "Part of the year", "tax", "this part", "-3500")?
+    assert why_not(try interim_report([one.clone()], int(130), .None, whole())).contains("from 0 to 100")
+}
+
+test "a balance sheet that balances, and one that does not" {
+    let lines: Vec<AccountLine<BalanceGroup>> = [a_line("Machines", 500, .LongAsset), a_line("Depreciation", -120, .LongAsset), a_line("Cash", 120, .CurrentAsset), a_line("Capital", 360, .Equity), a_line("Loan", 100, .LongLiability), a_line("Suppliers", 40, .CurrentLiability)]
+    let s: Statement = balance_sheet(lines)?
+    assert is_value(s, "500")? && has_step(s, "difference", "0")? && has_step(s, "working capital", "80")? && s.number("Balance sheet", "difference", "amount") is .None
+    lines.push(a_line("Bank", 7, .CurrentLiability))
+    assert has_step(balance_sheet(lines)?, "difference", "-7")?
+}
+
+test "changes in equity" {
+    let opening: Vec<NamedAmount> = [NamedAmount { name: "Capital", amount: int(600) }, NamedAmount { name: "Retained", amount: int(118) }]
+    let moves: Vec<EquityMove> = [
+        EquityMove { part: "Retained", why: .Profit, amount: int(53) }, EquityMove { part: "Retained", why: .Correction, amount: int(4) },
+        EquityMove { part: "Retained", why: .Dividend, amount: int(-10) }, EquityMove { part: "Retained", why: .Transfer, amount: int(-5) }, EquityMove { part: "Capital", why: .Transfer, amount: int(5) },
+    ]
+    let s: Statement = equity_changes(opening, moves)?
+    assert is_value(s, "765")? && has_cell(s, "Changes in equity", "at the start corrected", "total", "722")? && has_cell(s, "Changes in equity", "at the end", "Retained", "160")?
+    moves.push(EquityMove { part: "Capital", why: .Transfer, amount: int(1) })
+    assert why_not(try equity_changes(opening, moves)).contains("add up to 0")
+    assert why_not(try equity_changes(opening, [EquityMove { part: "capital", why: .Shares, amount: int(1) }])).contains("not among the parts")
+}
+
+test "earlier periods put right" {
+    // The example of IAS 8: goods of 6500 that were sold in the first year were still counted as stock, with 30% tax.
+    let s: Statement = restate_earlier([
+        ReportedPeriod { name: "20X1", profit: int(14000), equity: int(34000), correction: int(-6500) },
+        ReportedPeriod { name: "20X2", profit: int(18200), equity: int(52200), correction: int(6500) },
+    ], int(0), int(30), whole())?
+    assert is_value(s, "-4550")? && has_cell(s, "Restated", "20X1", "profit restated", "9450")? && has_cell(s, "Restated", "20X2", "profit restated", "22750")? && has_cell(s, "Restated", "20X2", "equity restated", "52200")?
+}
+
+test "cash flow by both methods, with the example of IAS 7" {
+    let opening: decimal.Decimal = int(120)
+    let indirect: Statement = cash_flow_indirect(int(3350), [
+        a_line("Depreciation", 450, .NonCash), a_line("Exchange loss", 40, .NonCash), a_line("Investment income", -500, .NonCash), a_line("Interest expense", 400, .NonCash),
+        a_line("Customers", 500, .AssetRise), a_line("Stock", -1050, .AssetRise), a_line("Suppliers", -1740, .LiabilityRise), a_line("Interest paid", -270, .Operating), a_line("Tax paid", -900, .Operating),
+        a_line("Subsidiary", -550, .Investing), a_line("Machines", -350, .Investing), a_line("Machines sold", 20, .Investing), a_line("Interest and dividends", 400, .Investing),
+        a_line("Shares", 250, .Financing), a_line("Loan", 250, .Financing), a_line("Leases", -90, .Financing), a_line("Dividends", -1200, .Financing),
+    ], opening, .Some(int(230)))?
+    assert is_value(indirect, "110")? && has_step(indirect, "cash from operations", "1380")? && has_step(indirect, "cash from investing", "-480")? && has_step(indirect, "cash from financing", "-790")? && has_step(indirect, "difference", "0")?
+    let direct: Statement = cash_flow_direct([a_line("Customers", 30150, .Operating), a_line("Suppliers and staff", -27600, .Operating), a_line("Interest and tax", -1170, .Operating), a_line("All investing", -480, .Investing), a_line("All financing", -790, .Financing), a_line("Dollars", 7, .Exchange)], opening, .None)?
+    assert is_value(direct, "110")? && has_step(direct, "cash at the end", "237")?
+    let turned: Statement = cash_flow_convert([
+        ProfitToCash { name: "Customers", amount: int(30650), non_cash: int(0), asset_rise: int(500), liability_rise: int(0) },
+        ProfitToCash { name: "Suppliers and staff", amount: int(-27360), non_cash: int(-450), asset_rise: int(-1050), liability_rise: int(-1740) },
+    ])?
+    assert is_value(turned, "2550")? && has_cell(turned, "Cash by line", "Suppliers and staff", "cash", "-27600")?
+}
+
+test "fund flow" {
+    let balances: Vec<WorkingBalance> = [WorkingBalance { name: "Stock", liability: false, before: int(63), now: int(90) }, WorkingBalance { name: "Suppliers", liability: true, before: int(20), now: int(22) }]
+    let s: Statement = fund_flow(int(50), [a_line("Depreciation", 12, .AddBack), a_line("Gain", 2, .TakeOff), a_line("Shares", 50, .Source), a_line("Machines", 85, .Use)], balances)?
+    assert is_value(s, "25")? && has_step(s, "funds from operations", "60")? && has_step(s, "difference", "0")?
+    assert has_step(fund_flow(int(50), [], balances)?, "difference", "25")?
+}
+
+priv fn a_trial() -> Vec<TrialLine> {
+    let out: Vec<TrialLine> = []
+    let rows: Vec<(str, TrialGroup, i64, i64)> = [
+        ("Sales", .Revenue, -5000, -4000), ("Cost of sales", .Cost, 3000, 2500), ("Wages", .Expense, 900, 800), ("Depreciation", .Depreciation, 200, 150), ("Interest", .FinanceCost, 50, 40), ("Tax", .Tax, 250, 150),
+        ("Cash", .Cash, 650, 460), ("Customers", .CurrentAsset, 700, 500), ("Machines", .FixedAsset, 2500, 2000), ("Written off", .FixedAsset, -550, -350), ("Suppliers", .CurrentLiability, -600, -450),
+        ("Bank loan", .LongLoan, -700, -600), ("Capital", .Capital, -1000, -1000), ("Retained", .Retained, -560, -240), ("Dividends", .Dividend, 160, 40),
+    ]
+    for r in rows { out.push(TrialLine { name: r.0.clone(), group: r.1, now: int(r.2), before: int(r.3) }) }
+    out
+}
+
+test "all statements from the trial balance fit together" {
+    let s: Statement = statements(a_trial(), int(0))?
+    assert is_value(s, "600")? && has_cell(s, "Profit and loss", "profit for the year", "year before", "360")? && has_cell(s, "Balance sheet", "total assets", "this year", "3300")? && has_cell(s, "Balance sheet", "equity and liabilities", "this year", "3300")?
+    assert has_cell(s, "Cash flow", "cash from operations", "amount", "750")? && has_cell(s, "Cash flow", "cash from investing", "amount", "-500")? && has_cell(s, "Cash flow", "cash from financing", "amount", "-60")? && has_cell(s, "Cash flow", "cash at the end", "amount", "650")?
+    assert has_cell(s, "Changes in equity", "at the end", "retained earnings", "1000")?
+    for c in ["balance sheet, this year", "balance sheet, year before", "cash flow", "retained earnings"] { assert has_cell(s, "Checks", c, "difference", "0")? }
+    // A machine that stood at 100 was sold for 130: 30 are a gain, which is no cash of operations.
+    let t: Vec<TrialLine> = a_trial()
+    t.push(TrialLine { name: "Gain on a machine", group: .SaleGain, now: int(-30), before: int(0) })
+    t[6].now = int(780)
+    t[8].now = int(2400)
+    let sold: Statement = statements(t, int(130))?
+    assert is_value(sold, "630")? && has_cell(sold, "Cash flow", "cash from operations", "amount", "750")? && has_cell(sold, "Cash flow", "fixed assets bought", "amount", "-500")? && has_cell(sold, "Checks", "cash flow", "difference", "0")?
+}
+
+test "a trial balance that is wrong" {
+    let t: Vec<TrialLine> = a_trial()
+    t[6].now = int(651)
+    assert why_not(try statements(t, int(0))).contains("this year does not add up to 0: debits less credits are 1")
+    // Somebody wrote into the retained earnings of last year, and into the capital.
+    t = a_trial()
+    t[13].now = int(-550)
+    t[12].now = int(-1010)
+    let s: Statement = statements(t, int(0))?
+    assert has_cell(s, "Checks", "retained earnings", "difference", "-10")? && has_cell(s, "Checks", "cash flow", "difference", "10")?
+}
+
+test "percent of sales, and several years" {
+    let lines: Vec<NamedAmount> = [NamedAmount { name: "Sales", amount: int(300) }, NamedAmount { name: "Costs", amount: int(-200) }, NamedAmount { name: "Profit", amount: int(100) }]
+    let s: Statement = common_size(lines, "Sales")?
+    assert is_value(s, "33.333333333333333")? && has_cell(s, "Common size", "Costs", "percent", "-66.666666666666667")?
+    assert why_not(try common_size(lines, "Costs")).contains("above 0") && why_not(try common_size(lines, "sales")).contains("no line")
+    let years: Vec<LinePeriod> = []
+    for x in [("Sales", "2022", 200i64), ("Sales", "2023", 230i64), ("Sales", "2024", 260i64), ("Profit", "2022", -20i64), ("Profit", "2024", 27i64)] { years.push(LinePeriod { line: x.0.clone(), period: x.1.clone(), amount: int(x.2) }) }
+    let t: Statement = trend_table(years)?
+    assert is_value(t, "130")? && has_cell(t, "Change in percent", "Sales", "2023", "15")? && t.number("Trend", "Profit", "2024") is .None && t.number("Amounts", "Profit", "2023") is .None
+    years.push(years[0].clone())
+    assert why_not(try trend_table(years)).contains("two amounts")
+}
+
+test "month, quarter and year to date" {
+    let amounts: Vec<Dated> = []
+    for x in [("2025-04-30", 100i64), ("2025-05-31", 110i64), ("2026-01-31", 120i64), ("2026-02-28", 125i64), ("2026-03-31", 130i64), ("2026-04-30", 140i64), ("2026-05-31", 150i64)] { amounts.push(Dated { on: day(x.0)?, amount: int(x.1) }) }
+    let s: Statement = compare_periods(amounts, day("2026-05-02")?, 4)?
+    assert is_value(s, "290")? && has_cell(s, "Comparison", "quarter to date", "before", "245")? && has_cell(s, "Comparison", "year to date", "a year ago", "210")? && has_cell(s, "Comparison", "month", "before", "140")?
+    assert is_value(compare_periods(amounts, day("2026-05-02")?, 1)?, "665")? && why_not(try compare_periods(amounts, day("2026-05-02")?, 13)).contains("1 to 12")
+}
+
+priv fn a_segment(name: str, outside: i64, inside: i64, profit: i64, assets: i64) -> Segment { Segment { name: name.clone(), outside: int(outside), inside: int(inside), profit: int(profit), assets: int(assets) } }
+
+test "segments" {
+    // B has 10% of the sales with those to other segments, C has a loss of 10% of all profits, D reaches nothing.
+    let s: Statement = segment_report([a_segment("A", 700, 0, 100, 900), a_segment("B", 50, 50, 0, 5), a_segment("C", 99, 0, -10, 5), a_segment("D", 99, 2, 9, 5)])?
+    let yes: Vec<bool> = []
+    for r in s.tables[0].rows { yes.push(if r[4] is .Words(x) { x == "yes" } else { false }) }
+    assert yes == [true, true, true, false] && is_about(s.worked.value, "89.556962")?
+    assert segment_report([a_segment("A", 10, 0, 1, 1), a_segment("B", 9, 0, 0, 0), a_segment("C", 9, 0, 0, 0), a_segment("D", 9, 0, 0, 0), a_segment("E", 9, 0, 0, 0), a_segment("F", 9, 0, 0, 0), a_segment("G", 9, 0, 0, 0), a_segment("H", 9, 0, 0, 0), a_segment("I", 9, 0, 0, 0), a_segment("J", 9, 0, 0, 0), a_segment("K", 9, 0, 0, 0)])?.worked.text(.Plain).contains("less than 75%")
+}
+
+test "profit by part" {
+    let parts: Vec<ProfitPart> = []
+    for x in [("North", 500i64, 350i64, 1i64), ("South", 300i64, 240i64, 1i64), ("Online", 200i64, 110i64, 1i64)] { parts.push(ProfitPart { name: x.0.clone(), sales: int(x.1), costs: int(x.2), key: .Some(int(x.3)) }) }
+    let s: Statement = profit_by_part(parts, int(100), .Sales, 2)?
+    assert is_value(s, "200")? && has_cell(s, "Profit by part", "Online", "profit", "70")? && has_cell(s, "Profit by part", "Online", "profit in percent", "35")?
+    let even: Statement = profit_by_part(parts, int(100), .Key, 2)?
+    assert is_value(even, "200")? && has_cell(even, "Profit by part", "North", "shared costs", "33.34")? && has_cell(even, "Profit by part", "Online", "shared costs", "33.33")?
+    parts[1].sales = int(-1)
+    assert why_not(try profit_by_part(parts, int(100), .Sales, 2)).contains("South must not be below 0") && profit_by_part(parts, int(0), .Sales, 2)?.tables.len() == 1
+}
+
+test "funds of a town" {
+    let opening: Vec<NamedAmount> = [NamedAmount { name: "General", amount: int(50) }, NamedAmount { name: "Roads", amount: int(12) }]
+    let lines: Vec<FundLine> = []
+    for x in [("Tax", "General", PublicGroup.Revenue, 300i64), ("Schools", "General", PublicGroup.Spending, 240i64), ("To roads", "General", PublicGroup.Transfer, -30i64), ("From general", "Roads", PublicGroup.Transfer, 30i64), ("Repairs", "Roads", PublicGroup.Spending, 110i64), ("Bond", "Roads", PublicGroup.Borrowing, 20i64)] {
+        lines.push(FundLine { name: x.0.clone(), fund: x.1.clone(), group: x.2, amount: int(x.3) })
+    }
+    let s: Statement = government_funds(opening, lines)?
+    assert is_value(s, "32")? && has_cell(s, "Funds", "at the end", "General", "80")? && has_cell(s, "Funds", "at the end", "Roads", "-48")? && s.worked.text(.Plain).contains("Roads ends below 0")
+    lines[3].amount = int(29)
+    assert why_not(try government_funds(opening, lines)).contains("add up to -1")
+}
+
+test "final accounts of a trader" {
+    let trial: Vec<AccountLine<TraderGroup>> = [
+        a_line("Stock", 20000, .OpeningStock), a_line("Purchases", 150000, .Purchases), a_line("Returns out", 3000, .PurchaseReturns), a_line("Freight in", 5000, .DirectExpense), a_line("Sales", 240000, .Sales), a_line("Returns in", 4000, .SalesReturns),
+        a_line("Rent", 12000, .Expense), a_line("Salaries", 24000, .Expense), a_line("Commission", 2000, .Income), a_line("Drawings", 10000, .Drawings), a_line("Furniture", 40000, .FixedAsset), a_line("Customers and cash", 45000, .CurrentAsset), a_line("Capital", 45000, .Capital), a_line("Suppliers", 20000, .Liability),
+    ]
+    let s: Statement = trader_accounts(trial, int(25000), [])?
+    assert is_value(s, "55000")? && has_step(s, "gross profit", "89000")? && has_step(s, "capital at the end", "90000")?
+    let all: Vec<AccountLine<AdjustGroup>> = [a_line("a", 2000, .Unpaid), a_line("b", 1000, .Prepaid), a_line("c", 300, .IncomeDue), a_line("d", 500, .IncomeEarly), a_line("e", 4000, .Depreciation), a_line("f", 1500, .Doubtful)]
+    s = trader_accounts(trial, int(25000), all)?
+    assert is_value(s, "48300")? && has_step(s, "total assets", "105800")? && has_step(s, "capital and liabilities", "105800")?
+    trial[0].amount = int(20001)
+    assert why_not(try trader_accounts(trial, int(25000), all)).contains("debits are 310001 and credits are 310000")
+}
+
+test "value added" {
+    let lines: Vec<AccountLine<ValueGroup>> = [a_line("Sales", 500, .Sales), a_line("Bought", 300, .Bought), a_line("Depreciation", 30, .Depreciation), a_line("Wages", 110, .Employees), a_line("Taxes", 20, .Government), a_line("Interest", 10, .Lenders), a_line("Dividend", 15, .Owners), a_line("Kept", 15, .Kept)]
+    let gross: Statement = value_added_statement(lines, .Gross)?
+    assert is_value(gross, "200")? && has_step(gross, "difference", "0")? && has_cell(gross, "Who got it", "Wages", "percent", "55")?
+    let net: Statement = value_added_statement(lines, .Net)?
+    assert is_value(net, "170")? && has_step(net, "difference", "0")?
+}
