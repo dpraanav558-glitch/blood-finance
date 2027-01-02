@@ -1,0 +1,42 @@
+/// Forecasts from the past of the same numbers: trends, averages that move, smoothing, seasons, and how wrong they were.
+namespace finance
+
+/// Which numbers an average that moves is taken from.
+@derive(Copy)
+pub enum MovingRule { Trailing, Centred }
+
+/// What a smoothing follows.
+@derive(Copy)
+pub enum SmoothingKind { Simple, Trend, Additive, Multiplicative }
+
+/// How strongly a smoothing follows the newest numbers, and where it begins.
+@derive(Copy)
+pub struct SmoothingTerms {
+    pub alpha: decimal.Decimal
+    pub beta: decimal.Decimal
+    pub gamma: decimal.Decimal
+    /// How many periods a year of seasons has.
+    pub season: u32
+    /// The level before the first value, when it is known. Only for simple smoothing.
+    pub first: Option<decimal.Decimal>
+}
+
+/// How the index of a season is found.
+@derive(Copy)
+pub enum SeasonRule { Ratio, Simple }
+
+pub fn trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn growth_trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn moving_average(values: [decimal.Decimal], periods: u32, rule: MovingRule, weights: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn smoothing(values: [decimal.Decimal], kind: SmoothingKind, terms: SmoothingTerms, ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn seasonal_index(values: [decimal.Decimal], season: u32, rule: SeasonRule) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn seasonal_forecast(values: [decimal.Decimal], season: u32, rule: SeasonRule, ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn autoregression(values: [decimal.Decimal], lags: u32, ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn forecast_errors(actual: [decimal.Decimal], forecast: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

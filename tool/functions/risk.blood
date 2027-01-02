@@ -7,7 +7,7 @@ priv fn risk_free_in() -> Input { pct("risk_free", "the return without risk in p
 
 priv fn table_in() -> Input { text_in("correlations", "how each holding moves with each other one: a row for each holding with blanks between the numbers, and ; between the rows, such as 1 0.2;0.2 1") }
 
-priv fn Args.table(a: Args, name: str) -> Vec<Vec<decimal.Decimal>> fails { finance.Trouble } {
+fn Args.table(a: Args, name: str) -> Vec<Vec<decimal.Decimal>> fails { finance.Trouble } {
     let i: u64 = a.raw_at(name)?
     let lines: Vec<str> = []
     match a.given[i].raw {

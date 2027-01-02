@@ -1,0 +1,17 @@
+/// Random numbers that anybody can make again: the generator SplitMix64, and numbers of a distribution from it.
+namespace finance
+
+/// What a random number looks like.
+pub enum Drawn {
+    Fixed { value: decimal.Decimal }
+    /// Every number from `low` to `high` is as likely as any other.
+    Uniform { low: decimal.Decimal, high: decimal.Decimal }
+    /// A whole number from `low` to `high`, both included.
+    Whole { low: decimal.Decimal, high: decimal.Decimal }
+    Triangular { low: decimal.Decimal, likely: decimal.Decimal, high: decimal.Decimal }
+    Normal { mean: decimal.Decimal, deviation: decimal.Decimal }
+    /// One of these numbers, each as likely as any other.
+    Own { values: Vec<decimal.Decimal> }
+}
+
+pub fn random_numbers(count: u32, seed: u64, drawn: Drawn) -> Vec<decimal.Decimal> fails { Trouble } { fail Trouble.Input("not built yet") }

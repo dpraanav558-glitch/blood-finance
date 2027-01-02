@@ -1,0 +1,145 @@
+/// Tools that other calculations stand on: random numbers, equations, matrices, sharing out, amounts in words.
+namespace tool
+
+/// Everything that is needed to make the same random numbers again.
+priv const GENERATOR: str = "a whole number from 0 to 1000000000 that the random numbers begin with; the same seed gives the same numbers, everywhere and always. The generator is SplitMix64, with whole numbers of 64 bits where what goes beyond is dropped. The state begins as the seed. For each draw: state = state + 0x9E3779B97F4A7C15; z = state; z = (z xor (z >> 30)) x 0xBF58476D1CE4E5B9; z = (z xor (z >> 27)) x 0x94D049BB133111EB; z = z xor (z >> 31). A draw u is ((z mod 10^12) + 0.5) / 10^12, so it is never 0 and never 1. Seed 0 gives z = 16294208416658607535 first"
+
+priv const NORMALS: str = "mean + deviation x q, where q is the number below which the part u of the normal distribution lies, rounded to 12 places (half away from 0)"
+
+priv fn seed_in() -> Input { count_in("seed", GENERATOR) }
+
+priv fn formula_in() -> Input { text_in("formula", "a formula with names and numbers, such as price x units - rent. It has + - x (or *) / ^ and brackets. ^ comes first, then x and /, then + and -, each from left to right; a minus in front counts after ^, so -2^2 is -4, and a ^ b ^ c needs brackets. A name begins with a letter and has letters, digits and _; x alone is always the sign. Numbers have no commas. A power with a whole number from -1000 to 1000 is multiplied out; for any other one the number below must be above 0") }
+
+priv fn matrix_in(name: str, about: str) -> Input { text_in(name, "$about: blanks between the numbers of a row, and ; between the rows, such as 2 1;1 3") }
+
+priv fn places_in() -> Input { count_in("places", "the number of decimals of each part, from 0 to 10").or("2") }
+
+priv fn numbers_out(xs: [decimal.Decimal], title: str) -> Out {
+    let text: str = "$title\n"
+    for i in 0..xs.len() { text.push("\n  ${i + 1}  ${xs[i].to_str()}") }
+    text.push("\n")
+    plain_out(.None, text, "{\"values\":${quoted_numbers(xs)}}")
+}
+
+/// One input of a model: a name and the kind of its numbers.
+priv fn Args.unknown(r: Args) -> finance.Unknown fails { finance.Trouble } {
+    let i: u64 = r.word("kind", "fixed uniform whole triangular normal data")?
+    let need: u64 = match i { 0 => 1, 3 => 3, 5 => 0, _ => 2 }
+    let names: [str; 3] = ["first", "second", "third"]
+    for k in need..3 { if r.has(names[k]) { fail r.fault(names[k], "${names[k]} is not used for ${r.str_of("kind")?}") } }
+    if i != 5 && r.has("data") { fail r.fault("data", "data is only used for the kind data") }
+    let drawn: finance.Drawn = match i {
+        0 => .Fixed(r.num("first")?),
+        1 => .Uniform { low: r.num("first")?, high: r.num("second")? },
+        2 => .Whole { low: r.num("first")?, high: r.num("second")? },
+        3 => .Triangular { low: r.num("first")?, likely: r.num("second")?, high: r.num("third")? },
+        4 => .Normal { mean: r.num("first")?, deviation: r.num("second")? },
+        _ => .Own(r.numbers("data")?),
+    }
+    finance.Unknown { name: r.str_of("name")?, drawn }
+}
+
+fn tool_funs() -> Vec<Fun> {
+    [
+        fun("random_numbers", "Can I have random numbers that come out the same every time?", "no single value; the numbers, one draw for each",
+            [count_in("count", "how many, from 1 to 10000"), seed_in(),
+                pick("kind", "what the numbers look like", "uniform: low + (high - low) x u|whole: whole numbers from low to high, both included: low + the whole part of u x (high - low + 1)|normal: $NORMALS").or("uniform"),
+                num("low", "for uniform and whole: the lower end").or("0"), num("high", "for uniform and whole: the upper end, not below the lower one").or("1"),
+                num("mean", "for normal: the average").or("0"), num("deviation", "for normal: the standard deviation, not below 0").or("1")],
+            "count=5|seed=42", "",
+            { a => try {
+                let drawn: finance.Drawn = match a.word("kind", "uniform whole normal")? {
+                    0 => .Uniform { low: a.num("low")?, high: a.num("high")? },
+                    1 => .Whole { low: a.num("low")?, high: a.num("high")? },
+                    _ => .Normal { mean: a.num("mean")?, deviation: a.num("deviation")? },
+                }
+                let all: Vec<decimal.Decimal> = finance.random_numbers(a.count("count")?, a.count("seed")?.to_u64(), drawn)?
+                numbers_out(all, "${all.len()} random numbers, ${a.str_of("kind")?}, seed ${a.str_of("seed")?}")
+            } }),
+        fun("simulate", "What can come out when several things are uncertain (Monte Carlo)?", "the average result. The table \"Results\" has the columns measure and value with the rows average, standard deviation (divided by runs - 1), standard error (of the average: standard deviation / runs^(1/2)), lowest, 5%, 10%, 25%, 50%, 75%, 90%, 95% (percentiles with the rule inclusive, see percentile), highest, \"chance below 0\" and \"chance below the limit\" (in percent of all runs; a result of exactly 0 or of the limit is not below). The table \"Groups\" shares the stretch from the lowest to the highest result into groups of equal width, with group (1, 2, ...), from, to, count and percent; the lower edge belongs to a group, and the highest result to the last one. The order of the draws: run after run, and in each run one draw u for every input that is not fixed, in the order of the inputs, also for an input that the formula does not use",
+            [formula_in(), rows_in("inputs", "the names of the formula, each with what its numbers look like; 20 at most", [
+                    text_in("name", "the name as it stands in the formula"),
+                    pick("kind", "what its numbers look like", "fixed: always the number in first|uniform: from first to second, low + (high - low) x u|whole: whole numbers from first to second, both included, low + the whole part of u x (high - low + 1)|triangular: from first to third with the most likely number in second. With d = high - low: when u is not above (likely - low) / d it is low + (u x d x (likely - low))^(1/2), otherwise high - ((1 - u) x d x (high - likely))^(1/2)|normal: the average in first and the standard deviation in second, $NORMALS|data: one of the n numbers in data, the one at the place 1 + the whole part of u x n"),
+                    num("first", "fixed: the number; uniform, whole, triangular: the lowest; normal: the average").opt(),
+                    num("second", "uniform, whole: the highest; triangular: the most likely; normal: the standard deviation").opt(),
+                    num("third", "triangular: the highest").opt(),
+                    list_in("data", "data: your own numbers; 10000 at most").opt()]),
+                count_in("runs", "how often the formula is worked out, from 2 to 100000"), seed_in(),
+                num("limit", "the chance to fall below this number is given too").or("0"), count_in("groups", "how many groups the table has, from 1 to 100").or("10")],
+            "formula=units x (price - cost) - rent|inputs=units=normal=1000=150;price=fixed=50;cost=triangular=28=30=38;rent=uniform=8000=12000|runs=1000|seed=7|limit=5000", "0",
+            { a => try {
+                let all: Vec<finance.Unknown> = []
+                for r in a.rows("inputs", "name kind first second third data")? { all.push(r.unknown()?) }
+                stated(finance.simulate(a.str_of("formula")?, all, a.count("runs")?, a.count("seed")?.to_u64(), a.num("limit")?, a.count("groups")?)?, a)
+            } }),
+        fun("bootstrap", "How sure is my average or my median (bootstrap)?", "no single value; the range. In every run as many numbers are drawn from your own as there are, each one as likely as any other and put back after its draw (the one at the place 1 + the whole part of u x n), and their average or median is noted. The working has \"from your numbers\", \"average of the runs\", \"standard error\" (the standard deviation of the noted numbers, divided by runs - 1), \"low\" and \"high\": the percentiles of (100 - confidence) / 2 and of 100 less that, with the rule inclusive",
+            [list_in("values", "your own numbers, from 2 to 10000"), count_in("runs", "how many new samples are drawn, from 2 to 100000; runs x numbers may be 5000000 at most"), seed_in(),
+                pick("of", "what is taken from each sample", "mean: the average|median: the median").or("mean"), pct("confidence", "how much of all runs lies in the range, in percent, above 0 and below 100").or("95")],
+            "values=12 15 9 20 14 11|runs=1000|seed=7", "",
+            { a => try {
+                let w: finance.Worked = finance.bootstrap(a.numbers("values")?, a.middle("of")?, a.count("runs")?, a.count("seed")?.to_u64(), a.pct("confidence")?)?
+                plain_out(.None, w.text(a.style), w.json())
+            } }),
+        fun("goal_seek", "Which input makes the result what I want (goal seek)?", "the number for the name that is looked for, right to about 15 places. The result must go through the goal exactly once between low and high: the stretch is looked at in 200 equal steps, and the place is then found by halving. When the goal is reached at several places, or at none, it says so",
+            [formula_in(), num("goal", "what the formula shall give"), text_in("find", "the name in the formula that is looked for"), num("low", "the lowest number that it can have"), num("high", "the highest number that it can have"),
+                rows_in("others", "the other names in the formula and their numbers", [text_in("name", "the name as it stands in the formula"), num("value", "its number")]).opt()],
+            "formula=price x units - 20000|goal=0|find=units|low=0|high=10000|others=price=50", "400",
+            { a => try {
+                let others: Vec<finance.Named> = []
+                if a.has("others") { for r in a.rows("others", "name value")? { others.push(finance.Named { name: r.str_of("name")?, value: r.num("value")? }) } }
+                worked(finance.goal_seek(a.str_of("formula")?, a.num("goal")?, a.str_of("find")?, a.num("low")?, a.num("high")?, others)?, a)
+            } }),
+        fun("interpolate", "What is the value between two known points (interpolation)?", "the value at this place. Only the two known points on both sides of it count, and a known point gives its own value. Outside of the known points it says no",
+            [list_in("x", "the places that are known, in any order, none twice"), list_in("y", "the value at each of these places"), num("at", "the place between them"),
+                pick("rule", "how it goes from one point to the next", "line: on the straight line, y1 + (y2 - y1) x (at - x1) / (x2 - x1)|log: on the straight line of the logarithms, y1 x (y2 / y1)^((at - x1) / (x2 - x1)), as for discount factors; every y must be above 0").or("line")],
+            "x=1 2 5|y=6 6.5 7.1|at=3", "6.7",
+            { a => try { worked(finance.interpolate(a.numbers("x")?, a.numbers("y")?, a.num("at")?, if a.word("rule", "line log")? == 0 { .Line } else { .Log })?, a) } }),
+        fun("series_sum", "What do numbers add up to that follow a rule (arithmetic or geometric series)?", "the sum. The working also has the \"last number\"",
+            [num("first", "the first number"), pick("rule", "how the next number is made", "add: the same amount is added each time (arithmetic); the sum is count / 2 x (2 x first + (count - 1) x by)|multiply: it is multiplied with the same number each time (geometric); the sum is first x (by^count - 1) / (by - 1), or count x first when by is 1"),
+                num("by", "what is added, or what it is multiplied with: 1.05 for 5% more each time"),
+                count_in("count", "how many numbers, from 1 to 1000000; left out, they go on without end, which has a sum only for multiply with by between -1 and 1: first / (1 - by)").opt()],
+            "first=100|rule=multiply|by=1.1|count=3", "331",
+            { a => try { worked(finance.series_sum(a.num("first")?, if a.word("rule", "add multiply")? == 0 { .Add } else { .Multiply }, a.num("by")?, if a.has("count") { .Some(a.count("count")?) } else { .None })?, a) } }),
+        fun("solve_equations", "Which numbers fit several equations at once?", "no single value; the table \"Solution\" with the columns unknown (1, 2, ...) and value. Equations that have no solution or more than one are refused",
+            [matrix_in("matrix", "a row for each equation, with the number in front of each unknown"), list_in("right", "the right side of each equation")],
+            "matrix=2 1;1 3|right=5 10", "",
+            { a => try { stated_without(finance.solve_equations(a.table("matrix")?, a.numbers("right")?)?, a) } }),
+        fun("matrix_product", "What is the product of two matrices?", "no single value; the table \"Product\" with the columns row, 1, 2, ...",
+            [matrix_in("a", "the first matrix, 20 rows and 20 columns at most"), matrix_in("b", "the second matrix, with as many rows as the first one has columns")],
+            "a=1 2;3 4|b=5 6;7 8", "",
+            { a => try { stated_without(finance.matrix_product(a.table("a")?, a.table("b")?)?, a) } }).known_as("mmult"),
+        fun("matrix_inverse", "What is the inverse of a matrix?", "no single value; the table \"Inverse\" with the columns row, 1, 2, ..., and the \"determinant\" in the working. A matrix with a determinant of 0 is refused",
+            [matrix_in("matrix", "as many rows as columns, 20 at most")],
+            "matrix=4 7;2 6", "",
+            { a => try { stated_without(finance.matrix_inverse(a.table("matrix")?)?, a) } }).known_as("minverse"),
+        fun("split_rounded", "How do I split an amount so that the rounded parts add up to it?", "no single value; the table \"Parts\" with the columns part (1, 2, ...), exact and rounded, and a row total. Each part is cut off to its places, towards 0. What is left over goes out one smallest unit at a time, to the parts that lost most by the cut (largest remainder), and with equal losses to the one that stands first. An amount below 0 is split as the amount above 0, with a minus",
+            [num("amount", "the amount, with no more decimals than `places`"), list_in("weights", "what each part is counted by: amounts, percents, or 1 1 1 for equal parts; none below 0 and not all 0; 1000 at most"), places_in()],
+            "amount=100|weights=1 1 1", "",
+            { a => try { stated_without(finance.split_rounded(a.num("amount")?, a.numbers("weights")?, a.few("places")?)?, a) } }),
+        fun("share_in_ratio", "How do I share out an amount in a ratio such as 3:2:1?", "no single value; the table \"Parts\" with the columns part (1, 2, ...), exact and rounded, and a row total. The rounded parts add up to the amount exactly: see split_rounded, whose rule this is",
+            [num("amount", "the amount, with no more decimals than `places`"), text_in("ratio", "the ratio with : between its numbers, such as 3:2:1 or 1.5:1"), places_in()],
+            "amount=1000|ratio=3:2:1", "",
+            { a => try { stated_without(finance.share_in_ratio(a.num("amount")?, a.str_of("ratio")?, a.few("places")?)?, a) } }),
+        fun("amount_in_words", "How is this amount written in words?", "the words, such as One lakh twenty-three thousand four hundred fifty-six rupees and seventy-eight paise. The first letter is a capital one, all others are small. An amount below 0 begins with Minus. Without a small part only the large unit is named; when there is only a small part, only that one is named; 0 is zero of the large unit",
+            [num("amount", "the amount, below 10^18 and with no more decimals than `places`"),
+                pick("system", "how large numbers are named", "indian: thousand, lakh (100000) and crore (10000000); beyond that, the number of crores is itself said in words, such as one lakh crore|international: thousand, million, billion, trillion, quadrillion"),
+                text_in("currency", "the name of the currency, for one and for many with / between them, such as rupee/rupees; a single name is used for both"),
+                text_in("small", "the name of its small unit in the same way, such as paisa/paise; needed when the amount has a small part").opt(),
+                count_in("places", "how many decimals the small unit has: 2 for paise and cents, 3 for fils, 0 for none").or("2"),
+                yes_in("and", "British style, with and before the last two digits of every three: one hundred and five, two thousand and five").or("no")],
+            "amount=123456.78|system=indian|currency=rupee/rupees|small=paisa/paise", "One lakh twenty-three thousand four hundred fifty-six rupees and seventy-eight paise",
+            { a => try {
+                let small: str = if a.has("small") { a.str_of("small")? } else { "" }
+                let names: finance.MoneyNames = finance.MoneyNames { large: a.str_of("currency")?, small, places: a.few("places")? }
+                let words: str = finance.amount_in_words(a.num("amount")?, if a.word("system", "indian international")? == 0 { .Indian } else { .International }, names, a.yes("and")?)?
+                plain_out(.Some(words.clone()), "$words\n", "{\"words\":${quoted(words)}}")
+            } }).known_as("spell_number"),
+    ]
+}
+
+/// A small whole number, such as a number of decimals.
+fn Args.few(a: Args, name: str) -> u8 fails { finance.Trouble } {
+    let n: u32 = a.count(name)?
+    if n > 28 { fail a.fault(name, "$name can be 28 at most") }
+    n.to_u8()
+}
