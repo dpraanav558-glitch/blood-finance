@@ -17,7 +17,7 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Leases and their changes follow IFRS 16, and both tables end at 0 | [`leases.mjs`](leases.mjs) works with exact fractions, and starts with the examples of the standard | 4,431 cases, 0 wrong |
 | Late fees are right, and amounts have the decimals of their currency | [`late.mjs`](late.mjs) works with exact fractions and the list of ISO 4217 | 27,092 cases, 0 wrong |
 | The ratios, DuPont, shares in the middle of a year and the reading of a whole company are right | [`company.mjs`](company.mjs) works with exact fractions | 10,024 cases, 0 wrong; 1,012,424 more with 101 other sets of random cases, 0 wrong |
-| Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 464,802 more in the same way, 0 wrong |
+| Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 2,029,482 more with 441 other sets, 0 wrong |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
