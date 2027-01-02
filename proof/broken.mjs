@@ -73,6 +73,54 @@ const make = {
     if (below(4) === 0) year[below(15)] = make.number();
     return year.join(" ");
   },
+  // The words of 0.5.
+  every: () => pick(["month", "year", ...many(6, () => pick(["week", "fortnight", "quarter", "half-year"])), pick(["", "day", "Month", "x"])]),
+  when: () => (below(8) ? pick(["end", "beginning"]) : pick(["", "mid", "END", "x"])),
+  split: () => (below(8) ? pick(["divided", "root"]) : pick(["", "Root", "x"])),
+  spread: () => (below(8) ? pick(["sample", "population"]) : pick(["", "Sample", "x"])),
+  stretches: () => many(pick([0, 1, 2, below(7), below(40), below(60) ? 3 : 400]),
+    () => `${make.held()}${pick([">", ">", ">", " "])}${make.number()}`).join(" "),
+  // Mostly the shares add up to 100 and the table of correlations fits, so that whole portfolios come out.
+  holdings: () => {
+    const n = pick([0, 1, 2, 2, 3, 3, below(8), below(60) ? 4 : 30]);
+    let left = 100;
+    return many(n, (_, i) => {
+      const share = i === n - 1 ? left : below(left + 1);
+      left -= share;
+      return `${pick(["A", "B", "Gold", make.text()])}=${pick([String(share), String(share), String(share), make.number()])}=${
+        pick([ordinary, ordinary, make.number])()}=${pick([ordinary, ordinary, make.number])()}`;
+    }).join(";");
+  },
+  correlations: () => {
+    const n = pick([1, 2, 2, 2, 3, 3, 3, 4, below(8)]);
+    const table = many(n, () => many(n, () => "0"));
+    for (let i = 0; i < n; i += 1) {
+      table[i][i] = "1";
+      for (let j = 0; j < i; j += 1) table[i][j] = table[j][i] = pick(["0", "0.2", "-0.2", "0.5", "1", "-1", "0.99"]);
+    }
+    if (n && below(5) === 0) table[below(n)][below(n)] = make.number();
+    return table.map((row) => row.join(" ")).join(";");
+  },
+  names: () => many(pick([0, 1, 2, 3, below(8), below(60) ? 4 : 300]),
+    () => pick([make.text(), "A", "B", "Gold", "Bonds"])).join(";"),
+  // Two lists of returns, mostly of the same length, so that they can be compared.
+  pair: () => {
+    const n = pick([2, 3, 5, 12, below(40)]), list = () => many(n, () => pick(["", "-"]) + pick([`${below(40)}`, `${below(9)}.${digits(2)}`]));
+    const a = list(), b = list();
+    if (below(4) === 0) b[below(b.length + 1)] = make.number();
+    return `${a.join(" ")}|${below(8) ? b.join(" ") : make.numbers()}`;
+  },
+  // Names, amounts and targets that fit, with targets that mostly add up to 100.
+  balanced: () => {
+    const n = pick([1, 2, 3, 4, below(8)]);
+    let left = 100;
+    const targets = many(n, (_, i) => { const share = i === n - 1 ? left : below(left + 1); left -= share; return String(share); });
+    const amounts = many(n, ordinary), names = many(n, (_, i) => (below(20) ? `${pick(["A", "Gold", "न"])}${i}` : make.text()));
+    if (n && below(4) === 0) pick([targets, amounts])[below(n)] = make.number();
+    return below(10) ? `${names.join(";")}|${amounts.join(" ")}|${targets.join(" ")}`
+      : `${make.names()}|${make.numbers()}|${make.numbers()}`;
+  },
+  years: () => (below(6) ? String(1 + below(40)) : make.count()),
   // A loan with a payment that fits, so that long plans come out too.
   loan: () => {
     const percent = pick(["9", "8.5", "0", "12", "36", "0.01", "120"]), months = pick([1, 2, 5, 12, 24, 60, 120, 360]);
@@ -113,7 +161,20 @@ const kinds = ["emi number percent count rounding", "plan number percent count n
   "dividend_value number percent percent rounding", "dividend_stages numbers percent percent rounding",
   "return_in_price number number percent", "sensitivity numbers numbers ending numbers timing claims rounding",
   "peers text peers number", "break_even number number number number", "safety_margin number number",
-  "operating_leverage number number number number"];
+  "operating_leverage number number number number",
+  // 0.5
+  "savings_plan number number percent every count when split rounding",
+  "rising_savings number number percent percent every count when split rounding years",
+  "savings_needed number number percent every count when split rounding",
+  "payments_to_goal number number number percent every when split", "real_return percent percent",
+  "future_cost number percent count rounding", "todays_money number percent count rounding",
+  "withdrawal number percent every count when split number rounding",
+  "how_long number number percent every when split rounding", "returns_of numbers", "average_return numbers",
+  "yearly_return numbers count", "volatility numbers count spread", "downside_risk numbers number count",
+  "sharpe numbers percent count split spread", "sortino numbers percent count split", "correlation pair",
+  "tracking_error pair count spread", "time_weighted stretches",
+  "market_risk pair percent count split", "drawdown numbers", "portfolio holdings correlations",
+  "least_risk number number number", "concentration numbers", "rebalance balanced number rounding"];
 /** One request of a kind. Now and then a part gets lost, or a strange one comes in. */
 function request(kind) {
   const [name, ...parts] = kind.split(" ");

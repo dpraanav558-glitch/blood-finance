@@ -31,6 +31,8 @@ const COLUMNS = {
 // Where the other numbers stand in the reply.
 const PLACES_IN_REPLY = {
   value: (r) => r.json?.value ?? r.value,
+  beta: (r) => r.beta,
+  explained: (r) => r.explained,
   written: (r) => r.value,
   days: (r) => step(r, "days"),
   refused: (r) => yes(r.error),
