@@ -9,8 +9,8 @@
 //                    money, wages, stock, tax. The balance sheet is what the accounts hold at the end, and it must balance
 //                    because every posting does. Goods are kept as layers, and the oldest layer goes out first.
 //   cash budget      every amount becomes single payments with a month, the payments of a month are added, and the loan
-//                    is moved one multiple of the step at a time.
-//   cash by dates    day by day: each day belongs to a period, and each item falls on a day.
+//                    is moved by whole multiples of the step.
+//   cash by dates    the first days of all periods are written down, and each item is walked past them.
 //   spreading        one unit after the other is given to the part that is furthest below its exact share.
 //   divisions        from the definitions; returns are checked with the product of margin and turnover.
 // Money that is rounded must be exactly right, and so must every sum of it. Numbers that are not rounded may be off by 1 in
@@ -20,87 +20,14 @@
 //   node proof/budgets.mjs 7           other cases
 //   node proof/budgets.mjs --spoil     changes some replies on purpose, and must find all of these
 import { proof, Q, sum, day, dayText } from "./kit.mjs";
-import { evaluate, ONE } from "./calculator.mjs";
+import { tableTools } from "./tables.mjs";
 
 const t = proof("budgets");
 const ZERO = Q(0);
 
-// Helpers ---------------------------------------------------------------------------------------------------------------
-const budWays = [undefined, undefined, undefined, "2", "0", "1", "3", "0 up", "2 down", "2 half even", "1 half down", "4 up", "none"];
-const budRound = (how) => {
-  if (how === "none") return (x) => Q(x);
-  const [places, ...words] = (how ?? "2").split(" ");
-  return (x) => Q(x).round(Number(places), words.join("-") || "half-up");
-};
-/** A number with an end is compared to the last digit, and any other one to 1 in 10^14. */
-const budEnds = (x) => 10n ** 15n % x.bottom === 0n;
-const budSame = (given, want) => {
-  const text = String(given ?? "").replace(/(\d),(?=\d)/g, "$1");
-  if (!/^-?\d+(\.\d+)?$/.test(text)) return false;
-  const off = Q(text).sub(want).abs();
-  return budEnds(want) ? off.sign === 0 : off.cmp(Q(1n, 10n ** 14n)) <= 0 || off.cmp(want.abs().mul(Q(1n, 10n ** 14n))) <= 0;
-};
-const budIsNumber = (x) => typeof x === "object" && x !== null && "top" in x;
-/** Compares whole tables: { name: { columns, rows } }; null is an empty cell. Lists the first difference. */
-const budTables = (reply, wanted) => {
-  const given = reply.answer.tables ?? [];
-  const names = given.map((x) => x.name).join(", "), want = Object.keys(wanted).join(", ");
-  if (names !== want) return `the tables are "${names}", not "${want}"`;
-  for (const g of given) {
-    const w = wanted[g.name];
-    if (w.columns && g.columns.join("|") !== w.columns.join("|")) return `"${g.name}" has the columns ${g.columns.join("|")}, not ${w.columns.join("|")}`;
-    if (g.rows.length !== w.rows.length) return `"${g.name}" has ${g.rows.length} rows, not ${w.rows.length}`;
-    for (let r = 0; r < w.rows.length; r++) {
-      if (g.rows[r].length !== w.rows[r].length) return `"${g.name}", row ${r + 1} has ${g.rows[r].length} cells, not ${w.rows[r].length}`;
-      for (let c = 0; c < w.rows[r].length; c++) {
-        const want_ = w.rows[r][c], cell = g.rows[r][c];
-        const ok = budIsNumber(want_) ? budSame(cell, want_) : want_ === null ? cell === null || cell === "" : cell === String(want_);
-        if (!ok) return `"${g.name}", ${g.rows[r][0]}, ${g.columns[c]} is ${cell}, not ${want_}`;
-      }
-    }
-  }
-  return "";
-};
-const budSteps = (reply, wanted) => {
-  for (const [name, want] of Object.entries(wanted)) {
-    const at = reply.answer.steps.filter((s) => s.name === name);
-    if (want === null) { if (at.length) return `there should be no line "${name}"`; continue; }
-    if (!at.length) return `there is no line "${name}" (${reply.answer.steps.map((s) => s.name).join(", ")})`;
-    if (!at.some((s) => budSame(s.value, want))) return `the line "${name}" has ${at.map((s) => s.value).join(", ")}, not ${want}`;
-  }
-  return "";
-};
-/** Printed lines: as the kit does it, and a line that is cut, or raised, to a place must be just that and say so in its note. */
-const budLines = (reply, round) => {
-  for (const s of reply.answer.steps) {
-    const why = t.line(s);
-    if (!why) continue;
-    if (!/ (up|down)$/.test(round ?? "") || !/rounded to/.test(s.note)) return why;
-    const typed = Q(evaluate(s.formula), ONE);
-    if (!budRound(round)(typed.round(15)).eq(s.shown.replace(/,/g, ""))) return why;
-  }
-  return "";
-};
-/** Asks and compares the value, lines and whole tables. */
-const budCheck = (name, inputs, { value, steps = {}, tables, test }) =>
-  t.check(name, inputs, { value, exact: budEnds(Q(value)), lines: false, test: (r) => budSteps(r, steps) || (tables ? budTables(r, tables) : "") || (test ? test(r) : "") || budLines(r, inputs.round) });
-/** Rows as objects or as text with = and ;, both are ways to give them. */
-const budGive = (columns, rows) => t.chance(50)
-  ? rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]]).filter(([, v]) => v !== undefined).map(([c, v]) => [c, String(v)])))
-  : rows.map((r) => r.map((v) => v ?? "").join("=").replace(/=+$/, "")).join(";");
-const budWord = (x) => (x.sign > 0 ? "favourable" : x.sign < 0 ? "adverse" : "none");
-/** A quantity or a price: often of a usual size, sometimes 0, tiny or very large. */
-const budAmount = (zero = true, top = 5000) => {
-  const how = t.pick(1, 20);
-  if (how === 1 && zero) return "0";
-  const x = how === 2 ? t.decimal("0.0001", 1, 6) : how === 3 ? t.decimal(1e5, 1e7, 3) : how < 12 ? String(t.pick(1, top)) : t.decimal(0, top, t.pick(1, 4));
-  return zero || Q(x).sign ? x : "1";
-};
-const budPrice = (zero = true) => budAmount(zero, 300);
-const budSigned = (top = 100000) => (t.chance(6) ? "0" : t.decimal(-top, top, t.pick(0, 3)));
-const budNames = (n, words) => Array.from({ length: n }, (_, i) => `${t.one(words)} ${i + 1}`);
-const budTotals = (rows, from, to) => Array.from({ length: to - from }, (_, k) => sum(rows.map((r) => r[from + k])));
-const budMax = (a, b) => (a.cmp(b) >= 0 ? a : b), budMin = (a, b) => (a.cmp(b) <= 0 ? a : b);
+const {
+  ways: budWays, roundAs: budRound, ends: budEnds, same: budSame, isFraction: budIsNumber, tablesDiffer: budTables, stepsDiffer: budSteps, linesDiffer: budLines, checkAll: budCheck, give: budGive, word: budWord, someAmount: budAmount, somePrice: budPrice, someSigned: budSigned, someNames: budNames, totals: budTotals, larger: budMax, smaller: budMin,
+} = tableTools(t);
 
 // Variances ---------------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 260; i++) {
@@ -354,7 +281,7 @@ const budPayments = (amount, shares, rnd) => {
   let so = ZERO, paid = ZERO;
   return shares.map((s, k) => { so = so.add(s); const upTo = rnd(Q(amount).mul(so).div(100)), part = upTo.sub(paid); paid = upTo; return [k, part]; });
 };
-/** The loan for the gap, moved by one multiple of the step at a time where there is a step. */
+/** The loan for the gap, moved by whole multiples of the step where there is a step. */
 const budLoans = (changes, { opening, minimum, loan, percent, step, rnd }) => {
   let cash = Q(opening ?? 0), owed = Q(loan ?? 0);
   return changes.map((change) => {
