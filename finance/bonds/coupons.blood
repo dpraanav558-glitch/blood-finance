@@ -1,0 +1,32 @@
+/// The coupon dates around a day, the days between them, and how many coupons are still to come.
+namespace finance
+
+/// How the days of a coupon period are counted.
+@derive(Copy)
+pub enum CouponDays { RealPeriod, Real360, Real365, Us30, Euro30, Bond30 }
+
+/// The coupon dates around a day.
+pub struct CouponDates {
+    /// The last coupon on or before the day.
+    pub last: std.time.Date
+    /// The next one after it.
+    pub next: std.time.Date
+    /// All that are still to come, up to the maturity.
+    pub coming: Vec<std.time.Date>
+}
+
+pub fn coupon_dates(settle: std.time.Date, maturity: std.time.Date, every: Every, day: DayOfMonth) -> CouponDates fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+/// Which days of a coupon period are asked for.
+@derive(Copy)
+pub enum CouponPart { Gone, Whole, Left }
+
+pub fn coupon_days(settle: std.time.Date, maturity: std.time.Date, every: Every, count_by: CouponDays, which: CouponPart, day: DayOfMonth) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn coupon_count(settle: std.time.Date, maturity: std.time.Date, every: Every, day: DayOfMonth) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}

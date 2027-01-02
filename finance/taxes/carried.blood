@@ -1,0 +1,34 @@
+/// Credits and losses that are used in an order, and what is left of them for later.
+namespace finance
+
+/// What happens to the part of a credit that the tax does not use up.
+@derive(Copy)
+pub enum CreditRest { Carried, Lost, PaidBack }
+
+/// A credit against a tax.
+pub struct Credit {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub rest: CreditRest
+}
+
+pub fn tax_credit(tax: decimal.Decimal, credits: [Credit], round: Rounded) -> Statement fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+/// A loss of an earlier year.
+@derive(Copy)
+pub struct OldLoss {
+    pub year: u32
+    pub amount: decimal.Decimal
+    /// The last year in which it can be used, or `.None` when there is no end.
+    pub last: Option<u32>
+}
+
+/// Which loss is used first.
+@derive(Copy)
+pub enum LossOrder { Oldest, Given }
+
+pub fn losses_carried(income: decimal.Decimal, year: u32, losses: [OldLoss], most_percent: decimal.Decimal, order: LossOrder, round: Rounded) -> Statement fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}

@@ -1,0 +1,39 @@
+/// Rules that many tax laws share, without any country: every limit, rate and choice is an input.
+namespace finance
+
+pub fn marginal_relief(income: decimal.Decimal, tax: decimal.Decimal, limit: decimal.Decimal, tax_at_limit: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn surcharge(tax: decimal.Decimal, income: decimal.Decimal, limits: [Slab], cess_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn minimum_tax(tax: decimal.Decimal, profit: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn foreign_tax_credit(foreign_income: decimal.Decimal, foreign_tax: decimal.Decimal, income: decimal.Decimal, tax: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn tax_rates_of(income: decimal.Decimal, slabs: [Slab]) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+/// On which sum a tax is held back once the limit is passed.
+@derive(Copy)
+pub enum HeldOn { All, This, Above }
+
+/// The limit below which nothing is held back.
+@derive(Copy)
+pub enum HeldLimit {
+    /// For each payment alone.
+    Payment
+    /// For all payments of the year: what was paid before this payment, and what was held back from it.
+    Year { paid_before: decimal.Decimal, held_before: decimal.Decimal }
+}
+
+pub fn tax_withheld(amount: decimal.Decimal, percent: decimal.Decimal, limit: decimal.Decimal, by: HeldLimit, on: HeldOn, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}

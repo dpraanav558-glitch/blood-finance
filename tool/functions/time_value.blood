@@ -1,0 +1,130 @@
+/// Time value of money: rates, time, payments in every period, and amounts that are brought to one day.
+namespace tool
+
+priv fn found_out(x: finance.Found, a: Args) -> Out {
+    let value: Option<str> = match x.value { .Some(v) => .Some(v.to_str()), .None => .None }
+    plain_out(value, x.text(a.style), x.json())
+}
+
+/// A whole number that may be left out.
+fn Args.maybe_count(a: Args, name: str) -> Option<u32> fails { finance.Trouble } {
+    if !a.has(name) { return .None }
+    .Some(a.count(name)?)
+}
+
+priv fn Args.dues(a: Args, name: str) -> Vec<finance.Due> fails { finance.Trouble } {
+    let out: Vec<finance.Due> = []
+    if !a.has(name) { return out }
+    for r in a.rows(name, "period amount")? { out.push(finance.Due { period: r.count("period")?, amount: r.num("amount")? }) }
+    out
+}
+
+priv fn each_in() -> Input { num("payment", "what is paid in every period") }
+priv fn period_rate_in() -> Input { pct("percent", "the rate in percent a year") }
+priv fn pays_in() -> Input { count_in("count", "the number of payments, 5200 at most") }
+priv fn pays_when() -> Input { pick("when", "where in its period a payment is made; the first day is the start of the first period", "end: at the end of each period, so the first payment comes one period after the first day|beginning: at the start of each period, so the first payment is made on the first day").or("end") }
+priv fn rise_in() -> Input { pct("rise_percent", "by how much each payment is larger than the one before it, in percent; below 0 when they get smaller") }
+priv fn due_columns() -> Vec<Input> { [count_in("period", "after how many whole periods, 0 for today, 5200 at most"), num("amount", "the amount, not below 0")] }
+
+priv const ALSO_LATER: str = "the working also says what the payments are worth at the end of the last period"
+
+fn time_value_funs() -> Vec<Fun> {
+    [
+        fun("time_value", "Which one of payment, value now, value later, rate and number of periods belongs to the other four?",
+            "the one that is left out. Money that you get is above 0 and money that you pay is below 0, so with g = 1 + percent_period / 100 this is 0: value_now x g^count + payment x (g^count - 1) / (g - 1) + value_later; with when=beginning the part with the payment is multiplied by g once more, and at a rate of 0 it is payment x count. A rate is in percent for one period, and there is no value when several rates fit or none does. A number of periods can have a part, such as 22.57. Rates and numbers of periods have up to 15 decimals and are not rounded with round",
+            [
+                num("payment", "the same amount in every period; 0 when there is none").opt(),
+                num("value_now", "the amount on the first day; 0 when there is none").opt(),
+                num("value_later", "the amount at the end of the last period; 0 when there is none").opt(),
+                pct("percent_period", "the rate in percent for one period and not for a year: 1 for a loan at 12% a year that is paid every month").opt(),
+                count_in("count", "the number of periods, a whole number, 5200 at most").opt(),
+                pays_when(), money_round(),
+            ],
+            "value_now=100000|value_later=0|percent_period=1|count=12", "-8884.88",
+            { a => try { found_out(finance.time_value(a.maybe_num("payment")?, a.maybe_num("value_now")?, a.maybe_num("value_later")?, if a.has("percent_period") { .Some(a.pct("percent_period")?) } else { .None }, a.maybe_count("count")?, a.when("when")?, a.round("round")?)?, a) } }).known_as("tvm pv nper"),
+        fun("rate_of_payments", "Which rate is behind the payments of a loan or of a saving plan?",
+            "the rate in percent for one period, up to 15 decimals; no value when several rates fit or none does. The working also has the rate for a year in two ways: the rate of a period times the number of periods in a year, and with interest on interest",
+            [
+                num("amount", "for a loan: what is paid out on the first day. For saving: what is put in on the first day, or 0"),
+                num("payment", "what is paid in every period. An amount below 0 goes the other way: for saving it is taken out"),
+                count_in("count", "the number of payments, 5200 at most"),
+                pick("what", "which way the money goes", "loan: you get the amount, and then you pay the payments and the last sum|saving: you pay the amount and the payments, and at the end you get the last sum"),
+                num("last", "for a loan: a sum that is still to be paid at the end of the last period. For saving: what is there at the end of the last period").or("0"),
+                every_in(), pays_when(),
+            ],
+            "amount=100000|payment=8884.88|count=12|what=loan", "1.000000",
+            { a => try { found_out(finance.rate_of_payments(a.num("amount")?, a.num("payment")?, a.num("last")?, a.count("count")?, match a.word("what", "loan saving")? { 0 => .Loan, _ => .Saving }, a.every("every")?, a.when("when")?)?, a) } }).known_as("rate"),
+        fun("time_to_reach", "How long does it take until an amount has grown to a goal?",
+            "the number of years with a part of a year: ln(goal / amount) / ln(1 + percent / 100), up to 15 decimals. The working also has the first whole year in which the goal is reached",
+            [num("amount", "the amount today, above 0"), num("goal", "the amount that it should become, above 0; below the amount when the rate is below 0"), pct("percent", "the growth in percent a year, with interest on interest once a year. Give the rate of another period, and the answer counts those periods")],
+            "amount=100000|goal=200000|percent=8", "9.00646834200059",
+            { a => try { worked(finance.time_to_reach(a.num("amount")?, a.num("goal")?, a.pct("percent")?)?, a) } }).known_as("pduration"),
+        fun("growth_by_rates", "What does an amount grow to when every year has its own rate?",
+            "the amount at the end, rounded once. The working also has the one rate that would give the same in every year",
+            [num("amount", "the amount at the start"), list_in("rates", "the rate of each year in percent, in order, each one above -100; 5200 at most"), money_round()],
+            "amount=100000|rates=8 7.5 -2 6", "120599.08",
+            { a => try { worked(finance.growth_by_rates(a.num("amount")?, a.numbers("rates")?, a.round("round")?)?, a) } }).known_as("fvschedule"),
+        fun("discount_rate_of", "What is a rate worth when the interest is taken off in advance, and the other way round?",
+            "the other rate in percent for the same time, up to 15 decimals. Interest i is paid at the end on what was received, and a discount d is taken off at the start from what is paid back: d = i / (1 + i) and i = d / (1 - d)",
+            [pct("percent", "the rate that is known, in percent, for the whole time of the loan"), pick("known", "what this rate is", "interest: interest at the end, and the discount rate is asked for; above -100|discount: taken off in advance, and the interest rate is asked for; below 100")],
+            "percent=10|known=interest", "9.090909090909091",
+            { a => try { worked(finance.discount_rate_of(a.pct("percent")?, match a.word("known", "interest discount")? { 0 => .Interest, _ => .Discount })?, a) } }),
+        fun("interest_by_rates", "How much simple interest is there when the rate changes on the way?",
+            "the interest of all parts together, rounded once at the end. It is simple interest: no interest on interest. Each part has amount x rate / 100 x its part of a year by the day rule, counted for itself",
+            [num("amount", "the amount that earns interest"), dated_in("rates", "each rate in percent a year with the day from which it holds, such as 2026-01-01=8 2026-07-01=8.5; the first one must hold on the first day or before it. The day of a change has the new rate"), date_in("from", "the first day; it counts"), date_in("to", "the last day; it does not count"), rule_in(), matures_in(), money_round()],
+            "amount=100000|rates=2026-01-01=8 2026-07-01=8.5|from=2026-04-01|to=2026-10-01|rule=act365", "4136.99",
+            { a => try { worked(finance.interest_by_rates(a.num("amount")?, a.dated("rates")?, a.date("from")?, a.date("to")?, a.rule("rule")?, a.round("round")?)?, a) } }),
+        fun("annuity", "What are equal payments in every period worth today?",
+            "the value on the first day, rounded once; $ALSO_LATER",
+            [each_in(), period_rate_in(), pays_in(), split_in(), count_in("wait", "how many whole periods pass before the first period of the payments begins; 0 for none").or("0"), every_in(), pays_when(), money_round()],
+            "payment=10000|percent=8|count=120|split=divided", "824214.81",
+            { a => try { worked(finance.annuity(a.num("payment")?, a.pct("percent")?, a.count("count")?, a.split("split")?, a.count("wait")?, a.every("every")?, a.when("when")?, a.round("round")?)?, a) } }),
+        fun("perpetuity", "What are payments that never end worth today?",
+            "the value on the first day, rounded once: payment / (i - r) with the rate i and the rise r for one period, and with when=beginning that times 1 + i. The rate must be above the rise",
+            [num("payment", "the first payment"), period_rate_in(), split_in(), pct("rise_percent", "by how much each payment is larger than the one before it, in percent for one period; 0 when all are equal").or("0"), every_in(), pays_when(), money_round()],
+            "payment=5000|percent=8|split=divided|every=year", "62500.00",
+            { a => try { worked(finance.perpetuity(a.num("payment")?, a.pct("percent")?, a.split("split")?, a.pct("rise_percent")?, a.every("every")?, a.when("when")?, a.round("round")?)?, a) } }),
+        fun("growing_annuity", "What are payments worth today when each one is larger by a percentage?",
+            "the value on the first day, rounded once; $ALSO_LATER. Payments are not rounded on the way. rising_savings has payments that rise once a year",
+            [num("payment", "the first payment"), period_rate_in(), rise_in(), pays_in(), split_in(), every_in(), pays_when(), money_round()],
+            "payment=100000|percent=8|rise_percent=5|count=20|split=divided|every=year", "1435441.88",
+            { a => try { worked(finance.growing_annuity(a.num("payment")?, a.pct("percent")?, a.pct("rise_percent")?, a.count("count")?, a.split("split")?, a.every("every")?, a.when("when")?, a.round("round")?)?, a) } }),
+        fun("stepped_annuity", "What are payments worth today when each one is larger or smaller by a fixed amount?",
+            "the value on the first day, rounded once; $ALSO_LATER. No payment may fall below 0",
+            [num("payment", "the first payment"), period_rate_in(), num("step", "what each payment has more than the one before it; below 0 when they get smaller"), pays_in(), split_in(), every_in(), pays_when(), money_round()],
+            "payment=10000|percent=8|step=1000|count=10|split=divided|every=year", "93077.65",
+            { a => try { worked(finance.stepped_annuity(a.num("payment")?, a.pct("percent")?, a.num("step")?, a.count("count")?, a.split("split")?, a.every("every")?, a.when("when")?, a.round("round")?)?, a) } }),
+        fun("continuous_annuity", "What is money worth today that comes in evenly all the time?",
+            "the value on the first day, rounded once: payment x (1 - e^(-c x years)) / c with the continuous rate c, and payment x years at a rate of 0; the working also says what the money is worth at the end",
+            [num("payment", "how much comes in during a whole year"), pct("percent", "the rate in percent a year"), num("years", "the number of years, also with a part such as 2.5; 200 at most"), pick("rate", "what the rate is; the two give different results", "yearly: money grows by this much in a year, so c = ln(1 + percent / 100)|continuous: it is the continuous rate itself, so c = percent / 100"), money_round()],
+            "payment=100000|percent=8|years=10|rate=yearly", "697406.73",
+            { a => try { worked(finance.continuous_annuity(a.num("payment")?, a.pct("percent")?, a.num("years")?, match a.word("rate", "yearly continuous")? { 0 => .Yearly, _ => .Continuous }, a.round("round")?)?, a) } }),
+        fun("annuity_often", "What are payments worth when they are made more often than interest is added, such as every month with interest every quarter?",
+            "the value on the day that at asks for, rounded once",
+            [
+                each_in(), pct("percent", "the stated rate in percent a year; divided by the number of times that interest is added in a year it is the rate j of one interest period"), pays_in(),
+                pick("added", "how often interest is added", EVERY),
+                pick("between", "what a payment earns until interest is added the next time", "compound: a payment period that is the part t of an interest period has the growth (1 + j)^t; payments can also come less often than interest|simple: simple interest, so a payment that waits for the part t of an interest period has grown to 1 + j x t when interest is added; every interest period must hold a whole number of payments, and the payments must fill whole interest periods"),
+                pick("at", "on which day the payments are valued", "start: on the first day, so what they are worth today|end: at the end of the last payment period, so what they have grown to"),
+                every_in(), pays_when(), money_round(),
+            ],
+            "payment=5000|percent=8|count=60|added=quarter|between=compound|at=end", "366896.56",
+            { a => try { worked(finance.annuity_often(a.num("payment")?, a.pct("percent")?, a.count("count")?, a.every("added")?, match a.word("between", "compound simple")? { 0 => .Compound, _ => .Simple }, match a.word("at", "start end")? { 0 => .Start, _ => .End }, a.every("every")?, a.when("when")?, a.round("round")?)?, a) } }),
+        fun("equation_of_value", "Which one payment settles several debts that are due at different times?",
+            "the missing payment, rounded once: all that is owed less all that is paid, each amount brought to the period settle_at with interest on interest, forward or back. Below 0 more is paid than owed, and that much comes back",
+            [
+                rows_in("owed", "what is owed, each amount with its time", due_columns()),
+                pct("percent_period", "the rate in percent for one period"),
+                count_in("settle_at", "after how many whole periods the missing payment is made; 0 for today, 5200 at most"),
+                rows_in("paid", "other payments that are agreed already, each with its time", due_columns()).opt(),
+                money_round(),
+            ],
+            "owed=0=10000;4=20000|percent_period=2|settle_at=2|paid=1=5000", "24527.38",
+            { a => try { worked(finance.equation_of_value(a.dues("owed")?, a.pct("percent_period")?, a.count("settle_at")?, a.dues("paid")?, a.round("round")?)?, a) } }),
+        fun("value_at", "What are amounts on different dates worth on any day that I choose?",
+            "the value on that day, rounded once: each amount x (1 + percent / 100)^(days / 365), with the days from its own date to that day, which are below 0 for amounts that come later. All amounts count, those before the day and those after it",
+            [pct("percent", "the rate in percent a year, above -100"), dated_in("flows", "each date with its amount; money that goes the other way is below 0"), date_in("on", "the day on which everything is valued"), money_round()],
+            "percent=8|flows=2026-01-01=100000 2028-01-01=100000|on=2027-01-01", "200592.59",
+            { a => try { worked(finance.value_at(a.pct("percent")?, a.dated("flows")?, a.date("on")?, a.round("round")?)?, a) } }),
+    ]
+}

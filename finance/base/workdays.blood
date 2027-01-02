@@ -1,0 +1,71 @@
+/// Working days, dates some time later, and the parts of a financial year. Holidays and the days of the weekend are inputs:
+/// no calendar of any country is known here.
+namespace finance
+
+/// A date that was looked for, with the workings.
+pub struct OnDay {
+    pub on: std.time.Date
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn OnDay.text(x: OnDay, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn OnDay.json(x: OnDay) -> str { x.worked.json() }
+
+/// The days on which nobody works.
+pub struct DaysOff {
+    /// 1 for Monday to 7 for Sunday.
+    pub weekend: Vec<u32>
+    pub holidays: Vec<std.time.Date>
+}
+
+pub fn working_days(from: std.time.Date, to: std.time.Date, off: DaysOff, last_counts: bool) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn add_working_days(from: std.time.Date, count: i64, off: DaysOff) -> OnDay fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+/// Where a date goes that is no working day.
+@derive(Copy)
+pub enum Roll { Following, ModifiedFollowing, Preceding, ModifiedPreceding }
+
+pub fn business_day(on: std.time.Date, roll: Roll, off: DaysOff) -> OnDay fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+/// What is counted to a later date.
+@derive(Copy)
+pub enum TimeUnit { Day, Week, Month, Year }
+
+pub fn date_after(from: std.time.Date, count: i64, unit: TimeUnit, day: DayOfMonth) -> OnDay fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn day_of_week(on: std.time.Date) -> Worked {
+    start("not built yet")
+}
+
+/// The financial year in which a day lies.
+pub struct FinancialYear {
+    pub first: std.time.Date
+    pub last: std.time.Date
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn FinancialYear.text(x: FinancialYear, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn FinancialYear.json(x: FinancialYear) -> str { x.worked.json() }
+
+pub fn financial_year(on: std.time.Date, start_month: u32, start_day: u32) -> FinancialYear fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn periods_of_year(first: std.time.Date, every: Every) -> Statement fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}

@@ -1,0 +1,48 @@
+/// Time value of money: one of five numbers from the other four, the rate behind payments, and rates that change.
+///
+/// A rate per period is `i`, and money grows by `g = 1 + i` in a period.
+namespace finance
+
+/// A number that was looked for. There is none when several fit, and when none does; the workings say which.
+pub struct Found {
+    pub value: Option<decimal.Decimal>
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Found.text(x: Found, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON. `found` is `null` when there is no single number.
+pub fn Found.json(x: Found) -> str { x.worked.json() }
+
+/// Is it a loan that is paid back, or money that is saved up?
+@derive(Copy)
+pub enum PaidFor { Loan, Saving }
+
+pub fn time_value(payment: Option<decimal.Decimal>, value_now: Option<decimal.Decimal>, value_later: Option<decimal.Decimal>, percent_period: Option<decimal.Decimal>, count: Option<u32>, when: When, round: Rounded) -> Found fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn rate_of_payments(amount: decimal.Decimal, payment: decimal.Decimal, last: decimal.Decimal, count: u32, what: PaidFor, every: Every, when: When) -> Found fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn time_to_reach(amount: decimal.Decimal, goal: decimal.Decimal, percent: decimal.Decimal) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn growth_by_rates(amount: decimal.Decimal, rates: [decimal.Decimal], round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+/// Which of the two rates is known?
+@derive(Copy)
+pub enum KnownRate { Interest, Discount }
+
+pub fn discount_rate_of(percent: decimal.Decimal, known: KnownRate) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn interest_by_rates(amount: decimal.Decimal, rates: [Dated], from: std.time.Date, to: std.time.Date, rule: DayRule, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}

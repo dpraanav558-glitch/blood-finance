@@ -1,0 +1,38 @@
+/// Fees and interest for taxes: in steps, by the month, by the day, and tax that is paid in parts through the year.
+namespace finance
+
+/// One step of a fee.
+@derive(Copy)
+pub struct FeeStep {
+    pub above: decimal.Decimal
+    pub fixed: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// On which amount the percentage of a step counts.
+@derive(Copy)
+pub enum FeeOn { Part, Whole }
+
+pub fn stepped_fee(amount: decimal.Decimal, steps: [FeeStep], on: FeeOn, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+/// What one month is.
+@derive(Copy)
+pub enum MonthBy { Dates, Calendar }
+
+pub fn interest_by_months(amount: decimal.Decimal, percent_month: decimal.Decimal, from: std.time.Date, to: std.time.Date, month: MonthBy, round: Rounded) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn late_fee(a_day: decimal.Decimal, due: std.time.Date, done: std.time.Date, most: Option<decimal.Decimal>, free_days: u32) -> Worked fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn advance_tax_plan(tax: decimal.Decimal, parts: [Dated], round: Rounded) -> Statement fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}
+
+pub fn depreciation_by_table(cost: decimal.Decimal, percents: [decimal.Decimal], round: Rounded) -> Schedule fails { Trouble } {
+    fail Trouble.Input("not built yet")
+}

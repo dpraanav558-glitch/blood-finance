@@ -36,5 +36,17 @@ fn number_funs() -> Vec<Fun> {
                 let y: decimal.Decimal = finance.normal(a.num("x")?)?
                 single(y, "N(${a.num("x")?.to_str()}) = ${y.to_str()}\n")
             } }),
+        fun("percent_of_total", "Which part of a total is an amount, in percent?", "the part in percent: amount / total x 100, up to 15 decimals",
+            [num("amount", "the part; it can be larger than the total"), num("total", "the whole, not 0")], "amount=45|total=180", "25",
+            { a => try { worked(finance.percent_of_total(a.num("amount")?, a.num("total")?)?, a) } }),
+        fun("margin_markup", "What are the price, the cost, the margin and the markup, when two of them are known?",
+            "the price when it is not given, otherwise the cost when it is not given, otherwise the margin in percent. The working has all four. margin = (price - cost) / price x 100, and markup = (price - cost) / cost x 100. A price or a cost that is worked out is rounded, and the percentages are not: they come from the numbers before the rounding",
+            [num("price", "what it is sold for, above 0").opt(), num("cost", "what it costs, above 0").opt(), pct("margin_percent", "the profit in percent of the price, below 100").opt(), pct("markup_percent", "the profit in percent of the cost, above -100").opt(), money_round()],
+            "cost=800|margin_percent=20", "1000.00",
+            { a => try {
+                let margin: Option<decimal.Decimal> = if a.has("margin_percent") { .Some(a.pct("margin_percent")?) } else { .None }
+                let markup: Option<decimal.Decimal> = if a.has("markup_percent") { .Some(a.pct("markup_percent")?) } else { .None }
+                worked(finance.margin_markup(finance.Sale { price: a.maybe_num("price")?, cost: a.maybe_num("cost")?, margin_percent: margin, markup_percent: markup }, a.round("round")?)?, a)
+            } }),
     ]
 }
