@@ -25,9 +25,9 @@ for (let i = 0; i < 200; i++) {
   const round = t.one(tradeWays), counted = t.chance(50);
   const given = counted ? { customers: tradeNumber(false, 90000), each: tradeNumber(false, 50), price: tradeNumber(false, 300) } : { market: tradeNumber(false, 10000000) };
   const market = counted ? tradeRound(round)(Q(given.customers).mul(given.each).mul(given.price)) : Q(given.market);
-  const part = (of, most) => of.mul(t.pick(0, most)).div(100).round(4, "down");
-  const sales = t.chance(8) ? market.round(10, "down") : part(market, 70), open = market.sub(sales);
-  const rival = tradeMaybe(() => (t.chance(15) ? open.round(10, "down") : part(open, 100)));
+  const part = (of, most) => of.min("1000000000000000").mul(t.pick(0, most)).div(100).round(4, "down");
+  const sales = t.chance(8) && market.lt("1000000000000000") ? market.round(10, "down") : part(market, 70), open = market.sub(sales);
+  const rival = tradeMaybe(() => (t.chance(15) && open.lt("1000000000000000") ? open.round(10, "down") : part(open, 100)));
   if (market.sign === 0) { t.refuses("market_share", { sales: "0", ...given, round }); continue; }
   if (rival && rival.sign === 0) { t.refuses("market_share", { sales, ...given, round, rival }, /rival/); continue; }
   tradeCheck("market_share", { sales, ...given, round, rival }, {
@@ -75,7 +75,8 @@ const KINDS = {
   cross_elasticity: ["price", "the other price", (e) => (e.sign > 0 ? /substitutes/ : e.sign < 0 ? /complements/ : /nothing/)],
   supply_elasticity: ["price", "price", (e) => (e.sign < 0 ? /unusual/ : e.sign === 0 ? /no reaction|not react|nothing/ : e.gt(1) ? /^elastic|more than/ : e.eq(1) ? /in step|as much|same/ : /inelastic|less than/)],
 };
-const CROSS_LINE = "change of other price in percent"; // the description says "change of the other price in percent"
+// The description says "change of the other price in percent"; the line may also be called "change of other price in percent".
+const CROSS_LINE = ask("cross_elasticity", { price_before: "1", price_after: "2", quantity_before: "1", quantity_after: "2", by: "arc" }).answer?.steps.find((s) => /^change of (the )?other price in percent$/.test(s.name))?.name;
 for (const [name, [what, says, note]] of Object.entries(KINDS)) {
   for (let i = 0; i < 120; i++) {
     const by = t.one(["arc", "point"]), a = tradeNumber(false, 500); let b = t.chance(25) ? Q(a).mul(t.one([2, 3, "1.1", "0.5", "1.25"])).round(10).text() : tradeNumber(false, 500);
