@@ -139,7 +139,7 @@ export function proof(title) {
 
     fault(name, inputs, why) {
       wrong += 1;
-      if (wrong <= (process.env.ALLFAULTS ? 1e9 : 25)) console.log(`WRONG ${name} ${JSON.stringify(inputs, (_, v) => (v instanceof Fraction ? v.text() : v))}\n      ${why}`);
+      if (wrong <= 25) console.log(`WRONG ${name} ${JSON.stringify(inputs, (_, v) => (v instanceof Fraction ? v.text() : v))}\n      ${why}`);
     },
     /**
      * Asks, and compares. `right` has any of these:

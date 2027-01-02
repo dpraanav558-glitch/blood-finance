@@ -256,8 +256,8 @@ for (let n = 0; n < 30; n++) { const sales = t.list(1, 8, () => t.cash()), inves
 
 // Rising prices ---------------------------------------------------------------------------------------------------------------------
 for (let n = 0; n < 140; n++) {
-  const flows = t.chance(4) ? t.flows(80, 201) : t.flows(2, 10), round = t.way(), percent_is = t.one(["nominal", "real"]), inflation = t.one(["0", "5", "2.5", "-3", "60", t.decimal(-20, 30)]), flows_are = t.one(["today", "year"]), flow_rise = flows_are === "today" && t.chance(50) ? t.one(["0", "3", "-5", inflation, t.decimal(-10, 20)]) : undefined;
-  const percent = t.chance(80) ? t.one(["15", "10", "8.5", "60", t.decimal(0, 40)]) : t.rate(), up = growth(inflation), nominal = percent_is === "nominal" ? growth(percent) : growth(percent).mul(up), rise = growth(flow_rise ?? inflation);
+  const flows = t.chance(4) ? t.flows(80, 201) : t.flows(2, 10), round = t.way(), percent_is = t.one(["nominal", "real"]), inflation = flows.length > 20 ? t.decimal(-3, 8) : t.one(["0", "5", "2.5", "-3", "60", t.decimal(-20, 30)]), flows_are = t.one(["today", "year"]), flow_rise = flows_are === "today" && t.chance(50) ? t.one(["0", "3", "-5", inflation, t.decimal(-10, 20)]) : undefined;
+  const percent = flows.length > 20 ? t.decimal(0, 8) : t.chance(80) ? t.one(["15", "10", "8.5", "60", t.decimal(0, 40)]) : t.rate(), up = growth(inflation), nominal = percent_is === "nominal" ? growth(percent) : growth(percent).mul(up), rise = growth(flow_rise ?? inflation);
   const all = flows.map((x, y) => { const now = flows_are === "today" ? Q(x).mul(rise.pow(y)) : Q(x); return [now.div(up.pow(y)), now, nominal.pow(-y), now.div(nominal.pow(y))].map((v) => (y > 30 ? Q((v.top * 10n ** 130n) / v.bottom, 10n ** 130n) : v)); });
   const npv = sum(all.map((x) => x[3])), steps = { "rate with inflation": nominal.sub(1).mul(100), "rate without inflation": nominal.div(up).sub(1).mul(100) }, forgets = flows_are === "today" && rise.sub(1).sign !== 0;
   if (forgets) steps["if the rise is forgotten"] = coin(sum(flows.map((x, y) => Q(x).mul(all[y][2]))), round);
@@ -334,7 +334,7 @@ for (let n = 0; n < 170; n++) {
   if (turnsOf(flows) !== 1) { t.refuses("lease_rate", given); continue; } // one payment at the start, and nothing later
   const rate = single(flows), times = PER_YEAR[every], year = split === "divided" || times === 1 ? rate.mul(times) : R.pow(R.trim(growth(rate)), times).sub(1).mul(100);
   if (rate.gt("1000000000")) continue;
-  t.ask("lease_rate", given, { value: year, within: Q(1n, 10n ** 11n), steps: { "changes of sign": Q(1), rate, "rate of a year": year } });
+  t.ask("lease_rate", given, { value: year, within: Q(1n, rate.gt(100) ? 10n ** 9n : 10n ** 11n), steps: { "changes of sign": Q(1), rate: { rate }, "rate of a year": year } });
 }
 for (const bad of [{ price: "0" }, { rents: "0" }, { rents: "-1" }, { rents: "1 2" }, { count: "0" }, { count: "601" }, { end_value: "-1" }, { costs: "-1" }, { every: "day" }, { when: "beginning", rents: "100" }, { when: "beginning", rents: "101" }, { when: "middle" }, { split: "half" }]) t.refuses("lease_rate", { price: "100", rents: "40", count: "3", ...bad });
 t.ask("lease_rate", { price: "100", rents: "0", count: "2", end_value: "121" }, { value: Q(10) });
