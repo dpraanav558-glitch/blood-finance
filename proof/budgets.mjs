@@ -200,7 +200,7 @@ for (let i = 0; i < 220; i++) {
   let found = 0;
   const table = rows.map(([name, s, r, d, chance, loss]) => {
     const diff = Q(r).sub(s), size = diff.abs(), passed = [], made = [];
-    const test = (name_, ok) => { made.push(name_); if (ok) passed.push(name_); };
+    const test = (name_, ok) => { if (!diff.sign) return; made.push(name_); if (ok) passed.push(name_); };
     if (amount) test("amount", size.cmp(amount) >= 0);
     if (percent) test("percent", size.mul(100).cmp(Q(s).abs().mul(percent)) >= 0);
     if (times && d) test("times", size.cmp(Q(d).mul(times)) >= 0);
@@ -308,7 +308,7 @@ for (let i = 0; i < 260; i++) {
   const percent = t.chance(70) ? t.decimal(0, 5, 2) : undefined, step = t.chance(40) ? t.one(["1000", "500", "1", "250.5", "0"]) : undefined;
   const moved = rows.map(() => Array(n).fill(ZERO)), later = { in: ZERO, out: ZERO };
   rows.forEach((r, k) => r[2].split(" ").forEach((amount, from) => {
-    for (const [late, part] of r[3] ? budPayments(amount, r[3].split(" "), rnd) : [[0, Q(amount)]]) {
+    for (const [late, part] of r[3] ? budPayments(amount, r[3].split(" "), rnd) : [[0, rnd(Q(amount))]]) {
       if (from + late < n) moved[k][from + late] = moved[k][from + late].add(r[1] === "in" ? part : part.neg()); else later[r[1]] = later[r[1]].add(part);
     }
   }));

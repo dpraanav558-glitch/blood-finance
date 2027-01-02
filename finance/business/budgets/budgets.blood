@@ -275,7 +275,7 @@ priv fn cash_moved(amounts: [decimal.Decimal], shares: [decimal.Decimal], round:
     let later: decimal.Decimal = decimal.Decimal.ZERO
     for i in 0..amounts.len() {
         if shares.len() == 0 {
-            out[i] = add(out[i], amounts[i])?
+            out[i] = add(out[i], stock_round(amounts[i], round)?)?
             continue
         }
         let so_far: decimal.Decimal = decimal.Decimal.ZERO

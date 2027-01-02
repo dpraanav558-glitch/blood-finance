@@ -252,7 +252,8 @@ pub fn salary_slip(lines: [PayLine], month: PayMonth, round: Rounded, round_net:
         let days: bool = cut_days && l.by_days
         let name: str = if days { "${l.name}, full month" } else { l.name.clone() }
         if l.group == PayGroup.Rest {
-            put(mut w, name, "${plain(gross)} - the other earnings of ${plain(sub(gross, r.full[i])?)}", r.full[i], money(r.full[i], round))
+            let others: decimal.Decimal = sub(sum_of(r.full)?, r.full[i])?
+            let _ = stock_put(mut w, name, "${plain(gross)} - the other earnings of ${plain(others)}", sub(gross, others)?, round)?
         } else { pay_put(mut w, name, l, r.base[i], r.full[i], round)? }
         if days { let _ = stock_put(mut w, l.name, "${plain(r.full[i])} x ${plain(month.paid_days)} / ${plain(month.days)}", div(mul(r.full[i], month.paid_days)?, month.days)?, round)? }
         fulls.push(r.full[i])

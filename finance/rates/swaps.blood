@@ -19,6 +19,9 @@ priv fn swap_check_amount(amount: decimal.Decimal) fails { Trouble } {
     if !amount.is_positive() || amount.gt(stat_largest()) { fail Trouble.Input("the amount must be above 0, and 1000000000000 at most") }
 }
 
+/// Money on the way to a sum, with 20 digits, so that the sum comes out to its last place.
+priv fn swap_money_text(x: decimal.Decimal) -> str { show(x, std.num.min(20 - std.num.min(option_whole(x), 18), 16)) }
+
 priv fn swap_check_rate(percent: decimal.Decimal, what: str) fails { Trouble } {
     if percent.abs().gt(int(1000)) { fail Trouble.Input("$what must be from -1000% to 1000%") }
 }
@@ -56,18 +59,18 @@ pub fn interest_swap(amount: decimal.Decimal, percent: decimal.Decimal, pays_fix
     let sum_text: str = curve_text(sum, amount)
     put(mut w, "sum of the factors", curve_sum_text(factors, amount), sum, sum_text)
     remark(mut w, "what 1 at every payment is worth today")
-    put(mut w, "fixed side", "${plain(amount)} x ${typed(percent)} / 100 / $m x $sum_text", tidy(fixed_side), show(fixed_side, 6))
+    put(mut w, "fixed side", "${plain(amount)} x ${typed(percent)} / 100 / $m x $sum_text", tidy(fixed_side), swap_money_text(fixed_side))
     if float_percent is .Some(p) {
-        put(mut w, "floating side", "${plain(amount)} x (${typed(p)} / 100 / $m x ${curve_text(factors[0], amount)} + ${curve_text(factors[0], amount)} - ${curve_text(factors[factors.len() - 1], amount)})", tidy(float_side), show(float_side, 6))
+        put(mut w, "floating side", "${plain(amount)} x (${typed(p)} / 100 / $m x ${curve_text(factors[0], amount)} + ${curve_text(factors[0], amount)} - ${curve_text(factors[factors.len() - 1], amount)})", tidy(float_side), swap_money_text(float_side))
         remark(mut w, "the next payment is known, and the others are forward rates, which add up to the first factor less the last one")
     } else {
-        put(mut w, "floating side", "${plain(amount)} x (1 - ${curve_text(factors[factors.len() - 1], amount)})", tidy(float_side), show(float_side, 6))
+        put(mut w, "floating side", "${plain(amount)} x (1 - ${curve_text(factors[factors.len() - 1], amount)})", tidy(float_side), swap_money_text(float_side))
         remark(mut w, "all forward rates, each discounted, add up to 1 less the last factor")
     }
     let (first, second) = if pays_fixed { (float_side, fixed_side) } else { (fixed_side, float_side) }
-    let worth: decimal.Decimal = put_money(mut w, "worth", "${show(first, 6)} - ${in_brackets(show(second, 6))}", sub(first, second)?, round)?
+    let worth: decimal.Decimal = put_money(mut w, "worth", "${swap_money_text(first)} - ${in_brackets(swap_money_text(second))}", sub(first, second)?, round)?
     let fair: decimal.Decimal = kept(div(mul(float_side, int(100 * m.to_i64()))?, mul(amount, sum)?)?)
-    put(mut w, "fair rate", "${show(float_side, 10)} / (${plain(amount)} x $sum_text / $m) x 100", fair, "${show(fair, 8)}%")
+    put(mut w, "fair rate", "${swap_money_text(float_side)} / (${plain(amount)} x $sum_text / $m) x 100", fair, "${show(fair, 8)}%")
     remark(mut w, "the fixed rate at which both sides are worth the same")
     w.value = worth
     Statement { title, tables: [t], worked: w }
@@ -127,7 +130,8 @@ priv fn swap_cap(cap: bool, amount: decimal.Decimal, strike: decimal.Decimal, vo
         let d1: decimal.Decimal = option_clean(add(middle, half)?)
         let d2: decimal.Decimal = option_clean(sub(middle, half)?)
         let time_text: str = if m == 1 { "$i" } else { "($i / $m)" }
-        let f_text: str = curve_text(f, amount)
+        // Near the strike ln(F / K) is small, and only many digits give it again.
+        let f_text: str = show(f, 24)
         let place: str = "period $number_text"
         put(mut w, "forward rate of $place", "$m x (${curve_text(factors[i - 1], amount)} / ${curve_text(factors[i], amount)} - 1)", f, f_text)
         put(mut w, "d1 of $place", "(ln($f_text / (${plain(strike)} / 100)) + ($s_text)^2 x $time_text / 2) / ($s_text x $time_text^(1/2))", d1, show(d1, 18))

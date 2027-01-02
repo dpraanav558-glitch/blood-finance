@@ -3402,7 +3402,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -3433,7 +3433,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -3453,7 +3453,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -3488,7 +3488,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -3507,7 +3507,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -3540,7 +3540,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -3559,7 +3559,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -3592,7 +3592,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -3892,7 +3892,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -3900,7 +3900,7 @@ class _Finance:
     ) -> Decimal:
         """What is a bond worth whose first coupon period is shorter or longer than the others?
 
-        Gives the quoted price for a face value of 100, without accrued interest. The dates of normal coupon periods are counted back from the maturity, also before first_coupon. Inside each normal period, days are counted from its first day by the day rule of the bond (30E/360, 30/360 or real days), and divided by the whole period (180 for a half-year, or its real days). A longer first period is cut into normal periods, and the parts are added. So the first coupon is coupon / coupons a year x (the periods from issued to first_coupon), and the accrued interest the same from issued to settle. All payments are discounted to settle: with g = 1 + percent / 100 / coupons a year, a payment that comes n whole periods and a part p of a period later is divided by g^(n + p), or with part_period=simple by g^n x (1 + (g - 1) x p). The bond kind indian and part_period=end give interest on interest here, because more than one payment is left. As ODDFPRICE in Excel. The working has "first coupon", "accrued interest" and "with interest".
+        Gives the quoted price for a face value of 100, without accrued interest. The dates of normal coupon periods are counted back from the maturity, also before first_coupon. Inside each normal period, days are counted from its first day by the day rule of the bond (30E/360, 30/360 or real days), and divided by the whole period (180 for a half-year, or its real days). A longer first period is cut into normal periods, and the parts are added. So the first coupon is coupon / coupons a year x (the periods from issued to first_coupon), and the accrued interest the same from issued to settle. When accrued rounds to 10 decimals or fewer, a line "accrued rounded" has the accrued interest that is used. All payments are discounted to settle: with g = 1 + percent / 100 / coupons a year, a payment that comes n whole periods and a part p of a period later is divided by g^(n + p), or with part_period=simple by g^n x (1 + (g - 1) x p). The bond kind indian and part_period=end give interest on interest here, because more than one payment is left. As ODDFPRICE in Excel. The working has "first coupon", "accrued interest" and "with interest".
 
         bond: which kind of bond
         maturity: the day on which the bond is paid back
@@ -3931,7 +3931,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -3952,7 +3952,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -3989,7 +3989,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4010,7 +4010,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -4018,7 +4018,7 @@ class _Finance:
     ) -> Decimal:
         """What is a bond worth whose last coupon period is shorter or longer than the others?
 
-        Gives the quoted price for a face value of 100, without accrued interest. Normal coupon periods are counted on from last_coupon. Inside each of them, days are counted from its first day by the day rule of the bond, and divided by the whole period (180 for a half-year, or its real days). The parts are added. So the last payment is 100 + coupon / coupons a year x (the periods from last_coupon to maturity), and the accrued interest is the same from last_coupon to settle. With p = the periods from settle to maturity, which are the periods from last_coupon to maturity less those from last_coupon to settle, and i = percent / 100 / coupons a year, the last payment is divided by 1 + i x p, because only one payment is left. Spreadsheets do it like this (ODDLPRICE). Only with part_period=compound it is divided by (1 + i)^p. The working has "last payment", "accrued interest" and "with interest".
+        Gives the quoted price for a face value of 100, without accrued interest. Normal coupon periods are counted on from last_coupon. Inside each of them, days are counted from its first day by the day rule of the bond, and divided by the whole period (180 for a half-year, or its real days). The parts are added. So the last payment is 100 + coupon / coupons a year x (the periods from last_coupon to maturity), and the accrued interest is the same from last_coupon to settle. When accrued rounds to 10 decimals or fewer, a line "accrued rounded" has the accrued interest that is used. With p = the periods from settle to maturity, which are the periods from last_coupon to maturity less those from last_coupon to settle, and i = percent / 100 / coupons a year, the last payment is divided by 1 + i x p, because only one payment is left. Spreadsheets do it like this (ODDLPRICE). Only with part_period=compound it is divided by (1 + i)^p. The working has "last payment", "accrued interest" and "with interest".
 
         bond: which kind of bond
         maturity: the day on which the bond is paid back
@@ -4047,7 +4047,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4067,7 +4067,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -4102,7 +4102,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4361,7 +4361,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -4398,7 +4398,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4418,7 +4418,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -4453,7 +4453,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4474,7 +4474,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -4511,7 +4511,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4651,7 +4651,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -4659,7 +4659,7 @@ class _Finance:
     ) -> Decimal:
         """What do I pay for a bond that is linked to prices (inflation-linked bond)?
 
-        Gives what the buyer pays for a first face value of 100, with accrued interest, rounded: (real price + accrued interest) x index ratio. The real price is that of bond_price at the real yield, without rounding. The index ratio is index_now / index_begin, rounded by ratio_round. The working has "index ratio", "real price", "accrued interest" (real), "quoted price with inflation" (real price x index ratio), "face value now" (100 x index ratio) and "next coupon now" (coupon / coupons a year x index ratio, at the index of today). Many of these bonds pay back at least 100 when prices have fallen; that right is not in the price.
+        Gives what the buyer pays for a first face value of 100, with accrued interest, rounded: (real price + accrued interest) x index ratio. The real price is that of bond_price at the real yield, without rounding. The index ratio is index_now / index_begin, rounded by ratio_round. The working has "index ratio" (not rounded, and "index ratio rounded" when ratio_round has 10 decimals or fewer), "real price", "accrued interest" (real), "quoted price with inflation" (real price x index ratio), "face value now" (100 x index ratio) and "next coupon now" (coupon / coupons a year x index ratio, at the index of today). Many of these bonds pay back at least 100 when prices have fallen; that right is not in the price.
 
         bond: which kind of bond
         maturity: the day on which the bond is paid back
@@ -4692,7 +4692,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4876,7 +4876,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Optional[Literal["answer"]] = ...,
         style: Optional[Style] = ...,
@@ -4913,7 +4913,7 @@ class _Finance:
         day: Optional[Literal["same", "last"]] = ...,
         accrued: Optional[str] = ...,
         part_period: Optional[Literal["compound", "end", "simple"]] = ...,
-        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        every: Optional[Literal["month", "quarter", "half-year", "year"]] = ...,
         days: Optional[Literal["euro", "bond", "actual"]] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
@@ -4936,7 +4936,7 @@ class _Finance:
     ) -> Decimal:
         """What does a bond earn a year when the coupons are put away at another rate (total return)?
 
-        Gives the return in percent a year, compounded as often as the coupon is paid: ((money at the end / price)^(1 / count) - 1) x m x 100, where m is how many coupons a year has. The money at the end is sold and all coupons, each one grown at reinvest_percent / 100 / m a period from its day to the last day. Bought and sold on coupon days. The working has "coupons at the end", "money at the end", "return" and "once a year" (the same return compounded once a year).
+        Gives the return in percent a year, compounded as often as the coupon is paid: ((money at the end / price)^(1 / count) - 1) x m x 100, where m is how many coupons a year has. The money at the end is sold and all coupons, each one grown at reinvest_percent / 100 / m a period from its day to the last day. Bought and sold on coupon days. The working has "coupons at the end", "money at the end", "return" and "once a year" (the same return compounded once a year; this line is not there with every=year).
 
         price: what was paid for a face value of 100, above 0
         coupon: the interest of the bond in percent a year of the face value, 0 or more
@@ -5032,7 +5032,7 @@ class _Finance:
     ) -> Decimal:
         """Is it worth it to call back our bond and to borrow again at a lower rate (refunding)?
 
-        Gives what the company gains today, rounded; above 0 it is worth it. With t = tax_percent / 100. Paid now: amount x premium_percent / 100 x (1 - t), new_costs, and the interest of both bonds for the months in which both run, amount x old_percent / 1200 x overlap_months x (1 - t); less the tax saved on old costs, old_costs x t, which can be taken off at once. Saved each year for years: amount x (old_percent - new_percent) / 100 x (1 - t), and the tax on new_costs / years, less the tax on old_costs / years, which is lost. The yearly saving comes at the end of each year and is discounted with new_percent x (1 - t), the cost of the new bond after tax. Both bonds have the same amount and end on the same day. The working has "paid now", "saved each year", "worth of the savings" and "gain". Nothing but the gain is rounded.
+        Gives what the company gains today, rounded; above 0 it is worth it. With t = tax_percent / 100. Paid now: amount x premium_percent / 100 x (1 - t), new_costs, and the interest of the old bond for the months in which both bonds run, amount x old_percent / 1200 x overlap_months x (1 - t); less the tax saved on old costs, old_costs x t, which can be taken off at once. Saved each year for years: amount x (old_percent - new_percent) / 100 x (1 - t), and the tax on new_costs / years, less the tax on old_costs / years, which is lost. The yearly saving comes at the end of each year and is discounted with new_percent x (1 - t), the cost of the new bond after tax. Both bonds have the same amount and end on the same day. The working has "paid now", "saved each year", "worth of the savings" and "gain". Nothing but the gain is rounded.
 
         amount: the face value of the old bond, and of the new one; above 0
         old_percent: the coupon of the old bond in percent a year
@@ -5149,7 +5149,7 @@ class _Finance:
     ) -> Decimal:
         """Which rates for every length of time are hidden in market prices (spot rates, bootstrapping)?
 
-        Gives the spot rate of the last quote in percent. The quotes are worked through in the order of their years, and each one gives the spot rate at its years that makes its price right with the rates before it. deposit: simple interest, factor = price / (100 x (1 + percent / 100 x years)). spot: a rate that is known already, in the same compounding. bond: pays percent / m with every coupon and 100 at the end, where m is how many coupons a year has, and its price is the sum of all payments x their factors; coupons between the last known point and the end of the bond use the curve that goes to the new point. The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous. The table "Curve" has the columns years, factor, spot, forward and par. forward is the rate from the point before (or from today) to this one, in the same compounding: with n = how often interest is added, ((factor before / factor)^(1 / (n x years between)) - 1) x n x 100. par is the coupon at which a bond of these years costs 100, as par_rate gives it; it is empty when the years are no whole number of coupons. Nothing is rounded.
+        Gives the spot rate of the last quote in percent. The quotes are worked through in the order of their years, and each one gives the spot rate at its years that makes its price right with the rates before it. deposit: simple interest, factor = price / (100 x (1 + percent / 100 x years)). spot: a rate that is known already, in the same compounding. bond: pays percent / m with every coupon and 100 at the end, where m is how many coupons a year has, and its price is the sum of all payments x their factors; coupons between the last known point and the end of the bond use the curve that goes to the new point. The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous. The table "Curve" has the columns years, factor, spot, forward and par. forward is the rate from the point before (or from today) to this one, in the same compounding: with n = how often interest is added, ((factor before / factor)^(1 / (n x years between)) - 1) x n x 100. par is the coupon at which a bond of these years costs 100, as par_rate gives it; it is empty when the years are no whole number of coupons (within 0.00001). Nothing is rounded.
 
         quotes: the market, from 1 to 100 quotes, each with other years
         every: how often interest is paid (default half-year)
@@ -5224,7 +5224,7 @@ class _Finance:
         Gives the coupon in percent a year: m x (1 - last factor) / (the sum of the factors at all coupons) x 100, where m is how many coupons a year has. The discount factor after t years is 1 / (1 + rate / 100 / n)^(n x t), where n is how often interest is added in a year, or e^(-rate / 100 x t) with continuous.
 
         curve: the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point
-        years: the years of the bond; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years
+        years: the years of the bond; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month
         every: how often interest is paid (default half-year)
         compounding: how often interest is added in a year (default year)
         between: how the curve goes between two points (default rates)
@@ -5379,7 +5379,7 @@ class _Finance:
         amount: the loan that the swap is for; it is never paid itself, above 0
         percent: the fixed rate in percent a year
         side: what the one who asks does
-        years: the years that are left; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years
+        years: the years that are left; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month
         curve: the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point
         every: how often interest is paid (default half-year)
         float_percent: the floating rate of the next payment in percent a year, when it was fixed already
@@ -5473,7 +5473,7 @@ class _Finance:
         amount: the loan, above 0
         strike: the agreed rate in percent a year, above 0
         volatility: how strongly the forward rates move, in percent a year, above 0; the same one for all periods
-        years: how long it lasts; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years
+        years: how long it lasts, 2 payments at least; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month
         curve: the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point
         every: how often interest is paid (default half-year)
         compounding: how often interest is added in a year (default year)
@@ -5522,7 +5522,7 @@ class _Finance:
         amount: the loan, above 0
         strike: the agreed rate in percent a year, above 0
         volatility: how strongly the forward rates move, in percent a year, above 0; the same one for all periods
-        years: how long it lasts; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years
+        years: how long it lasts, 2 payments at least; above 0, 100 at most, and a whole number of payments, such as 2.5 with half-years. Years within 0.00001 of a whole number of payments count as that number, so 0.08333 is one month
         curve: the spot rates: what money earns that is lent today and paid back once, at the end; from 1 to 200 points. Before the first point and after the last one the rate is that of the nearest point
         every: how often interest is paid (default half-year)
         compounding: how often interest is added in a year (default year)
@@ -12806,7 +12806,7 @@ class _Finance:
     ) -> Decimal:
         """What did my goods cost, step by step (cost sheet)?
 
-        Gives the cost of sales, rounded. The table "Cost sheet" has the columns line and amount: all lines, and under them these sums, which are also in the working. "material used" = material-start + material - material-end. "prime cost" = material used + wages + direct. "works cost" = prime cost + works + work-start - work-end - scrap. "cost of production" = works cost + admin. "cost of goods sold" = cost of production + finished-start - finished-end. "cost of sales" = cost of goods sold + office + selling. Only with sales: "profit" = sales - cost of sales, and "profit in percent of sales" (15 decimals). Only with units: "cost of one unit made" = cost of production / units, rounded. Nothing else is rounded. What is taken off stands in the table with a minus.
+        Gives the cost of sales, rounded. The table "Cost sheet" has the columns line and amount: all lines, and under them these sums, which are also in the working. "material used" = material-start + material - material-end. "prime cost" = material used + wages + direct. "works cost" = prime cost + works + work-start - work-end - scrap. "cost of production" = works cost + admin. "cost of goods sold" = cost of production + finished-start - finished-end. "cost of sales" = cost of goods sold + office + selling. Only with sales: "profit" = sales - cost of sales, and "profit in percent of sales" (15 decimals). Only with units: "cost of one unit made" = cost of production / units, rounded. When the rounding changes the cost of sales, the line "cost of sales, rounded" has the value. Nothing else is rounded. What is taken off stands in the table with a minus. It is refused when material used is below 0, so that more material is left than there ever was; a works cost below 0 is not refused, and a note says so.
 
         lines: all costs and stocks; a group can have several lines or none. 1000 at most
         sales: the sales, for the profit
@@ -12843,7 +12843,7 @@ class _Finance:
     ) -> Decimal:
         """What does usable material cost when some of it is lost?
 
-        Gives the cost of one good unit, not rounded (15 decimals). Normal loss is what cannot be avoided: its cost is borne by the good units. What is lost beyond it (abnormal loss) is a loss of its own, and less loss than normal is an abnormal gain. Steps: "cost" = quantity x price + extra; "normal loss" = quantity x loss / 100; "normal scrap" = normal loss x scrap_price; "expected units" = quantity - normal loss; "cost of one" = (cost - normal scrap) / expected units; "good units" = quantity - lost; "cost of the good units" = good units x cost of one, rounded; "abnormal loss" = lost - normal loss (units; below 0 it is a gain); "cost of the abnormal loss" = abnormal loss x cost of one, rounded; "into the profit" = abnormal loss x scrap_price - cost of the abnormal loss, the product rounded first (below 0: a loss). The table "Material" has the rows bought, normal loss, abnormal loss (or abnormal gain) and good units with the columns what, units and amount; for a gain the units and the amount are below 0, and normal loss has its scrap value.
+        Gives the cost of one good unit, not rounded (15 decimals, or 16 digits that count below 1). Normal loss is what cannot be avoided: its cost is borne by the good units. What is lost beyond it (abnormal loss) is a loss of its own, and less loss than normal is an abnormal gain. Steps: "cost" = quantity x price + extra; "normal loss" = quantity x loss / 100; "normal scrap" = normal loss x scrap_price; "expected units" = quantity - normal loss; "cost of one" = (cost - normal scrap) / expected units; "good units" = quantity - lost; "cost of the good units" = good units x cost of one, rounded; "abnormal loss" = lost - normal loss (units; below 0 it is a gain); "cost of the abnormal loss" = abnormal loss x cost of one, rounded; "scrap of the abnormal loss" = abnormal loss x scrap_price, rounded; "into the profit" = scrap of the abnormal loss - cost of the abnormal loss (below 0: a loss). The table "Material" has the rows bought, normal loss, abnormal loss (or abnormal gain) and good units with the columns what, units and amount; for a gain the units and the amount are below 0, and normal loss has its scrap value. It is refused when the normal scrap brings in more than the cost.
 
         quantity: how much was bought, above 0, with 10 decimals at most and not above 10000000000
         price: what one unit cost, 0 or more, with 10 decimals at most and not above 10000000000
@@ -13074,7 +13074,7 @@ class _Finance:
     ) -> Decimal:
         """How does the cost of departments that serve each other reach the production departments?
 
-        Gives the overheads of all departments together, which is also what the production departments have at the end. Four methods. direct: each service department gives its cost to the production departments only, in the ratio of their shares. step: the service departments are closed one after the other, in the order in which they are given; each one gives its own cost and what it got to the production departments and to the service departments after it. repeated: as step, but to all departments, also to those before it, again and again in the same order, until no service department has more than a hundredth of the smallest unit (by places); more than 2000 turns are refused. equations: the whole cost of each service department is its own cost + its share of the whole cost of the others; these equations are solved exactly, and the whole cost is shared out once. repeated and equations give the same but for rounding. Inside nothing is rounded. The table "Result" has the columns department, own overhead, from service departments and total, a row for each production department, and a last row total: the totals are rounded half up, the last production department takes the rest so that they add up, and from service departments = total - own overhead. The table "Distribution" has the columns step and one for each department: the row own overhead, then a row for each department that was closed (what it gave away stands in its own column with a minus), then the row total; its cells are rounded each by itself. For equations the steps have the whole cost of each service department as "whole cost of NAME".
+        Gives the overheads of all departments together, which is also what the production departments have at the end. Four methods. direct: each service department gives its cost to the production departments only, in the ratio of their shares. step: the service departments are closed one after the other, in the order in which they are given; each one gives its own cost and what it got to the production departments and to the service departments after it. repeated: as step, but to all departments, also to those before it, again and again in the same order, until no service department has more than a hundredth of the smallest unit (by places). One turn closes one department; a department that has no more than this hundredth when its turn comes is skipped, and that is no turn and no row. More than 2000 turns are refused. The step "turns" has their number. equations: the whole cost of each service department is its own cost + its share of the whole cost of the others; these equations are solved exactly, and the whole cost is shared out once. repeated and equations give the same but for rounding. Inside nothing is rounded. The table "Result" has the columns department, own overhead, from service departments and total, a row for each production department, and a last row total: the totals are rounded half up, the last production department takes the rest so that they add up, and from service departments = total - own overhead. The table "Distribution" has the columns step and one for each department: the row own overhead, then a row for each department that was closed (what it gave away stands in its own column with a minus), then the row total; its cells are rounded each by itself. For equations the steps have the whole cost of each service department as "whole cost of NAME".
 
         production: the production departments; 50 at most
         services: the service departments; 20 at most. Their order counts for step; usually the one that serves most others is first
@@ -13099,7 +13099,7 @@ class _Finance:
         self,
         overhead: Number,
         base: Number,
-        as_: Literal["each", "percent"],
+        written: Literal["each", "percent"],
         *,
         used: Optional[Number] = ...,
         round: Optional[str] = ...,
@@ -13109,11 +13109,11 @@ class _Finance:
     ) -> Decimal:
         """At what rate are overheads charged to the work?
 
-        Gives the rate, with 15 decimals and not rounded: overhead / base, or overhead / base x 100 as percent. With used, the step "charged" = overhead x used / base, rounded; the value stays the rate.
+        Gives the rate, with 15 decimals, or 16 digits that count below 1 and not rounded: overhead / base, or overhead / base x 100 as percent. With used, the step "charged" = overhead x used / base, rounded; the value stays the rate.
 
         overhead: the overheads, usually those of the plan, 0 or more, with 10 decimals at most and not above 1000000000000000
         base: what they are spread over, above 0: machine hours, labour hours, units, or the amount of wages or of material
-        as_: how the rate is written
+        written: how the rate is written
         used: how much of the base one job took, 0 or more, for what it is charged
         round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
         """
@@ -13122,7 +13122,7 @@ class _Finance:
         self,
         overhead: Number,
         base: Number,
-        as_: Literal["each", "percent"],
+        written: Literal["each", "percent"],
         *,
         used: Optional[Number] = ...,
         round: Optional[str] = ...,
@@ -13221,7 +13221,7 @@ class _Finance:
     ) -> Decimal:
         """What does a job cost, and what should it be sold for?
 
-        Gives the whole cost of the job, rounded. The table "Job" has the columns line and amount: all lines, and these sums and additions, which are also in the working. "prime cost" = all lines. "overhead on wages" = all wages x wages_percent / 100. "overhead by the hour" = hours x hour_rate. "works cost" = prime cost + both. "office overhead" = works cost x office_percent / 100. "total cost" = works cost + office overhead. "profit" = total cost x profit / 100 when it is on cost, or total cost x profit / (100 - profit) when it is on price. "price" = total cost + profit. "cost of one" = total cost / units and "price of one" = price / units, not rounded. Each overhead and the profit are rounded when they are found, the others are their sums. An addition that is 0 is left out.
+        Gives the whole cost of the job, rounded. The table "Job" has the columns line and amount: all lines, and these sums and additions, which are also in the working. "prime cost" = all lines. "overhead on wages" = all wages x wages_percent / 100. "overhead by the hour" = hours x hour_rate. "works cost" = prime cost + both. "office overhead" = works cost x office_percent / 100. "total cost" = works cost + office overhead. "profit" = total cost x profit / 100 when it is on cost, or total cost x profit / (100 - profit) when it is on price. "price" = total cost + profit. "cost of one" = total cost / units and "price of one" = price / units, not rounded. Each overhead and the profit are rounded when they are found, the others are their sums. When the rounding changes the total cost, the line "total cost, rounded" has the value. An addition that is 0 is left out.
 
         lines: what the job took directly; 1000 at most
         wages_percent: overhead of the factory in percent of the wages, from 0 to 10000 (default 0)
@@ -13266,7 +13266,7 @@ class _Finance:
     ) -> Decimal:
         """How many should I make in one batch?
 
-        Gives the batch with the lowest cost, exactly (15 decimals), which can be a part of a unit: the square root of 2 x demand x setup / holding. With makes, holding is first multiplied by (1 - demand / makes), because goods leave while others are made. The step "whole units" has the whole number with the lower cost of the two around it (the lower one when they cost the same, and at least 1). The table "Costs" has the columns batch (the words best, whole units and, with size, yours), units, batches a year (demand / units), setting up (batches x setup), holding (units / 2 x holding, with the factor above) and both. Nothing is rounded.
+        Gives the batch with the lowest cost, exactly (15 decimals, or 16 digits that count below 1), which can be a part of a unit: the square root of 2 x demand x setup / holding. With makes, holding is first multiplied by (1 - demand / makes), because goods leave while others are made. The step "whole units" has the whole number with the lower cost of the two around it (the lower one when they cost the same, and at least 1). The table "Costs" has the columns batch (the words best, whole units and, with size, yours), units, batches a year (demand / units), setting up (batches x setup), holding (units / 2 x holding, with the factor above) and both. Nothing is rounded.
 
         demand: how many are needed in a year, above 0, with 10 decimals at most and not above 10000000000
         setup: what it costs to get one batch ready, above 0, with 10 decimals at most and not above 10000000000
@@ -13353,7 +13353,7 @@ class _Finance:
     ) -> Decimal:
         """What do goods cost that go through several processes, with losses and half-finished units?
 
-        Gives the cost of the good units of the last process. The good units of a process go to the next one with their rounded cost. Three kinds of cost are kept apart: from before (units of the process before, always fully done), material, and conversion (wages and overheads). For each process: units that came in = units from before + units put in. Normal loss = loss percent of them (or of opening + came in - closing, see loss_of); it bears no cost, and its scrap value (normal loss x scrap) is taken off the cost of this period: off from before when units came from the process before, otherwise off material. Abnormal loss = opening + came in - done - closing - normal loss; below 0 it is an abnormal gain. It counts as fully done in all three kinds. Equivalent units with average: done + closing x its degree + abnormal loss; the cost is that of the opening units + this period. With fifo: done - opening x its degree + closing x its degree + abnormal loss; the cost is that of this period only, and opening units are finished first, so done must not be less than opening. Cost of one = cost / equivalent units, for each kind, not rounded. Closing units, abnormal loss and scrap value are rounded half up to places, and the good units take the rest, so that everything adds up. For each process there is a table "Cost of NAME" with the columns line, units and amount: the rows opening units, from before, units put in (with the material), conversion, abnormal gain, to account for; then normal loss (with its scrap value), abnormal loss, good units, closing units, accounted for. Rows that are 0 in units and amount are left out. A table "Units of NAME" has the columns what, from before, material and conversion, and the rows good units, abnormal loss (below 0 for a gain), closing units, less opening units (only with fifo; below 0), equivalent units, cost, and cost of one; the column from before is empty in the first process. Steps for each process: "NAME: good units" (their cost), "NAME: cost of one good unit" = that / done, not rounded, and when there is one "NAME: abnormal loss" or "NAME: abnormal gain" = what it does to the profit: abnormal units x scrap, rounded, less their cost (above 0 for a gain).
+        Gives the cost of the good units of the last process. The good units of a process go to the next one with their rounded cost. Three kinds of cost are kept apart: from before (units of the process before, always fully done), material, and conversion (wages and overheads). For each process: units that came in = units from before + units put in. Normal loss = loss percent of them (or of opening + came in - closing, see loss_of); it bears no cost, and its scrap value (normal loss x scrap) is taken off the cost of this period: off from before when units came from the process before, otherwise off material. Abnormal loss = opening + came in - done - closing - normal loss; below 0 it is an abnormal gain. It counts as fully done in all three kinds. Equivalent units with average: done + closing x its degree + abnormal loss; the cost is that of the opening units + this period. With fifo: done - opening x its degree + closing x its degree + abnormal loss; the cost is that of this period only, and opening units are finished first, so done must not be less than opening. Cost of one = cost / equivalent units, for each kind, not rounded. Closing units, abnormal loss and scrap value are rounded half up to places, and the good units take the rest, so that everything adds up. For each process there is a table "Cost of NAME" with the columns line, units and amount: the rows opening units, from before, units put in (with the material), conversion, abnormal gain, to account for; then normal loss (with its scrap value), abnormal loss, good units, closing units, accounted for. Rows that are 0 in units and amount are left out. A table "Units of NAME" has the columns what, from before, material and conversion, and the rows good units, abnormal loss (below 0 for a gain), closing units, less opening units (only with fifo; below 0), equivalent units, cost, and cost of one; the column from before is empty in the first process. Steps for each process: "NAME: good units" (their cost), "NAME: cost of one good unit" = that / done, not rounded, and when there is one "NAME: abnormal loss" or "NAME: abnormal gain" = what it does to the profit: abnormal units x scrap less their cost, each of the two rounded by itself (above 0 for a gain). It is refused when done + closing is more than opening + came in; when the scrap of the normal loss brings in more than the units that bear it cost; and when there is a cost of one kind and no equivalent units for it.
 
         processes: the processes in their order; 20 at most
         opening: half-finished units at the start, for the processes that have some
@@ -13440,7 +13440,7 @@ class _Finance:
     ) -> Decimal:
         """How is one cost shared out over several products of the same process?
 
-        Gives the cost of all products together: the common cost + all further costs. units: in the ratio of the quantities. sales: in the ratio of quantity x split_price. net: in the ratio of quantity x price - further (net realisable value), which must not be below 0 for any of them. For these three, each share is cut off at places, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up exactly. margin: so that every product has the same gross margin: the margin of all = (all sales - all further costs - cost) / all sales, and the share of a product = its sales x (1 - margin) - its further costs, rounded half up to places, and the last product takes the rest; a share can be below 0, and a note says so. The table "Products" has the columns product, quantity, share of the common cost, further costs, cost, for one (cost / quantity, not rounded), sales (quantity x price, or quantity x split_price when there is no price; empty without both), profit (sales - cost) and margin in percent of sales, and a last row total.
+        Gives the cost of all products together: the common cost + all further costs. units: in the ratio of the quantities. sales: in the ratio of quantity x split_price. net: in the ratio of quantity x price - further (net realisable value), which must not be below 0 for any of them. For these three, each share is cut off at places, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up exactly. margin: so that every product has the same gross margin: the margin of all = (all sales - all further costs - cost) / all sales, and the share of a product = its sales x (1 - margin) - its further costs, rounded half up to places, and the last product takes the rest; a share can be below 0, and a note says so. The table "Products" has the columns product, quantity, share of the common cost, further costs, cost, for one (cost / quantity, not rounded), sales (quantity x price, or quantity x split_price when there is no price; empty without both), profit (sales - cost) and margin in percent (of the sales), and a last row total.
 
         cost: the common cost, 0 or more, with no more decimals than places
         products: the products; 50 at most
@@ -13525,7 +13525,7 @@ class _Finance:
     ) -> Decimal:
         """What does one unit of a service cost, such as a tonne carried for one kilometre?
 
-        Gives the cost of one unit of service, not rounded (15 decimals): all costs / units of service. absolute: units = load x distance x times of every row, added. commercial: units = average load x all distance, where the average load = all (load x times) / all times, and all distance = all (distance x times). Steps: "fixed costs", "upkeep", "running costs" (the sums of their lines), "all costs", "units of service", "profit" = all costs x profit / 100 when it is on cost, or all costs x profit / (100 - profit) when it is on price, rounded; "to charge" = all costs + profit; "price of one" = to charge / units, not rounded; "cost of one" comes last. The table "Service" has the columns line, amount and for one (not rounded): all lines, the three sums, all costs, and with a profit also profit and to charge.
+        Gives the cost of one unit of service, not rounded (15 decimals, or 16 digits that count below 1): all costs / units of service. absolute: units = load x distance x times of every row, added. commercial: units = average load x all distance, where the average load = all (load x times) / all times, and all distance = all (distance x times). Steps: "fixed costs", "upkeep", "running costs" (the sums of their lines), "all costs", "units of service", "profit" = all costs x profit / 100 when it is on cost, or all costs x profit / (100 - profit) when it is on price, rounded; "to charge" = all costs + profit; "price of one" = to charge / units, not rounded; "cost of one" comes last. The table "Service" has the columns line, amount and for one (not rounded): all lines, the three sums, all costs, and with a profit also profit and to charge.
 
         costs: the costs of the period; 1000 at most
         trips: the service of the period; 1000 at most. Empty trips have the load 0. For a hospital: beds in use and days; for a canteen: meals and 1
@@ -13677,7 +13677,7 @@ class _Finance:
     ) -> Decimal:
         """By how much does the profit of the owners move when the operating profit moves by 1%?
 
-        Gives the financial leverage, with 15 decimals: ebit / (ebit - interest - preferred / (1 - percent / 100)). The part below the line is the step "left for the owners before tax"; when it is not above 0, it is refused.
+        Gives the financial leverage, with 15 decimals, or 16 digits that count below 1: ebit / (ebit - interest - preferred / (1 - percent / 100)). The part below the line is the step "left for the owners before tax"; when it is not above 0, it is refused.
 
         ebit: the operating profit: before interest and tax, above 0
         interest: the interest, 0 or more
@@ -13712,7 +13712,7 @@ class _Finance:
     ) -> Decimal:
         """By how much does the profit of the owners move when the sales move by 1%?
 
-        Gives the total leverage, with 15 decimals: contribution / (contribution - fixed - interest - preferred / (1 - percent / 100)). Steps: "operating profit" = contribution - fixed, "operating leverage" = contribution / operating profit, "left for the owners before tax", "financial leverage" = operating profit / that, and "total leverage", which is the one times the other. When the operating profit or what is left for the owners is not above 0, it is refused.
+        Gives the total leverage, with 15 decimals, or 16 digits that count below 1: contribution / (contribution - fixed - interest - preferred / (1 - percent / 100)). Steps: "operating profit" = contribution - fixed, "operating leverage" = contribution / operating profit, "left for the owners before tax", "financial leverage" = operating profit / that, and "total leverage", which is the one times the other. When the operating profit or what is left for the owners is not above 0, it is refused.
 
         contribution: the sales less all variable costs, above 0
         fixed: the costs that stay the same however much is sold, 0 or more
@@ -13750,7 +13750,7 @@ class _Finance:
 
         Gives the contribution of all units, exactly: units x (price - variable); it can be below 0. Steps: "contribution of one" = price - variable; "contribution in percent of sales" (P/V ratio) = contribution of one / price x 100, with 15 decimals; "contribution"; only with fixed: "profit" = contribution - fixed; the value stays the contribution.
 
-        price: what one unit brings, above 0
+        price: what one unit brings, above 0 and 10000000000 at most, with 10 decimals at most
         variable: the costs that each unit adds (variable costs), 0 or more
         units: how many are sold, 0 or more (default 1)
         fixed: the fixed costs, 0 or more, for the profit
@@ -13787,7 +13787,7 @@ class _Finance:
         Gives the whole units, always up. Give profit (an amount) or margin (a percentage of the sales), both after the tax in percent. Steps: "from each unit" = price - variable; with profit: "profit before tax" = profit / (1 - percent / 100) and "units" = (fixed + profit before tax) / from each unit; with margin: "profit before tax in each unit" = price x margin / (100 - percent) and "units" = fixed / (from each unit - that), which is refused when nothing is left there. Then "whole units", and "sales" = whole units x price. Units and the profit before tax are not rounded.
 
         fixed: the costs that stay the same however much is sold, 0 or more
-        price: what one unit brings, above 0
+        price: what one unit brings, above 0 and 10000000000 at most, with 10 decimals at most
         variable: the variable costs of one unit, 0 or more and below the price
         profit: the wanted profit as an amount, 0 or more
         margin: the wanted profit in percent of the sales, from 0 to below 100
@@ -13829,7 +13829,7 @@ class _Finance:
     ) -> Decimal:
         """What is my profit when fixed costs are a part of the stock (absorption costing)?
 
-        Gives the profit, rounded: sales - cost of what was sold (its variable and its fixed costs of making) - fixed costs that were not charged - selling costs. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales; stock at the start, variable costs of making, fixed costs charged (made x rate), stock at the end (taken off), cost of sales; fixed costs not charged = fixed - made x rate (below 0 when too much was charged); gross profit = sales - cost of sales - fixed costs not charged; variable selling costs; other fixed costs; profit. Every line is rounded, and the sums are made of the rounded lines.
+        Gives the profit, rounded: sales - cost of what was sold (its variable and its fixed costs of making) - fixed costs that were not charged - selling costs. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales; stock at the start, variable costs of making, fixed costs charged (made x rate), stock at the end (taken off), cost of sales; fixed costs not charged = fixed - made x rate (below 0 when too much was charged); gross profit = sales - cost of sales - fixed costs not charged; variable selling costs; other fixed costs; profit. Every line is rounded once from its exact number, and the sums are made of the rounded lines.
 
         made: units made, above 0
         sold: units sold, 0 or more, and not more than opening + made
@@ -13884,7 +13884,7 @@ class _Finance:
     ) -> Decimal:
         """What is my profit when fixed costs are never a part of the stock (marginal or variable costing)?
 
-        Gives the profit, rounded: sold x (price - variable - selling) - fixed - other_fixed. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales, variable costs of what was sold, variable selling costs, contribution, fixed costs of making, other fixed costs, profit. Every line is rounded, and the sums are made of the rounded lines.
+        Gives the profit, rounded: sold x (price - variable - selling) - fixed - other_fixed. Opening stock is sold first, and its variable cost is that of this period. Rate = fixed / normal. Stock at the end = opening + made - sold; the fixed costs in it are (the units of this period that are left) x rate + (units of the opening stock that are left) x opening_fixed. The table "Reconciliation" has the columns line and amount with the rows profit with fixed costs in stock (absorption), fixed costs in the stock at the end (taken off), fixed costs in the stock at the start (added), rounding (only when the rounded lines make a difference), and profit without them (marginal). The table "Profit" has the columns line and amount: sales, variable costs of what was sold, variable selling costs, contribution, fixed costs of making, other fixed costs, profit. Every line is rounded once from its exact number, and the sums are made of the rounded lines.
 
         made: units made, above 0
         sold: units sold, 0 or more, and not more than opening + made
@@ -13931,7 +13931,7 @@ class _Finance:
     ) -> Decimal:
         """Which part of a cost is fixed, and which part moves with the units?
 
-        Gives the variable cost of one unit, with 15 decimals. high-low: (cost at the most units - cost at the fewest units) / (most units - fewest units); when several rows have the same number of units, the first one counts. line: the slope of the straight line through all rows (least squares). Steps: "variable cost of one", "fixed cost" = with high-low, cost at the most units - most units x variable cost of one; with line, average cost - average units x variable cost of one. It can be below 0, and a note says what that means. Only with units: "cost of N units" = fixed cost + units x variable cost of one, with a note when this is outside of the rows. With line also "explained in percent" (R squared x 100). Nothing is rounded but to 15 decimals. The value stays the variable cost of one.
+        Gives the variable cost of one unit, with 15 decimals, or 16 digits that count below 1. high-low: (cost at the most units - cost at the fewest units) / (most units - fewest units); when several rows have the same number of units, the first one counts. line: the slope of the straight line through all rows (least squares). Steps: "variable cost of one", "fixed cost" = with high-low, cost at the most units - most units x variable cost of one; with line, (all costs - all units x variable cost of one) / the number of rows; these two sums are the steps "all units" and "all costs". It can be below 0, and a note says what that means. Only with units: "cost of N units" = fixed cost + units x variable cost of one, with a note when this is outside of the rows. With line also "explained in percent" (R squared x 100), left out when all costs are equal. Nothing is rounded but to 15 decimals, or 16 digits that count below 1. The value stays the variable cost of one.
 
         levels: periods with their units and their whole cost; 2 to 1000, with at least two different numbers of units
         by: how the line is found
@@ -13990,11 +13990,11 @@ class _Finance:
     ) -> Decimal:
         """From which sales on is it better to keep a factory running than to close it for some time?
 
-        Gives the units at which both are equally good, with 15 decimals: (fixed - stays - closing) / (price - variable); 0 when that is below 0, and then running is always better. Steps: "saved by closing" = fixed - stays - closing; "from each unit" = price - variable, which must be above 0; "sales" = units x price; only with units: "result when running" = units x from each unit - fixed, "result when closed" = -(stays + closing), "running is better by" = the one less the other. The value stays the units of the shutdown point.
+        Gives the units at which both are equally good, with 15 decimals, or 16 digits that count below 1: (fixed - stays - closing) / (price - variable); 0 when that is below 0, and then running is always better. Steps: "saved by closing" = fixed - stays - closing; "from each unit" = price - variable, which must be above 0; "sales" = units x price; only with units: "result when running" = units x from each unit - fixed, "result when closed" = -(stays + closing), "running is better by" = the one less the other. The value stays the units of the shutdown point.
 
         fixed: the costs that stay the same however much is sold, 0 or more
         stays: the fixed costs that stay when it is closed, such as rent, from 0 to fixed
-        price: what one unit brings, above 0
+        price: what one unit brings, above 0 and 10000000000 at most, with 10 decimals at most
         variable: the variable costs of one unit, 0 or more and below the price
         closing: the extra costs of closing and opening again, 0 or more (default 0)
         units: the units that you expect to sell, 0 or more
@@ -14062,7 +14062,7 @@ class _Finance:
     ) -> Decimal:
         """Should I make a part myself or buy it?
 
-        Gives the cost of buying less the cost of making: above 0 making is cheaper by this, below 0 buying is. The cost of making = units x variable + fixed_saved + other_use; the cost of buying = units x price + buy_extra. Only what changes is counted. Nothing is rounded. The table "Make or buy" has the columns line, make and buy, with the rows each unit (the amounts for all units), fixed costs that end, lost by making (other_use), further costs of buying, and total. The table "Not counted" has the row fixed costs that stay. Steps: "cost of making", "cost of buying", "buying less making", and, when price is not variable, "equally good at" = (fixed_saved + other_use - buy_extra) / (price - variable) units, with 15 decimals, only when that is above 0; the value stays buying less making.
+        Gives the cost of buying less the cost of making: above 0 making is cheaper by this, below 0 buying is. The cost of making = units x variable + fixed_saved + other_use; the cost of buying = units x price + buy_extra. Only what changes is counted. Nothing is rounded. The table "Make or buy" has the columns line, make and buy, with the rows each unit (the amounts for all units), fixed costs that end, lost by making (other_use), further costs of buying, and total. The table "Not counted" has the row fixed costs that stay. Steps: "cost of making", "cost of buying", "buying less making", and, when price is not variable, "equally good at" = (fixed_saved + other_use - buy_extra) / (price - variable) units, with 15 decimals, or 16 digits that count below 1, only when that is above 0; the value stays buying less making.
 
         units: how many are needed, above 0
         price: what one costs when it is bought, 0 or more
@@ -14106,7 +14106,7 @@ class _Finance:
     ) -> Decimal:
         """Should I take an order at a lower price?
 
-        Gives what the order adds to the profit; below 0 it takes something away. = units x price - units x variable - extra - displaced units x (normal_price - normal_variable). Displaced units = units - free, or 0; without free there is enough room. Only what changes is counted. Nothing is rounded. The table "Order" has the columns line and amount with the rows sales of the order, variable costs, further costs, lost on usual sales, change of the profit (costs with a minus). The table "Not counted" has the row fixed costs that stay. Steps: "displaced units", "lost on usual sales", "lowest price" = variable + (extra + lost on usual sales) / units, with 15 decimals, and "change of the profit" at the end.
+        Gives what the order adds to the profit; below 0 it takes something away. = units x price - units x variable - extra - displaced units x (normal_price - normal_variable). Displaced units = units - free, or 0; without free there is enough room. Only what changes is counted. Nothing is rounded. The table "Order" has the columns line and amount with the rows sales of the order, variable costs, further costs, lost on usual sales, change of the profit (costs with a minus). The table "Not counted" has the row fixed costs that stay. Steps: "displaced units", "lost on usual sales", "lowest price" = variable + (extra + lost on usual sales) / units, with 15 decimals, or 16 digits that count below 1, and "change of the profit" at the end.
 
         units: how many the customer wants, above 0
         price: the price for one in this order, 0 or more
@@ -14190,7 +14190,7 @@ class _Finance:
     ) -> Decimal:
         """What should I make when there is not enough of something, such as machine hours?
 
-        Gives the highest contribution that is possible, exactly. First the least units of every product are made. Then the products follow by their contribution for each unit of what is short (contribution / need), the highest first, and the order of the list when they are equal; each one is made up to most, or as far as it reaches. The last one can be a part of a unit. Products with a contribution of 0 or below are not made beyond least. Steps: "contribution" and, only when fixed is above 0, "profit" = contribution - fixed; "left over" (what is not used), and "worth of one more" (contribution / need of the product that would be made next; 0 when nothing more can be sold). The value is the contribution. The table "Plan" has the columns rank, product, contribution of one, need, for one unit of what is short (15 decimals), units, used and contribution, in the order of the ranks, and a last row total. Refused when the least units need more than there is.
+        Gives the highest contribution that is possible, exactly. First the least units of every product are made. Then the products follow by their contribution for each unit of what is short (contribution / need), the highest first, and the order of the list when they are equal; each one is made up to most, or as far as it reaches. The last one can be a part of a unit. Products with a contribution of 0 or below are not made beyond least. Steps: "contribution" and, only when fixed is above 0, "profit" = contribution - fixed; "left over" (what is not used), and "worth of one more" (contribution / need of the product that would be made next; 0 when nothing more can be sold). The value is the contribution. The table "Plan" has the columns rank, product, contribution of one, need, for one unit of what is short (15 decimals, or 16 digits that count below 1), units, used and contribution, in the order of the ranks, and a last row total. Refused when the least units need more than there is.
 
         available: how much there is of what is short, 0 or more
         products: the products; 200 at most
@@ -14255,7 +14255,7 @@ class _Finance:
     ) -> Decimal:
         """Should I replace a machine now or keep it?
 
-        Gives what replacing gains over keeping, in money of today, rounded; above 0 replacing is better. = (all costs of keeping - all costs of replacing) at today's value. Costs of keeping: old_costs of each year less old_end at the end of the last year. Costs of replacing: price - old_value today, new_costs of each year, less new_end at the end of the last year. Yearly costs come at the end of each year and are divided by (1 + percent / 100)^year. The table "Years" has the columns year, keep, replace, saved (keep - replace), factor (15 decimals) and saved today (rounded each by itself); year 0 is today, and a last row total. Steps: "keeping today", "replacing today" and "replacing is better by", each rounded from the exact numbers. The value in the books is not counted, because it is spent. Taxes are not in it.
+        Gives what replacing gains over keeping, in money of today, rounded; above 0 replacing is better. = (all costs of keeping - all costs of replacing) at today's value. Costs of keeping: old_costs of each year less old_end at the end of the last year. Costs of replacing: price - old_value today, new_costs of each year, less new_end at the end of the last year. Yearly costs come at the end of each year and are divided by (1 + percent / 100)^year. The table "Years" has the columns year, keep, replace, saved (keep - replace), factor (15 decimals, or 16 digits that count below 1) and saved today (rounded each by itself); year 0 is today, and a last row total. Steps: "keeping today", "replacing today" and "replacing is better by", each rounded from the exact numbers. The value in the books is not counted, because it is spent. Taxes are not in it.
 
         price: the price of the new machine, 0 or more
         old_costs: the running costs of the old one in each year, 0 or more: 90000 95000 100000. 1 to 100 years
@@ -14302,7 +14302,7 @@ class _Finance:
     ) -> Decimal:
         """What price covers my cost and a profit?
 
-        Gives the price of one unit, rounded. "cost of one" = variable + fixed / units. cost: price = cost of one x (1 + percent / 100) (markup). price: price = cost of one / (1 - percent / 100) (margin). capital: price = cost of one + capital x percent / 100 / units (return on the money in the business). Steps: "cost of one", "profit in one" (both not rounded), "price", and "rounded".
+        Gives the price of one unit, rounded. "cost of one" = variable + fixed / units. cost: price = cost of one x (1 + percent / 100) (markup). price: price = cost of one / (1 - percent / 100) (margin). capital: price = cost of one + capital x percent / 100 / units (return on the money in the business). Steps: "cost of one", "profit in one" (both not rounded), "price", and "rounded", which is left out with round none.
 
         variable: the variable costs of one unit, or its whole cost when fixed is 0; 0 or more
         percent: the profit in percent, from 0 to 10000, and below 100 when it is on the price
@@ -14344,7 +14344,7 @@ class _Finance:
     ) -> Decimal:
         """What may a product cost, when the market sets the price?
 
-        Gives the cost that is allowed, rounded: price x (1 - percent / 100) when the profit is on the price, and price / (1 + percent / 100) when it is on the cost. Only when the cost of today is known (cost, or the sum of the parts): "cost today", "to save" = cost today - allowed cost (below 0: it is already cheap enough) and "to save in percent" = to save / cost today x 100. The value stays the allowed cost. With parts, the table "Parts" has the columns part, cost today, allowed cost (the allowed cost x weight / all weights, rounded half up to the same places, and the last part takes the rest), to save (cost today - allowed cost), and value index (share of the weights / share of the cost today: below 1 the part costs more than it matters; 15 decimals; empty when the part costs 0), and a last row total. The table "Target" has these lines with the columns line and amount.
+        Gives the cost that is allowed, rounded: price x (1 - percent / 100) when the profit is on the price, and price / (1 + percent / 100) when it is on the cost. Only when the cost of today is known (cost, or the sum of the parts): "cost today", "to save" = cost today - allowed cost (below 0: it is already cheap enough) and "to save in percent" = to save / cost today x 100. The value stays the allowed cost. With parts, the table "Parts" has the columns part, cost today, allowed cost (the allowed cost shared out in the ratio of the weights, with the decimals of round: each share is cut off, and the units left over go to those that lost most by the cut, the first one when they are equal, so that the shares add up; with round none they are not rounded), to save (cost today - allowed cost), and value index (share of the weights / share of the cost today: below 1 the part costs more than it matters; 15 decimals, or 16 digits that count below 1; empty when the part costs 0), and a last row total. The table "Target" has these lines with the columns line and amount.
 
         price: the price that customers pay, above 0
         percent: the wanted profit in percent, 0 or more, and below 100 when it is on the price
@@ -14384,7 +14384,7 @@ class _Finance:
     ) -> Decimal:
         """Which price brings the most profit?
 
-        Gives the price with the highest profit, rounded. line: a straight line through the points, quantity = a - b x price (least squares; exact with two points). The best price is (a / b + variable) / 2, and when more than most would be sold at it, the price at which just most is sold, (a - most) / b. Steps: "lost for each step of the price" (b), "sold at a price of 0" (a), "price at which nothing is sold" = a / b, "best price", "rounded", "quantity" = a - b x the rounded price (at most most), "profit" = quantity x (rounded price - variable) - fixed. Refused when more is sold at higher prices, or when nothing is sold at a price above the variable cost. points: the point with the highest profit; the quantity of a point is at most most; the first one when several are equal. Steps: one line for each point, named "profit at a price of P", and then "best price", "rounded". The value is the rounded price.
+        Gives the price with the highest profit, rounded. line: a straight line through the points, quantity = a - b x price (least squares; exact with two points). The best price is (a / b + variable) / 2, and when more than most would be sold at it, the price at which just most is sold, (a - most) / b. Steps: "lost for each step of the price" (b), "sold at a price of 0" (a), "price at which nothing is sold" = a / b, "best price", "rounded", "quantity" = a - b x the rounded price (at most most), "profit" = quantity x (rounded price - variable) - fixed. Refused when more is sold at higher prices, or when nothing is sold at a price above the variable cost. points: the point with the highest profit; the quantity of a point is at most most; the first one when several are equal. Steps: one line for each point, named "profit at a price of P", and then "best price", "rounded". The value is the rounded price. With round none there is no line "rounded".
 
         points: prices with the quantity that is sold at each; 2 to 200 with different prices (for points, 1 is enough)
         variable: the variable costs of one, 0 or more
@@ -14426,7 +14426,7 @@ class _Finance:
     ) -> Decimal:
         """At what price should one division sell to another division of the same company?
 
-        Gives the lowest price that the selling division can take, with 15 decimals: variable + lost outside / units. Lost outside = displaced units x (outside_price - outside_variable); displaced units = units - free, or 0, when there is an outside price; it is never below 0. The highest price for the buying division is the lower one of buy_price and final_price - final_costs, of those that are given. Steps: "displaced units", "lost outside", "highest price" (only when it is known), "gain of the company" = (highest - lowest) x units (only when it is known; below 0 the divisions should not trade), and "lowest price" at the end. Nothing is rounded but to 15 decimals.
+        Gives the lowest price that the selling division can take, with 15 decimals, or 16 digits that count below 1: variable + lost outside / units. Lost outside = displaced units x (outside_price - outside_variable); displaced units = units - free, or 0, when there is an outside price; it is never below 0. The highest price for the buying division is the lower one of buy_price and final_price - final_costs, of those that are given. Steps: "displaced units", "lost outside", "highest price" (only when it is known), "gain of the company" = (highest - lowest) x units (only when it is known; below 0 the divisions should not trade), and "lowest price" at the end. Nothing is rounded but to 15 decimals, or 16 digits that count below 1.
 
         units: how many go to the other division, above 0
         variable: the variable costs of one for the selling division when it sells inside, 0 or more
@@ -14468,7 +14468,7 @@ class _Finance:
     ) -> Decimal:
         """What does something cost over its whole life?
 
-        Gives all costs in money of today, rounded from the exact sum. Each cost comes at the end of every year from `from` to `to`; year 0 is today. In the year y it is amount x (1 + growth / 100)^(y - from), and it is divided by (1 + percent / 100)^y. Steps: "all costs" (without interest, rounded), "cost for a year" = the cost of today spread evenly over the years 1 to the last year with interest (annuity: cost x i / (1 - (1 + i)^-n), or cost / n at 0 percent), rounded, only when the last year is 1 or later; with units "cost of one" = cost of today / units, not rounded; and "cost of today" at the end. The table "Years" has the columns year, cost, factor (15 decimals) and today; the table "Costs" has the columns cost, all years, today and percent (of the cost of today; empty when that is not above 0). Both have a last row total, which is rounded from the exact sum; the cells are rounded each by itself.
+        Gives all costs in money of today, rounded from the exact sum. Each cost comes at the end of every year from `from` to `to`; year 0 is today. In the year y it is amount x (1 + growth / 100)^(y - from), and it is divided by (1 + percent / 100)^y. Steps: "all costs" (without interest, rounded), "cost for a year" = the cost of today spread evenly over the years 1 to the last year with interest (annuity: cost x i / (1 - (1 + i)^-n), or cost / n at 0 percent), rounded, only when the last year is 1 or later; with units "cost of one" = cost of today / units, not rounded; and "cost of today" at the end. The table "Years" has the columns year, cost, factor (15 decimals, or 16 digits that count below 1) and today; the table "Costs" has the columns cost, all years, today and percent (of the cost of today; empty when that is not above 0). Both have a last row total, which is rounded from the exact sum; the cells are rounded each by itself.
 
         costs: all costs; what it brings in, such as its value at the end, is below 0. 200 at most
         percent: the interest in percent a year, from 0 to 1000
@@ -14529,7 +14529,7 @@ class _Finance:
     ) -> Decimal:
         """Which product earns most at the machine that limits everything (throughput accounting)?
 
-        Gives the throughput accounting ratio of all products together, with 15 decimals: all throughput / costs. Throughput of one = price - material. Throughput of one hour = that / time. "cost of one hour" = costs / available. Ratio of a product = throughput of one hour / cost of one hour; above 1 it earns more than the factory costs in that time. Steps: "cost of one hour", "hours used" = all units x time, "throughput" = all units x throughput of one, "profit" = throughput - costs, "ratio". The table "Products" has the columns rank (by the ratio, the highest first; equal ones in the order of the list), product, throughput of one, throughput of one hour, ratio, units, hours and throughput, in the order of the ranks, and a last row total. Refused when the units need more hours than there are.
+        Gives the throughput accounting ratio of all products together, with 15 decimals, or 16 digits that count below 1: all throughput / costs. Throughput of one = price - material. Throughput of one hour = that / time. "cost of one hour" = costs / available. Ratio of a product = throughput of one hour / cost of one hour; above 1 it earns more than the factory costs in that time. Steps: "cost of one hour", "hours used" = all units x time, "throughput" = all units x throughput of one, "profit" = throughput - costs, "ratio". The table "Products" has the columns rank (by the ratio, the highest first; equal ones in the order of the list), product, throughput of one, throughput of one hour, ratio, units, hours and throughput, in the order of the ranks, and a last row total. Refused when the units need more hours than there are.
 
         products: the products; 200 at most
         available: the hours that this machine has in the period, above 0
@@ -14562,7 +14562,7 @@ class _Finance:
     ) -> Decimal:
         """What do I save a year when goods come just in time?
 
-        Gives what is saved in a year, rounded; below 0 it costs more. = (stock_now - stock_later) x percent / 100, rounded, + all changes (now - later). Steps: "money set free" = stock_now - stock_later (once, not in the value), "saved on the stock", "saved on other costs" (below 0 when they rise), "saved in a year". The table "Year" has the columns cost, now, later and saved: a first row cost of the stock (stock x percent / 100, rounded; its saved cell is the step, and the cell later is now less saved), all changes, and a last row total.
+        Gives what is saved in a year, rounded; below 0 it costs more. = (stock_now - stock_later) x percent / 100, rounded, + all changes (now - later). Steps: "money set free" = stock_now - stock_later (once, not in the value), "saved on the stock", "saved on other costs" (below 0 when they rise), "saved in a year", and "saved in a year, rounded" when the rounding changes it. The table "Year" has the columns cost, now, later and saved: a first row cost of the stock (stock x percent / 100, rounded; its saved cell is the step, and the cell later is now less saved), all changes, and a last row total.
 
         stock_now: the average value of the stock now, 0 or more
         stock_later: its average value with just in time, 0 or more
@@ -14600,7 +14600,7 @@ class _Finance:
     ) -> Decimal:
         """How much time does work take when people get faster with practice (learning curve)?
 
-        Gives the time for these units together, with 15 decimals. b = ln(percent / 100) / ln 2. average (Wright): the average time of the first x units is first x x^b, so the time for all x is first x x^(b + 1). unit (Crawford): the time of unit number x alone is first x x^b, and the times are added up unit by unit. With before, these units come after those: the time for before + units less the time for before. Steps: "learning index" (b), "time of all units" (before + units), only with before "time of the units before", "time of the last unit" (average: the time for all units less the time for one fewer; unit: first x x^b), "average time" = time / units, only with hour_rate "cost" = time x hour_rate, not rounded; "time" at the end.
+        Gives the time for these units together, with 15 decimals, or 16 digits that count below 1. b = ln(percent / 100) / ln 2. average (Wright): the average time of the first x units is first x x^b, so the time for all x is first x x^(b + 1). unit (Crawford): the time of unit number x alone is first x x^b, and the times are added up unit by unit. With before, these units come after those: the time for before + units less the time for before. Steps: "learning index" (b), "time of all units" (before + units), only with before "time of the units before", "time of the last unit" (average: the time for all units less the time for one fewer; unit: first x x^b), "average time" = time / units, only with hour_rate "cost" = time x hour_rate, not rounded; "time" at the end.
 
         first: the time that the first unit took, or the average of the first batch when a unit is a batch; above 0 and 1000000000 at most
         percent: the learning rate: what the time falls to, in percent, whenever the units double; 80 means 20% less. Above 0 and 100 at most
@@ -14619,6 +14619,1382 @@ class _Finance:
         *,
         before: Optional[Union[int, str]] = ...,
         hour_rate: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def market_share(
+        self,
+        sales: Number,
+        *,
+        market: Optional[Number] = ...,
+        customers: Optional[Number] = ...,
+        each: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        rival: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How large is the market, and which part of it do I have?
+
+        Gives my sales in percent of the market, not rounded (15 decimals). The market is given, or counted as customers x each x price, rounded (give one of the two ways and not both). Steps: "market" (only when it is counted), "still open" = market - sales, "against the largest rival" = sales / rival (relative market share, not rounded; only with rival), and last "market share". Sales above the market are refused, and so are sales and rival together above it.
+
+        sales: my own sales, 0 or more, with 10 decimals at most and not above 1000000000000000
+        market: the sales of the whole market, mine included, above 0
+        customers: how many customers there are, above 0, with 10 decimals at most and not above 10000000000
+        each: how many pieces one customer buys in the time that is looked at, above 0, with 10 decimals at most and not above 10000000000
+        price: the price of one piece, above 0, with 10 decimals at most and not above 10000000000
+        rival: the sales of the largest rival, above 0
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def market_share(
+        self,
+        sales: Number,
+        *,
+        market: Optional[Number] = ...,
+        customers: Optional[Number] = ...,
+        each: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        rival: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def market_concentration(
+        self,
+        firms: Rows,
+        *,
+        others: Optional[Number] = ...,
+        merging: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Is a market in the hands of a few (HHI)?
+
+        Gives the Herfindahl-Hirschman index, not rounded (15 decimals): each share in percent, squared, and all added, so that one firm alone gives 10000. A share is sales / all x 100, where all = the sales of all firms + others. others counts in all, but adds nothing to the index, as if those firms were very many and very small. Steps: "all sales"; "four largest in percent" (CR4, the shares of the four largest firms, or of all when there are fewer; others is no firm); "as many equal firms" = 10000 / index; "HHI". With merging, all of this is before the merger, and then come "HHI after the merger" (the firms count as one) and "change by the merger" = after - before; the value is then the HHI after the merger. The table "Firms" has the columns firm, sales, share in percent and squared, in the order that is given, with a row others when it is above 0 (squared is empty) and a last row total. Which numbers are too high is set by the law of each country, so it is not judged.
+
+        firms: the firms, 1000 at most
+        others: the sales of all firms that are not in the list, 0 or more, with 10 decimals at most and not above 1000000000000000 (default 0)
+        merging: the names of two or more firms that want to become one, with blanks between them, such as B C
+        """
+    @overload
+    def market_concentration(
+        self,
+        firms: Rows,
+        *,
+        others: Optional[Number] = ...,
+        merging: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def price_elasticity(
+        self,
+        price_before: Number,
+        price_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How strongly do my customers react to a price (price elasticity of demand)?
+
+        Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of price in percent", "sales before" and "sales after" (price x quantity, exact), and last "elasticity". It is below 0 when less is bought at a higher price. A note says what it means: below -1 elastic (the quantity moves more than the price), exactly -1 in step, from above -1 to below 0 inelastic, 0 no reaction, above 0 unusual.
+
+        price_before: the price before, above 0, with 10 decimals at most and not above 10000000000
+        price_after: the price after, above 0 and not the same as before
+        quantity_before: how many were bought before, 0 or more, and above 0 with point
+        quantity_after: how many were bought after, 0 or more; before and after must not both be 0
+        by: what a change is measured against; the two ways give different results
+        """
+    @overload
+    def price_elasticity(
+        self,
+        price_before: Number,
+        price_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def income_elasticity(
+        self,
+        income_before: Number,
+        income_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How does demand change with the income of the buyers?
+
+        Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of income in percent", and last "elasticity". A note says what it means: below 0 an inferior good, 0 no reaction, from above 0 to 1 a necessity, above 1 a luxury.
+
+        income_before: the income of the buyers before, above 0, with 10 decimals at most and not above 10000000000
+        income_after: the income of the buyers after, above 0 and not the same as before
+        quantity_before: how many were bought before, 0 or more, and above 0 with point
+        quantity_after: how many were bought after, 0 or more; before and after must not both be 0
+        by: what a change is measured against; the two ways give different results
+        """
+    @overload
+    def income_elasticity(
+        self,
+        income_before: Number,
+        income_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def cross_elasticity(
+        self,
+        price_before: Number,
+        price_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Does the price of another product change my sales?
+
+        Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of the other price in percent", and last "elasticity". A note says what it means: above 0 the two replace each other (substitutes), below 0 they are used together (complements), 0 they have nothing to do with each other.
+
+        price_before: the price of the other product before, above 0, with 10 decimals at most and not above 10000000000
+        price_after: the price of the other product after, above 0 and not the same as before
+        quantity_before: how many of my product were bought before, 0 or more, and above 0 with point
+        quantity_after: how many of my product were bought after, 0 or more; before and after must not both be 0
+        by: what a change is measured against; the two ways give different results
+        """
+    @overload
+    def cross_elasticity(
+        self,
+        price_before: Number,
+        price_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def supply_elasticity(
+        self,
+        price_before: Number,
+        price_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much more is offered when the price rises?
+
+        Gives the elasticity, not rounded (15 decimals): change of the quantity in percent / change of the other one in percent. A change is after - before, divided by (before + after) / 2 for arc and by before for point, x 100. Steps: "change of quantity in percent" first, then "change of price in percent", and last "elasticity". A note says what it means: above 1 elastic, exactly 1 in step, from above 0 to below 1 inelastic, 0 no reaction, below 0 unusual.
+
+        price_before: the price before, above 0, with 10 decimals at most and not above 10000000000
+        price_after: the price after, above 0 and not the same as before
+        quantity_before: how many were offered before, 0 or more, and above 0 with point
+        quantity_after: how many were offered after, 0 or more; before and after must not both be 0
+        by: what a change is measured against; the two ways give different results
+        """
+    @overload
+    def supply_elasticity(
+        self,
+        price_before: Number,
+        price_after: Number,
+        quantity_before: Number,
+        quantity_after: Number,
+        by: Literal["arc", "point"],
+        *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def price_change_break_even(
+        self,
+        price: Number,
+        cost: Number,
+        change: Number,
+        *,
+        units: Optional[Number] = ...,
+        extra: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much more must I sell after a lower price, or how much may I lose after a higher one?
+
+        Gives the change of the units in percent at which the profit stays the same, not rounded (15 decimals): (units needed / units - 1) x 100, where units needed = (units x old margin + extra) / new margin. Without units it is (old margin / new margin - 1) x 100. Above 0: so much more must be sold; below 0: so much may be lost. Steps: "new price" = price x (1 + change / 100), "old margin" = price - cost, "new margin" = new price - cost, "units needed" (only with units, not rounded), "elasticity at which it is equal" = the value / change (customers must react more strongly than this for a lower price to pay, and less strongly for a higher one), and last "change of units in percent". Nothing is rounded. Refused when the old or the new margin is not above 0, or when units x old margin + extra is below 0.
+
+        price: the price of one now, above 0, with 10 decimals at most and not above 10000000000
+        cost: the variable cost of one, 0 or more, with 10 decimals at most and not above 10000000000
+        change: the change of the price in percent, above -100 and 1000 at most, not 0: -10 is 10% cheaper
+        units: how many are sold now, above 0, with 10 decimals at most and not above 10000000000; needed with extra
+        extra: how much more the fixed costs are after the change, such as for advertising; below 0 when they are less (default 0)
+        """
+    @overload
+    def price_change_break_even(
+        self,
+        price: Number,
+        cost: Number,
+        change: Number,
+        *,
+        units: Optional[Number] = ...,
+        extra: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def market_price(
+        self,
+        wanted: Number,
+        falls: Number,
+        offered: Number,
+        rises: Number,
+        *,
+        tax: Optional[Number] = ...,
+        fixed_price: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """At which price do buyers and sellers meet (equilibrium)?
+
+        Gives the price that buyers pay, not rounded (15 decimals): (wanted - offered + rises x tax) / (falls + rises). Demand is wanted - falls x price, and supply is offered + rises x (price - tax), both straight lines. Nothing is rounded. Steps: "quantity" = wanted - falls x price; "sellers keep" = price - tax, "tax in all" = tax x quantity and "buyers bear in percent" = rises / (falls + rises) x 100 (these three only when tax is not 0); "gain of the buyers" (consumer surplus) = quantity^2 / (2 x falls); "gain of the sellers" (producer surplus, with k = what sellers keep) = quantity^2 / (2 x rises) when offered is below 0, and otherwise (offered + quantity) / 2 x k; "price". With fixed_price there are also "wanted at the fixed price", "offered at the fixed price" (each at least 0) and "short at the fixed price" = wanted - offered (below 0: more is offered than bought). Refused when no quantity above 0 comes out, or when the price or what sellers keep would be below 0.
+
+        wanted: how much would be bought if the price were 0, above 0, with 10 decimals at most and not above 10000000000
+        falls: how much less is bought for each 1 that the price is higher, above 0, with 10 decimals at most and not above 10000000000
+        offered: how much would be offered if the price were 0; usually 0 or below 0, and not below -10000000000
+        rises: how much more is offered for each 1 that the price is higher, 0 or more
+        tax: a tax on each piece, which sellers pay out of the price; below 0 it is a subsidy (default 0)
+        fixed_price: a price that is set by law, 0 or more, to see what is missing or left over
+        """
+    @overload
+    def market_price(
+        self,
+        wanted: Number,
+        falls: Number,
+        offered: Number,
+        rises: Number,
+        *,
+        tax: Optional[Number] = ...,
+        fixed_price: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def marginal_cost(
+        self,
+        levels: Rows,
+        cost: Number,
+        *,
+        fixed: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does one more unit cost, and from where on does it get dearer?
+
+        Gives the lowest cost of one more unit in all rows, not rounded (15 decimals). Between a row and the one before it, more = the units that came on top, and the cost of one more = cost x (used - used before) / more. It is empty where nothing or less came on top. The table "Levels" has the columns used, made, "one more used gives" (marginal product: more / (used - used before)), "made by one" (made / used; empty when used is 0), cost in all (fixed + cost x used), cost of one (cost in all / made; empty when made is 0), "cost of one more", and, only with price, profit (price x made - cost in all). The first row has no one more. Steps: "gets dearer after" = used in the row with the lowest cost of one more (the first one when several are equal); only with price: "best used" = used in the row with the highest profit (the first one when equal) and "best profit"; last "lowest cost of one more". Nothing is rounded.
+
+        levels: from 2 to 1000 rows, in rising order of used
+        cost: what one more of used costs, such as the pay of a worker, above 0, with 10 decimals at most and not above 10000000000
+        fixed: the costs that are there in any case, 0 or more, with 10 decimals at most and not above 10000000000 (default 0)
+        price: the price of one unit, above 0, with 10 decimals at most and not above 10000000000
+        """
+    @overload
+    def marginal_cost(
+        self,
+        levels: Rows,
+        cost: Number,
+        *,
+        fixed: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def market_output(
+        self,
+        highest: Number,
+        falls: Number,
+        cost: Number,
+        *,
+        fixed: Optional[Number] = ...,
+        sellers: Optional[Union[int, str]] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What price comes out when I sell alone, and when many sell (monopoly and competition)?
+
+        Gives the price that gives the highest profit when one sells alone, not rounded (15 decimals): (highest + cost) / 2. The price is highest - falls x quantity of all, and one piece costs the same however many are made. With m = highest - cost: alone, quantity = m / (2 x falls) and price = highest - falls x quantity. Few (only with sellers, n of them, who each choose their quantity at the same time; Cournot): quantity of all = n x m / ((n + 1) x falls), price = (highest + n x cost) / (n + 1). Many: quantity = m / falls and price = cost. The table "Markets" has the rows alone, few and many with the columns market, quantity, price, profit (of all sellers, (price - cost) x quantity, before fixed), "gain of the buyers" (falls x quantity^2 / 2) and lost (what nobody gets, against many: falls x (quantity of many - quantity)^2 / 2). Steps: "quantity alone", "profit alone" = profit - fixed, "quantity of many", "lost when alone", with sellers "price of few" and "profit of each of the few" = profit / n - fixed, and last "price alone". Nothing is rounded.
+
+        highest: the price at which nobody buys any more, above cost, with 10 decimals at most and not above 10000000000
+        falls: how much the price falls for each piece more that is sold, above 0, with 10 decimals at most and not above 10000000000
+        cost: what one more piece costs, 0 or more, with 10 decimals at most and not above 10000000000
+        fixed: the fixed costs of each seller, 0 or more, with 10 decimals at most and not above 10000000000 (default 0)
+        sellers: how many sellers there are in the market of few, from 2 to 1000
+        """
+    @overload
+    def market_output(
+        self,
+        highest: Number,
+        falls: Number,
+        cost: Number,
+        *,
+        fixed: Optional[Number] = ...,
+        sellers: Optional[Union[int, str]] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def customer_profit(
+        self,
+        activities: Rows,
+        customers: Rows,
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Which customers earn me money, and which ones cost me money?
+
+        Gives the profit of all customers together. For each customer: served = the sum of uses x amount over all activities, rounded once for each customer; profit = sales - goods - served. The table "Customers" has the customers from the highest profit to the lowest (in the given order when equal), with the columns customer, sales, goods, served, profit, in percent of sales (empty when there are no sales), and running (the profit of this one and all above it), and a last row total with running empty. Steps: "earned" (all profits above 0), "lost" (all below 0), "customers that cost money" (how many), and last "profit". Nothing but served is rounded.
+
+        activities: what customers need besides the goods; 50 at most
+        customers: the customers; 1000 at most
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def customer_profit(
+        self,
+        activities: Rows,
+        customers: Rows,
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def capacity(
+        self,
+        machines: Number,
+        hours: Number,
+        minutes: Number,
+        *,
+        shifts: Optional[Number] = ...,
+        days: Optional[Number] = ...,
+        running: Optional[Number] = ...,
+        speed: Optional[Number] = ...,
+        need: Optional[Number] = ...,
+        made: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much can I make (capacity)?
+
+        Gives the pieces that can be made, not rounded (15 decimals): hours that work x 60 / minutes. Steps: "hours there" = machines x hours x shifts x days; "hours that work" = hours there x running / 100 x speed / 100; "at most" (design capacity) = hours there x 60 / minutes; "whole pieces" = the value cut off to a whole number; with need: "load in percent" = need / value x 100 and "machines needed" = the smallest whole number of machines that can make the need with the same hours; with made: "used in percent" (utilisation) = made / at most x 100 and "reached in percent" (efficiency) = made / value x 100; last "capacity".
+
+        machines: how many machines or people work side by side, above 0, with 10 decimals at most and not above 10000000000
+        hours: the hours of one shift, above 0 and 24 at most
+        minutes: the minutes that one machine needs for one piece, above 0, with 10 decimals at most and not above 10000000000
+        shifts: how many shifts a day has, above 0; shifts x hours must not be above 24 (default 1)
+        days: how many days are worked, above 0, with 10 decimals at most and not above 10000000000 (default 1)
+        running: the part of the time in which the machines run, without cleaning, changes and repairs, above 0 and 100 at most (default 100)
+        speed: how fast the work really goes, in percent of minutes, above 0 and 200 at most (default 100)
+        need: how many pieces are needed, 0 or more
+        made: how many pieces were really made, 0 or more
+        """
+    @overload
+    def capacity(
+        self,
+        machines: Number,
+        hours: Number,
+        minutes: Number,
+        *,
+        shifts: Optional[Number] = ...,
+        days: Optional[Number] = ...,
+        running: Optional[Number] = ...,
+        speed: Optional[Number] = ...,
+        need: Optional[Number] = ...,
+        made: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def production_plan(
+        self,
+        demand: Numbers,
+        people: Number,
+        each: Number,
+        by: Literal["chase", "level", "never-short", "own"],
+        wage: Number,
+        *,
+        hire: Optional[Number] = ...,
+        let_go: Optional[Number] = ...,
+        hold: Optional[Number] = ...,
+        late: Optional[Number] = ...,
+        stock: Optional[Number] = ...,
+        reserve: Optional[Number] = ...,
+        staff: Optional[Numbers] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How many people do I need in each month, and what does the plan cost (aggregate planning)?
+
+        Gives the cost of the plan: wages + hiring + letting go + holding + delivering late, each of these five rounded once for all months. In each month, made = people of the month x each, always in full. Open = opening stock + all made until then - all demand until then; stock = open when it is above 0, and short = -open when it is below 0 (it is delivered later, and the customers wait). Wages = people x wage in each month. People above those of the month before (before the first month: people) are hired, and those below are let go. Holding = stock at the end of each month x hold, and delivering late = short at the end of each month x late. The people with by: chase = each month by itself, the smallest whole number (0 is possible) with which open at the end of the month is not below reserve; level = the same whole number in all months, the smallest with which open at the end of the last month is not below reserve; never-short = the same whole number in all months, the smallest with which open at the end of every month is not below reserve; own = the list staff. The table "Plan" has the columns month (1, 2, ...), demand, people, hired, let go, made, stock and short, and a last row total (sums, without people, stock and short). The table "Costs" has the columns cost and amount with the rows wages, hiring, letting go, holding, late and total.
+
+        demand: how many pieces are needed in each month, 0 or more, with 10 decimals at most and not above 10000000000; 120 months at most
+        people: how many people there are before the first month, 0 or more
+        each: how many pieces one person makes in a month, above 0, with 10 decimals at most and not above 10000000000
+        by: how the people are chosen
+        wage: what one person costs in a month, 0 or more, with 10 decimals at most and not above 10000000000
+        hire: what it costs to hire one person, 0 or more (default 0)
+        let_go: what it costs to let one person go, 0 or more (default 0)
+        hold: what it costs to keep one piece for a month, 0 or more (default 0)
+        late: what it costs when one piece is a month late, 0 or more (default 0)
+        stock: the stock before the first month, 0 or more (default 0)
+        reserve: the stock that must be left, 0 or more (default 0)
+        staff: only for own: the people in each month, 0 or more, as many numbers as demand
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def production_plan(
+        self,
+        demand: Numbers,
+        people: Number,
+        each: Number,
+        by: Literal["chase", "level", "never-short", "own"],
+        wage: Number,
+        *,
+        hire: Optional[Number] = ...,
+        let_go: Optional[Number] = ...,
+        hold: Optional[Number] = ...,
+        late: Optional[Number] = ...,
+        stock: Optional[Number] = ...,
+        reserve: Optional[Number] = ...,
+        staff: Optional[Numbers] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def material_plan(
+        self,
+        parts: Rows,
+        needs: Rows,
+        periods: Union[int, str],
+        *,
+        uses: Optional[Rows] = ...,
+        coming: Optional[Rows] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Which parts must I order or make, how many, and when (MRP)?
+
+        Gives how many orders there are. A part is planned after everything that it goes into. For each part and each period t from 1 on: needed = its own needs in t + for each thing that it goes into, the quantity of that thing's orders that begin in t x quantity x (1 + extra / 100). An order that should begin before period 1 is late; its parts are needed in period 1. Then open = stock at the end of t - 1 + coming in t - needed in t. When open is below reserve, an order arrives in t: of reserve - open, but at least least, and then raised to the next multiple of lot when lot is above 0. It begins in t - lead, which can be 0 or below 0. Stock at the end of t = open + the order. The table "Orders" has the columns part, begins, arrives, quantity and note (late when it begins before period 1, otherwise empty), in the order of parts and then of periods. The table "Plan" has for each part the four rows needed, coming, arrives and stock, with the columns part, line and one for each period (1, 2, ...); arrives are the orders. Steps: for each part with orders "NAME ordered" (all its orders added), "late orders" (how many), and last "orders". Nothing is rounded. Goods that arrive in a period can be used in it. A list in which something goes into itself, also through other parts, is refused.
+
+        parts: all products and parts; 200 at most
+        needs: what customers want, or parts that are sold by themselves; 2000 at most. Several rows for the same part and period are added
+        periods: how many periods the plan has, from 1 to 104
+        uses: what goes into what, one level at a time; 1000 at most, each pair once
+        coming: orders that are on their way already; 2000 at most
+        """
+    @overload
+    def material_plan(
+        self,
+        parts: Rows,
+        needs: Rows,
+        periods: Union[int, str],
+        *,
+        uses: Optional[Rows] = ...,
+        coming: Optional[Rows] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def line_balance(
+        self,
+        tasks: Rows,
+        cycle: Number,
+        by: Literal["longest", "followers", "weight"],
+        *,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How do I share out the work of a line over its stations?
+
+        Gives how many stations the line has. Stations are filled one after the other: of all tasks that are not placed yet, whose tasks in after are all placed (in this station or an earlier one) and whose time still fits into the station, the one that stands first by the rule goes in; when none is left, the next station begins. When two are equal by the rule, the one that stands first in the list goes first. The rule is a good guess (heuristic), and now and then fewer stations are possible. Steps: "all work" = all times added; "stations at least" = all work / cycle, raised to a whole number; "idle time" = stations x cycle - all work; "used in percent" (efficiency) = all work / (stations x cycle) x 100; last "stations". The table "Stations" has the columns station (1, 2, ...), tasks (the names with blanks between them, in the order in which they were placed), time and idle. Nothing is rounded.
+
+        tasks: the pieces of work; 500 at most
+        cycle: the time that each station has for one piece, in the same unit, above 0, with 10 decimals at most and not above 10000000000: the working time / the pieces that are needed in it
+        by: which task goes first
+        """
+    @overload
+    def line_balance(
+        self,
+        tasks: Rows,
+        cycle: Number,
+        by: Literal["longest", "followers", "weight"],
+        *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def productivity(
+        self,
+        output: Number,
+        inputs: Rows,
+        *,
+        output_before: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much do I get out of what I put in: people, material, all together?
+
+        Gives the output for each 1 of cost of all inputs (total productivity), not rounded (15 decimals): output / the sum of quantity x price. The table "Inputs" has the columns input, quantity, cost (quantity x price), "output for one" (output / quantity), and, with output_before, before (output_before / the quantity before) and "change in percent" ((now / before - 1) x 100), and a last row all with the same for all inputs (quantity is empty there, and its "output for one" is the value). Before is counted with the same prices as now, so that only the work counts and not the prices. Steps: "cost of all inputs", with output_before "cost of all inputs before", "productivity before" and "change in percent", and last "productivity". Nothing is rounded.
+
+        output: what came out: pieces, or their value, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000
+        inputs: what went in; 100 at most
+        output_before: what came out in the time before, above 0, in the same unit; when it is a value, at the prices of now. Needed with before, and only then
+        """
+    @overload
+    def productivity(
+        self,
+        output: Number,
+        inputs: Rows,
+        *,
+        output_before: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def control_chart(
+        self,
+        of: Literal["mean", "range", "single", "part", "number", "faults", "faults-each"],
+        values: Numbers,
+        *,
+        size: Optional[Numbers] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Is my process steady, or did something change (control chart)?
+
+        Gives how many points lie outside their limits: above the upper or below the lower one; a point on a limit is inside. Limits are three standard deviations away from the middle. mean: the values are cut into samples of size (the first ones are sample 1); M = the average of all sample averages, R = the average of all ranges (highest - lowest of a sample); limits M - A2 x R and M + A2 x R. range: the points are the ranges; middle R, limits D3 x R and D4 x R. A2, D3 and D4 for a size of 2: 1.880 0 3.267; 3: 1.023 0 2.574; 4: 0.729 0 2.282; 5: 0.577 0 2.114; 6: 0.483 0 2.004; 7: 0.419 0.076 1.924; 8: 0.373 0.136 1.864; 9: 0.337 0.184 1.816; 10: 0.308 0.223 1.777. single: each value is a point; M = their average, R = the average of the differences between neighbours without their sign; limits M - 3 x R / 1.128 and M + 3 x R / 1.128. part (p chart): value / size is the faulty part; p = all values / all sizes; limits p - 3 x (p x (1 - p) / size)^(1/2), at least 0, and with + at most 1, for each point with its own size. number (np): middle m = the average of the values, p = m / size; limits m - 3 x (m x (1 - p))^(1/2), at least 0, and with + at most size. faults (c): middle c = the average; limits c - 3 x c^(1/2), at least 0, and c + 3 x c^(1/2). faults-each (u): value / size; u = all values / all sizes; limits u - 3 x (u / size)^(1/2), at least 0, and with +. The table "Points" has the columns point (1, 2, ...), value, lower, middle, upper and outside (yes or empty); each number has 15 decimals, and the comparison is made with these. Steps: "middle"; for mean and range "average range", for single "average difference"; "lower limit" and "upper limit" when they are the same for all points; last "points outside".
+
+        of: what is watched
+        values: the numbers in the order of time, from 2 points to 10000 values. For mean, range and single any number; for part and number whole numbers from 0 to size; for faults and faults-each whole numbers from 0 on
+        size: for mean and range: one whole number from 2 to 10, the values of a sample. For number: one whole number above 0, the size of each lot. For part (whole numbers) and faults-each: the sizes above 0, one for all or one for each value. Not for single and faults
+        """
+    @overload
+    def control_chart(
+        self,
+        of: Literal["mean", "range", "single", "part", "number", "faults", "faults-each"],
+        values: Numbers,
+        *,
+        size: Optional[Numbers] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def maintenance_plan(
+        self,
+        machines: Number,
+        chances: Numbers,
+        service: Number,
+        failure: Number,
+        *,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How often should I service machines before they fail?
+
+        Gives after how many periods all machines are serviced together, at the lowest cost of one period; 0 when it is cheapest to wait for every failure. All machines are new or serviced at the start. A machine that fails is repaired at once, for failure, and is as good as new; when all are serviced after n periods, every one of them costs service, also those that failed a short time ago. With p1, p2, ... = chances / 100 and F0 = machines, the failures in period t are Ft = F0 x pt + F1 x p(t-1) + ... + F(t-1) x p1. Cost of one period with n = (machines x service + (F1 + ... + Fn) x failure) / n. Waiting for every failure costs machines / average life x failure in one period, where average life = 1 x p1 + 2 x p2 + ...; it is chosen when it is not dearer than the best n. Of equal plans the shortest is chosen. n goes from 1 to the number of chances. The table "Plans" has the columns "service after" (n), failures (F1 + ... + Fn), service (machines x service), repairs (failures x failure) and "cost of one period", and a last row never (only the cost of one period). Steps: "average life", "cost when waiting", "lowest cost with service" (for one period), and last "service after". Nothing is rounded.
+
+        machines: how many machines or lamps there are, above 0, with 10 decimals at most and not above 10000000000
+        chances: how many percent of new ones fail in their first, second, third ... period. 0 or more, exactly 100 together; 60 at most
+        service: what it costs to service or replace one machine when all are done together, above 0, with 10 decimals at most and not above 10000000000
+        failure: what it costs when one machine fails: repair and loss, above 0, with 10 decimals at most and not above 10000000000
+        """
+    @overload
+    def maintenance_plan(
+        self,
+        machines: Number,
+        chances: Numbers,
+        service: Number,
+        failure: Number,
+        *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def spare_parts(
+        self,
+        parts: Number,
+        failures: Number,
+        days: Number,
+        percent: Number,
+        *,
+        a_year: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How many spare parts must I keep?
+
+        Gives the smallest whole number s with which the parts are enough with at least the wanted chance, until an order arrives. Failures come by chance (Poisson): expected = parts x failures x days / a_year; the chance that k or fewer parts are needed is the sum of e^(-expected) x expected^i / i! for i from 0 to k, in percent. The chances are compared with percent after a rounding to 15 decimals. The table "Spare parts" has the columns stock (0, 1, ... s), "enough in percent" and "short on average" (how many are missing on average, expected - s + the sum of (s - i) x the chance of i for i from 0 to s, 12 decimals). Steps: "expected", "enough in percent" (at s), with price "money in spare parts" = s x price, rounded, and last "spare parts".
+
+        parts: how many of these parts are at work in all machines, above 0, with 10 decimals at most and not above 10000000000
+        failures: how often one of them fails in a year, on average, above 0
+        days: how many days pass until new ones arrive, above 0
+        percent: how sure it must be that the parts are enough, above 0 and below 100, and 99.9999 at most
+        a_year: how many days a year has, above 0 (default 365)
+        price: what one spare part costs, 0 or more
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def spare_parts(
+        self,
+        parts: Number,
+        failures: Number,
+        days: Number,
+        percent: Number,
+        *,
+        a_year: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def best_location(
+        self,
+        places: Rows,
+        way: Literal["straight", "streets"],
+        *,
+        choices: Optional[Rows] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Where should a warehouse stand?
+
+        Gives load x way, added over all places, from the point that was found, not rounded (15 decimals); the smaller the better. straight: the way is the straight line, ((x - X)^2 + (y - Y)^2)^(1/2), and the point is the centre of gravity: X = the sum of load x x / all loads, and Y in the same way. This is the usual rule; it is near the best point, but not always the best one. streets: the way is |x - X| + |y - Y|, and the point is the weighted median, which is the best one: X = the lowest x at which the loads of all places with this x or a lower one are at least half of all loads, and Y in the same way. Each way has 15 decimals. Steps: "x" and "y" of the point (not rounded), with choices "best choice" (load x way of the best one, and its name in a note), and last "load x way". The table "Ways" has the columns place, load, way and "load x way" from the point that was found, and a last row total (way is empty). With choices, the table "Choices" has the columns choice, "load x way" and "more than the point in percent", in the order that is given; of equal ones the first is the best.
+
+        places: the places that are served; 1000 at most
+        way: how a way is measured
+        choices: places where the warehouse could really stand; 100 at most
+        """
+    @overload
+    def best_location(
+        self,
+        places: Rows,
+        way: Literal["straight", "streets"],
+        *,
+        choices: Optional[Rows] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def efficiency_frontier(
+        self,
+        shops: Rows,
+        size: Literal["same", "any"],
+        *,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Which of my shops get the most out of what they use, compared with each other (DEA)?
+
+        Gives how many of them have an efficiency of 100 percent. The efficiency of one shop is the smallest percentage E for which a mix of all shops (each with a weight of 0 or more) uses no more than E percent of each of its inputs and gives at least as much of each output (data envelopment analysis, looking at the inputs). With size=same the weights can add up to anything (constant returns to scale, the model of Charnes, Cooper and Rhodes); with size=any they add up to 1, so that a shop is only compared with a mix of its own size (variable returns, Banker, Charnes and Cooper). The efficiency has 10 decimals. The table "Shops" has the columns name, "efficiency in percent" and "compared with" (the names with weights above 0 in the mix, for an efficiency below 100; empty for 100. When several mixes are equally good, one of them is shown). Steps: "lowest efficiency in percent", "average efficiency in percent", and last "shops with 100 percent". A shop with 100 can still waste some of one input when another one cannot be less; that is not shown.
+
+        shops: shops, teams or machines that do the same kind of work, from 2 to 40; there should be three times as many of them as inputs and outputs together, otherwise almost all get 100
+        size: does the size of a shop matter?
+        """
+    @overload
+    def efficiency_frontier(
+        self,
+        shops: Rows,
+        size: Literal["same", "any"],
+        *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def work_together(
+        self,
+        times: Numbers,
+        *,
+        done: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How long does a job take when several work on it together?
+
+        Gives the time for what is left of the job, not rounded (15 decimals): (1 - done / 100) / (the sum of 1 / time). Each one keeps the same speed as alone. Steps: "done in one unit of time" = the sum of 1 / time, as a part of the whole job, and "time". A time below 0 stands for something that undoes the work, such as a leak that empties the whole tank in that time; when the sum is not above 0, the job never ends, and that is refused.
+
+        times: how long each one needs for the whole job alone, in any unit of time, not 0, from -10000000000 to 10000000000; 100 at most
+        done: how much of the job is done already, in percent, from 0 to below 100 (default 0)
+        """
+    @overload
+    def work_together(
+        self,
+        times: Numbers,
+        *,
+        done: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def parts_list_cost(
+        self,
+        product: str,
+        parts: Rows,
+        uses: Rows,
+        *,
+        units: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does a product cost that is made of parts, in several levels (bill of materials)?
+
+        Gives the cost of units of the product, rounded at the end; nothing else is rounded. The cost of one of anything = its own cost + the sum over its parts of quantity x (1 + extra / 100) x the cost of one of that part. Steps: "one NAME" for each thing that is made of parts, in an order in which every part comes before what it goes into, the product last; "bought parts in one" (the own costs of all things without parts, in one product), "own work in one" (the own costs of all things with parts), and last "cost" = units x the cost of one product. The table "Levels" is the product taken apart: a row for each part in each place where it is used, the parts of a thing right below it and in the order of uses, with the columns level (0 for the product), part, quantity (in one product, with what is used up on top), "cost of one" and cost (quantity x cost of one). The table "Parts" has the columns part, "in one product" (all places together), "own cost" (of one), "cost of one" and "own cost in one product", a row for each thing that the product needs, in the order of parts, and a last row total, whose last number is the cost of one product. Things that the product does not need are left out. A list in which something goes into itself, also through other parts, is refused, and so is a product with more than 2000 rows in "Levels".
+
+        product: the name of the product, one of parts
+        parts: the product and all parts; 500 at most
+        uses: what goes into what, one level at a time; 2000 at most, each pair once
+        units: how many products, above 0, with 10 decimals at most and not above 10000000000 (default 1)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def parts_list_cost(
+        self,
+        product: str,
+        parts: Rows,
+        uses: Rows,
+        *,
+        units: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def work_order_cost(
+        self,
+        lines: Rows,
+        units: Number,
+        *,
+        made: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What did an order cost, against its plan (work order)?
+
+        Gives the real cost of the order. planned and the planned quantity are for units pieces. For each line: plan = planned x planned_price; allowed = planned x made / units x planned_price (the plan for what was really made); real = used x price; difference = real - allowed; "by price" = used x (price - planned_price); "by quantity" = difference - by price. Above 0 is dearer. plan, allowed, real and by price are rounded, the others follow. The table "Order" has the columns line, plan, allowed, real, difference, by price and by quantity, and a last row total. Steps: "plan", "allowed", "difference", "by price" and "by quantity" (all of them the totals), "planned cost of one" = plan / units, "real cost of one" = real / made (left out when made is 0), both not rounded, and last "real cost".
+
+        lines: material, work, machines and all other costs; 1000 at most
+        units: how many pieces were planned, above 0, with 10 decimals at most and not above 10000000000
+        made: how many good pieces came out, 0 or more; left out, it is units
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def work_order_cost(
+        self,
+        lines: Rows,
+        units: Number,
+        *,
+        made: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def downtime_cost(
+        self,
+        stops: Rows,
+        pieces: Number,
+        *,
+        margin: Optional[Number] = ...,
+        idle: Optional[Number] = ...,
+        planned_hours: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What do stoppages cost me, and which cause costs most?
+
+        Gives the cost of all stoppages. For each cause: hours lost = times x hours; "lost margin" = hours lost x pieces x margin, idle = hours lost x idle, repairs = times x repair, each rounded, and cost = the three together. The table "Stoppages" has the columns cause, times, hours lost, lost margin, idle, repairs, cost and "in percent" (of all costs, empty when they are 0), from the highest cost to the lowest (in the given order when equal), and a last row total. Steps: "hours lost", "pieces not made" = hours lost x pieces, with planned_hours "running in percent" (availability) = (planned_hours - hours lost) / planned_hours x 100, "hours between two stops" (MTBF) = (planned_hours - hours lost) / all times and "hours of one stop" (MTTR) = hours lost / all times (the last two only when there was a stop), not rounded; last "cost".
+
+        stops: the causes; 1000 at most
+        pieces: how many pieces are made in an hour, 0 or more, with 10 decimals at most and not above 10000000000
+        margin: what is lost with each piece: price less variable cost, 0 or more; 0 when the pieces can be made later (default 0)
+        idle: what runs on in an hour without work: wages, rent of a machine, 0 or more (default 0)
+        planned_hours: the hours in which the machine should have worked, above 0, and not below the hours lost
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def downtime_cost(
+        self,
+        stops: Rows,
+        pieces: Number,
+        *,
+        margin: Optional[Number] = ...,
+        idle: Optional[Number] = ...,
+        planned_hours: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def price_rule(
+        self,
+        quantity: Number,
+        price: Number,
+        *,
+        steps: Optional[Rows] = ...,
+        step_has: Optional[Literal["percent", "price", "off"]] = ...,
+        apply: Optional[Literal["all", "parts"]] = ...,
+        discounts: Optional[Numbers] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What do I pay for a quantity, with the price list and all discounts?
+
+        Gives what is to pay, rounded once at the end. With apply=all, all pieces get the price of the highest step that the quantity reaches; a quantity equal to from has reached it. With apply=parts, the pieces above the from of a step, up to and with the from of the next one, get the price of that step (steps from=0 and from=100: 100 pieces are in the first step, the rest in the second). Pieces below the first step cost price. Then the discounts are taken off one after the other, each from what is left: 10 5 takes off 14.5% in all, and not 15%. Steps: "price that holds" (only for apply=all), "goods" (before the discounts), "after discount 1", "after discount 2" ..., "price of one" = to pay / quantity, "less than the list in percent" = (1 - to pay / (quantity x price)) x 100, when the price is above 0, and last "to pay". Only to pay is rounded. With apply=all a note says so when the whole quantity of the next step would cost less than this quantity.
+
+        quantity: how many are bought, above 0, with 10 decimals at most and not above 10000000000
+        price: the price of one in the list, 0 or more, with 10 decimals at most and not above 10000000000
+        steps: the steps of the price list, in rising order; 100 at most
+        step_has: what the value of a step is (default percent)
+        apply: which pieces a step is for (default all)
+        discounts: discounts in percent on the whole amount, one after the other, each from 0 to 100, such as 10 5; 20 at most
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def price_rule(
+        self,
+        quantity: Number,
+        price: Number,
+        *,
+        steps: Optional[Rows] = ...,
+        step_has: Optional[Literal["percent", "price", "off"]] = ...,
+        apply: Optional[Literal["all", "parts"]] = ...,
+        discounts: Optional[Numbers] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def free_goods(
+        self,
+        quantity: Union[int, str],
+        price: Number,
+        buy: Union[int, str],
+        free: Union[int, str],
+        way: Literal["inside", "on-top"],
+        *,
+        most: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does one piece really cost when some are free (buy some, get some)?
+
+        Gives the real price of one: to pay / all pieces, not rounded (15 decimals). With way=inside, quantity has the free pieces in it: of every buy + free pieces, buy are paid and the rest is free. So with quantity = k x (buy + free) + rest, the free pieces are k x free + (rest - buy, or 0 when that is below 0). With way=on-top, quantity is what is paid, and for every full buy pieces free ones come on top. most limits the free pieces; with inside the others are paid. Steps: "free pieces", "all pieces", "to pay" = paid pieces x price, rounded, "like a discount in percent" = free pieces / all pieces x 100, not rounded, and last "price of one".
+
+        quantity: how many, above 0
+        price: the price of one, above 0, with 10 decimals at most and not above 10000000000
+        buy: how many must be paid, above 0
+        free: how many are free then, above 0
+        way: where the free pieces are
+        most: the highest number of free pieces
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def free_goods(
+        self,
+        quantity: Union[int, str],
+        price: Number,
+        buy: Union[int, str],
+        free: Union[int, str],
+        way: Literal["inside", "on-top"],
+        *,
+        most: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def compare_offers(
+        self,
+        quantity: Number,
+        offers: Rows,
+        *,
+        percent: Optional[Number] = ...,
+        a_year: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Which supplier is really the cheapest?
+
+        Gives the cost of one good piece at the cheapest offer, not rounded (15 decimals). For each offer: goods = quantity x price x (1 - discount / 100); tax = (goods + costs) x tax / 100; to pay = goods + costs + tax; waiting = to pay x percent x days / (100 x a_year), which is what the later payment is worth (simple interest); cost = to pay - waiting. goods, tax and waiting are rounded each. "good pieces" = quantity x (1 - faulty / 100), and "for one good piece" = cost / good pieces, not rounded. The table "Offers" has the columns offer, goods, costs, tax, to pay, waiting, cost, good pieces, for one good piece, and "more than the best in percent", from the cheapest to the dearest for one good piece (in the given order when equal). Steps: "cost of the best offer", "good pieces of the best offer", and last "best for one good piece" with the name of the supplier in its note.
+
+        quantity: how many are needed, above 0, with 10 decimals at most and not above 10000000000
+        offers: the offers, from 1 to 200
+        percent: what money costs you, in percent a year, from 0 to 100; 0 when the time of the payment does not count (default 0)
+        a_year: how many days a year has, above 0 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def compare_offers(
+        self,
+        quantity: Number,
+        offers: Rows,
+        *,
+        percent: Optional[Number] = ...,
+        a_year: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def payment_terms(
+        self,
+        amount: Number,
+        date: Date,
+        parts: Rows,
+        *,
+        early_percent: Optional[Number] = ...,
+        early_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """When must a bill be paid, and how much each time?
+
+        Gives after how many days the money comes on average, not rounded (15 decimals): the sum of part x days until it is due / amount. Each part = amount x percent / 100, rounded, and the last part takes the rest. A part is due days after the date of the bill, or days after the last day of the month of the bill. The table "Dues" has the columns part (1, 2, ...), due (the date), days (from the bill to the due date), percent and amount, in the given order, and a last row total. With early_percent: the steps "when all is paid early" = amount - discount, where the discount = amount x early_percent / 100, rounded; the last day for it stands in its note. The last step is "days on average". Weekends and holidays are not looked at; business_day moves a date.
+
+        amount: the amount of the bill, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000, with no more decimals than round has
+        date: the date of the bill, or of the delivery, whatever the contract counts from
+        parts: the parts of the payment; 120 at most
+        early_percent: the discount in percent for paying all at once and early, from 0 to below 100 (default 0)
+        early_days: within how many days after the date of the bill, for the discount, 3650 at most (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def payment_terms(
+        self,
+        amount: Number,
+        date: Date,
+        parts: Rows,
+        *,
+        early_percent: Optional[Number] = ...,
+        early_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def credit_limit(
+        self,
+        sales: Number,
+        days: Number,
+        *,
+        a_year: Optional[Number] = ...,
+        equity: Optional[Number] = ...,
+        equity_percent: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        trust: Optional[Number] = ...,
+        open: Optional[Number] = ...,
+        order: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much may a customer owe me (credit limit)?
+
+        Gives the limit, rounded: the lowest of "what the customer needs" = sales x days / a_year, "what the customer can bear" = equity x equity_percent / 100 (only with equity) and most (only when given), times trust / 100. Steps: these two, not rounded, "lowest" (not rounded), "limit" (rounded), "still free" = limit - open, and with order "free after the order" = still free - order, whose note says whether the order fits. Below 0: more is owed than allowed. There is no rule in law or in a standard for this; which percentages are right is your own choice.
+
+        sales: what the customer buys from you in a year, with tax, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000
+        days: how many days the customer may wait with the payment, above 0 and 3650 at most
+        a_year: how many days a year has, above 0 (default 365)
+        equity: the customer's own capital (net worth), 0 or more
+        equity_percent: how much of it you lend at most, in percent, above 0 and 100 at most; often 10 (default 10)
+        most: the highest limit that you give to anybody, above 0
+        trust: how much of the limit you give for how the customer paid until now: 100 for a good one, less for a weak one, from 0 to 200 (default 100)
+        open: what the customer owes you now, 0 or more (default 0)
+        order: a new order, 0 or more (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def credit_limit(
+        self,
+        sales: Number,
+        days: Number,
+        *,
+        a_year: Optional[Number] = ...,
+        equity: Optional[Number] = ...,
+        equity_percent: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        trust: Optional[Number] = ...,
+        open: Optional[Number] = ...,
+        order: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def sales_target(
+        self,
+        sales: Number,
+        target: Number,
+        pay: Number,
+        steps: Rows,
+        between: Literal["step", "line"],
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much commission do I get when I am above or below my target?
+
+        Gives the commission, rounded: pay x P / 100. R = sales / target x 100 is the part of the target that was reached. Below the first step P is 0. With between=step, P is the paid of the highest step that R has reached (equal is reached). With between=line, P goes in a straight line from one step to the next. Above the last step P stays at its paid in both ways, so the last step is the cap. Steps: "reached in percent" (R), "still to sell" = target - sales, or 0, "paid in percent" (P), and last "commission". R and P are not rounded.
+
+        sales: what was sold, 0 or more, with 10 decimals at most and not above 1000000000000000
+        target: what should have been sold, above 0
+        pay: the commission for exactly 100 percent, 0 or more, with 10 decimals at most and not above 1000000000000000
+        steps: the plan, in rising order of reached; 50 at most. 80=50;100=100;120=150 means: nothing below 80% of the target, half of the commission at 80%, and one and a half times at 120%
+        between: what happens between two steps
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def sales_target(
+        self,
+        sales: Number,
+        target: Number,
+        pay: Number,
+        steps: Rows,
+        between: Literal["step", "line"],
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def freight_charge(
+        self,
+        by: Literal["weight", "value", "higher", "both"],
+        *,
+        weight: Optional[Number] = ...,
+        rates: Optional[Rows] = ...,
+        next_step: Optional[Literal["no", "yes"]] = ...,
+        volume: Optional[Number] = ...,
+        divisor: Optional[Number] = ...,
+        unit: Optional[Number] = ...,
+        goods: Optional[Number] = ...,
+        value_percent: Optional[Number] = ...,
+        least: Optional[Number] = ...,
+        on_top: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does it cost to send goods, by weight or by value?
+
+        Gives the freight with what comes on top. "weight of the room" = volume / divisor (only when volume is above 0). "weight that counts" = the higher one of the two weights, raised to the next multiple of unit when unit is above 0. "by weight" = weight that counts x the rate of the highest step that it reaches (equal is reached); below the first step the first rate holds. With next_step=yes it is also worked out for each higher step as if the weight were its from, and the lowest result counts. "by value" = goods x value_percent / 100. "freight" = one of them, the higher one or both together, as by says, but at least least, rounded. "on top" = freight x on_top / 100, rounded. Last "to pay" = freight + on top. by weight and by value are not rounded, and only what by needs is there.
+
+        by: what the freight is counted on
+        weight: the weight, 0 or more, with 10 decimals at most and not above 10000000000 (default 0)
+        rates: needed for all but value: the price for one unit of weight, in steps with rising from; 100 at most. All of the weight gets the rate of its step
+        next_step: may the carrier's next step be used when that is cheaper, as is usual for freight by air? (default no)
+        volume: the room that the goods take, 0 or more, such as cubic centimetres (default 0)
+        divisor: how much room counts as one unit of weight, above 0; the contract says it, such as 5000 or 6000 cubic centimetres for a kilogram. Needed with volume
+        unit: the weight is raised to a multiple of this, such as 0.5; 0 for no rounding (default 0)
+        goods: what the goods are worth, 0 or more, with 10 decimals at most and not above 1000000000000000; needed for value, higher and both (default 0)
+        value_percent: the freight in percent of the worth, from 0 to 100 (default 0)
+        least: the lowest freight, 0 or more (default 0)
+        on_top: what comes on top in percent, such as for fuel, from 0 to 1000 (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def freight_charge(
+        self,
+        by: Literal["weight", "value", "higher", "both"],
+        *,
+        weight: Optional[Number] = ...,
+        rates: Optional[Rows] = ...,
+        next_step: Optional[Literal["no", "yes"]] = ...,
+        volume: Optional[Number] = ...,
+        divisor: Optional[Number] = ...,
+        unit: Optional[Number] = ...,
+        goods: Optional[Number] = ...,
+        value_percent: Optional[Number] = ...,
+        least: Optional[Number] = ...,
+        on_top: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def progress_bill(
+        self,
+        stages: Rows,
+        bill: Literal["done", "finished"],
+        *,
+        kept: Optional[Number] = ...,
+        advance_percent: Optional[Number] = ...,
+        advance_left: Optional[Number] = ...,
+        tax: Optional[Number] = ...,
+        tax_on: Optional[Literal["bill", "rest"]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What can I bill for a project now, and which work is not billed yet?
+
+        Gives what the customer has to pay now, rounded amounts added. For each stage: worth = amount x done / 100, rounded; this bill = worth - billed, or 0 when that is below 0; with bill=finished it is amount - billed when done is 100, and otherwise 0. Steps, each rounded when it is found: "work done" = all worth added; "this bill" = all added; "kept back" (retention) = this bill x kept / 100; "advance used" = this bill x advance_percent / 100, but not more than advance_left; "tax" = tax / 100 x this bill with tax_on=bill, or x (this bill - kept back - advance used) with tax_on=rest; "work not billed" = work done - billed before - this bill (below 0: billed ahead of the work); "to pay" = this bill - kept back - advance used + tax. The table "Stages" has the columns stage, amount, done in percent, worth, billed before, this bill and not billed (worth - billed before - this bill), and a last row total (done in percent is empty).
+
+        stages: the stages of the project; 500 at most
+        bill: when a stage can be billed
+        kept: what the customer keeps back as security, in percent of the bill, from 0 to 100 (default 0)
+        advance_percent: how much of each bill is paid out of the advance, in percent, from 0 to 100; kept and this one are 100 at most together (default 0)
+        advance_left: what is left of the advance, without tax, 0 or more, with 10 decimals at most and not above 1000000000000000 (default 0)
+        tax: the tax in percent, from 0 to 100 (default 0)
+        tax_on: what the tax is counted on; the law of the country says it (default bill)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def progress_bill(
+        self,
+        stages: Rows,
+        bill: Literal["done", "finished"],
+        *,
+        kept: Optional[Number] = ...,
+        advance_percent: Optional[Number] = ...,
+        advance_left: Optional[Number] = ...,
+        tax: Optional[Number] = ...,
+        tax_on: Optional[Literal["bill", "rest"]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def time_bill(
+        self,
+        lines: Rows,
+        *,
+        minutes: Optional[Number] = ...,
+        discount: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        expenses: Optional[Number] = ...,
+        tax: Optional[Number] = ...,
+        round_what: Optional[Literal["lines", "sum"]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What do I bill for a time sheet?
+
+        Gives what is to pay. "billed hours" of a line = its hours, raised to the next multiple of minutes / 60 when minutes is above 0, and 0 for a line that is not billed. amount = billed hours x rate. With round_what=lines each amount is rounded and time = their sum; with round_what=sum the exact amounts are added and time is rounded once. Steps: "hours" (all lines, as given), "billed hours" (all lines, as raised), "billed in percent" = the hours as given of the lines that are billed / hours x 100, not rounded, when there are hours; "time"; "discount" = time x discount / 100, rounded (only when above 0); "limit" (only with most: how much is cut off so that time - discount is not above most); "expenses"; "tax" = (time - discount - limit + expenses) x tax / 100, rounded (only when above 0); "to pay". The table "Lines" has the columns line, hours, billed hours, rate and amount, in the given order, and a last row total (rate is empty); with round_what=sum the amounts of the lines are not rounded, and the total is time.
+
+        lines: the time sheet; 1000 at most
+        minutes: the smallest time that is billed, such as 15 or 6 minutes; each line is raised to a multiple of it. From 0 to 1440, and 0 for no raising (default 0)
+        discount: a discount on the time in percent, from 0 to 100 (default 0)
+        most: the highest amount for the time that was agreed, without expenses and tax, 0 or more
+        expenses: travel and other costs that the customer pays, with tax on them, 0 or more, with 10 decimals at most and not above 1000000000000000 (default 0)
+        tax: the tax in percent, from 0 to 100 (default 0)
+        round_what: where money is rounded first (default lines)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def time_bill(
+        self,
+        lines: Rows,
+        *,
+        minutes: Optional[Number] = ...,
+        discount: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        expenses: Optional[Number] = ...,
+        tax: Optional[Number] = ...,
+        round_what: Optional[Literal["lines", "sum"]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def loyalty_value(
+        self,
+        spend: Number,
+        *,
+        every: Optional[Number] = ...,
+        points: Optional[Number] = ...,
+        point_value: Optional[Number] = ...,
+        used: Optional[Number] = ...,
+        coupon_off: Optional[Number] = ...,
+        coupon_percent: Optional[Number] = ...,
+        coupon_most: Optional[Number] = ...,
+        coupon_from: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What are my points and my coupon worth?
+
+        Gives the worth of both less the fee, which can be below 0. "coupon" = coupon_off, but not more than spend; or spend x coupon_percent / 100, but not more than coupon_most; rounded; 0 when spend is below coupon_from. "to pay" = spend - coupon. "points" = points x to pay / every, where to pay / every is cut off to a whole number (only full amounts give points). "worth of the points" = points x point_value x used / 100, rounded. "worth" = coupon + worth of the points - fee. Steps: these, and "like a discount in percent" = worth / spend x 100, not rounded; worth comes last. In the books of a shop, loyalty_points is the other side of this.
+
+        spend: what is bought, above 0, 0 or more, with 10 decimals at most and not above 1000000000000000
+        every: how much money gives points once, above 0, such as 100 (default 1)
+        points: how many points that gives, 0 or more, with 10 decimals at most and not above 10000000000 (default 0)
+        point_value: what one point is worth when it is used, 0 or more, with 10 decimals at most and not above 10000000000 (default 0)
+        used: how many of the points are really used before they end, in percent, from 0 to 100 (default 100)
+        coupon_off: an amount off, above 0; not together with coupon_percent
+        coupon_percent: a percentage off, above 0 and 100 at most
+        coupon_most: the highest amount off, only with coupon_percent, 0 or more
+        coupon_from: how much must be bought before the coupon holds, 0 or more (default 0)
+        fee: what the card or the membership costs for this time, 0 or more (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def loyalty_value(
+        self,
+        spend: Number,
+        *,
+        every: Optional[Number] = ...,
+        points: Optional[Number] = ...,
+        point_value: Optional[Number] = ...,
+        used: Optional[Number] = ...,
+        coupon_off: Optional[Number] = ...,
+        coupon_percent: Optional[Number] = ...,
+        coupon_most: Optional[Number] = ...,
+        coupon_from: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        round: Optional[str] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
         link: Link = ...,
@@ -15786,6 +17162,2437 @@ class _Finance:
         assets: Numbers,
         equity: Numbers,
         *,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def material_variance(
+        self,
+        materials: Rows,
+        *,
+        at: Optional[Literal["use", "purchase"]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Why did the material cost more or less than planned: the price, the use, the mixture or the yield?
+
+        Gives the price variance and the usage variance of all materials together. For each material, with SQ = standard, SP = standard_price, AQ = used, AP = price: price = AQ x SP - AQ x AP, or bought x SP - bought x AP with at=purchase; usage = SQ x SP - AQ x SP. Usage has two parts: mix = RQ x SP - AQ x SP and yield = SQ x SP - RQ x SP, where RQ = (all AQ) x SQ / (all SQ) is the quantity in the planned mixture. Mix and yield only mean something when all quantities are in one unit, such as kg. The table "Materials" has the columns material, price, usage, mix, yield, total (price + usage) and word, and a last row total. The working has "standard cost" (SQ x SP), "real cost" (AQ x AP), "price variance", "usage variance", "mix variance", "yield variance" and "total variance". With at=use the total is the standard cost less the real cost. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+
+        materials: the materials, each name once; 200 at most. All quantities are 0 or more, with 10 decimals at most and not above 10000000000
+        at: for which quantity the price variance is found (default use)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def material_variance(
+        self,
+        materials: Rows,
+        *,
+        at: Optional[Literal["use", "purchase"]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def labour_variance(
+        self,
+        workers: Rows,
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Why did the wages cost more or less than planned: the rate, idle time, the speed or the mixture of workers?
+
+        Gives the total variance: standard x standard_rate - hours x rate, added for all workers. For each group, with SH = standard, SR = standard_rate, H = hours (paid) and W = hours - idle (worked): rate = H x SR - H x rate; idle = W x SR - H x SR, which is never above 0; efficiency = SH x SR - W x SR. Efficiency has two parts: mix = RH x SR - W x SR and yield = SH x SR - RH x SR, where RH = (all W) x SH / (all SH). The table "Workers" has the columns workers, rate, idle, efficiency, mix, yield, total (rate + idle + efficiency) and word, and a last row total. The working has "standard cost", "real cost", "rate variance", "idle variance", "efficiency variance", "mix variance", "yield variance" and "total variance". Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+
+        workers: the groups of workers, each name once; 200 at most. All hours are 0 or more, with 10 decimals at most and not above 10000000000
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def labour_variance(
+        self,
+        workers: Rows,
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def variable_overhead_variance(
+        self,
+        standard_hours: Number,
+        rate: Number,
+        hours: Number,
+        overhead: Number,
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Why did the variable overhead cost more or less than planned?
+
+        Gives the total variance: standard_hours x rate - overhead. It has two parts: expenditure = hours x rate - overhead, and efficiency = standard_hours x rate - hours x rate. The table "Variances" has the rows expenditure, efficiency and total, with the columns variance, amount and word. The working has "absorbed" (standard_hours x rate), "at the standard rate" (hours x rate), "expenditure variance", "efficiency variance" and "total variance". Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+
+        standard_hours: the hours that the real output should have taken, 0 or more, with 10 decimals at most and not above 10000000000
+        rate: the planned variable overhead for an hour, 0 or more
+        hours: the hours really worked, 0 or more
+        overhead: the variable overhead that was really paid, 0 or more
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def variable_overhead_variance(
+        self,
+        standard_hours: Number,
+        rate: Number,
+        hours: Number,
+        overhead: Number,
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def fixed_overhead_variance(
+        self,
+        budget: Number,
+        budget_hours: Number,
+        standard_hours: Number,
+        hours: Number,
+        overhead: Number,
+        *,
+        budget_days: Optional[Number] = ...,
+        days: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Why was too much or too little fixed overhead charged to the products?
+
+        Gives the total variance: absorbed - overhead, where absorbed = budget x standard_hours / budget_hours. It has two parts: expenditure = budget - overhead, and volume = absorbed - budget. Volume has two or three parts: efficiency = absorbed - budget x hours / budget_hours; capacity = budget x hours / budget_hours - budget. With days and budget_days a part of the capacity is the calendar: calendar = budget x days / budget_days - budget, and capacity = budget x hours / budget_hours - budget x days / budget_days. The table "Variances" has the rows expenditure, efficiency, capacity, calendar (only with days), volume and total, with the columns variance, amount and word. The working has "absorbed", "for the hours worked", "for the days worked" (only with days) and a line "... variance" for each row. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+
+        budget: the planned fixed overhead of the period, 0 or more
+        budget_hours: the planned hours of the period, above 0
+        standard_hours: the hours that the real output should have taken, 0 or more; for planning by units, give units in all three
+        hours: the hours really worked, 0 or more
+        overhead: the fixed overhead that was really paid, 0 or more
+        budget_days: the planned working days, above 0; together with days
+        days: the real working days, 0 or more
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def fixed_overhead_variance(
+        self,
+        budget: Number,
+        budget_hours: Number,
+        standard_hours: Number,
+        hours: Number,
+        overhead: Number,
+        *,
+        budget_days: Optional[Number] = ...,
+        days: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def sales_variance(
+        self,
+        products: Rows,
+        on: Literal["revenue", "margin"],
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Why did sales or their profit differ from the plan: prices, quantities, or the mixture of products?
+
+        Gives the total variance: price + volume of all products. For each product, with BQ = budget_quantity, BP = budget_price, AQ = quantity and AP = price: price = AQ x AP - AQ x BP. Volume = AQ x U - BQ x U, where U is BP with on=revenue, and BP - cost with on=margin. Volume has two parts: mix = AQ x U - RQ x U and quantity = RQ x U - BQ x U, where RQ = (all AQ) x BQ / (all BQ). The table "Products" has the columns product, price, volume, mix, quantity, total (price + volume) and word, and a last row total. The working has "price variance", "volume variance", "mix variance", "quantity variance" and "total variance". With on=revenue the total is the real sales less the planned sales; with on=margin it is the real quantity at (AP - cost) less the planned quantity at (BP - cost), so costs are taken as planned. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+
+        products: the products, each name once; 200 at most. All quantities are 0 or more, with 10 decimals at most and not above 10000000000, and the planned ones are not all 0
+        on: what is measured
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def sales_variance(
+        self,
+        products: Rows,
+        on: Literal["revenue", "margin"],
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def planning_variance(
+        self,
+        quantity: Number,
+        price: Number,
+        right_quantity: Number,
+        right_price: Number,
+        used: Number,
+        paid: Number,
+        by: Literal["right", "first"],
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much of a cost variance comes from a wrong plan, and how much from the work itself?
+
+        Gives the planning part: what came from the plan alone. SQ = quantity, SP = price, RQ = right_quantity, RP = right_price, AQ = used, AP = paid. With by=right: planning price = RQ x SP - RQ x RP, planning usage = SQ x SP - RQ x SP, running price = AQ x RP - AQ x AP, running usage = RQ x RP - AQ x RP; so planning is the old standard cost less the right one, and running is the right one less the real cost. With by=first: planning price = AQ x SP - AQ x RP, planning usage = SQ x SP - RQ x SP, running price = AQ x RP - AQ x AP, running usage = RQ x SP - AQ x SP; so the two price parts add up to the usual price variance, and the two usage parts to the usual usage variance. Both ways have the same total, SQ x SP - AQ x AP. The table "Variances" has the rows planning price, planning usage, planning, running price, running usage, running and total, with the columns variance, amount and word. The working has the same names. Every product of a quantity and a price is rounded first, and each variance is one such amount less another one, so that all parts add up to the last digit. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+
+        quantity: what the real output should have taken by the old standard, 0 or more, with 10 decimals at most and not above 10000000000
+        price: the old standard price, 0 or more
+        right_quantity: what it should have taken by a standard that knows what is known now, 0 or more
+        right_price: the price that would have been right, 0 or more
+        used: how much was really used, 0 or more
+        paid: the real price of one unit, 0 or more
+        by: against which standard the running part is measured; books differ
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def planning_variance(
+        self,
+        quantity: Number,
+        price: Number,
+        right_quantity: Number,
+        right_price: Number,
+        used: Number,
+        paid: Number,
+        by: Literal["right", "first"],
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def profit_bridge(
+        self,
+        budget: Number,
+        steps: Rows,
+        *,
+        real: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How do I get from the planned profit to the real profit, step by step?
+
+        Gives the real profit: real when it is given, otherwise budget and all steps added. The table "Bridge" has the columns what, amount, profit so far and word: a first row budget profit, a row for each step, a row not explained when real is given and differs from the sum, and a last row real profit. The working has "favourable" (the steps above 0 added), "adverse" (those below 0 added), "explained profit" (budget + steps), "not explained" (real - explained profit, only when real is given) and "real profit". Nothing is rounded. Above 0 is good for the profit (favourable), below 0 is bad for it (adverse), and the column word says which (none for 0).
+
+        budget: the planned profit, below 0 for a loss. Money has 10 decimals at most and is not above 1000000000000000
+        steps: the variances, each name once; 1000 at most
+        real: the real profit of the books, to compare with
+        """
+    @overload
+    def profit_bridge(
+        self,
+        budget: Number,
+        steps: Rows,
+        *,
+        real: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def variance_control(
+        self,
+        costs: Rows,
+        *,
+        amount: Optional[Number] = ...,
+        percent: Optional[Number] = ...,
+        times: Optional[Number] = ...,
+        look_cost: Optional[Number] = ...,
+        correct_cost: Optional[Number] = ...,
+        need: Optional[Literal["any", "all"]] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Which variances are worth a closer look?
+
+        Gives the number of rows that are worth a look. The difference of a row is real - standard; its size counts, not its sign. Up to four tests are made, each only when its limit is given: amount: the size is not below amount; percent: the size is not below percent of the size of standard (with a standard of 0 every difference passes); times: the size is not below times x deviation, for rows with a deviation; look_cost: look_cost + chance x correct_cost is below chance x loss, for rows with a chance and a loss. With need=any one test that passes is enough; with need=all every test that can be made for the row must pass. A row without any test is not worth a look. The table "Variances" has the columns name, standard, real, difference, percent (the size of the difference in percent of the size of standard, 15 decimals in the data, empty for a standard of 0), tests passed (such as amount, percent) and look (yes or no). The working has one line for each row with its difference, and "worth a look".
+
+        costs: what is watched, each name once; 1000 at most
+        amount: the smallest difference that matters, 0 or more
+        percent: the smallest difference that matters, in percent of the standard, 0 or more
+        times: how many standard deviations matter, such as 2 or 3; above 0
+        look_cost: what a closer look costs, 0 or more
+        correct_cost: what it costs to put a fault right, 0 or more (default 0)
+        need: how many tests must pass (default any)
+        """
+    @overload
+    def variance_control(
+        self,
+        costs: Rows,
+        *,
+        amount: Optional[Number] = ...,
+        percent: Optional[Number] = ...,
+        times: Optional[Number] = ...,
+        look_cost: Optional[Number] = ...,
+        correct_cost: Optional[Number] = ...,
+        need: Optional[Literal["any", "all"]] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def flexible_budget(
+        self,
+        lines: Rows,
+        levels: Numbers,
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What should costs and profit be at another level of activity, and how far is the real result from that?
+
+        Gives the profit at the last level: all income less all costs. Each line at a level is fixed + for_one x level, rounded. The table "Budgets" has the column line and one column for each level, named at 8000, with the lines in their order and the last row profit. When every line has real, there is the table "Differences", with the columns line, budget (first level), flexible budget (last level), activity, real, spending, together and word, and the last row profit. activity = flexible budget - budget and spending = real - flexible budget for income and profit, and the other way round for costs, so that above 0 is good for the profit; together = activity + spending, and word (favourable or adverse) is about together. The working has "income", "costs" and "profit" at the last level, and with real also "real profit", "activity difference" and "spending difference".
+
+        lines: the lines of the budget, each name once; 500 at most
+        levels: the levels of activity, such as units, hours or percent, each one once and none below 0; 12 at most. The first one is the budget, and the last one is the real level
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def flexible_budget(
+        self,
+        lines: Rows,
+        levels: Numbers,
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def functional_budgets(
+        self,
+        products: Rows,
+        *,
+        materials: Optional[Rows] = ...,
+        uses: Optional[Rows] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What must I make, buy and pay in wages for the sales that I plan?
+
+        Gives what the purchases of all materials cost. For each product: making = quantity + closing - opening. For each material: need = making x quantity of the use, added for all products; buying = need + closing - opening. Making and buying must not be below 0; when stock is larger than what is needed, it is refused with the reason. The tables are "Sales" (product, quantity, price, sales), "Making" (product, sales, closing, opening, making), "Materials" (material, need, closing, opening, buying, price, cost), when there are materials, and "Wages" (product, making, hours, rate, wages), when a product has hours; hours = making x hours of one. Sales, costs and wages have a last row total. The working has "sales", "wages", "need of ..." for each material and "purchases". Each amount of money (quantity x price) is rounded, and the totals are sums of rounded amounts. Quantities are not rounded.
+
+        products: the products, each name once; 100 at most. Quantities are 0 or more, with 10 decimals at most and not above 10000000000
+        materials: the materials, each name once; 100 at most
+        uses: which product takes how much of which material; each pair once
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def functional_budgets(
+        self,
+        products: Rows,
+        *,
+        materials: Optional[Rows] = ...,
+        uses: Optional[Rows] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def cash_budget(
+        self,
+        lines: Rows,
+        *,
+        opening: Optional[Number] = ...,
+        minimum: Optional[Number] = ...,
+        loan: Optional[Number] = ...,
+        percent_period: Optional[Number] = ...,
+        step: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much cash will I have at the end of each period, and when must I borrow?
+
+        Gives the cash at the end of the last period. Each amount moves as its shares say: the first share in the period of the amount, the second one in the next period, and so on; without shares all of it moves in its own period. The parts are rounded so that they add up: each one is the rounded (amount x all shares so far / 100) less the parts before it. What would move after the last period is not in the cash. Shares may add up to less than 100; the rest never comes. The cash of a period before a loan is: cash at the start + what comes in - what goes out - interest, where interest = (the loan owed at the start of the period) x percent_period / 100, rounded, and paid in the period. With minimum: when that is below minimum, the difference is borrowed at the end of the period; when it is above minimum and a loan is owed, the loan is paid back with what is above minimum, as far as it is owed. With a step above 0, a new loan is raised to a whole multiple of step, and a payment back is cut to a whole multiple of step, unless all of the loan can be paid back. Without minimum there is no new loan and nothing is paid back, and the cash may be below 0. The table "Cash" has the column line and a column period 1, period 2, ... for each period. Its rows are at the start, each line (money that goes out with a minus), change (all lines added), interest (with a minus), new loan, paid back (with a minus), at the end, and loan owed; the four rows about the loan are there only with minimum or loan. The working has "period 1" and so on with the cash at the end of each one, "lowest cash" and, with shares, "still to come" and "still to pay" for what moves after the last period.
+
+        lines: what comes in and goes out, each name once; 200 at most. Money has 10 decimals at most and is not above 1000000000000000
+        opening: the cash at the start; may be below 0 (default 0)
+        minimum: the cash that must always be there, 0 or more; leave it out for no new loans
+        loan: the loan for the gap that is owed at the start, 0 or more (default 0)
+        percent_period: the interest on that loan for one period (not for a year), in percent, from 0 to 100 (default 0)
+        step: new loans are whole multiples of this, 0 for any amount (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def cash_budget(
+        self,
+        lines: Rows,
+        *,
+        opening: Optional[Number] = ...,
+        minimum: Optional[Number] = ...,
+        loan: Optional[Number] = ...,
+        percent_period: Optional[Number] = ...,
+        step: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def master_budget(
+        self,
+        products: Rows,
+        *,
+        materials: Optional[Rows] = ...,
+        uses: Optional[Rows] = ...,
+        overheads: Optional[Rows] = ...,
+        others: Optional[Rows] = ...,
+        collected: Optional[Numbers] = ...,
+        paid: Optional[Numbers] = ...,
+        receivables: Optional[Numbers] = ...,
+        payables: Optional[Numbers] = ...,
+        fixed_assets: Optional[Number] = ...,
+        tax_owed: Optional[Number] = ...,
+        capital: Optional[Number] = ...,
+        tax_percent: Optional[Number] = ...,
+        opening: Optional[Number] = ...,
+        minimum: Optional[Number] = ...,
+        loan: Optional[Number] = ...,
+        percent_period: Optional[Number] = ...,
+        step: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What will a whole business look like: sales, making, buying, wages, cash, profit and balance sheet in one plan?
+
+        Gives the profit after tax of all periods. Everything is worked out for each period, and every amount of money is rounded where it arises. SALES: sales x price. MAKING: sales + closing stock - opening stock, at least 0. The closing stock of a period is stock_percent of the sales of the next period, and closing in the last one; stock that is there and not needed stays. BUYING: need (making x uses) + closing stock - opening stock, at least 0, with the same rule for the stock. WAGES: making x hours x rate. OVERHEADS of a period: fixed + for_one x pieces (made, for making; sold, for selling) + for_hour x hours of work, rounded as one amount, and depreciation, which costs no cash. COST OF ONE piece made, not rounded: its materials at their price + hours x rate + its part of all making overheads of all periods, which are shared by hours of work, or by pieces when no product has hours. STOCK: materials stand at their price, goods made at the cost of one, and goods that were there at opening_cost; the oldest goods go out first, so closing stock is from the new ones as far as there are enough. COST OF SALES: opening stock of goods + materials used (opening + bought - closing, in money) + wages + making overheads - closing stock of goods. PROFIT: sales - cost of sales - selling overheads - interest; tax is tax_percent of it, rounded, and 0 for a loss. CASH: sales come in by collected and purchases are paid by paid; the opening bills move as given; wages and overheads without depreciation are paid in their period; others move as given. The parts are rounded so that they add up: each one is the rounded (amount x all shares so far / 100) less the parts before it. The cash of a period before a loan is: cash at the start + what comes in - what goes out - interest, where interest = (the loan owed at the start of the period) x percent_period / 100, rounded, and paid in the period. With minimum: when that is below minimum, the difference is borrowed at the end of the period; when it is above minimum and a loan is owed, the loan is paid back with what is above minimum, as far as it is owed. With a step above 0, a new loan is raised to a whole multiple of step, and a payment back is cut to a whole multiple of step, unless all of the loan can be paid back. Without minimum there is no new loan and nothing is paid back, and the cash may be below 0. Tax on this profit is owed at the end; only others with tax pays tax. BALANCE SHEET at the end: cash, customers (not yet paid), materials, goods, fixed assets (opening + bought - depreciation) against suppliers, loans, tax owed, capital and profits kept. Profits kept at the start are what the opening assets are above the opening debts and capital. The tables are "Sales" (product and a column for each period and total), "Making", "Buying" (quantities), "Cost of one" (product, materials, wages, overheads, cost), "Costs" (purchases, wages, making overheads, depreciation in making, selling overheads, depreciation in selling), "Cash", "Profit" (line, amount) and "Balance sheet" (line, at the start, at the end). The working has "sales", "cost of sales", "gross profit", "profit before tax", "tax", "profit after tax", "cash at the end", "all assets" and "all debts and capital".
+
+        products: the products, each name once; 30 at most
+        materials: the materials, each name once; 50 at most
+        uses: which product takes how much of which material; each pair once
+        overheads: the overheads, each name once; 100 at most
+        others: other money that moves, each name once; 50 at most
+        collected: the part of the sales that is paid in the same period, in the next one, and so on, in percent, together 100 (default 100)
+        paid: the same for purchases of materials (default 100)
+        receivables: what customers owe at the start: what comes in of it in period 1, 2, ...
+        payables: what is owed to suppliers at the start: what is paid of it in period 1, 2, ...
+        fixed_assets: the fixed assets at the start (default 0)
+        tax_owed: the tax that is owed at the start (default 0)
+        capital: the capital of the owners at the start, without profits kept (default 0)
+        tax_percent: the tax on the profit, from 0 to 100 (default 0)
+        opening: the cash at the start; may be below 0 (default 0)
+        minimum: the cash that must always be there, 0 or more; leave it out for no new loans
+        loan: the loan for the gap that is owed at the start, 0 or more (default 0)
+        percent_period: the interest on that loan for one period (not for a year), in percent, from 0 to 100 (default 0)
+        step: new loans are whole multiples of this, 0 for any amount (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def master_budget(
+        self,
+        products: Rows,
+        *,
+        materials: Optional[Rows] = ...,
+        uses: Optional[Rows] = ...,
+        overheads: Optional[Rows] = ...,
+        others: Optional[Rows] = ...,
+        collected: Optional[Numbers] = ...,
+        paid: Optional[Numbers] = ...,
+        receivables: Optional[Numbers] = ...,
+        payables: Optional[Numbers] = ...,
+        fixed_assets: Optional[Number] = ...,
+        tax_owed: Optional[Number] = ...,
+        capital: Optional[Number] = ...,
+        tax_percent: Optional[Number] = ...,
+        opening: Optional[Number] = ...,
+        minimum: Optional[Number] = ...,
+        loan: Optional[Number] = ...,
+        percent_period: Optional[Number] = ...,
+        step: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def rolling_budget(
+        self,
+        lines: Rows,
+        done: Union[int, str],
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How do I move a budget on by some periods, and build the new periods from the old ones or from zero?
+
+        Gives the profit (all income less all costs) of the new budget. The budget has n periods, and done of them are over. The new budget has the periods done + 1 to done + n: the periods that are left keep their amounts, and done new ones are added. A new amount is, in this order: the one in next, when the line has next; otherwise the amount of the period n periods earlier x (1 + percent / 100), rounded, when the line has percent; otherwise 0, as in zero-base budgeting, where nothing is carried on that nobody asks for. The amount n periods earlier is the real one when the line has real, otherwise the one of the budget. The table "New budget" has the columns line, period 3 and so on, and total, and the last row profit. The table "Done", when a line has real, has the columns line, budget, real, difference (good for the profit above 0) and word for the periods that are over, for those lines. The working has "income", "costs" and "profit".
+
+        lines: the lines, each name once; 500 at most. Money has 10 decimals at most and is not above 1000000000000000
+        done: how many periods are over, from 1 to the number of periods
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def rolling_budget(
+        self,
+        lines: Rows,
+        done: Union[int, str],
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def activity_ratios(
+        self,
+        standard_hours: Number,
+        hours: Number,
+        budget_hours: Number,
+        *,
+        days: Optional[Number] = ...,
+        budget_days: Optional[Number] = ...,
+        most_hours: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How busy, how fast and how full was the work, against the plan?
+
+        Gives the activity ratio in percent: standard_hours / budget_hours x 100. The working has also "efficiency ratio" = standard_hours / hours x 100, "capacity ratio" = hours / budget_hours x 100, "calendar ratio" = days / budget_days x 100 (with both days), "planned use of capacity" = budget_hours / most_hours x 100 and "real use of capacity" = hours / most_hours x 100 (with most_hours). Activity ratio = efficiency ratio x capacity ratio / 100. Nothing is rounded; 15 decimals are kept.
+
+        standard_hours: the hours that the real output should have taken, 0 or more
+        hours: the hours really worked, above 0
+        budget_hours: the planned hours, above 0
+        days: the real working days, 0 or more; together with budget_days
+        budget_days: the planned working days, above 0
+        most_hours: the hours that could be worked at most, above 0
+        """
+    @overload
+    def activity_ratios(
+        self,
+        standard_hours: Number,
+        hours: Number,
+        budget_hours: Number,
+        *,
+        days: Optional[Number] = ...,
+        budget_days: Optional[Number] = ...,
+        most_hours: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def spread_budget(
+        self,
+        lines: Rows,
+        weights: Numbers,
+        *,
+        first_month: Optional[Union[int, str]] = ...,
+        places: Optional[Union[int, str]] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How do I spread the budget of a year over its months, when some months are stronger?
+
+        Gives the sum of all lines. Each amount is shared out by the weights, and the rounded parts add up to it exactly: see split_rounded, whose rule of the largest remainder this is. The table "Months" has the columns line, one for each period and total, and a last row total. The columns are period 1, period 2, ..., or the names of the months (January, ...) when first_month is given; then there must be 12 weights. The working has one line for each period with the sum of its amounts, and "total".
+
+        lines: the lines, each name once; 200 at most
+        weights: how strong each period is: last year's numbers, percents, or 1 1 1 for equal parts; none below 0 and not all 0; from 1 to 60
+        first_month: the month in which the year begins: 1 for January to 12 for December
+        places: the number of decimals of each part, from 0 to 10 (default 2)
+        """
+    @overload
+    def spread_budget(
+        self,
+        lines: Rows,
+        weights: Numbers,
+        *,
+        first_month: Optional[Union[int, str]] = ...,
+        places: Optional[Union[int, str]] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def cash_projection(
+        self,
+        items: Rows,
+        opening: Number,
+        from_: Date,
+        *,
+        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        count: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much cash will I have in the next weeks or months, from the bills and orders that are open today?
+
+        Gives the cash at the end of the last period. Each item is expected on due + late days, with amount x chance / 100, rounded. Period 1 begins on from. The next ones begin every week, every two weeks, or on the same day every 1, 3, 6 or 12 months after from (the last day of a month that is too short). An item that is expected before from counts in period 1, because it is overdue. One that is expected after the last period is left out. The table "Cash" has the columns period, from, to, at the start, in, out and at the end. The table "Items" has the columns item, expected (the date), amount (rounded, with a minus for money that goes out) and period (its number, or later). The working has one line for each period with the cash at its end, "lowest cash" with its period, and "later" for what was left out (in less out).
+
+        items: the open bills and orders; 2000 at most
+        opening: the cash on the morning of from; may be below 0
+        from_: the first day
+        every: how long a period is (default week)
+        count: how many periods, from 1 to 120 (default 13)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def cash_projection(
+        self,
+        items: Rows,
+        opening: Number,
+        from_: Date,
+        *,
+        every: Optional[Literal["week", "fortnight", "month", "quarter", "half-year", "year"]] = ...,
+        count: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def division_return(
+        self,
+        divisions: Rows,
+        *,
+        target: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What return does each division make on the money that it works with (ROI)?
+
+        Gives the return of all divisions together in percent: all profits / all assets x 100. The table "Divisions" has the columns division, profit, assets, return (profit / assets x 100), margin (profit / sales x 100), turnover (sales / assets) and, with target, above target (return - target, in points of percent), and a last row total, which takes the sums. Margin x turnover = return. Margin and turnover are empty without sales or with sales of 0; in the row total they are there only when all divisions have sales. Nothing is rounded; the data has 15 decimals, and the table shows two for percents and four for the turnover. The working has the return of each division and "return of all".
+
+        divisions: the divisions, each name once; 200 at most. Money has 10 decimals at most and is not above 1000000000000000
+        target: the return that is wanted, in percent
+        """
+    @overload
+    def division_return(
+        self,
+        divisions: Rows,
+        *,
+        target: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def residual_income_division(
+        self,
+        divisions: Rows,
+        percent: Number,
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does each division earn above the cost of the money that it works with (residual income)?
+
+        Gives the residual income of all divisions together. For each one: profit - assets x percent / 100, where the charge is rounded. The table "Divisions" has the columns division, profit, assets, percent, charge, residual income and return (profit / assets x 100, 15 decimals in the data), and a last row total without percent. The working has the residual income of each division and "residual income".
+
+        divisions: the divisions, each name once; 200 at most. Money has 10 decimals at most and is not above 1000000000000000
+        percent: what the money costs, in percent a year, from 0 to 1000
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def residual_income_division(
+        self,
+        divisions: Rows,
+        percent: Number,
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def economic_value_added(
+        self,
+        operating_profit: Number,
+        capital: Number,
+        tax_percent: Number,
+        percent: Number,
+        *,
+        corrections: Optional[Rows] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Did the company earn more than its capital costs (economic value added)?
+
+        Gives profit after tax - capital charge. The working has "profit before tax" (operating_profit + all before_tax), "tax" (tax_percent of it, rounded; below 0 for a loss, because a loss saves tax elsewhere), "profit after tax" (the profit before tax - tax + all after_tax), "capital" (capital + all capital of the corrections), "capital charge" (capital x percent / 100, rounded), "economic value added" and "return on capital" (profit after tax / capital x 100, not rounded). The first and the capital line stand there only when there are corrections.
+
+        operating_profit: the operating profit before interest and tax. Money has 10 decimals at most and is not above 1000000000000000
+        capital: the money in the business at the start of the year or on average: equity and loans; above 0 after the corrections
+        tax_percent: the tax on the profit, from 0 to 100
+        percent: what the capital costs, in percent a year (WACC), from 0 to 1000
+        corrections: changes of the books, such as research that is taken as an asset; 100 at most
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def economic_value_added(
+        self,
+        operating_profit: Number,
+        capital: Number,
+        tax_percent: Number,
+        percent: Number,
+        *,
+        corrections: Optional[Rows] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def market_value_added(
+        self,
+        shares: Number,
+        price: Number,
+        capital: Number,
+        *,
+        other_value: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much more is the company worth on the market than was put into it (market value added)?
+
+        Gives market value - capital, where market value = shares x price, rounded, + other_value. The working has "value of the shares", "market value", "market value added" and "market value to capital" (market value / capital, not rounded).
+
+        shares: the number of shares, above 0
+        price: the price of one share, 0 or more
+        capital: what was put in, by the books: equity, and loans when other_value has them; above 0
+        other_value: the market value of loans and preference shares, when capital has them; 0 or more (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def market_value_added(
+        self,
+        shares: Number,
+        price: Number,
+        capital: Number,
+        *,
+        other_value: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def scorecard(
+        self,
+        measures: Rows,
+        *,
+        most: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How well did we do over all, when many measures count with different weights?
+
+        Gives the score of all measures: the sum of weight x score / the sum of the weights. The score of a measure is (real - from) / (target - from) x 100, but not below 0 and not above most. So from gives 0 and target gives 100, also where less is better: with target=2, from=10 and real=4 the score is 75. The table "Measures" has the columns measure, group, weight, target, real, score and part (weight x score / all weights, so that the parts add up to the value), and a last row total. The table "Groups", when there are groups, has the columns group, weight and score (weighted inside the group), in the order in which they first appear. A group whose weights are all 0 has no score. Nothing is rounded; the data has 15 decimals, and the table shows two.
+
+        measures: the measures, each name once; 200 at most
+        most: the highest score that one measure can have, such as 100 or 120; from 1 to 1000 (default 100)
+        """
+    @overload
+    def scorecard(
+        self,
+        measures: Rows,
+        *,
+        most: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def responsibility_report(
+        self,
+        lines: Rows,
+        *,
+        above: Optional[Rows] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How far was each manager from the budget, for what that manager can change?
+
+        Gives the difference of all controlled lines together, above 0 when it is good for the profit: real - budget for income, and budget - real for costs. The table "Lines" has the columns centre, line, budget, real, difference and word (favourable or adverse), for controlled lines. The table "Centres" has one row for each centre, in the order in which they first appear in lines and then in above, with the columns centre, own (the difference of its own controlled lines), below (that of all centres under it) and together. Lines that are not controlled stand in the table "Not controlled", with the same columns as "Lines", and count nowhere else. The working has the difference of each centre with own lines, "controlled" and, when there are any, "not controlled". Nothing is rounded.
+
+        lines: the lines; 1000 at most. Money has 10 decimals at most and is not above 1000000000000000
+        above: who stands above whom; each centre once, and no circle
+        """
+    @overload
+    def responsibility_report(
+        self,
+        lines: Rows,
+        *,
+        above: Optional[Rows] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def order_quantity(
+        self,
+        demand: Number,
+        order_cost: Number,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        now: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much should I order each time, so that ordering and keeping stock cost least (economic order quantity)?
+
+        Gives the order quantity: the square root of (2 x demand x order_cost / H), where H = holding + price x holding_percent / 100 is the cost of keeping one piece for a year. The working has "cost of keeping one" (H), "order quantity", "orders a year" (demand / quantity), "days between orders" (year_days / orders), "cost of ordering" (orders x order_cost), "cost of keeping" (quantity / 2 x H), "both costs" (the two rounded ones added) and, with a price, "cost with the goods" (both costs + demand x price, rounded). With now it also has "both costs now" (ordering and keeping with that quantity, each rounded) and "saved" (both costs now - both costs). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+
+        demand: how many are needed in a year, above 0
+        order_cost: what one order costs, whatever its size, above 0
+        holding: what it costs to keep one piece for a year, as an amount, 0 or more (default 0)
+        holding_percent: what it costs to keep one piece for a year, in percent of price; it is added to holding, and the two together must be above 0 (default 0)
+        price: the price of one piece, 0 or more; for holding_percent and for the cost of the goods (default 0)
+        now: the quantity that is ordered today, above 0, to compare with
+        year_days: the days of a year that are counted, from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def order_quantity(
+        self,
+        demand: Number,
+        order_cost: Number,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        now: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def order_quantity_discount(
+        self,
+        demand: Number,
+        order_cost: Number,
+        prices: Rows,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Should I order more to get a lower price?
+
+        Gives the order quantity with the lowest cost of a year. A price holds for all pieces of an order that is at least as large as its from. For each price: the best quantity is the square root of (2 x demand x order_cost / H) with H = holding + price x holding_percent / 100; when it is below from, from is taken; when it reaches the from of the next price, this row is left out, because the next price would hold there. Cost of a year = demand x price + demand / quantity x order_cost + quantity / 2 x H, each of the three rounded. The lowest cost wins, and with equal costs the smaller quantity. The table "Prices" has the columns from, price, best quantity (before the check), order, goods, ordering, keeping and cost of a year; order and the costs are empty for a row that is left out. The working has "order quantity", "cost of a year" and "saved against the first price" (the cost of a year with the first row, when it is not left out, less the lowest). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+
+        demand: how many are needed in a year, above 0
+        order_cost: what one order costs, whatever its size, above 0
+        prices: the prices, from the smallest quantity to the largest; 30 at most. Each from is larger than the one before, and each price is lower
+        holding: what it costs to keep one piece for a year, as an amount, 0 or more (default 0)
+        holding_percent: what it costs to keep one piece for a year, in percent of the price that is paid; it is added to holding, and the two together must be above 0 (default 0)
+        year_days: the days of a year that are counted, from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def order_quantity_discount(
+        self,
+        demand: Number,
+        order_cost: Number,
+        prices: Rows,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def order_quantity_shortage(
+        self,
+        demand: Number,
+        order_cost: Number,
+        shortage_cost: Number,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much should I order, when customers wait for goods that are out of stock?
+
+        Gives the order quantity: the square root of (2 x demand x order_cost / H x (H + B) / B), where H = holding + price x holding_percent / 100 and B = shortage_cost. All customers wait, and no sale is lost. The working has "cost of keeping one" (H), "order quantity", "largest shortage" (quantity x H / (H + B)), "largest stock" (quantity x B / (H + B), which is quantity - largest shortage), "orders a year", "days between orders" (year_days / orders), "cost of ordering" (orders x order_cost), "cost of keeping" (largest stock^2 / (2 x quantity) x H), "cost of waiting" (largest shortage^2 / (2 x quantity) x B) and "all costs" (the three rounded ones added). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+
+        demand: how many are needed in a year, above 0
+        order_cost: what one order costs, whatever its size, above 0
+        shortage_cost: what it costs when one piece is missing for a year, above 0
+        holding: what it costs to keep one piece for a year, as an amount, 0 or more (default 0)
+        holding_percent: what it costs to keep one piece for a year, in percent of price; it is added to holding, and the two together must be above 0 (default 0)
+        price: the price of one piece, 0 or more; for holding_percent and for the cost of the goods (default 0)
+        year_days: the days of a year that are counted, from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def order_quantity_shortage(
+        self,
+        demand: Number,
+        order_cost: Number,
+        shortage_cost: Number,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def production_quantity(
+        self,
+        demand: Number,
+        setup_cost: Number,
+        production: Number,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How many should I make in one run, when stock grows while I make them (economic production quantity)?
+
+        Gives the quantity of one run: the square root of (2 x demand x setup_cost / (H x (1 - demand / production))), where H = holding + price x holding_percent / 100. The working has "cost of keeping one" (H), "part that goes into stock" (1 - demand / production), "run quantity", "runs a year" (demand / quantity), "days of a run" (quantity / production x year_days), "days between starts" (year_days / runs), "largest stock" (quantity x part that goes into stock), "cost of starting" (runs x setup_cost), "cost of keeping" (largest stock / 2 x H) and "both costs" (the two rounded ones added). Quantities and times are not rounded (15 decimals are kept); each cost is worked out with the exact quantity and then rounded.
+
+        demand: how many are needed in a year, above 0
+        setup_cost: what it costs to start one run, above 0
+        production: how many could be made in a year without a break, above demand; for numbers of a day take both times the days of a year
+        holding: what it costs to keep one piece for a year, as an amount, 0 or more (default 0)
+        holding_percent: what it costs to keep one piece for a year, in percent of price; it is added to holding, and the two together must be above 0 (default 0)
+        price: the price of one piece, 0 or more; for holding_percent and for the cost of the goods (default 0)
+        year_days: the days of a year that are counted, from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def production_quantity(
+        self,
+        demand: Number,
+        setup_cost: Number,
+        production: Number,
+        *,
+        holding: Optional[Number] = ...,
+        holding_percent: Optional[Number] = ...,
+        price: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def reorder_level(
+        self,
+        use_a_day: Number,
+        days: Number,
+        *,
+        safety: Optional[Number] = ...,
+        there: Optional[Number] = ...,
+        ordered: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """At which stock must I order again?
+
+        Gives the reorder level: use_a_day x days + safety. With there, the working also has "there and on the way" (there + ordered), "above the level" (that - reorder level; at 0 or below, order now) and, when use_a_day is above 0, "days until the order" (above the level / use_a_day, not below 0). The last line, and so the value, is "reorder level". Nothing is rounded; 15 decimals are kept.
+
+        use_a_day: how many are used in a day on average, 0 or more
+        days: how many days a delivery takes, 0 or more
+        safety: the safety stock, 0 or more (default 0)
+        there: how many are there now, 0 or more
+        ordered: how many are ordered and not here yet, 0 or more (default 0)
+        """
+    @overload
+    def reorder_level(
+        self,
+        use_a_day: Number,
+        days: Number,
+        *,
+        safety: Optional[Number] = ...,
+        there: Optional[Number] = ...,
+        ordered: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def safety_stock(
+        self,
+        by: Literal["limits", "chance"],
+        use_normal: Number,
+        days_normal: Number,
+        *,
+        use_most: Optional[Number] = ...,
+        days_most: Optional[Number] = ...,
+        use_least: Optional[Number] = ...,
+        days_least: Optional[Number] = ...,
+        order: Optional[Number] = ...,
+        use_deviation: Optional[Number] = ...,
+        days_deviation: Optional[Number] = ...,
+        percent: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much stock do I keep for bad days, and what are the lowest and the highest stock?
+
+        Gives the safety stock. With by=limits: reorder level = use_most x days_most; lowest stock = reorder level - use_normal x days_normal, which is the value; with order also highest stock = reorder level + order - use_least x days_least, and average stock = lowest stock + order / 2. With by=chance: z x the square root of (days_normal x use_deviation^2 + use_normal^2 x days_deviation^2), where z is the point of the normal distribution with percent of the area below it (1.644854 for 95); then reorder level = use_normal x days_normal + safety stock. The working has these names: "reorder level", "safety stock" and, with limits and order, "highest stock" and "average stock"; with chance also "deviation in the delivery time" and "z". Nothing is rounded; 15 decimals are kept.
+
+        by: how it is found
+        use_normal: how many are used in a day (or a week) on average, 0 or more
+        days_normal: how many days (or weeks) a delivery takes on average, 0 or more
+        use_most: limits: the most that is used in a day, not below use_normal
+        days_most: limits: the longest delivery, not below days_normal
+        use_least: limits: the least that is used in a day, not above use_normal; needed with order
+        days_least: limits: the shortest delivery, not above days_normal; needed with order
+        order: limits: the quantity of one order, for the highest stock
+        use_deviation: chance: the standard deviation of the use in a day, 0 or more (default 0)
+        days_deviation: chance: the standard deviation of the delivery time, 0 or more (default 0)
+        percent: chance: how often there is enough during a delivery, in percent, from 50 to 99.9999
+        """
+    @overload
+    def safety_stock(
+        self,
+        by: Literal["limits", "chance"],
+        use_normal: Number,
+        days_normal: Number,
+        *,
+        use_most: Optional[Number] = ...,
+        days_most: Optional[Number] = ...,
+        use_least: Optional[Number] = ...,
+        days_least: Optional[Number] = ...,
+        order: Optional[Number] = ...,
+        use_deviation: Optional[Number] = ...,
+        days_deviation: Optional[Number] = ...,
+        percent: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def abc_classes(
+        self,
+        items: Rows,
+        *,
+        by: Optional[Literal["value", "quantity"]] = ...,
+        a_percent: Optional[Number] = ...,
+        b_percent: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Which goods matter most, so that I watch them more closely (ABC analysis)?
+
+        Gives the number of items in class A. The items are sorted from the largest to the smallest, by quantity x cost or by quantity alone; equal ones stay in their order. An item is in class A when the items before it have less than a_percent of the whole, in class B when they have less than a_percent + b_percent, and in class C otherwise. So the item that crosses a limit belongs to the higher class. The table "Items" has the columns item, quantity, cost, value, percent (of the whole), so far (percent with all items before it) and class, and with need also watch: 1 for class A or vital, 2 for the others in class B or essential, 3 for the rest. Need is given for all items or for none. The table "Classes" has the rows A, B and C with the columns class, items, percent of items, value and percent of value; with by=quantity both value columns have quantities. Nothing is rounded; percents have 15 decimals in the data.
+
+        items: the goods, each name once; 2000 at most
+        by: what counts (default value)
+        a_percent: the share of class A, above 0 and below 100 (default 70)
+        b_percent: the share of class B, above 0; together with a_percent not above 100 (default 20)
+        """
+    @overload
+    def abc_classes(
+        self,
+        items: Rows,
+        *,
+        by: Optional[Literal["value", "quantity"]] = ...,
+        a_percent: Optional[Number] = ...,
+        b_percent: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def stock_ratios(
+        self,
+        opening: Number,
+        closing: Number,
+        cost_of_sales: Number,
+        *,
+        sales: Optional[Number] = ...,
+        ordered: Optional[Number] = ...,
+        delivered: Optional[Number] = ...,
+        slow: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Does my stock move fast enough, and do customers get what they order?
+
+        Gives how many times a year the stock is turned over: cost_of_sales / average stock, where average stock = (opening + closing) / 2. The working has "average stock", "days in stock" (average stock x year_days / cost_of_sales), and when their inputs are given "gross profit on stock" ((sales - cost_of_sales) / average stock x 100, in percent), "stock to sales" (average stock / sales x 100, in percent), "delivered at once" (delivered / ordered x 100, in percent), "slow stock" (slow / closing x 100, in percent), and last "turned over". Nothing is rounded; 15 decimals are kept.
+
+        opening: the stock at the start of the year, at cost, 0 or more
+        closing: the stock at its end, at cost, 0 or more; the two are not both 0
+        cost_of_sales: what the goods sold cost, or the material used, above 0
+        sales: the sales, above 0
+        ordered: how many pieces or orders customers wanted, above 0; together with delivered
+        delivered: how many of them were delivered at once, from 0 to ordered
+        slow: the stock at the end that hardly moves, from 0 to closing
+        year_days: the days of a year that are counted, from 1 to 366 (default 365)
+        """
+    @overload
+    def stock_ratios(
+        self,
+        opening: Number,
+        closing: Number,
+        cost_of_sales: Number,
+        *,
+        sales: Optional[Number] = ...,
+        ordered: Optional[Number] = ...,
+        delivered: Optional[Number] = ...,
+        slow: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def working_capital_need(
+        self,
+        materials: Number,
+        wages: Number,
+        overheads: Number,
+        material_days: Number,
+        process_days: Number,
+        finished_days: Number,
+        customer_days: Number,
+        supplier_days: Number,
+        *,
+        wage_days: Optional[Number] = ...,
+        overhead_days: Optional[Number] = ...,
+        done_percent: Optional[Number] = ...,
+        customers_at: Optional[Literal["cost", "sales"]] = ...,
+        sales: Optional[Number] = ...,
+        cash: Optional[Number] = ...,
+        safety_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much money does my business tie up, from paying for material to being paid by customers?
+
+        Gives the working capital that is needed. One day is an amount of the year / year_days. Material in store = materials x material_days / year_days. Work in process = (materials + (wages + overheads) x done_percent / 100) x process_days / year_days. Finished goods = (materials + wages + overheads) x finished_days / year_days. Customers = (the same cost, or sales with customers_at=sales) x customer_days / year_days. Less: suppliers = materials x supplier_days / year_days, wages owed = wages x wage_days / year_days and overheads owed = overheads x overhead_days / year_days. Then cash is added, and safety = safety_percent of (all that, with cash). Each amount is rounded, and sums are made of rounded amounts. The table "Need" has the columns line, a year (the yearly amount that counts), days and amount; what is owed has a minus. The working has all lines, "tied up", "owed", "before safety", "safety", "working capital" and "days from paying to being paid" (material + process + finished + customer - supplier days), which is not the value.
+
+        materials: the material used in a year at cost, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+        wages: the wages of a year, 0 or more
+        overheads: the other costs of a year that cost cash, without depreciation, 0 or more
+        material_days: how long material lies in store, 0 or more
+        process_days: how long it takes to make the goods
+        finished_days: how long finished goods lie in store
+        customer_days: how long customers take to pay
+        supplier_days: how long suppliers wait for their money
+        wage_days: how long wages are owed (default 0)
+        overhead_days: how long overheads are owed (default 0)
+        done_percent: how far wages and overheads are spent in work in process, from 0 to 100 (default 50)
+        customers_at: how the bills of customers are counted (default cost)
+        sales: the credit sales of a year, needed with customers_at=sales
+        cash: the cash that must be there, 0 or more (default 0)
+        safety_percent: an addition for what is not foreseen, from 0 to 100 (default 0)
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def working_capital_need(
+        self,
+        materials: Number,
+        wages: Number,
+        overheads: Number,
+        material_days: Number,
+        process_days: Number,
+        finished_days: Number,
+        customer_days: Number,
+        supplier_days: Number,
+        *,
+        wage_days: Optional[Number] = ...,
+        overhead_days: Optional[Number] = ...,
+        done_percent: Optional[Number] = ...,
+        customers_at: Optional[Literal["cost", "sales"]] = ...,
+        sales: Optional[Number] = ...,
+        cash: Optional[Number] = ...,
+        safety_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def drawing_power(
+        self,
+        security: Rows,
+        *,
+        limit: Optional[Number] = ...,
+        used: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much may I draw from the bank against my stock and the bills of my customers?
+
+        Gives the drawing power: the sum of the parts of all rows, but not more than limit when it is given. The part of a row = (amount - not_counted - owed) x (100 - margin_percent) / 100, rounded, and 0 when more is owed than is there. The table "Security" has the columns what, amount, not counted, owed, counted, margin in percent and drawing power, and a last row total. The working has the part of each row, "security" (all parts added), with used also "still free" (drawing power - used; below 0 it must be paid back), and last "drawing power".
+
+        security: what the bank takes as security, each name once; 100 at most. Money has 10 decimals at most and is not above 1000000000000000
+        limit: the limit that the bank has agreed to, 0 or more
+        used: what is drawn already, 0 or more
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def drawing_power(
+        self,
+        security: Rows,
+        *,
+        limit: Optional[Number] = ...,
+        used: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def bank_finance_limit(
+        self,
+        current_assets: Number,
+        liabilities: Number,
+        by: Literal["first", "second", "third", "turnover"],
+        *,
+        core_assets: Optional[Number] = ...,
+        sales: Optional[Number] = ...,
+        margin_percent: Optional[Number] = ...,
+        need_percent: Optional[Number] = ...,
+        own_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much will a bank lend for working capital, by the usual methods?
+
+        Gives the limit by the chosen method, at least 0. G = current_assets, L = liabilities, M = margin_percent. first: (G - L) x (100 - M) / 100. second: G x (100 - M) / 100 - L. third: (G - core_assets) x (100 - M) / 100 - L. turnover: sales x need_percent / 100 less the own money, which is the larger one of sales x own_percent / 100 and G - L. The first three are the methods of the Tandon committee, and the fourth is the one of the Nayak committee; the percentages are inputs, because they are rules of a bank. Each amount is rounded, and sums are made of rounded amounts. The table "Methods" has the columns method, needed (what is counted before own money and liabilities: G - L, G, G - core_assets, or the need from sales), own money, liabilities (0 in the first and the last row, where they are taken off already or not at all) and limit, with a row for first, second, third, and turnover when sales are given. The working has these parts for the chosen method, "limit", and "current ratio with it" (G / (L + limit), not rounded, when L + limit is above 0), which is not the value.
+
+        current_assets: the current assets that are planned, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+        liabilities: the current liabilities without the money of the bank, 0 or more
+        by: the method
+        core_assets: the current assets that are always there, for the third method; from 0 to current_assets (default 0)
+        sales: the sales planned for a year, needed for turnover; 0 or more
+        margin_percent: the part that the owner must bring, from 0 to 100 (default 25)
+        need_percent: turnover: the working capital as a part of the sales, from 0 to 100 (default 25)
+        own_percent: turnover: the part of the sales that the owner must bring, not above need_percent (default 5)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def bank_finance_limit(
+        self,
+        current_assets: Number,
+        liabilities: Number,
+        by: Literal["first", "second", "third", "turnover"],
+        *,
+        core_assets: Optional[Number] = ...,
+        sales: Optional[Number] = ...,
+        margin_percent: Optional[Number] = ...,
+        need_percent: Optional[Number] = ...,
+        own_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def receivables_age(
+        self,
+        bills: Rows,
+        on: Date,
+        *,
+        bands: Optional[Numbers] = ...,
+        losses: Optional[Numbers] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Who owes me money for how long, and how much of it may never come?
+
+        Gives all open bills together. The age of a bill is the number of days from due to on. A bill that is due on the day on or later is not due. The others go into bands: with 30 60 90 these are 1 to 30, 31 to 60, 61 to 90 and over 90. The table "Customers" has the columns customer, not due, one for each band, and total, with the customers in the order in which they first appear, a row total and a last row percent (of the total, 15 decimals in the data). With losses there is the table "Expected loss", with the columns days, amount, percent and loss (amount x percent / 100, rounded, for the whole band) and a last row total; losses has one percent for not due and one for each band. The working has "not due", "late" (all bands), "average days late" (each late bill weighted by its amount; not rounded, and only when something is late), with losses "expected loss", and last "open bills". Bills below 0 are credit notes and are netted in their band.
+
+        bills: the open bills; 5000 at most. Money has 10 decimals at most and is not above 1000000000000000
+        on: the day on which the age is counted
+        bands: the last day of each band, rising, such as 30 60 90; whole numbers from 1 to 10000, 12 at most (default 30 60 90)
+        losses: the part that is never paid, in percent: for not due, and for each band, from 0 to 100
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def receivables_age(
+        self,
+        bills: Rows,
+        on: Date,
+        *,
+        bands: Optional[Numbers] = ...,
+        losses: Optional[Numbers] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def credit_policy(
+        self,
+        terms: Rows,
+        variable_percent: Number,
+        percent: Number,
+        *,
+        fixed: Optional[Number] = ...,
+        at: Optional[Literal["cost", "variable", "sales"]] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Is it worth giving customers more time to pay, or a discount for paying early?
+
+        Gives the gain of a year of the best terms less the gain with the terms of the first row; 0 when the first row is the best. For each row: variable costs = sales x variable_percent / 100; discount = sales x discount_share / 100 x discount_percent / 100; bad debts = sales x bad_percent / 100; tied up = invested x days / year_days, where invested is variable costs + fixed (at=cost), variable costs (at=variable) or sales (at=sales); cost of money = tied up before its rounding x percent / 100. Gain = sales - variable costs - fixed - discount - bad debts - collection - cost of money. Each amount is rounded, and the gain is made of rounded ones. The table "Terms" has the columns terms, sales, variable costs, fixed costs, discount, bad debts, collection, tied up, cost of money, gain and against the first. With equal gains the row that stands first is the best. The working has the gain of each row and "best against the first", with a note that names the best one.
+
+        terms: the terms to compare, today's first, each name once; 20 at most
+        variable_percent: the variable costs in percent of the sales, from 0 to 1000
+        percent: what money costs, or must earn, in percent a year before tax; from 0 to 1000
+        fixed: the fixed costs of a year, the same for all terms, 0 or more (default 0)
+        at: what is tied up in the bills of customers; books differ (default cost)
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def credit_policy(
+        self,
+        terms: Rows,
+        variable_percent: Number,
+        percent: Number,
+        *,
+        fixed: Optional[Number] = ...,
+        at: Optional[Literal["cost", "variable", "sales"]] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def cash_discount_cost(
+        self,
+        percent: Number,
+        discount_days: Union[int, str],
+        days: Union[int, str],
+        by: Literal["simple", "compound"],
+        *,
+        loan_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does it cost a year not to take a cash discount, such as 2% in 10 days or all in 30 days?
+
+        Gives the cost in percent a year. For the time = days - discount_days it is percent / (100 - percent). simple: that x year_days / time x 100. compound: ((1 + that)^(year_days / time) - 1) x 100. The working has "cost for the time" in percent, and with loan_percent "against a loan" (cost a year - loan_percent): above 0, taking the discount with borrowed money is cheaper. The value is "cost a year". Nothing is rounded; 15 decimals are kept.
+
+        percent: the discount, above 0 and below 100
+        discount_days: the last day on which it can be taken, counted from the bill, 0 or more
+        days: the day on which all must be paid, or is really paid; later than discount_days, 3650 at most
+        by: how the cost of a short time becomes the cost of a year
+        loan_percent: what borrowed money costs in percent a year, 0 or more
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        """
+    @overload
+    def cash_discount_cost(
+        self,
+        percent: Number,
+        discount_days: Union[int, str],
+        days: Union[int, str],
+        by: Literal["simple", "compound"],
+        *,
+        loan_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def bill_discounting(
+        self,
+        amount: Number,
+        percent: Number,
+        days: Union[int, str],
+        *,
+        discount: Optional[Literal["bank", "true"]] = ...,
+        margin_percent: Optional[Number] = ...,
+        fee_percent: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much do I get now, when a bank buys a bill or an invoice that is paid later?
+
+        Gives the money that comes now: financed - discount - charges. financed = amount x (100 - margin_percent) / 100; the margin comes when the bill is paid. bank discount = financed x percent x days / (100 x year_days). true discount = the same / (1 + percent x days / (100 x year_days)), so that the money now with interest gives exactly financed. charges = amount x fee_percent / 100 + fee. The working has "financed", "discount", "charges", "margin that comes later" (amount - financed), "real cost a year" ((discount + charges) / money now x year_days / days x 100, in percent, not rounded, simple interest) and last "money now". Each amount is rounded, and sums are made of rounded amounts. Money now must be above 0.
+
+        amount: the amount of the bill, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        percent: the rate of the bank in percent a year, from 0 to 1000
+        days: the days until the bill is paid, with days of grace, from 1 to 3650
+        discount: what the interest is counted on (default bank)
+        margin_percent: the part that the bank holds back until the bill is paid, from 0 to below 100 (default 0)
+        fee_percent: the commission, in percent of the amount, once and not for a year; from 0 to 100 (default 0)
+        fee: other charges, as an amount, 0 or more (default 0)
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def bill_discounting(
+        self,
+        amount: Number,
+        percent: Number,
+        days: Union[int, str],
+        *,
+        discount: Optional[Literal["bank", "true"]] = ...,
+        margin_percent: Optional[Number] = ...,
+        fee_percent: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def factoring(
+        self,
+        sales: Number,
+        days_now: Number,
+        days_then: Number,
+        commission_percent: Number,
+        interest_percent: Number,
+        own_percent: Number,
+        recourse: Union[bool, str],
+        *,
+        advance_percent: Optional[Number] = ...,
+        bad_percent: Optional[Number] = ...,
+        saved: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Is it cheaper to sell my bills to a factor, or to wait for my customers?
+
+        Gives what factoring saves in a year: the cost now less the cost with the factor; below 0 when factoring costs more. NOW: open bills = sales x days_now / year_days; money = open bills x own_percent / 100; bad debts = sales x bad_percent / 100; cost now = money + bad debts + saved. WITH THE FACTOR: open bills = sales x days_then / year_days; advance = open bills x advance_percent / 100; commission = sales x commission_percent / 100; interest = advance x interest_percent / 100; money for the rest = (open bills - advance) x own_percent / 100; bad debts are as now with recourse=yes and 0 with recourse=no; cost = commission + interest + money for the rest + bad debts. Each amount is rounded, and sums are made of rounded amounts. The table "Costs" has the columns what, now and with the factor, with the rows open bills, advance, cost of own money, interest to the factor, commission, bad debts, own work with the bills (saved) and cost of a year. The working has the same amounts, "cost now", "cost with the factor" and "saved by factoring".
+
+        sales: the credit sales of a year, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        days_now: how long customers take to pay now, from 0 to 3650
+        days_then: how long they take with the factor
+        commission_percent: the commission of the factor, in percent of the sales, from 0 to 100
+        interest_percent: what the factor takes for the advance, in percent a year, from 0 to 1000
+        own_percent: what other money costs, in percent a year, from 0 to 1000
+        recourse: must I pay when a customer does not? yes: with recourse, the risk stays with me; no: without recourse, the factor bears it
+        advance_percent: the part of the bills that the factor pays at once, from 0 to 100 (default 80)
+        bad_percent: the part of the sales that is never paid, from 0 to 100 (default 0)
+        saved: what my own work with the bills costs in a year and would not be needed, 0 or more (default 0)
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def factoring(
+        self,
+        sales: Number,
+        days_now: Number,
+        days_then: Number,
+        commission_percent: Number,
+        interest_percent: Number,
+        own_percent: Number,
+        recourse: Union[bool, str],
+        *,
+        advance_percent: Optional[Number] = ...,
+        bad_percent: Optional[Number] = ...,
+        saved: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def forfaiting(
+        self,
+        bills: Rows,
+        percent: Number,
+        by: Literal["straight", "yield"],
+        *,
+        grace_days: Optional[Union[int, str]] = ...,
+        commitment_percent: Optional[Number] = ...,
+        commitment_days: Optional[Union[int, str]] = ...,
+        fee: Optional[Number] = ...,
+        exchange_rate: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much do I get now for bills of an export that are paid in the years to come?
+
+        Gives the money that comes now, in the currency of exchange_rate: (all bills - all discounts - commitment fee - fee) x exchange_rate, rounded. For each bill T = (days + grace_days) / year_days. by=straight: discount = amount x percent / 100 x T. by=yield: the money for the bill is amount / (1 + percent / 100 x T), and discount = amount - that. commitment fee = all bills x commitment_percent / 100 x commitment_days / year_days. Each amount is rounded, and sums are made of rounded amounts. The table "Bills" has the columns bill (1, 2, ...), amount, days (with days of grace), discount and money now, and a last row total. The working has "bills", "discount", "commitment fee", "money in the currency of the bills", "cost in percent" (all that is taken off / bills x 100, not rounded) and last "money now". The money must be above 0. The buyer of the bills bears all risks, so nothing is paid back.
+
+        bills: the bills; 100 at most. Money has 10 decimals at most and is not above 1000000000000000
+        percent: the discount rate in percent a year, from 0 to 1000
+        by: how the rate is used
+        grace_days: days that are added for a late payment, from 0 to 365 (default 0)
+        commitment_percent: the fee for keeping the offer open, in percent a year, from 0 to 100 (default 0)
+        commitment_days: for how many days the offer is kept open, from 0 to 3650 (default 0)
+        fee: other fees in the currency of the bills, as an amount, 0 or more (default 0)
+        exchange_rate: how much one unit of the currency of the bills is worth, above 0 (default 1)
+        year_days: the days of a year that are counted, from 1 to 366 (default 360)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def forfaiting(
+        self,
+        bills: Rows,
+        percent: Number,
+        by: Literal["straight", "yield"],
+        *,
+        grace_days: Optional[Union[int, str]] = ...,
+        commitment_percent: Optional[Number] = ...,
+        commitment_days: Optional[Union[int, str]] = ...,
+        fee: Optional[Number] = ...,
+        exchange_rate: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def cash_balance_baumol(
+        self,
+        need: Number,
+        trade_cost: Number,
+        percent: Number,
+        *,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much money should I take out of my investments each time, when I spend evenly (Baumol)?
+
+        Gives the best amount for one withdrawal: the square root of (2 x need x trade_cost / (percent / 100)), rounded. The working has "best amount", "withdrawals a year" (need / the exact amount, not rounded), "average cash" (half of the exact amount), "cost of withdrawals", "interest lost" (average cash x percent / 100) and "both costs" (the two rounded ones added). All of them are worked out with the exact amount, and money is rounded.
+
+        need: the cash that is needed in a year, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        trade_cost: what one sale of investments costs, above 0
+        percent: what investments bring in percent a year, above 0 and not above 1000; when need is not for a year, for that time
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def cash_balance_baumol(
+        self,
+        need: Number,
+        trade_cost: Number,
+        percent: Number,
+        *,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def cash_balance_miller_orr(
+        self,
+        trade_cost: Number,
+        deviation: Number,
+        percent: Number,
+        *,
+        lowest: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """Between which limits should my cash move, when payments come and go by chance (Miller-Orr)?
+
+        Gives the return point: the cash to go back to. spread = 3 x the third root of (3 / 4 x trade_cost x deviation^2 / i), where i = percent / 100 / year_days is the interest of a day. return point = lowest + spread / 3, and upper limit = lowest + spread. At the upper limit, buy investments for upper limit - return point; at the lowest one, sell for return point - lowest. The working has "interest of a day", "variance" (deviation^2), "spread", "upper limit", "average cash" (lowest + 4 / 9 x spread) and last "return point". Each amount is worked out with the exact spread and then rounded.
+
+        trade_cost: what one sale or purchase of investments costs, above 0
+        deviation: the standard deviation of the change of the cash in a day, above 0; when you have the variance, its square root
+        percent: what investments bring in percent a year, above 0 and not above 1000
+        lowest: the cash that must always be there, 0 or more (default 0)
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def cash_balance_miller_orr(
+        self,
+        trade_cost: Number,
+        deviation: Number,
+        percent: Number,
+        *,
+        lowest: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def commercial_paper(
+        self,
+        amount: Number,
+        percent: Number,
+        days: Union[int, str],
+        on: Literal["price", "face"],
+        *,
+        fee_percent: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does a commercial paper bring me now, and what does it cost a year with all fees?
+
+        Gives the cost in percent a year with simple interest: (amount - net money) / net money x year_days / days x 100. T = days / year_days. issue price, rounded: amount / (1 + percent / 100 x T) with on=price, and amount x (1 - percent / 100 x T) with on=face. fees = amount x fee_percent / 100, rounded, + fee. net money = issue price - fees, above 0. The working has "issue price", "fees", "net money", "cost with interest on interest" (((amount / net money)^(1 / T) - 1) x 100) and last "cost a year". The two percentages are not rounded; 15 decimals are kept.
+
+        amount: the amount that is paid back, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        percent: the rate in percent a year, from 0 to 1000
+        days: for how many days, from 1 to 3650
+        on: what the rate is counted on
+        fee_percent: fees such as rating, agent and stamp duty, in percent of the amount, once and not for a year; from 0 to 100 (default 0)
+        fee: other fees, as an amount, 0 or more (default 0)
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def commercial_paper(
+        self,
+        amount: Number,
+        percent: Number,
+        days: Union[int, str],
+        on: Literal["price", "face"],
+        *,
+        fee_percent: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def credit_letter_cost(
+        self,
+        amount: Number,
+        percent: Number,
+        days: Union[int, str],
+        *,
+        period_days: Optional[Union[int, str]] = ...,
+        least: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        tax_percent: Optional[Number] = ...,
+        margin_percent: Optional[Number] = ...,
+        own_percent: Optional[Number] = ...,
+        deposit_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does a letter of credit or a bank guarantee cost me?
+
+        Gives the whole cost: commission + fee + tax + lost interest. charged days = days, raised to a whole multiple of period_days, because banks count each period that has begun. commission = amount x percent / 100 x charged days / year_days, but at least least. tax = (commission + fee) x tax_percent / 100. margin = amount x margin_percent / 100, which lies at the bank. lost interest = margin x (own_percent - deposit_percent) / 100 x days / year_days, with the real days; it is below 0 when the deposit brings more than the money costs. Each amount is rounded, and sums are made of rounded amounts. The working has "charged days", "commission", "tax", "margin", "lost interest", "cost in percent a year" (cost / amount x year_days / days x 100, not rounded) and last "cost".
+
+        amount: the amount that the bank promises, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        percent: the commission in percent a year, from 0 to 100
+        days: for how many days, from 1 to 36500
+        period_days: the commission is charged for whole periods of so many days: 1 for real days, 90 for quarters of a year of 360 days; from 1 to 366 (default 1)
+        least: the lowest commission, 0 or more (default 0)
+        fee: other fees, such as for messages and papers, as an amount, 0 or more (default 0)
+        tax_percent: the tax on commission and fees, from 0 to 100 (default 0)
+        margin_percent: the part of the amount that must lie at the bank, from 0 to 100 (default 0)
+        own_percent: what money costs me, in percent a year, from 0 to 1000 (default 0)
+        deposit_percent: what the bank pays on the margin, in percent a year, from 0 to 1000 (default 0)
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def credit_letter_cost(
+        self,
+        amount: Number,
+        percent: Number,
+        days: Union[int, str],
+        *,
+        period_days: Optional[Union[int, str]] = ...,
+        least: Optional[Number] = ...,
+        fee: Optional[Number] = ...,
+        tax_percent: Optional[Number] = ...,
+        margin_percent: Optional[Number] = ...,
+        own_percent: Optional[Number] = ...,
+        deposit_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def supply_chain_finance(
+        self,
+        amount: Number,
+        days: Union[int, str],
+        early_day: Union[int, str],
+        percent: Number,
+        supplier_percent: Number,
+        *,
+        fee_percent: Optional[Number] = ...,
+        days_before: Optional[Union[int, str]] = ...,
+        customer_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does a supplier gain, when a bank pays early at the good rate of the customer (supply chain finance)?
+
+        Gives what the supplier saves: cost of waiting - cost of the programme. cost of waiting = amount x supplier_percent / 100 x (days - early_day) / year_days, the supplier's own loan for the same time. discount = amount x percent / 100 x (days - early_day) / year_days. programme fee = amount x fee_percent / 100. cost of the programme = discount + programme fee. Each amount is rounded, and sums are made of rounded amounts. The working has these names, "money for the supplier" (amount - cost of the programme), with days_before also "gain of the customer" = amount x customer_percent / 100 x (days - days_before) / year_days (below 0 when the customer now pays earlier), and last "gain of the supplier".
+
+        amount: the bills, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        days: on which day after the bill the customer pays the bank, from 1 to 3650
+        early_day: on which day the supplier gets the money, before days
+        percent: the rate of the programme in percent a year, from 0 to 1000
+        supplier_percent: what the supplier pays for its own loans, in percent a year, from 0 to 1000
+        fee_percent: a fee of the programme, in percent of the amount, once and not for a year; from 0 to 100 (default 0)
+        days_before: on which day the customer paid before there was the programme, 3650 at most
+        customer_percent: what money costs the customer, in percent a year, from 0 to 1000; needed with days_before
+        year_days: the days of a year that are counted, such as 365 or 360; from 1 to 366 (default 365)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def supply_chain_finance(
+        self,
+        amount: Number,
+        days: Union[int, str],
+        early_day: Union[int, str],
+        percent: Number,
+        supplier_percent: Number,
+        *,
+        fee_percent: Optional[Number] = ...,
+        days_before: Optional[Union[int, str]] = ...,
+        customer_percent: Optional[Number] = ...,
+        year_days: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def salary_slip(
+        self,
+        lines: Rows,
+        *,
+        gross: Optional[Number] = ...,
+        days: Optional[Number] = ...,
+        paid_days: Optional[Number] = ...,
+        net: Optional[Number] = ...,
+        find: Optional[str] = ...,
+        round: Optional[str] = ...,
+        round_net: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What is the salary slip of a month, by the rules that I give: earnings, deductions, net pay and the part of the employer?
+
+        Gives the net pay: all earnings - all deductions, rounded by round_net. The lines are worked out from top to bottom, and a line can only use lines above it. The amount of a line = amount + base x percent / 100, where the base is the sum of the lines named in of, but at most base_most; the whole is at most most, and it is rounded. When from or to is given, the line is 0 unless the base before base_most is at least from and at most to; such a line needs of. EARNINGS are first worked out for a full month, from the full amounts of the lines above. Then the pay of the month = full amount x paid_days / days, rounded, unless by_days=no. One line can have the kind rest: its full amount is gross less the full amounts of all other earnings, and it must not be below 0; no other earning can use it as a base. DEDUCTIONS and EMPLOYER lines use the pay of the month of the earnings, not the full amounts, and are not cut by days again; in them of can also name deductions and employer lines above. gross in of means all earnings of the slip; an earning cannot use it. WANTED NET PAY: with net and find, the amount of the line find (or the input gross, with find=gross) is searched: it is the smallest amount, in steps of the last decimal of round (0.01 for none), whose net pay is not below net; when rules jump, the net pay can be a little higher, and a note says so. When a rule makes the net pay fall while the amount rises, several amounts can fit, and one of them is found. The tables are "Earnings" (line, full month, this month), "Deductions" (line, amount), "Employer" (line, amount), each with a last row total and only when it has lines, and "Totals" with the rows gross pay, deductions, net pay, part of the employer and cost of the employer (gross pay + part of the employer). The working has one line for each amount, "gross pay", "deductions", "part of the employer" and "net pay", and with find first "searched amount".
+
+        lines: the lines, each name once and none named gross; 60 at most
+        gross: the full pay of a month, needed with a line rest
+        days: the days of the month that count, above 0 and not above 31 (default 30)
+        paid_days: the days that are paid, from 0 to days; without it all of them
+        net: the net pay that is wanted, above 0
+        find: with net: the line whose amount is searched, or gross
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        round_net: how the net pay is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def salary_slip(
+        self,
+        lines: Rows,
+        *,
+        gross: Optional[Number] = ...,
+        days: Optional[Number] = ...,
+        paid_days: Optional[Number] = ...,
+        net: Optional[Number] = ...,
+        find: Optional[str] = ...,
+        round: Optional[str] = ...,
+        round_net: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def salary_breakup(
+        self,
+        cost: Number,
+        parts: Rows,
+        *,
+        rest: Optional[str] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does a yearly offer mean in a month, when it is split into its parts?
+
+        Gives what is paid in a month: all parts of the kind monthly and the rest, divided by 12, rounded, before tax and deductions. The parts are worked out for the year, from top to bottom: amount + base x percent / 100, at most most, rounded. The base of a percentage is cost, or the sum of the parts above that of names, with + between them. The rest = cost - all parts; it is a monthly part, and it must not be below 0. The table "Parts" has the columns part, kind, a year, a month (the year / 12, rounded; empty for yearly parts) and percent of the cost (15 decimals in the data), and a last row total with the year and 100. The working has one line for each part, the rest, "paid in a year" (all parts that are not of the kind employer) and "paid in a month", which is made from the sum of the year and not from the rounded months.
+
+        cost: the whole cost of a year for the employer, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        parts: the parts, each name once and none named cost; 50 at most
+        rest: the name of the part that takes the rest (default Special allowance)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def salary_breakup(
+        self,
+        cost: Number,
+        parts: Rows,
+        *,
+        rest: Optional[str] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def employee_cost(
+        self,
+        pay: Number,
+        *,
+        extras: Optional[Rows] = ...,
+        days: Optional[Number] = ...,
+        days_off: Optional[Number] = ...,
+        hours: Optional[Number] = ...,
+        useful_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What does an employee really cost in a year and for each hour of work?
+
+        Gives the cost of a year: pay + all extras, each one = amount + pay x percent / 100, at most most, rounded. The table "Cost" has the columns line, a year and percent of the pay (15 decimals in the data), with the row pay, a row for each extra and a last row total. The working has the same lines, "hours at work" ((days - days_off) x hours), "useful hours" (that x useful_percent / 100), "cost of an hour at work", "cost of a useful hour" (each: cost of a year / hours, rounded), "cost for 100 of pay" (cost / pay x 100, not rounded), and last "cost of a year".
+
+        pay: the gross pay of a year, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        extras: what comes on top, such as funds, insurance, a desk, training; each name once; 100 at most
+        days: the days of a year that are paid and would be worked, above 0 and not above 366 (default 260)
+        days_off: of these: holidays, leave and sick days; below days (default 0)
+        hours: the hours of a day, above 0 and not above 24 (default 8)
+        useful_percent: the part of the time in which work is done that somebody pays for, above 0 and not above 100 (default 100)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def employee_cost(
+        self,
+        pay: Number,
+        *,
+        extras: Optional[Rows] = ...,
+        days: Optional[Number] = ...,
+        days_off: Optional[Number] = ...,
+        hours: Optional[Number] = ...,
+        useful_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def hiring_plan(
+        self,
+        jobs: Rows,
+        months: Union[int, str],
+        *,
+        extra_percent: Optional[Number] = ...,
+        start_cost: Optional[Number] = ...,
+        rise_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What will new people cost, month by month?
+
+        Gives the cost of all months together. A row costs count x pay x (100 + extra_percent) / 100 in each month from from to to, rounded as one amount. With rise_percent the pay is higher by that after every 12 months of the plan: in months 13 to 24 it is pay x (1 + rise_percent / 100), then that again with the same rise, and so on, not rounded. In the month from, count x start_cost is added, rounded. The table "Months" has the columns month, people (at work in that month), pay (with extras), start costs, cost and so far, and a last row total without people and so far. The table "Jobs" has the columns job, people, months, pay, start costs and cost. The working has the cost of each job, "most people" (the highest number in one month) and last "cost of all months".
+
+        jobs: the jobs, each name once; 200 at most
+        months: how long the plan is, from 1 to 120
+        extra_percent: what the employer pays on top of the pay, in percent of it, from 0 to 1000 (default 0)
+        start_cost: what it costs once to hire one person, 0 or more (default 0)
+        rise_percent: the rise of the pay after every 12 months, from 0 to 1000 (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def hiring_plan(
+        self,
+        jobs: Rows,
+        months: Union[int, str],
+        *,
+        extra_percent: Optional[Number] = ...,
+        start_cost: Optional[Number] = ...,
+        rise_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def commission(
+        self,
+        sales: Number,
+        steps: Rows,
+        by: Literal["parts", "all"],
+        *,
+        least: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much commission do I get for my sales, when the rate rises in steps?
+
+        Gives the commission, rounded at the end. by=parts: each part of the sales gets the rate of its own step, such as income in tax slabs. by=all: all sales get the rate of the highest step that they reach; sales that are equal to a from have reached it. Sales below the first from get nothing in both ways. Then it is at least least and at most most. The working has a line "part ..." for each step that is reached (one line "commission" with by=all), and "all parts", "lowest or highest" when least or most changes it, "rate on all sales" (commission / sales x 100, in percent, not rounded, when there are sales), and last "commission".
+
+        sales: the sales that count, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+        steps: the steps, rising; 50 at most
+        by: what a step means
+        least: the lowest commission that is paid in any case, 0 or more
+        most: the highest one, not below least
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def commission(
+        self,
+        sales: Number,
+        steps: Rows,
+        by: Literal["parts", "all"],
+        *,
+        least: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def piece_rate(
+        self,
+        pieces: Number,
+        rate: Number,
+        by: Literal["straight", "taylor", "merrick", "steps"],
+        *,
+        standard: Optional[Number] = ...,
+        low_percent: Optional[Number] = ...,
+        high_percent: Optional[Number] = ...,
+        steps: Optional[Rows] = ...,
+        least: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much do I earn, when I am paid for each piece?
+
+        Gives the pay: pieces x rate x P / 100, rounded, but at least least. E = pieces / standard x 100 is how much was made of what is expected. by=straight: P = 100. by=taylor: P = low_percent when E is below 100, and high_percent from 100 on. by=merrick: P = 100 when E is 83 or less, 110 when E is above 83 and not above 100, and 120 when E is above 100. by=steps: P is the percent of the highest step whose from is not above E; an E below the first from gets 0. The P holds for all pieces. The working has "made of the standard" (E, in percent, not rounded; not for straight), "rate that holds" (rate x P / 100, not rounded), "for the pieces", and last "pay".
+
+        pieces: how many good pieces were made, 0 or more
+        rate: the normal rate for a piece, above 0
+        by: the plan
+        standard: how many are expected in the same time, above 0; needed for all but straight
+        low_percent: taylor: the low rate in percent of the normal one, from 0 to 1000 (default 80)
+        high_percent: taylor: the high rate, not below low_percent (default 120)
+        steps: steps: the steps, rising; 50 at most
+        least: the pay that is paid in any case, such as the wage for the time, 0 or more (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def piece_rate(
+        self,
+        pieces: Number,
+        rate: Number,
+        by: Literal["straight", "taylor", "merrick", "steps"],
+        *,
+        standard: Optional[Number] = ...,
+        low_percent: Optional[Number] = ...,
+        high_percent: Optional[Number] = ...,
+        steps: Optional[Rows] = ...,
+        least: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def pay_by_hours(
+        self,
+        days: Rows,
+        rate: Number,
+        *,
+        day_hours: Optional[Number] = ...,
+        week_hours: Optional[Number] = ...,
+        overtime_percent: Optional[Number] = ...,
+        free_percent: Optional[Number] = ...,
+        week_start: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What is my pay from a time sheet, with overtime and holidays?
+
+        Gives the pay of all days. On a free day all hours are free-day hours. On another day, the hours above day_hours are overtime. Then, in each week, the normal hours that are left are counted from its first day on, and those above week_hours are overtime too; free-day hours do not count there. A week begins on week_start, and the first and the last week count only the days of the list. Pay = normal hours x rate + overtime x rate x overtime_percent / 100 + free-day hours x rate x free_percent / 100; each of the three is rounded once for all days. The table "Days" has the columns date, hours, normal, overtime and free day, and a last row total. The table "Pay" has the rows normal, overtime, free days and total, with the columns what, hours, rate (not rounded) and pay. The working has the three amounts and last "pay".
+
+        days: the days, each date once, in the order of time; 400 at most
+        rate: the pay for a normal hour, above 0
+        day_hours: the normal hours of a day, from 0 to 24 (default 8)
+        week_hours: the normal hours of a week, from 0 to 168 (default 48)
+        overtime_percent: what an hour of overtime is paid, in percent of a normal hour: 200 is double; from 0 to 1000 (default 200)
+        free_percent: the same for an hour on a free day (default 200)
+        week_start: the first day of a week: 1 for Monday to 7 for Sunday (default 1)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def pay_by_hours(
+        self,
+        days: Rows,
+        rate: Number,
+        *,
+        day_hours: Optional[Number] = ...,
+        week_hours: Optional[Number] = ...,
+        overtime_percent: Optional[Number] = ...,
+        free_percent: Optional[Number] = ...,
+        week_start: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def pay_deductions(
+        self,
+        pay: Number,
+        loans: Rows,
+        *,
+        most_percent: Optional[Number] = ...,
+        months: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How are loans and advances taken from my pay, and what is left of both?
+
+        Gives what is taken in the first month. In each month the interest of a loan = what is owed x percent / 1200, rounded, is added first. Then the loans are served in their order: each takes the smallest of its instalment, what is owed with interest, and what is left of the most that may be taken, which is pay x most_percent / 100, rounded. What is not taken stays owed. The table "Months" has the columns month, loan, owed before, interest, taken and owed after, with a row for each loan that is still owed, until all is paid or months are over. The table "Pay" has the columns month, pay, taken and paid out. The working has "most that may be taken", a line for each loan in the first month, "paid out" in the first month, "owed after month ..." with the last month of the table, and last "taken in the first month". A note names a loan that never gets smaller.
+
+        pay: the pay of a month before these deductions, 0 or more. Money has 10 decimals at most and is not above 1000000000000000
+        loans: the loans and advances, the most important one first, each name once; 30 at most
+        most_percent: the part of the pay that may be taken at most, from 0 to 100 (default 50)
+        months: for how many months the table goes, from 1 to 600 (default 12)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def pay_deductions(
+        self,
+        pay: Number,
+        loans: Rows,
+        *,
+        most_percent: Optional[Number] = ...,
+        months: Optional[Union[int, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def pay_arrears(
+        self,
+        parts: Rows,
+        from_: Date,
+        to: Date,
+        *,
+        deduction_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much pay do I still get, when a rise holds from a day in the past?
+
+        Gives the arrears after deductions: all arrears - all arrears x deduction_percent / 100, rounded. For each part of the pay and each month from from to to, both days counted, the arrears are (after - before) x days of the month that count / days of the month, rounded; a whole month gives exactly after - before. The table "Months" has the columns month (such as 2026-04), days (that count), a column for each part, and total, with a last row total. The working has the arrears of each part, "arrears", "deductions" and "paid out".
+
+        parts: the parts of the pay of a month, each name once; 30 at most
+        from_: the first day of the new pay
+        to: the last day for which the old pay was paid; 120 months at most
+        deduction_percent: what is taken from the arrears, such as for a fund, from 0 to 100 (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def pay_arrears(
+        self,
+        parts: Rows,
+        from_: Date,
+        to: Date,
+        *,
+        deduction_percent: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def retention_bonus(
+        self,
+        amount: Number,
+        months: Union[int, str],
+        stayed: Union[int, str],
+        by: Literal["whole", "monthly", "steps"],
+        *,
+        steps: Optional[Rows] = ...,
+        paid_ahead: Optional[Union[bool, str]] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much of a bonus for staying have I earned, when I leave early?
+
+        Gives the part that is earned, rounded. stayed counts up to months. by=whole: nothing before months are over, and all of it then. by=monthly: amount x stayed / months. by=steps: amount x the percent of the highest step whose from is not above stayed, and nothing before the first step. The working has "months that count", "earned in percent" (not rounded), with paid_ahead=yes "to pay back" (amount - earned), with paid_ahead=no "lost" (the same), and last "earned".
+
+        amount: the bonus, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        months: for how many months one must stay, from 1 to 600
+        stayed: how many full months one stayed
+        by: how it is earned
+        steps: steps: what is earned after how many months, rising in both; 50 at most
+        paid_ahead: was the bonus paid at the start? (default no)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def retention_bonus(
+        self,
+        amount: Number,
+        months: Union[int, str],
+        stayed: Union[int, str],
+        by: Literal["whole", "monthly", "steps"],
+        *,
+        steps: Optional[Rows] = ...,
+        paid_ahead: Optional[Union[bool, str]] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def expense_claim(
+        self,
+        expenses: Rows,
+        *,
+        advance: Optional[Number] = ...,
+        no_receipt: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much do I get back for my expenses, or must I give back of an advance?
+
+        Gives what the employee still gets: allowed expenses - advance; below 0, that much of the advance goes back. An expense in the own currency = amount x rate, rounded. Allowed is that, but at most most. Without a receipt it is 0, unless the expense in the own currency is not above no_receipt. The table "Expenses" has the columns expense, amount, rate, in own currency, allowed and not allowed, and a last row total. The working has "expenses", "not allowed", "allowed", "advance" and last "still to pay".
+
+        expenses: the expenses; 1000 at most. Money has 10 decimals at most and is not above 1000000000000000
+        advance: the money that was given ahead, 0 or more (default 0)
+        no_receipt: up to this amount an expense needs no receipt, 0 or more (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def expense_claim(
+        self,
+        expenses: Rows,
+        *,
+        advance: Optional[Number] = ...,
+        no_receipt: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def leave_balance(
+        self,
+        earned: Number,
+        months: Union[int, str],
+        *,
+        used: Optional[Numbers] = ...,
+        opening: Optional[Number] = ...,
+        when: Optional[Literal["start", "end"]] = ...,
+        most: Optional[Number] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How many days of leave do I have left?
+
+        Gives the days that are left at the end of the last month. In each month: with when=start the days of the month are earned before leave is taken, with when=end after it. Leave that is taken while nothing is left is not paid and does not make the balance go below 0. After each month the balance is cut to most, and what is above is lost. The table "Months" has the columns month (1, 2, ...), at the start, earned, taken, not paid, lost and at the end, and a last row total for earned, taken, not paid and lost; taken has all days that were taken, and not paid those of them without pay. So at the start + earned - (taken - not paid) - lost = at the end. The working has "earned", "taken with pay", "taken without pay", "lost" and last "left". Nothing is rounded.
+
+        earned: how many days are earned in a month, 0 or more
+        months: how many months, from 1 to 600
+        used: the days that were taken in month 1, 2, ..., 0 or more; months that are not in the list have 0
+        opening: the days at the start, 0 or more (default 0)
+        when: when the days of a month are earned (default end)
+        most: the most days that can be kept, 0 or more, and not below opening
+        """
+    @overload
+    def leave_balance(
+        self,
+        earned: Number,
+        months: Union[int, str],
+        *,
+        used: Optional[Numbers] = ...,
+        opening: Optional[Number] = ...,
+        when: Optional[Literal["start", "end"]] = ...,
+        most: Optional[Number] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def leave_encashment(
+        self,
+        days: Number,
+        pay: Number,
+        *,
+        month_days: Optional[Number] = ...,
+        most_days: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        free: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """How much money do I get for leave that I did not take?
+
+        Gives the amount that is paid: days that count x pay / month_days, rounded, and then at most most. Days that count = days, but at most most_days. The working has "days that count", "pay for a day" (not rounded), "leave pay", "taxed part" (the amount paid - free, not below 0) when free is above 0, and last "paid out".
+
+        days: the days of leave that are left, 0 or more
+        pay: the pay of a month that counts, such as basic pay, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        month_days: the days by which the pay of a month is divided: 30, 26, or what the rule says; above 0 (default 30)
+        most_days: the most days that are paid out, 0 or more
+        most: the highest amount, 0 or more
+        free: the part that is free of tax, 0 or more (default 0)
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def leave_encashment(
+        self,
+        days: Number,
+        pay: Number,
+        *,
+        month_days: Optional[Number] = ...,
+        most_days: Optional[Number] = ...,
+        most: Optional[Number] = ...,
+        free: Optional[Number] = ...,
+        round: Optional[str] = ...,
+        show: Literal["steps", "full"],
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Result: ...
+
+    @overload
+    def final_settlement(
+        self,
+        pay: Number,
+        days: Number,
+        *,
+        month_days: Optional[Number] = ...,
+        leave_days: Optional[Number] = ...,
+        leave_month_days: Optional[Number] = ...,
+        notice_days: Optional[Number] = ...,
+        notice_by: Optional[Literal["employer", "employee"]] = ...,
+        years: Optional[Number] = ...,
+        gratuity_pay: Optional[Number] = ...,
+        gratuity_days: Optional[Number] = ...,
+        gratuity_month_days: Optional[Number] = ...,
+        gratuity_most: Optional[Number] = ...,
+        others: Optional[Rows] = ...,
+        round: Optional[str] = ...,
+        show: Optional[Literal["answer"]] = ...,
+        style: Optional[Style] = ...,
+        link: Link = ...,
+    ) -> Decimal:
+        """What do I get on my last day: pay, leave, notice and gratuity?
+
+        Gives what is paid at the end; below 0, the employee owes it. Last pay = pay x days / month_days. Leave = pay x leave_days / leave_month_days. Notice = pay x notice_days / month_days; the employer pays it with notice_by=employer, and it is taken off with notice_by=employee. Gratuity = gratuity_pay x gratuity_days / gratuity_month_days x years, at most gratuity_most, and 0 without years; who has a right to it and how part years count is a matter of the law, so give the years that count. Others are added, and those below 0 taken off. Each amount is rounded, and sums are made of rounded amounts. The table "Settlement" has the columns line and amount, with the rows last pay, leave, notice, gratuity (those that are not 0), each of the others, and a last row paid at the end. The working has the same lines, "all that is paid", "all that is taken off" and last "paid at the end".
+
+        pay: the pay of a month that counts for pay, leave and notice, above 0. Money has 10 decimals at most and is not above 1000000000000000
+        days: the days of the last month that were worked and are not yet paid, 0 or more
+        month_days: the days by which the pay of a month is divided, above 0 (default 30)
+        leave_days: the days of leave that are paid out, 0 or more (default 0)
+        leave_month_days: the divisor for leave, above 0 (default 30)
+        notice_days: the days of notice that were missing, 0 or more (default 0)
+        notice_by: who ended the work too early (default employee)
+        years: the years that count for gratuity, 0 or more (default 0)
+        gratuity_pay: the pay of a month for gratuity; without it pay
+        gratuity_days: the days of pay for each year, 0 or more (default 15)
+        gratuity_month_days: the days by which the pay of a month is divided for gratuity, above 0 (default 26)
+        gratuity_most: the highest gratuity, 0 or more
+        others: other amounts, such as a bonus or a loan; each name once; 100 at most
+        round: how money is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none (default 2)
+        """
+    @overload
+    def final_settlement(
+        self,
+        pay: Number,
+        days: Number,
+        *,
+        month_days: Optional[Number] = ...,
+        leave_days: Optional[Number] = ...,
+        leave_month_days: Optional[Number] = ...,
+        notice_days: Optional[Number] = ...,
+        notice_by: Optional[Literal["employer", "employee"]] = ...,
+        years: Optional[Number] = ...,
+        gratuity_pay: Optional[Number] = ...,
+        gratuity_days: Optional[Number] = ...,
+        gratuity_month_days: Optional[Number] = ...,
+        gratuity_most: Optional[Number] = ...,
+        others: Optional[Rows] = ...,
+        round: Optional[str] = ...,
         show: Literal["steps", "full"],
         style: Optional[Style] = ...,
         link: Link = ...,
@@ -18732,7 +22539,7 @@ class _Finance:
     ) -> Decimal:
         """What do I win or lose with a share, a bought put and a sold call (collar)?
 
-        Gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of put_strike - later and 0) - (the larger one of later - call_strike and 0) - put_paid + call_got) x shares. The working has "share", "put", "call", "cost of the options" (put_paid - call_got; below 0 money was left) and "profit for one", and "worst result" ((put_strike - spot - cost of the options) x shares) and "best result" ((call_strike - spot - cost of the options) x shares). Nothing is rounded, and no interest is counted.
+        Gives the profit on the last day for all shares; below 0 it is a loss: ((later - spot) + (the larger one of put_strike - later and 0) - (the larger one of later - call_strike and 0) - put_paid + call_got) x shares. The working has "share" (later - spot), "put" (what it is worth then, 0 or more), "call" (what it is worth to its buyer then, 0 or more, so it is taken away from the profit), "cost of the options" (put_paid - call_got; below 0 money was left) and "profit for one", and "worst result" ((put_strike - spot - cost of the options) x shares) and "best result" ((call_strike - spot - cost of the options) x shares). Nothing is rounded, and no interest is counted.
 
         spot: what the share cost, above 0
         put_strike: the strike of the put that is bought, above 0

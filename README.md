@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/banner.svg" width="100%" alt="blood-finance: finance that shows its work. A loan of 10,00,000 at 9% for 12 months costs 87,451.48 a month, and the line above shows how."></p>
 
-A finance library for the language [Blood](https://github.com/anomalyco/blood), and for every other language too. <!-- count -->576<!-- /count --> functions for loans, bonds, savings, companies, accounts, costs, taxes, startups and statistics. Every result comes with its working, exact in decimals, and every function is proven by a second calculation.
+A finance library for the language [Blood](https://github.com/anomalyco/blood), and for every other language too. <!-- count -->669<!-- /count --> functions for loans, bonds, savings, companies, accounts, costs, taxes, startups and statistics. Every result comes with its working, exact in decimals, and every function is proven by a second calculation.
 
 > **This is the branch `next`, on the way to version 2.0.** The website and the packages still have version 1.1 with 170 functions. Everything up to 2.0 is published together. [What is built and what is still to come](docs/make/list.csv). [How to carry on with the work](docs/make/README.md).
 
@@ -118,7 +118,18 @@ Each area has a page with every function, its inputs, an example and the working
 | [Cost of a product](docs/functions/cost-of-a-product.md) | 21 | `cost_sheet`, `material_loss`, `wage_cost` |
 | [Costs and profit](docs/functions/costs-and-profit.md) | 11 | `break_even_mix`, `financial_leverage`, `total_leverage` |
 | [Decisions](docs/functions/decisions.md) | 15 | `make_or_buy`, `special_order`, `drop_product` |
+| [Market and industry](docs/functions/market-and-industry.md) | 11 | `market_share`, `market_concentration`, `price_elasticity` |
+| [Making and service](docs/functions/making-and-service.md) | 14 | `capacity`, `production_plan`, `material_plan` |
+| [Selling and buying](docs/functions/selling-and-buying.md) | 10 | `price_rule`, `free_goods`, `compare_offers` |
 | [Ratios](docs/functions/ratios.md) | 39 | `gross_margin`, `ebitda_margin`, `operating_margin` |
+| [Standards against results](docs/functions/standards-against-results.md) | 8 | `material_variance`, `labour_variance`, `variable_overhead_variance` |
+| [Budgets](docs/functions/budgets.md) | 8 | `flexible_budget`, `functional_budgets`, `cash_budget` |
+| [Divisions and value added](docs/functions/divisions-and-value-added.md) | 6 | `division_return`, `residual_income_division`, `economic_value_added` |
+| [Orders and stock levels](docs/functions/orders-and-stock-levels.md) | 8 | `order_quantity`, `order_quantity_discount`, `order_quantity_shortage` |
+| [Working capital](docs/functions/working-capital.md) | 6 | `working_capital_need`, `drawing_power`, `bank_finance_limit` |
+| [Money before it is due](docs/functions/money-before-it-is-due.md) | 8 | `bill_discounting`, `factoring`, `forfaiting` |
+| [Pay](docs/functions/pay.md) | 11 | `salary_slip`, `salary_breakup`, `employee_cost` |
+| [Leave and the last pay](docs/functions/leave-and-the-last-pay.md) | 3 | `leave_balance`, `leave_encashment`, `final_settlement` |
 | [Worth of a company](docs/functions/worth-of-a-company.md) | 15 | `cost_of_equity`, `unlevered_beta`, `relevered_beta` |
 | [Risk and portfolios](docs/functions/risk-and-portfolios.md) | 16 | `returns_of`, `average_return`, `yearly_return` |
 | [Chance](docs/functions/chance.md) | 19 | `normal_inverse`, `lognormal`, `student_t` |
@@ -283,7 +294,7 @@ The parts on the way to 2.0. They are published together:
 | 1.2 | Base maths: time value, returns, statistics, chance, forecasts, working days, taxes without a country | all of it |
 | 1.3 | The accounts of one company: books, statements, stock, fixed assets, revenue, provisions, shares | all of it |
 | 1.4 | Groups of companies, foreign money, leases, financial instruments, bonds, interest rates over time | all of it |
-| 1.5 | Running a business: costs, prices, decisions, budgets, orders, working capital, pay | 49 of 140 |
+| 1.5 | Running a business: costs, prices, decisions, budgets, orders, working capital, pay | all of it |
 | 1.6 | Projects, more kinds of loans, credit cards, deposits, rent or buy, retirement | 17 of 144 |
 | 1.7 | Forecasts, more ways to value a company, more for startups | 24 of 131 |
 | 1.8 | Mergers, buyouts, going public, project finance, property, one report for one company | 32 of 167 |

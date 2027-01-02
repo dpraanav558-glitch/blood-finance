@@ -266,6 +266,12 @@ pub fn master_budget(products: [MasterProduct], materials: [MasterMaterial], use
     cash_table.rows.push(cash_row("at the start", run.start_of, false, round))
     for row in rows { cash_table.rows.push(row.clone()) }
     cash_finish(mut cash_table, mut w, cash, run, changes, round)?
+    for o in others {
+        let goes_out: bool = o.group == MasterCashGroup.Asset || o.group == MasterCashGroup.Dividend || o.group == MasterCashGroup.Tax
+        let comes: bool = false
+        for x in o.amounts { if x.is_positive() { comes = true } }
+        if goes_out && comes { remark(mut w, "${o.name} is above 0, so it brings cash in. For money that goes out type it with a minus") }
+    }
     let cash_end: decimal.Decimal = run.end_of[n - 1]
 
     // Profit.
@@ -289,10 +295,11 @@ pub fn master_budget(products: [MasterProduct], materials: [MasterMaterial], use
     let t: Table = new_table("Balance sheet", ["line", "at the start", "at the end"])
     let customers: decimal.Decimal = sum_of(begin.receivables)?
     let suppliers: decimal.Decimal = sum_of(begin.payables)?
-    let fixed_after: decimal.Decimal = sub(sub(sub(begin.fixed_assets, moved[0])?, sum_of(factory_worn)?)?, sum_of(office_worn)?)?
+    let worn: decimal.Decimal = add(sum_of(factory_worn)?, sum_of(office_worn)?)?
+    let fixed_after: decimal.Decimal = sub(sub(begin.fixed_assets, moved[0])?, worn)?
     let assets_before: decimal.Decimal = sum_of([cash.opening, customers, materials_before, opening_goods, begin.fixed_assets])?
     let assets_after: decimal.Decimal = accounts_put(mut w, "all assets", [cash_end, collected.later, materials_after, closing_goods, fixed_after])?
-    if fixed_after.is_negative() { remark(mut w, "strange: there is more depreciation than fixed assets") }
+    if fixed_after.is_negative() && worn.is_positive() { remark(mut w, "strange: there is more depreciation than fixed assets") }
     master_balance(mut t, "cash", cash.opening, cash_end, round)
     master_balance(mut t, "customers", customers, collected.later, round)
     master_balance(mut t, "materials", materials_before, materials_after, round)

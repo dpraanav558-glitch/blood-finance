@@ -106,7 +106,7 @@ Yield of a 6.25% paper with its interest at the end, at a price of 100.0123
 
 ## odd_first_price
 
-**What is a bond worth whose first coupon period is shorter or longer than the others?** It gives the quoted price for a face value of 100, without accrued interest. The dates of normal coupon periods are counted back from the maturity, also before first_coupon. Inside each normal period, days are counted from its first day by the day rule of the bond (30E/360, 30/360 or real days), and divided by the whole period (180 for a half-year, or its real days). A longer first period is cut into normal periods, and the parts are added. So the first coupon is coupon / coupons a year x (the periods from issued to first_coupon), and the accrued interest the same from issued to settle. All payments are discounted to settle: with g = 1 + percent / 100 / coupons a year, a payment that comes n whole periods and a part p of a period later is divided by g^(n + p), or with part_period=simple by g^n x (1 + (g - 1) x p). The bond kind indian and part_period=end give interest on interest here, because more than one payment is left. As ODDFPRICE in Excel. The working has "first coupon", "accrued interest" and "with interest". Also known as `oddfprice`.
+**What is a bond worth whose first coupon period is shorter or longer than the others?** It gives the quoted price for a face value of 100, without accrued interest. The dates of normal coupon periods are counted back from the maturity, also before first_coupon. Inside each normal period, days are counted from its first day by the day rule of the bond (30E/360, 30/360 or real days), and divided by the whole period (180 for a half-year, or its real days). A longer first period is cut into normal periods, and the parts are added. So the first coupon is coupon / coupons a year x (the periods from issued to first_coupon), and the accrued interest the same from issued to settle. When accrued rounds to 10 decimals or fewer, a line "accrued rounded" has the accrued interest that is used. All payments are discounted to settle: with g = 1 + percent / 100 / coupons a year, a payment that comes n whole periods and a part p of a period later is divided by g^(n + p), or with part_period=simple by g^n x (1 + (g - 1) x p). The bond kind indian and part_period=end give interest on interest here, because more than one payment is left. As ODDFPRICE in Excel. The working has "first coupon", "accrued interest" and "with interest". Also known as `oddfprice`.
 
 | Input | |
 |---|---|
@@ -121,7 +121,7 @@ Yield of a 6.25% paper with its interest at the end, at a price of 100.0123
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -145,7 +145,7 @@ Price of a 7.85% bond until 2021-03-01, a coupon every half-year, with an odd fi
   rounded              to 2 places, half up          = 113.60
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_first_price?bond=own&every=half-year&days=actual&part_period=compound&maturity=2021-03-01&coupon=7.85&settle=2008-11-11&issued=2008-10-15&first_coupon=2009-03-01&percent=6.25)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_first_price?bond=own&maturity=2021-03-01&coupon=7.85&settle=2008-11-11&issued=2008-10-15&first_coupon=2009-03-01&percent=6.25&part_period=compound&every=half-year&days=actual)
 
 ## odd_first_yield
 
@@ -163,7 +163,7 @@ Price of a 7.85% bond until 2021-03-01, a coupon every half-year, with an odd fi
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -184,11 +184,11 @@ Yield of a 5.75% bond until 2021-03-01, a coupon every half-year, with an odd fi
                      a second way to work it out: both agree to 14 decimals
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_first_yield?bond=own&every=half-year&days=bond&part_period=compound&maturity=2021-03-01&coupon=5.75&settle=2008-11-11&issued=2008-10-15&first_coupon=2009-03-01&clean=84.5)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_first_yield?bond=own&maturity=2021-03-01&coupon=5.75&settle=2008-11-11&issued=2008-10-15&first_coupon=2009-03-01&clean=84.5&part_period=compound&every=half-year&days=bond)
 
 ## odd_last_price
 
-**What is a bond worth whose last coupon period is shorter or longer than the others?** It gives the quoted price for a face value of 100, without accrued interest. Normal coupon periods are counted on from last_coupon. Inside each of them, days are counted from its first day by the day rule of the bond, and divided by the whole period (180 for a half-year, or its real days). The parts are added. So the last payment is 100 + coupon / coupons a year x (the periods from last_coupon to maturity), and the accrued interest is the same from last_coupon to settle. With p = the periods from settle to maturity, which are the periods from last_coupon to maturity less those from last_coupon to settle, and i = percent / 100 / coupons a year, the last payment is divided by 1 + i x p, because only one payment is left. Spreadsheets do it like this (ODDLPRICE). Only with part_period=compound it is divided by (1 + i)^p. The working has "last payment", "accrued interest" and "with interest". Also known as `oddlprice`.
+**What is a bond worth whose last coupon period is shorter or longer than the others?** It gives the quoted price for a face value of 100, without accrued interest. Normal coupon periods are counted on from last_coupon. Inside each of them, days are counted from its first day by the day rule of the bond, and divided by the whole period (180 for a half-year, or its real days). The parts are added. So the last payment is 100 + coupon / coupons a year x (the periods from last_coupon to maturity), and the accrued interest is the same from last_coupon to settle. When accrued rounds to 10 decimals or fewer, a line "accrued rounded" has the accrued interest that is used. With p = the periods from settle to maturity, which are the periods from last_coupon to maturity less those from last_coupon to settle, and i = percent / 100 / coupons a year, the last payment is divided by 1 + i x p, because only one payment is left. Spreadsheets do it like this (ODDLPRICE). Only with part_period=compound it is divided by (1 + i)^p. The working has "last payment", "accrued interest" and "with interest". Also known as `oddlprice`.
 
 | Input | |
 |---|---|
@@ -202,7 +202,7 @@ Yield of a 5.75% bond until 2021-03-01, a coupon every half-year, with an odd fi
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -222,7 +222,7 @@ Price of a 3.75% bond until 2008-06-15, a coupon every half-year, in its odd las
   rounded            to 2 places, half up                         = 99.88
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_last_price?bond=own&every=half-year&days=bond&part_period=end&maturity=2008-06-15&coupon=3.75&settle=2008-02-07&last_coupon=2007-10-15&percent=4.05)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_last_price?bond=own&maturity=2008-06-15&coupon=3.75&settle=2008-02-07&last_coupon=2007-10-15&percent=4.05&part_period=end&every=half-year&days=bond)
 
 ## odd_last_yield
 
@@ -239,7 +239,7 @@ Price of a 3.75% bond until 2008-06-15, a coupon every half-year, in its odd las
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -249,16 +249,16 @@ blood-finance odd_last_yield --bond own --every half-year --days bond --part_per
 ```
 Yield of a 3.75% bond until 2008-06-15, a coupon every half-year, in its odd last period, at a price of 99.875 on 2008-04-20
 
-  last payment       100 + 3.75 / 2 x (171/180)                          = 101.78125
-  accrued interest   3.75 / 2 x (116/180)                                = 1.208333333333
+  last payment       100 + 3.75 / 2 x (171/180)                             = 101.78125
+  accrued interest   3.75 / 2 x (116/180)                                   = 1.208333333333
                      30/360 bond basis, the days of each normal coupon period over its length
-  periods left       55/180                                              = 0.305555555555556
-  with interest      99.875 + 1.208333333333                             = 101.083333333333
-  yield              (101.78125 / 101.083333333333 - 1) / (55/180) x 200 = 4.5192235629%
+  periods left       55/180                                                 = 0.305555555555556
+  with interest      99.875 + 1.208333333333333                             = 101.083333333333333
+  yield              (101.78125 / 101.083333333333333 - 1) / (55/180) x 200 = 4.5192235629%
                      compounded 2 times a year; a higher yield makes every payment worth less, so there is only one
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_last_yield?bond=own&every=half-year&days=bond&part_period=end&maturity=2008-06-15&coupon=3.75&settle=2008-04-20&last_coupon=2007-12-24&clean=99.875)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#odd_last_yield?bond=own&maturity=2008-06-15&coupon=3.75&settle=2008-04-20&last_coupon=2007-12-24&clean=99.875&part_period=end&every=half-year&days=bond)
 
 ## bill_bond_yield
 
@@ -489,7 +489,7 @@ Duration of 2 bonds together
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -509,7 +509,7 @@ Yield of a 8% bond until 2036-01-01, a coupon every half-year, paid back at 103 
                      a second way to work it out: both agree to 14 decimals
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#yield_to_call?bond=own&every=half-year&days=bond&part_period=compound&maturity=2036-01-01&coupon=8&settle=2026-01-01&clean=105&called=2031-01-01&call_price=103)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#yield_to_call?bond=own&maturity=2036-01-01&coupon=8&settle=2026-01-01&clean=105&called=2031-01-01&call_price=103&part_period=compound&every=half-year&days=bond)
 
 ## yield_to_worst
 
@@ -528,7 +528,7 @@ Yield of a 8% bond until 2036-01-01, a coupon every half-year, paid back at 103 
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -560,7 +560,7 @@ Lowest yield of a 8% bond until 2036-01-01, a coupon every half-year, with 3 cal
                         when the bond ends on 2033-01-01
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#yield_to_worst?bond=own&every=half-year&days=bond&part_period=compound&maturity=2036-01-01&coupon=8&settle=2026-01-01&clean=105&calls=2029-01-01%3D104%3B2031-01-01%3D103%3B2033-01-01%3D101)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#yield_to_worst?bond=own&maturity=2036-01-01&coupon=8&settle=2026-01-01&clean=105&calls=2029-01-01%3D104%3B2031-01-01%3D103%3B2033-01-01%3D101&part_period=compound&every=half-year&days=bond)
 
 ## callable_price
 
@@ -580,7 +580,7 @@ Lowest yield of a 8% bond until 2036-01-01, a coupon every half-year, with 3 cal
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -611,7 +611,7 @@ Price of a 8% bond until 2036-01-01, a coupon every half-year, with 3 calls, tha
                         set by the ending on 2029-01-01; at a higher price this ending would yield less than 7%
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#callable_price?bond=own&every=half-year&days=bond&part_period=compound&maturity=2036-01-01&coupon=8&settle=2026-01-01&percent=7&calls=2029-01-01%3D104%3B2031-01-01%3D103%3B2033-01-01%3D101)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#callable_price?bond=own&maturity=2036-01-01&coupon=8&settle=2026-01-01&percent=7&calls=2029-01-01%3D104%3B2031-01-01%3D103%3B2033-01-01%3D101&part_period=compound&every=half-year&days=bond)
 
 ## zero_coupon
 
@@ -716,7 +716,7 @@ Price of a floating-rate note, 5% with 0.5 points on top, when the market wants 
 
 ## inflation_bond
 
-**What do I pay for a bond that is linked to prices (inflation-linked bond)?** It gives what the buyer pays for a first face value of 100, with accrued interest, rounded: (real price + accrued interest) x index ratio. The real price is that of bond_price at the real yield, without rounding. The index ratio is index_now / index_begin, rounded by ratio_round. The working has "index ratio", "real price", "accrued interest" (real), "quoted price with inflation" (real price x index ratio), "face value now" (100 x index ratio) and "next coupon now" (coupon / coupons a year x index ratio, at the index of today). Many of these bonds pay back at least 100 when prices have fallen; that right is not in the price.
+**What do I pay for a bond that is linked to prices (inflation-linked bond)?** It gives what the buyer pays for a first face value of 100, with accrued interest, rounded: (real price + accrued interest) x index ratio. The real price is that of bond_price at the real yield, without rounding. The index ratio is index_now / index_begin, rounded by ratio_round. The working has "index ratio" (not rounded, and "index ratio rounded" when ratio_round has 10 decimals or fewer), "real price", "accrued interest" (real), "quoted price with inflation" (real price x index ratio), "face value now" (100 x index ratio) and "next coupon now" (coupon / coupons a year x index ratio, at the index of today). Many of these bonds pay back at least 100 when prices have fallen; that right is not in the price.
 
 | Input | |
 |---|---|
@@ -732,7 +732,7 @@ Price of a floating-rate note, 5% with 0.5 points on top, when the market wants 
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -761,7 +761,7 @@ Price of a 2% bond until 2036-01-15, a coupon every half-year, linked to prices,
                                 for a first face value of 100, with accrued interest
 ```
 
-[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#inflation_bond?bond=own&every=half-year&days=actual&part_period=compound&maturity=2036-01-15&coupon=2&settle=2026-04-15&percent=1.8&index_begin=300&index_now=330)
+[Open this working](https://blood-finance.pranavdhabale.workers.dev/see#inflation_bond?bond=own&maturity=2036-01-15&coupon=2&settle=2026-04-15&percent=1.8&index_begin=300&index_now=330&part_period=compound&every=half-year&days=actual)
 
 ## perpetual_bond
 
@@ -929,7 +929,7 @@ Where the return of a 8% bond comes from, bought at 95 and ended at 100 after 10
 | `day` | What every month means when the first date is at the end of its month. `same` (the same day, or the last day of a month that is too short), `last` (always the last day of the month); left out: `same` |
 | `accrued` | How the accrued interest is rounded: the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none. Left out: `none` |
 | `part_period` | Only for treasury and own: how a part of a coupon period is discounted. `compound` (interest on interest), `end` (the same, but simple interest when one coupon is left, as spreadsheets do), `simple` (simple interest, as the US Treasury prices new notes); may be left out |
-| `every` | Only for own: how often the coupon is paid. `week` (52 times a year), `fortnight` (26 times a year), `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
+| `every` | Only for own: how often the coupon is paid. `month` (12 times a year), `quarter` (4 times a year), `half-year` (twice a year), `year` (once a year); may be left out |
 | `days` | Only for own: how days in a coupon period are counted. `euro` (months of 30 days, 30E/360), `bond` (months of 30 days, 30/360), `actual` (real days over the real period); may be left out |
 
 ```sh
@@ -953,7 +953,7 @@ Return of a 6.79% bond until 2034-10-07, a coupon every half-year, from 2025-07-
 
 ## bond_total_return
 
-**What does a bond earn a year when the coupons are put away at another rate (total return)?** It gives the return in percent a year, compounded as often as the coupon is paid: ((money at the end / price)^(1 / count) - 1) x m x 100, where m is how many coupons a year has. The money at the end is sold and all coupons, each one grown at reinvest_percent / 100 / m a period from its day to the last day. Bought and sold on coupon days. The working has "coupons at the end", "money at the end", "return" and "once a year" (the same return compounded once a year).
+**What does a bond earn a year when the coupons are put away at another rate (total return)?** It gives the return in percent a year, compounded as often as the coupon is paid: ((money at the end / price)^(1 / count) - 1) x m x 100, where m is how many coupons a year has. The money at the end is sold and all coupons, each one grown at reinvest_percent / 100 / m a period from its day to the last day. Bought and sold on coupon days. The working has "coupons at the end", "money at the end", "return" and "once a year" (the same return compounded once a year; this line is not there with every=year).
 
 | Input | |
 |---|---|
@@ -1024,7 +1024,7 @@ A 5% bond of 1,000 that can become 25 shares, at a price of 1,050
 
 ## refunding
 
-**Is it worth it to call back our bond and to borrow again at a lower rate (refunding)?** It gives what the company gains today, rounded; above 0 it is worth it. With t = tax_percent / 100. Paid now: amount x premium_percent / 100 x (1 - t), new_costs, and the interest of both bonds for the months in which both run, amount x old_percent / 1200 x overlap_months x (1 - t); less the tax saved on old costs, old_costs x t, which can be taken off at once. Saved each year for years: amount x (old_percent - new_percent) / 100 x (1 - t), and the tax on new_costs / years, less the tax on old_costs / years, which is lost. The yearly saving comes at the end of each year and is discounted with new_percent x (1 - t), the cost of the new bond after tax. Both bonds have the same amount and end on the same day. The working has "paid now", "saved each year", "worth of the savings" and "gain". Nothing but the gain is rounded.
+**Is it worth it to call back our bond and to borrow again at a lower rate (refunding)?** It gives what the company gains today, rounded; above 0 it is worth it. With t = tax_percent / 100. Paid now: amount x premium_percent / 100 x (1 - t), new_costs, and the interest of the old bond for the months in which both bonds run, amount x old_percent / 1200 x overlap_months x (1 - t); less the tax saved on old costs, old_costs x t, which can be taken off at once. Saved each year for years: amount x (old_percent - new_percent) / 100 x (1 - t), and the tax on new_costs / years, less the tax on old_costs / years, which is lost. The yearly saving comes at the end of each year and is discounted with new_percent x (1 - t), the cost of the new bond after tax. Both bonds have the same amount and end on the same day. The working has "paid now", "saved each year", "worth of the savings" and "gain". Nothing but the gain is rounded.
 
 | Input | |
 |---|---|
@@ -1053,8 +1053,8 @@ A bond of 6,00,00,000 at 15% called back for one at 12%, 20 years left
   saved each year          6,00,00,000 x (15 - 12) / 100 x 0.6 + (26,50,000 - 24,00,000) / 20 x 0.4 = 10,85,000
                            interest after tax, and the tax on the costs that are spread over the years
   rate after tax           12 x 0.6                                                                 = 7.2%
-  worth of the savings     10,85,000 x (1 - 1 / (1 + 7.2 / 100)^20) / (7.2 / 100)                   = 1,13,17,973.953692
-  gain                     1,13,17,973.953692 - 57,40,000                                           = 55,77,973.9537
+  worth of the savings     10,85,000 x (1 - 1 / (1 + 7.2 / 100)^20) / (7.2 / 100)                   = 1,13,17,973.95369246021
+  gain                     1,13,17,973.95369246021 - 57,40,000                                      = 55,77,973.9537
   rounded                  to 2 places, half up                                                     = 55,77,973.95
                            above 0, so it is worth it today; rates that fall further could make waiting better
 ```

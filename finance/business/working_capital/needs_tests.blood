@@ -5,6 +5,10 @@ test "the need for working capital" {
     let s: Statement = working_capital_need(x, paise())?
     // 100000 + 68750 + 116666.67 + 262500 = 547916.67, less 100000 and 25000, with cash 472916.67, and 10%.
     assert has_step(s, "tied up", "547916.67")? && has_step(s, "before safety", "472916.67")? && is_value(s, "520208.34")? && has_step(s, "days from paying to being paid", "80")? && has_cell(s, "Need", "suppliers", "amount", "-100000")?
+    x.supplier_days = int(360)
+    let owed: Statement = working_capital_need(x, paise())?
+    // 547916.67 less 1225000 and with cash 50000: nothing to add.
+    assert has_step(owed, "safety", "0")? && is_value(owed, "-627083.33")?
 }
 
 test "what a bank lends" {

@@ -197,13 +197,15 @@ priv fn curve_factor_at(c: RateCurve, years: decimal.Decimal) -> decimal.Decimal
     curve_factor(curve_percent_at(c, years)?, years, c.compounding)?
 }
 
-/// How many payments fit into these years. They must be a whole number.
+/// How many payments fit into these years. They must be a whole number. A twelfth of a year is no decimal number, so years
+/// that are as near as 0.00001 count as the whole number: 0.08333 is one month.
 priv fn curve_payments(years: decimal.Decimal, every: Every) -> u32 fails { Trouble } {
     curve_check_years(years, "the years", false)?
     if every is .Week | .Fortnight { fail Trouble.Input("interest is paid every month, quarter, half-year or year here") }
     let many: decimal.Decimal = mul(years, int(every.a_year().to_i64()))?
-    if !many.is_integer() { fail Trouble.Input("${plain(years)} years are no whole number of payments, with one every ${every.words()}") }
-    (many.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u32()
+    let whole_number: decimal.Decimal = cut(many, 0)
+    if whole_number.is_zero() || sub(many, whole_number)?.abs().gt(mul(one_at(5), int(every.a_year().to_i64()))?) { fail Trouble.Input("${plain(years)} years are no whole number of payments, with one every ${every.words()}") }
+    (whole_number.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u32()
 }
 
 /// The time of payment number `k`, in years.
@@ -416,31 +418,33 @@ pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, 
     let begin: decimal.Decimal = decimal.Decimal.ZERO
     for i in 0..all.len() {
         let q: CurveQuote = all[i]
-        let at: str = plain(q.years)
+        let given: str = option_years_words(q.years)
         if !q.years.is_positive() || q.years.gt(int(50)) { fail Trouble.Input("the years of a quote must be above 0, and 50 at most") }
-        if i > 0 && same(q.years, begin) { fail Trouble.Input("there are two quotes for $at years") }
+        if q.kind is .Bond { q.years = curve_time(curve_payments(q.years, every)?, every)? }
+        let at: str = show(q.years, 20)
+        if i > 0 && !q.years.gt(begin) { fail Trouble.Input("there are two quotes for $given") }
         if q.percent.abs().gt(int(1000)) { fail Trouble.Input("the rate of a quote must be from -1000% to 1000%") }
         let price: decimal.Decimal = q.price.unwrap_or(decimal.Decimal.ONE_HUNDRED)
-        if !price.is_positive() { fail Trouble.Input("the price of the quote for $at years must be above 0") }
-        if q.kind is .Spot && !same(price, int(100)) { fail Trouble.Input("the quote for $at years is a spot rate, so it has no price") }
+        if !price.is_positive() { fail Trouble.Input("the price of the quote for $given must be above 0") }
+        if q.kind is .Spot && !same(price, int(100)) { fail Trouble.Input("the quote for $given is a spot rate, so it has no price") }
         let percent: decimal.Decimal = q.percent
         let growth: decimal.Decimal = decimal.Decimal.ONE
         match q.kind {
             .Spot => {
                 curve_check_percent(percent, compounding)?
                 growth = curve_growth(percent, q.years, compounding)?
-                put(mut w, "factor after ${option_years_words(q.years)}", "1 / ${curve_growth_text(typed(percent), at, compounding)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
+                put(mut w, "factor after $given", "1 / ${curve_growth_text(typed(percent), at, compounding)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
             },
             .Deposit => {
                 let end: decimal.Decimal = mul(int(100), add(decimal.Decimal.ONE, div(mul(percent, q.years)?, int(100))?)?)?
-                if !end.is_positive() { fail Trouble.Input("the deposit for $at years pays nothing back") }
+                if !end.is_positive() { fail Trouble.Input("the deposit for $given pays nothing back") }
                 growth = div(end, price)?
                 percent = curve_rate_from(growth, q.years, compounding)?
-                put(mut w, "factor after ${option_years_words(q.years)}", "${plain(price)} / (100 x (1 + ${typed(q.percent)} / 100 x $at))", div(price, end)?, show(div(price, end)?, 16))
+                put(mut w, "factor after $given", "${plain(price)} / (100 x (1 + ${typed(q.percent)} / 100 x $at))", div(price, end)?, show(div(price, end)?, 16))
                 remark(mut w, "a deposit with simple interest")
             },
             .Bond => {
-                if percent.is_negative() { fail Trouble.Input("the coupon of the bond for $at years must not be below 0") }
+                if percent.is_negative() { fail Trouble.Input("the coupon of the bond for $given must not be below 0") }
                 let count: u32 = curve_payments(q.years, every)?
                 let each: decimal.Decimal = div(percent, int(m.to_i64()))?
                 let sum: decimal.Decimal = decimal.Decimal.ZERO
@@ -452,29 +456,29 @@ pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, 
                 }
                 if times.len() == 0 || each.is_zero() {
                     let factor: decimal.Decimal = div(sub(price, mul(each, sum)?)?, add(int(100), each)?)?
-                    if !factor.is_positive() { fail Trouble.Input("the price of the bond for $at years is less than its coupons alone are worth") }
+                    if !factor.is_positive() { fail Trouble.Input("the price of the bond for $given is less than its coupons alone are worth") }
                     growth = div(decimal.Decimal.ONE, factor)?
                     percent = curve_rate_from(growth, q.years, compounding)?
-                    put(mut w, "factor after ${option_years_words(q.years)}", if count == 1 { "${plain(price)} / (100 + ${plain(each)})" } else { "(${plain(price)} - ${carried(each)} x ${curve_text(sum, int(100))}) / (100 + ${carried(each)})" }, factor, show(factor, 16))
+                    put(mut w, "factor after $given", if count == 1 { "${plain(price)} / (100 + ${plain(each)})" } else { "(${plain(price)} - ${carried(each)} x ${curve_text(sum, int(100))}) / (100 + ${carried(each)})" }, factor, show(factor, 16))
                     if count > 1 { remark(mut w, "a bond: ${curve_text(sum, int(100))} are the factors of its earlier coupons together") }
                 } else {
                     let low: decimal.Decimal = int(-50)
                     let high: decimal.Decimal = int(1000)
                     let dear: bool = match (try curve_bond_worth(points, q, low, each, sum, times, compounding, between)) { .Ok(x) => x.gt(price), .Err(_) => true }
                     let cheap: bool = match (try curve_bond_worth(points, q, high, each, sum, times, compounding, between)) { .Ok(x) => x.gt(price), .Err(_) => false }
-                    if !dear || cheap { fail Trouble.Input("no spot rate for $at years between -50% and 1000% gives the bond there a price of ${plain(price)}") }
+                    if !dear || cheap { fail Trouble.Input("no spot rate for $given between -50% and 1000% gives the bond there a price of ${plain(price)}") }
                     percent = curve_halve(low, high, { x => match (try curve_bond_worth(points, q, x, each, sum, times, compounding, between)) { .Ok(worth) => worth.gt(price), .Err(_) => x.is_negative() } })?
                     growth = curve_growth(percent, q.years, compounding)?
-                    put(mut w, "factor after ${option_years_words(q.years)}", "so that all payments of the bond are worth ${plain(price)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
+                    put(mut w, "factor after $given", "so that all payments of the bond are worth ${plain(price)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
                     remark(mut w, "${count_of(times.len(), "coupon")} before its end ${if times.len() == 1 { "comes" } else { "come" }} after the last known point, so ${if times.len() == 1 { "it uses" } else { "they use" }} the curve that leads to the new one")
                     put_check(mut w, "the price of this bond with the new curve", price, curve_bond_worth(points, q, percent, each, sum, times, compounding, between)?)?
                 }
             },
         }
         let factor: decimal.Decimal = div(decimal.Decimal.ONE, growth)?
-        if factor.lt(one_at(14)) { fail Trouble.Input("the quote for $at years leaves nothing of an amount") }
+        if factor.lt(one_at(14)) { fail Trouble.Input("the quote for $given leaves nothing of an amount") }
         let spot: decimal.Decimal = kept(percent)
-        put(mut w, "spot rate after ${option_years_words(q.years)}", curve_rate_text("1 / ${show(factor, 16)}", at, compounding), spot, "${show(spot, 8)}%")
+        put(mut w, "spot rate after $given", curve_rate_text("1 / ${show(factor, 16)}", at, compounding), spot, "${show(spot, 8)}%")
         points.push(CurvePoint { years: q.years, percent })
         let forward: decimal.Decimal = kept(curve_rate_from(div(before, factor)?, sub(q.years, begin)?, compounding)?)
         let par: Cell = .Empty
@@ -482,7 +486,7 @@ pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, 
             let c: RateCurve = RateCurve { points: points.clone(), compounding, between }
             par = .Number { value: curve_par(curve_factors(c, count, every)?, every)?, places: .Some(6) }
         }
-        t.rows.push([number_cell(q.years), .Number { value: kept(factor), places: .Some(8) }, .Number { value: spot, places: .Some(6) }, .Number { value: forward, places: .Some(6) }, par])
+        t.rows.push([number_cell(all[i].years), .Number { value: kept(factor), places: .Some(8) }, .Number { value: spot, places: .Some(6) }, .Number { value: forward, places: .Some(6) }, par])
         before = factor
         begin = q.years
     }
