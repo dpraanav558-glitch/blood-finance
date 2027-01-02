@@ -115,7 +115,7 @@ export const coin = (x, round, hair = HAIR) => {
 };
 const HAIR = Q("0.000000000000002");
 /** An amount as it was typed in. */
-export const typed = (x, round) => (process.env.TYPED ? new Set([coin(x, round), Q(x)]) : coin(x, round));
+export const typed = (x, round) => coin(x, round);
 export function project(title) {
   const t = proof(title), SPOIL = process.argv.includes("--spoil");
   let seen = 0, changed = 0, missed = 0;
@@ -173,7 +173,8 @@ export function project(title) {
   };
   /**
    * right: value and round (money), or value alone; words (what the text of the answer must fit); steps { name: want } or a
-   * list of [name, want] in the order in which they must come; none: lines that must not be there; tables { Name: { columns, rows } }.
+   * list of [name, want] in the order in which they must come; none: lines that must not be there; tables { Name: { columns, rows } };
+   * open: tables, and judged: a value, that `more` judges, so that --spoil changes these too.
    */
   const fault = (reply, right) => {
     const within = right.within ?? Q(1n, 10n ** 13n), given = reply.answer?.tables ?? [], lines = reply.answer?.steps ?? [];
@@ -195,7 +196,7 @@ export function project(title) {
       if (table.rows.length !== want.rows.length) return `the table "${name}" has ${table.rows.length} rows, not ${want.rows.length}`;
       for (const [r, row] of want.rows.entries()) for (const [c, w] of row.entries()) if (w !== undefined && !fits(table.rows[r][c], w, within)) return `${name}, row ${r + 1}, ${want.columns[c]} is ${table.rows[r][c]}, not ${says(w)}`;
     }
-    return right.more?.(reply) || "";
+    try { return right.more?.(reply) || ""; } catch (e) { if (/more than 4 decimals/.test(e.message)) return e.message; throw e; }
   };
   t.ask = (name, inputs, right) => {
     let value = right.value;
@@ -205,6 +206,8 @@ export function project(title) {
     const places = [];
     for (const title of Object.keys(right.tables ?? {})) for (const [r, row] of reply.answer.tables.find((x) => x.name === title).rows.entries()) row.forEach((x, i) => { if (numeric(x) && right.tables[title].rows[r][i] !== undefined) places.push([row, i]); });
     for (const s of reply.answer?.steps ?? []) if (Object.keys(right.steps ?? {}).filter((x) => x === s.name).length === 1 && numeric(s.value)) places.push([s, "value"]);
+    for (const title of right.open ?? []) for (const row of reply.answer.tables.find((x) => x.name === title)?.rows ?? []) row.forEach((x, i) => { if (numeric(x)) places.push([row, i]); });
+    if (right.judged) places.push([reply, "value"], [reply, "value"]);
     if (!places.length) return reply;
     const [where, key] = t.one(places), old = where[key];
     where[key] = Q(plain(old)).mul("1.0001").add("0.013").text(12); changed += 1;
