@@ -8,7 +8,7 @@ priv fn known_in() -> Input { num("known", "the standard deviation of all, when 
 /// The inputs of a sample: a list, or its three numbers. `end` stands after each name: `_a` or `_b`.
 priv fn push_sample(mut out: Vec<Input>, end: str, what: str) {
     out.push(num("mean$end", "instead of the values$what: their average").opt())
-    out.push(num("deviation$end", "instead of the values$what: their standard deviation, divided by n - 1").opt())
+    out.push(num("deviation$end", "instead of the values$what: their standard deviation, divided by n - 1${if end == "" { "; with `known` it may be left out" } else { "" }}").opt())
     out.push(count_in("count$end", "instead of the values$what: how many there are, from 2 to 500000").opt())
 }
 
@@ -39,7 +39,7 @@ priv fn Args.sample(a: Args, list: str, end: str) -> finance.Sample fails { fina
         return finance.sample_of(a.numbers(list)?)?
     }
     if !any { fail bad(list, "$list is missing; give it, or mean$end, deviation$end and count$end") }
-    finance.sample_from(a.count("count$end")?, a.num("mean$end")?, a.num("deviation$end")?)?
+    finance.sample_from(a.count("count$end")?, a.num("mean$end")?, if a.has("known") && !a.has("deviation$end") { decimal.Decimal.ZERO } else { a.num("deviation$end")? })?
 }
 
 /// Only the spread and the count of a group matter here, so the average may be left out.

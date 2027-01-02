@@ -33,7 +33,7 @@ test "the parts under the curves" {
         let t: Tails = if p[0] == "g" { gamma_tails(d(p[1])?, x)? } else if p[0] == "f" { f_tails(x, d(p[1])?, d(p[2])?)? } else { t_tails(x, d(p[1])?)? }
         assert tail_near(t.below, p[4], 19)? && tail_near(t.above, p[5], 19)?
         // And back.
-        let back: decimal.Decimal = if p[0] == "g" { gamma_value(t.below, d(p[1])?)? } else if p[0] == "f" { f_value(t.below, d(p[1])?, d(p[2])?)? } else { t_value(t.below, d(p[1])?)? }
+        let back: decimal.Decimal = if p[0] == "g" { gamma_value(t.below, d(p[1])?, int(1))? } else if p[0] == "f" { f_value(t.below, d(p[1])?, d(p[2])?)? } else { t_value(t.below, d(p[1])?)? }
         assert tail_near(back, p[3], 15)?
     }
     // Student t with 1 degree of freedom is the Cauchy distribution: below 1 lies 3/4, and the height at 0 is 1 / pi.
@@ -59,4 +59,21 @@ test "numbers of the normal distribution" {
         assert add(normal_value(p)?, normal_value(sub(int(1), p)?)?)?.abs().lt(one_at(22))
     }
     assert why_not(try normal_value(int(1))).contains("below 1") && why_not(try normal_value(d("97.5")?)).contains("0.975 means 97.5%")
+}
+
+test "the way back to tiny and to large numbers" {
+    // Chi-square with 1 degree of freedom: pi / 2 x part^2 = 1.5708 x 10^-24. The scale can bring a tiny one back.
+    assert is_about(mul(chi_square_value(one_at(12), int(1))?, d("1000000000000000000000000")?)?, "1.57")?
+    assert why_not(try gamma_value(one_at(12), d("0.5")?, one_at(6))).contains("below 10^-24") && gamma_value(one_at(12), d("0.5")?, int(1_000_000))?.gt(one_at(19))
+    // (pi / 2 x part)^2 for F with 1 and 1, and the other way round.
+    assert tail_near(f_value(one_at(9), int(1), int(1))?, "0.0000000000000000024674011003", 9)? && why_not(try f_value(sub(int(1), one_at(12))?, int(1), int(1))).contains("more than 20 digits")
+    // The short way and the long way agree where they meet, and both give the part again.
+    for c in [("0.0005", "0.37"), ("0.0004", "0.37"), ("0.000001", "0.66"), ("0.0000005", "0.66")] {
+        let x: decimal.Decimal = gamma_value(d(c.0)?, d(c.1)?, int(1))?
+        assert tail_near(gamma_tails(d(c.1)?, x)?.below, c.0, 15)?
+        assert tail_near(f_tails(f_value(d(c.0)?, int(1), int(300))?, int(1), int(300))?.below, c.0, 12)?
+    }
+    // Next to the middle of Student t.
+    let t: decimal.Decimal = t_value(d("0.500000000001")?, int(5))?
+    assert tail_near(t, "0.0000000000026343055241", 9)?
 }

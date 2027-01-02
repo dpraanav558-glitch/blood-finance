@@ -55,8 +55,8 @@ priv fn Args.until(a: Args) -> finance.Until fails { finance.Trouble } { match a
 priv fn success_in() -> Input { pct("chance", "the chance of a success in each trial, in percent; the same in all trials, which do not touch each other; 0, or from 0.000001 to 100, and above 0 where a success is waited for") }
 priv fn again_in() -> Input { yes_in("again", "may the same thing be taken more than once?").or("no") }
 
-priv const A_CHANCE: str = "the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none"
-priv const A_COUNT_CHANCE: str = "the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution"
+priv const A_CHANCE: str = "the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there is none, or that it has too many digits to be shown (more than 20 before the point). A chance below about 10^-26 % comes out as 0, because a number has 28 places at most"
+priv const A_COUNT_CHANCE: str = "the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution. A chance below about 10^-26 % comes out as 0, because a number has 28 places at most"
 
 fn chance_funs() -> Vec<Fun> {
     [
@@ -126,7 +126,7 @@ fn chance_funs() -> Vec<Fun> {
             [pct("before", "how likely it was before, in percent, such as 1 for 1 firm in 100 that fails"), pct("if_true", "how often the news comes when it is true, in percent, such as 90"), pct("if_false", "how often the news comes although it is not true, in percent, such as 5")],
             "before=1|if_true=90|if_false=5", "15.384615384615385",
             { a => try { worked(finance.bayes(a.pct("before")?, a.pct("if_true")?, a.pct("if_false")?)?, a) } }),
-        fun("chance_tree", "How likely is each end of a chain of chances?", "the expected value when every end has a value, and otherwise no single value. The table has the chance of every end in percent: all chances on its way multiplied",
+        fun("chance_tree", "How likely is each end of a chain of chances?", "the expected value when every end has a value, and otherwise no single value. The table lists every end with its chance in percent: all chances on its way multiplied. In the working each end is a line of its own, named with its path, such as `up > down`, and the last line is `expected value` when there is one",
             [rows_in("branches", "each branch of the tree once, in any order; 1000 at most, and 20 on one way", [
                 text_in("path", "the names from the start to this branch with > between them: `up` starts at the root, and `up > down` starts where `up` ends. Each name on the way needs a row of its own"),
                 pct("chance", "how likely this branch is taken by one who stands where it begins, in percent; the branches from one place must give exactly 100 together"),
@@ -140,17 +140,17 @@ fn chance_funs() -> Vec<Fun> {
                 let value: Option<str> = match t.expected { .Some(x) => .Some(x.to_str()), .None => .None }
                 tabled(value, t.text(a.style), t.steps_text(a.style), t.json())
             } }),
-        fun("permutations", "In how many orders can things be taken?", "the number of ways, exact; the order counts, so first A and then B is another way than first B and then A",
+        fun("permutations", "In how many orders can things be taken?", "the number of ways, exact; the order counts, so first A and then B is another way than first B and then A. To take nothing is 1 way, also from 0 things. More than there are is refused, unless the same thing can be taken again. A number of ways with more than 24 digits is refused",
             [count_in("things", "how many things there are; 1000000 at most"), count_in("taken", "how many of them are taken; 1000000 at most"), again_in()], "things=10|taken=3", "720",
             { a => try { worked(finance.permutations(a.count("things")?, a.count("taken")?, a.yes("again")?)?, a) } }).known_as("npr"),
-        fun("combinations", "In how many ways can things be chosen, whatever the order?", "the number of ways, exact; the order does not count",
+        fun("combinations", "In how many ways can things be chosen, whatever the order?", "the number of ways, exact; the order does not count. To take nothing is 1 way, also from 0 things. More than there are is refused, unless the same thing can be taken again. A number of ways with more than 24 digits is refused",
             [count_in("things", "how many things there are; 1000000 at most"), count_in("taken", "how many of them are taken; 1000000 at most"), again_in()], "things=10|taken=3", "120",
             { a => try { worked(finance.combinations(a.count("things")?, a.count("taken")?, a.yes("again")?)?, a) } }).known_as("ncr"),
         fun("sample_size", "How many must I ask or measure?", "the number, always rounded up. It is z^2 x deviation^2 / margin^2 for an average and z^2 x share x (1 - share) / margin^2 for a share, where z is the number of standard deviations for the confidence with all its digits and not 1.96. With a population that number n, before it is rounded, becomes n / (1 + (n - 1) / population). A number above 1000000000000 is refused, before the population counts",
             [pick("of", "what the sample should tell", "mean: the average of a number|share: how large a part of all is, such as the customers who pay late"),
-                num("margin", "how far the answer may be off on each side: in the unit of the number for an average, and in percentage points for a share, such as 5"),
+                num("margin", "how far the answer may be off on each side: in the unit of the number for an average, and in percentage points for a share, such as 5; above 0, and for a share below 100"),
                 num("deviation", "only for a mean: the standard deviation of the number").opt(),
-                pct("share", "only for a share: what the share is likely to be, in percent; 50 is the careful choice, because it gives the largest sample").opt(),
+                pct("share", "only for a share: what the share is likely to be, in percent, above 0 and below 100; 50 is the careful choice, because it gives the largest sample").opt(),
                 pct("confidence", "how sure the answer should be, in percent: from 1 to 99.999999").or("95"),
                 count_in("population", "how many there are in all, when they are few; left out, there are very many").opt()],
             "of=share|margin=5|share=50", "385",
