@@ -20,7 +20,87 @@ pub struct LandedCharge {
     pub by: LandedBy
 }
 
-pub fn landed_cost(items: [LandedItem], costs: [LandedCharge], places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Money that is shared out: not below 0, and without decimals that a share could not have.
+priv fn cost_money(x: decimal.Decimal, what: str, places: u8) fails { Trouble } {
+    accounts_not_below_0(x, what)?
+    if x.normalize().scale() > places { fail Trouble.Input("$what has more than ${count_of(places.to_u64(), "decimal")}, so rounded shares cannot add up to it; round it first") }
+}
+
+/// What do goods really cost when freight, duty and insurance are shared out?
+///
+/// IAS 2, paragraph 11: what it costs to bring goods to their place belongs to their cost. Duty usually follows the value
+/// and freight the weight.
+pub fn landed_cost(items: [LandedItem], costs: [LandedCharge], places: u8) -> Statement fails { Trouble } {
+    accounts_count(items.len(), 500, "items")?
+    accounts_count(costs.len(), 20, "costs")?
+    if places > 10 { fail Trouble.Input("money can have 10 decimals at most") }
+    let round: Rounded = Rounded { places, how: .HalfAwayFromZero }
+    let amounts: Vec<decimal.Decimal> = []
+    let quantities: Vec<decimal.Decimal> = []
+    for i in items {
+        stock_check(i.quantity, "the quantity of ${i.name}")?
+        if i.quantity.is_zero() { fail Trouble.Input("the quantity of ${i.name} must be above 0") }
+        cost_money(i.amount, "the amount of ${i.name}", places)?
+        if i.weight is .Some(x) { stock_check(x, "the weight of ${i.name}")? }
+        amounts.push(i.amount)
+        quantities.push(i.quantity)
+    }
+    let heads: Vec<str> = ["item", "quantity", "amount"]
+    let names: Vec<str> = []
+    let shares: Vec<Vec<decimal.Decimal>> = []
+    for c in costs {
+        names.push(c.name.clone())
+        heads.push(c.name.clone())
+        cost_money(c.amount, "the amount of ${c.name}", places)?
+        let weights: Vec<decimal.Decimal> = match c.by {
+            .Value => amounts.clone(),
+            .Quantity => quantities.clone(),
+            .Weight => {
+                let all: Vec<decimal.Decimal> = []
+                for i in items {
+                    let .Some(x) = i.weight else { fail Trouble.Input("${i.name} needs its weight, because ${c.name} goes by weight") }
+                    all.push(x)
+                }
+                all
+            },
+        }
+        if c.amount.is_positive() && sum_of(weights)?.is_zero() { fail Trouble.Input("${c.name} cannot be shared out, because what it goes by is 0 for all items") }
+        shares.push(if c.amount.is_zero() { Vec.filled(items.len(), decimal.Decimal.ZERO) } else { accounts_shares(c.amount, weights, places)? })
+    }
+    accounts_once(names, "cost")?
+    heads.push("landed cost")
+    heads.push("for one")
+    let t: Table = new_table("Landed cost", heads)
+    let w: Worked = start("Landed cost")
+    for i in 0..items.len() {
+        let terms: Vec<decimal.Decimal> = [amounts[i]]
+        let row: Vec<Cell> = [words_cell(items[i].name), number_cell(quantities[i].normalize()), accounts_cell(amounts[i], places)]
+        for s in shares {
+            terms.push(s[i])
+            row.push(accounts_cell(s[i], places))
+        }
+        let all: decimal.Decimal = accounts_put(mut w, items[i].name, terms)?
+        let one: decimal.Decimal = kept(div(all, quantities[i])?)
+        remark(mut w, "${carried(one)} for one")
+        row.push(accounts_cell(all, places))
+        row.push(.Number { value: one, places: .Some(4) })
+        t.rows.push(row)
+    }
+    let goods: decimal.Decimal = accounts_put(mut w, "goods", amounts)?
+    let totals: Vec<decimal.Decimal> = [goods]
+    let last: Vec<Cell> = [words_cell("total"), .Empty, accounts_cell(goods, places)]
+    for c in costs {
+        totals.push(c.amount)
+        last.push(accounts_cell(c.amount, places))
+    }
+    let total: decimal.Decimal = accounts_put(mut w, "landed cost", totals)?
+    w.value = round_to(total, round)?
+    last.push(accounts_cell(total, places))
+    last.push(.Empty)
+    t.rows.push(last)
+    t.total = true
+    Statement { title: "Landed cost", tables: [t], worked: w }
+}
 
 /// Something that was bought (`In`) or sold (`Out`).
 @derive(Copy)
@@ -30,9 +110,88 @@ pub struct PricedTrade {
     pub price: decimal.Decimal
 }
 
-pub fn average_prices(trades: [PricedTrade]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// At what price did I buy and sell on average?
+///
+/// Each price counts as often as its quantity. The difference is no profit as long as not everything was sold.
+pub fn average_prices(trades: [PricedTrade]) -> Statement fails { Trouble } {
+    if trades.len() == 0 || trades.len() > STOCK_MOST { fail Trouble.Input("there must be from 1 to $STOCK_MOST trades") }
+    for i in 0..trades.len() {
+        stock_check(trades[i].quantity, "the quantity in row ${i + 1}")?
+        stock_check(trades[i].price, "the price in row ${i + 1}")?
+        if trades[i].quantity.is_zero() { fail Trouble.Input("the quantity in row ${i + 1} must be above 0") }
+    }
+    let t: Table = new_table("Average prices", ["what", "quantity", "amount", "average price"])
+    let w: Worked = start("Average prices")
+    let prices: Vec<decimal.Decimal> = []
+    for k in [(MoveKind.In, "bought", "average buying price"), (MoveKind.Out, "sold", "average selling price")] {
+        let rows: Vec<(decimal.Decimal, decimal.Decimal)> = []
+        let quantities: Vec<decimal.Decimal> = []
+        let amount: decimal.Decimal = decimal.Decimal.ZERO
+        for x in trades {
+            if x.kind != k.0 { continue }
+            rows.push((x.quantity, x.price))
+            quantities.push(x.quantity)
+            amount = add(amount, mul(x.quantity, x.price)?)?
+        }
+        if rows.len() == 0 {
+            if k.0 == MoveKind.In { fail Trouble.Input("nothing was bought, so there is no average buying price") }
+            continue
+        }
+        let quantity: decimal.Decimal = sum_of(quantities)?
+        let price: decimal.Decimal = kept(div(amount, quantity)?)
+        put(mut w, "amount ${k.1}", stock_products(rows), amount.normalize(), plain(amount))
+        put(mut w, k.2, "${plain(amount)} / ${plain(quantity)}", price, carried(price))
+        t.rows.push([words_cell(k.1), number_cell(quantity.normalize()), number_cell(amount.normalize()), .Number { value: price, places: .Some(4) }])
+        prices.push(price)
+    }
+    if prices.len() == 2 {
+        let off: decimal.Decimal = kept(sub(prices[1], prices[0])?)
+        put(mut w, "difference", "${carried(prices[1])} - ${carried(prices[0])}", off, carried(off))
+    }
+    w.value = prices[0]
+    Statement { title: "Average prices", tables: [t], worked: w }
+}
 
-pub fn actual_costing(standard: decimal.Decimal, opening: decimal.Decimal, received: decimal.Decimal, sold: decimal.Decimal, opening_difference: decimal.Decimal, differences: [NamedAmount], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What did goods really cost, when the differences from the standard price are known after the month?
+///
+/// In the month everything moves at the standard price, and the differences wait in accounts of their own. At the end they
+/// are shared between the goods that were sold and those that are left, so that both stand at real cost. Leaving all of them
+/// in the cost of sales would be wrong when much is left (IAS 2, paragraph 21).
+pub fn actual_costing(standard: decimal.Decimal, opening: decimal.Decimal, received: decimal.Decimal, sold: decimal.Decimal, opening_difference: decimal.Decimal, differences: [NamedAmount], round: Rounded) -> Statement fails { Trouble } {
+    for x in [(standard, "the standard price"), (opening, "the quantity at the start"), (received, "the quantity received"), (sold, "the quantity sold")] { stock_check(x.0, x.1)? }
+    accounts_check(opening_difference, "the opening difference")?
+    if differences.len() > 200 { fail Trouble.Input("there must be 200 differences at most") }
+    let there: decimal.Decimal = add(opening, received)?
+    if there.is_zero() { fail Trouble.Input("there are no goods to share the differences among: opening and received are both 0") }
+    if sold.gt(there) { fail Trouble.Input("${plain(sold)} were sold and only ${plain(there)} were there") }
+    let w: Worked = start("Real cost after the month")
+    let parts: Vec<decimal.Decimal> = [opening_difference]
+    for x in differences {
+        accounts_check(x.amount, x.name)?
+        parts.push(x.amount)
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "differences", parts)?
+    let one: decimal.Decimal = div(all, there)?
+    put(mut w, "difference for one", "${plain(all)} / (${plain(opening)} + ${plain(received)})", kept(one), carried(kept(one)))
+    let real: decimal.Decimal = kept(add(standard, one)?)
+    put(mut w, "real cost of one", "${plain(standard)} + ${in_brackets(carried(kept(one)))}", real, carried(real))
+    if real.is_negative() { remark(mut w, "strange: a cost below 0; look at the differences again") }
+    let to_sales: decimal.Decimal = stock_put(mut w, "difference for sales", "${plain(all)} x ${plain(sold)} / ${plain(there)}", div(mul(all, sold)?, there)?, round)?
+    let to_stock: decimal.Decimal = accounts_put(mut w, "difference for stock", [all, minus(to_sales)])?
+    let left: decimal.Decimal = sub(there, sold)?
+    let sales_standard: decimal.Decimal = stock_put(mut w, "sold at the standard price", "${plain(sold)} x ${plain(standard)}", mul(sold, standard)?, round)?
+    let stock_standard: decimal.Decimal = stock_put(mut w, "left at the standard price", "${plain(left)} x ${plain(standard)}", mul(left, standard)?, round)?
+    let sales: decimal.Decimal = accounts_put(mut w, "cost of sales", [sales_standard, to_sales])?
+    let stock: decimal.Decimal = accounts_put(mut w, "stock left", [stock_standard, to_stock])?
+    w.value = real
+    let places: u8 = accounts_places([sales_standard, stock_standard, to_sales, to_stock])
+    let t: Table = new_table("Real cost", ["what", "quantity", "at the standard price", "difference", "at real cost"])
+    t.rows.push([words_cell("sold"), number_cell(sold.normalize()), accounts_cell(sales_standard, places), accounts_cell(to_sales, places), accounts_cell(sales, places)])
+    t.rows.push([words_cell("left"), number_cell(left.normalize()), accounts_cell(stock_standard, places), accounts_cell(to_stock, places), accounts_cell(stock, places)])
+    t.rows.push([words_cell("total"), number_cell(there.normalize()), accounts_cell(add(sales_standard, stock_standard)?, places), accounts_cell(all, places), accounts_cell(add(sales, stock)?, places)])
+    t.total = true
+    Statement { title: "Real cost after the month", tables: [t], worked: w }
+}
 
 /// A part of the cost, such as material: what was in the stock at the start, and what came in.
 pub struct CostPart {
@@ -41,4 +200,52 @@ pub struct CostPart {
     pub added: decimal.Decimal
 }
 
-pub fn cost_split(parts: [CostPart], opening_quantity: decimal.Decimal, added_quantity: decimal.Decimal, sold: decimal.Decimal, places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much material, wages and other costs are in the cost of what was sold?
+///
+/// Goods from the start and new goods are mixed, as with a weighted average, so what was sold has the same mixture of costs
+/// as all goods.
+pub fn cost_split(parts: [CostPart], opening_quantity: decimal.Decimal, added_quantity: decimal.Decimal, sold: decimal.Decimal, places: u8) -> Statement fails { Trouble } {
+    accounts_count(parts.len(), 200, "parts")?
+    if places > 10 { fail Trouble.Input("money can have 10 decimals at most") }
+    for x in [(opening_quantity, "the quantity at the start"), (added_quantity, "the quantity that came in"), (sold, "the quantity sold")] { stock_check(x.0, x.1)? }
+    let there: decimal.Decimal = add(opening_quantity, added_quantity)?
+    if there.is_zero() { fail Trouble.Input("there were no goods: both quantities are 0") }
+    if sold.gt(there) { fail Trouble.Input("${plain(sold)} were sold and only ${plain(there)} were there") }
+    let names: Vec<str> = []
+    let sums: Vec<decimal.Decimal> = []
+    for p in parts {
+        cost_money(p.opening, "the opening amount of ${p.name}", places)?
+        cost_money(p.added, "the added amount of ${p.name}", places)?
+        names.push(p.name.clone())
+        sums.push(add(p.opening, p.added)?)
+    }
+    accounts_once(names, "part")?
+    let round: Rounded = Rounded { places, how: .HalfAwayFromZero }
+    let w: Worked = start("Cost of sales, split into its parts")
+    let all: decimal.Decimal = accounts_put(mut w, "all costs", sums)?
+    let cost: decimal.Decimal = stock_put(mut w, "cost of sales", "${plain(all)} x ${plain(sold)} / ${plain(there)}", div(mul(all, sold)?, there)?, round)?
+    let shares: Vec<decimal.Decimal> = if cost.is_zero() { Vec.filled(parts.len(), decimal.Decimal.ZERO) } else { accounts_shares(cost, sums, places)? }
+    let t: Table = new_table("Parts", ["part", "opening", "added", "cost of sales", "left", "percent"])
+    let totals: Vec<decimal.Decimal> = Vec.filled(4, decimal.Decimal.ZERO)
+    for i in 0..parts.len() {
+        let xs: Vec<decimal.Decimal> = [parts[i].opening, parts[i].added, shares[i], sub(sums[i], shares[i])?]
+        let row: Vec<Cell> = [words_cell(names[i])]
+        for k in 0..4 {
+            row.push(accounts_cell(xs[k], places))
+            totals[k] = add(totals[k], xs[k])?
+        }
+        row.push(accounts_percent(sums[i], all)?)
+        t.rows.push(row)
+        if !all.is_zero() {
+            put(mut w, names[i], "${money(cost, round)} x ${plain(sums[i])} / ${plain(all)}", shares[i], money(shares[i], round))
+            remark(mut w, "cut off or one smallest unit more, so that the parts add up")
+        }
+    }
+    let last: Vec<Cell> = [words_cell("total")]
+    for x in totals { last.push(accounts_cell(x, places)) }
+    last.push(accounts_percent(all, all)?)
+    t.rows.push(last)
+    t.total = true
+    w.value = cost
+    Statement { title: "Cost of sales, split into its parts", tables: [t], worked: w }
+}

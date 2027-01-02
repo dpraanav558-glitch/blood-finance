@@ -7,7 +7,76 @@ pub struct ItemMove {
     pub move_of: StockMove
 }
 
-pub fn stock_summary(moves: [ItemMove], from: std.time.Date, to: std.time.Date, by: StockBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Names the product in a message about its moves.
+priv fn stock_named<T>(name: str, move r: Result<T, Trouble>) -> T fails { Trouble } {
+    match r {
+        .Ok(x) => x,
+        .Err(t) => match t { .Input(why) => fail Trouble.Input("$name: $why"), _ => fail Trouble.TooLarge },
+    }
+}
+
+/// What was there at the start, what came in, what went out and what is left, for each product?
+pub fn stock_summary(moves: [ItemMove], from: std.time.Date, to: std.time.Date, by: StockBy, round: Rounded) -> Statement fails { Trouble } {
+    if moves.len() == 0 || moves.len() > STOCK_MOST { fail Trouble.Input("there must be from 1 to $STOCK_MOST moves") }
+    let first: i64 = std.time.days_from_civil(from)
+    let last: i64 = std.time.days_from_civil(to)
+    if last < first { fail Trouble.Input("the last day ${date_text(to)} lies before the first day ${date_text(from)}") }
+    let names: Vec<str> = []
+    for m in moves { if accounts_place(names, m.item) is .None { names.push(m.item.clone()) } }
+    let t: Table = new_table("Summary", ["item", "opening quantity", "opening value", "in quantity", "in value", "out quantity", "out value", "closing quantity", "closing value"])
+    let w: Worked = start("Stock from ${date_text(from)} to ${date_text(to)}")
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let sums: Vec<decimal.Decimal> = Vec.filled(4, zero)
+    let ends: Vec<decimal.Decimal> = []
+    for name in names {
+        let all: Vec<StockMove> = []
+        let own: Vec<StockMove> = []
+        for m in moves {
+            if m.item != name { continue }
+            all.push(m.move_of)
+            if std.time.days_from_civil(m.move_of.on) <= last { own.push(m.move_of) }
+        }
+        let quantities: Vec<decimal.Decimal> = Vec.filled(4, zero)
+        let values: Vec<decimal.Decimal> = Vec.filled(4, zero)
+        stock_named(name, try stock_moves_check(all))?
+        if own.len() > 0 {
+            let r: StockRun = stock_named(name, try stock_run(own, by, .Moving))?
+            for i in 0..own.len() {
+                let m: StockMove = own[i]
+                if std.time.days_from_civil(m.on) < first {
+                    quantities[0] = r.after[i].quantity
+                    values[0] = r.after[i].value.unwrap_or(zero)
+                } else if m.kind == MoveKind.In {
+                    quantities[1] = add(quantities[1], m.quantity)?
+                    values[1] = add(values[1], r.after[i].cost.unwrap_or(zero))?
+                } else { quantities[2] = add(quantities[2], m.quantity)? }
+            }
+            quantities[3] = r.left
+            values[3] = r.left_value
+        }
+        for k in [0u64, 1u64, 3u64] { values[k] = stock_round(values[k], round)? }
+        values[2] = sub(add(values[0], values[1])?, values[3])?
+        put(mut w, name, "${money(values[0], round)} + ${money(values[1], round)} - ${in_brackets(money(values[2], round))}", values[3], money(values[3], round))
+        remark(mut w, "at the start, in, and out at cost")
+        ends.push(values[3])
+        let row: Vec<Cell> = [words_cell(name)]
+        for k in 0..4 {
+            row.push(number_cell(quantities[k].normalize()))
+            row.push(stock_cell(values[k], round))
+            sums[k] = add(sums[k], values[k])?
+        }
+        t.rows.push(row)
+    }
+    put(mut w, "left", accounts_terms(ends), sums[3], money(sums[3], round))
+    let total: Vec<Cell> = [words_cell("total")]
+    for k in 0..4 {
+        total.push(.Empty)
+        total.push(stock_cell(sums[k], round))
+    }
+    t.rows.push(total)
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// What happens in a store.
 @derive(Copy, std.Eq)
@@ -30,4 +99,170 @@ pub struct PlaceMove {
 @derive(Copy, std.Eq)
 pub enum PlaceBy { Fifo, Average }
 
-pub fn stock_ledger(moves: [PlaceMove], by: PlaceBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Goods of one receipt in one place. `number` is the row in which they first came in.
+priv struct PlaceLayer {
+    item: u64
+    place: u64
+    batch: str
+    number: u64
+    quantity: decimal.Decimal
+    price: decimal.Decimal
+}
+
+/// The place of a name in a list; a new name is added.
+priv fn ledger_place(mut names: Vec<str>, name: str) -> u64 {
+    if accounts_place(names, name) is .Some(i) { return i }
+    names.push(name.clone())
+    names.len() - 1
+}
+
+priv fn PlaceLayer.fits(l: PlaceLayer, item: u64, place: u64, batch: Option<str>) -> bool {
+    if l.item != item || l.place != place { return false }
+    match batch { .Some(b) => l.batch == b, .None => true }
+}
+
+priv fn ledger_left(layers: [PlaceLayer], item: u64, place: u64, batch: Option<str>) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for l in layers { if l.fits(item, place, batch) { sum = add(sum, l.quantity)? } }
+    sum
+}
+
+/// Gives all goods of a product in a place their average cost.
+priv fn ledger_average(mut layers: Vec<PlaceLayer>, item: u64, place: u64) fails { Trouble } {
+    let quantity: decimal.Decimal = decimal.Decimal.ZERO
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    for l in layers {
+        if !l.fits(item, place, .None) { continue }
+        quantity = add(quantity, l.quantity)?
+        value = add(value, mul(l.quantity, l.price)?)?
+    }
+    let mean: decimal.Decimal = div(value, quantity)?
+    for l in mut layers { if l.fits(item, place, .None) { l.price = mean } }
+}
+
+/// Takes the oldest goods out of a place. There must be enough of them.
+priv fn ledger_take(mut layers: Vec<PlaceLayer>, item: u64, place: u64, batch: Option<str>, quantity: decimal.Decimal) -> Vec<PlaceLayer> fails { Trouble } {
+    let out: Vec<PlaceLayer> = []
+    let open: decimal.Decimal = quantity
+    while !open.is_zero() {
+        let oldest: Option<u64> = .None
+        for i in 0..layers.len() {
+            if layers[i].quantity.is_zero() || !layers[i].fits(item, place, batch) { continue }
+            if oldest is .Some(k) { if layers[k].number <= layers[i].number { continue } }
+            oldest = .Some(i)
+        }
+        let .Some(at) = oldest else { fail Trouble.TooLarge }
+        let taken: decimal.Decimal = layers[at].quantity.min(open)
+        layers[at].quantity = sub(layers[at].quantity, taken)?
+        open = sub(open, taken)?
+        out.push(PlaceLayer { quantity: taken, ..layers[at].clone() })
+    }
+    layers.retain { l => !l.quantity.is_zero() }
+    out
+}
+
+/// Puts goods into another place. Goods of the same receipt with the same cost become one layer there.
+priv fn ledger_arrive(mut layers: Vec<PlaceLayer>, l: PlaceLayer, place: u64) fails { Trouble } {
+    for old in mut layers {
+        if old.item == l.item && old.place == place && old.number == l.number {
+            let quantity: decimal.Decimal = add(old.quantity, l.quantity)?
+            if !same(old.price, l.price) { old.price = div(add(mul(old.quantity, old.price)?, mul(l.quantity, l.price)?)?, quantity)? }
+            old.quantity = quantity
+            return
+        }
+    }
+    layers.push(PlaceLayer { place, ..l.clone() })
+}
+
+/// How much of each product is in which place and in which batch, and what is it worth?
+///
+/// Every receipt stays a layer of its own, with its day, its batch and its price, in every place to which it was moved. So
+/// the batches of a place add up to the place, and all places to the product. Moving goods changes no value.
+pub fn stock_ledger(moves: [PlaceMove], by: PlaceBy, round: Rounded) -> Statement fails { Trouble } {
+    if moves.len() == 0 || moves.len() > STOCK_MOST { fail Trouble.Input("there must be from 1 to $STOCK_MOST moves") }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let items: Vec<str> = []
+    let places: Vec<str> = []
+    let layers: Vec<PlaceLayer> = []
+    let came: Vec<decimal.Decimal> = []
+    let t: Table = new_table("Moves", ["date", "kind", "item", "place", "to", "batch", "quantity", "cost", "left in place"])
+    for i in 0..moves.len() {
+        let m: PlaceMove = moves[i].clone()
+        let day_of: str = date_text(m.on)
+        stock_check(m.quantity, "the quantity of ${m.item} on $day_of")?
+        if m.quantity.is_zero() { fail Trouble.Input("the quantity of ${m.item} on $day_of must be above 0") }
+        if i > 0 && std.time.days_from_civil(m.on) < std.time.days_from_civil(moves[i - 1].on) { fail Trouble.Input("$day_of stands after ${date_text(moves[i - 1].on)}; the moves must be in the order of time") }
+        if m.to is .Some(_) && m.kind != PlaceKind.Move { fail Trouble.Input("on $day_of ${m.item} has a place to go to, and only goods that are moved have one") }
+        let item: u64 = ledger_place(mut items, m.item)
+        if item == came.len() { came.push(zero) }
+        let place: u64 = ledger_place(mut places, m.place)
+        let batch: str = match m.batch { .Some(b) => b.clone(), .None => "" }
+        let cost: decimal.Decimal = zero
+        if m.kind == PlaceKind.In {
+            let .Some(price) = m.price else { fail Trouble.Input("${m.item}, which came in on $day_of, needs a price") }
+            stock_check(price, "the price of ${m.item} on $day_of")?
+            cost = mul(m.quantity, price)?
+            came[item] = add(came[item], cost)?
+            layers.push(PlaceLayer { item, place, batch: batch.clone(), number: i, quantity: m.quantity, price })
+            if by == PlaceBy.Average { ledger_average(mut layers, item, place)? }
+        } else {
+            let there: decimal.Decimal = ledger_left(layers, item, place, m.batch)?
+            if m.quantity.gt(there) { fail Trouble.Input("on $day_of ${plain(m.quantity)} of ${m.item} leave ${m.place}${if m.batch is .Some(b) { ", batch $b," } else { "" }} and only ${plain(there)} are there") }
+            let taken: Vec<PlaceLayer> = ledger_take(mut layers, item, place, m.batch, m.quantity)?
+            for l in taken { cost = add(cost, mul(l.quantity, l.price)?)? }
+            if m.kind == PlaceKind.Move {
+                let .Some(goal) = m.to else { fail Trouble.Input("${m.item}, which is moved on $day_of, needs the place where it goes, in to") }
+                if goal == m.place { fail Trouble.Input("on $day_of ${m.item} is moved from $goal to $goal") }
+                let target: u64 = ledger_place(mut places, goal)
+                for l in taken { ledger_arrive(mut layers, l, target)? }
+                if by == PlaceBy.Average { ledger_average(mut layers, item, target)? }
+            }
+        }
+        t.rows.push([
+            words_cell(day_of), words_cell(match m.kind { .In => "in", .Out => "out", .Move => "move" }), words_cell(m.item), words_cell(m.place),
+            match m.to { .Some(x) => words_cell(x), .None => .Empty }, match m.batch { .Some(x) => words_cell(x), .None => .Empty },
+            number_cell(m.quantity.normalize()), stock_cell(stock_round(cost, round)?, round), number_cell(ledger_left(layers, item, place, .None)?.normalize()),
+        ])
+    }
+    layers.sort_by { a, b => a.number.cmp(b.number) }
+    let by_place: Table = new_table("Places", ["item", "place", "quantity", "value"])
+    let by_batch: Table = new_table("Batches", ["item", "place", "batch", "quantity", "value"])
+    let products: Table = new_table("Products", ["item", "came in", "went out", "quantity left", "value left"])
+    let w: Worked = start("Stock by place and by batch")
+    let ends: Vec<decimal.Decimal> = []
+    for item in 0..items.len() {
+        let quantity: decimal.Decimal = zero
+        let value: decimal.Decimal = zero
+        for place in 0..places.len() {
+            let batches: Vec<str> = []
+            for l in layers { if l.item == item && l.place == place && accounts_place(batches, l.batch) is .None { batches.push(l.batch.clone()) } }
+            let place_quantity: decimal.Decimal = zero
+            let place_value: decimal.Decimal = zero
+            for b in batches {
+                let many: decimal.Decimal = zero
+                let worth: decimal.Decimal = zero
+                for l in layers {
+                    if l.item != item || l.place != place || l.batch != b { continue }
+                    many = add(many, l.quantity)?
+                    worth = add(worth, mul(l.quantity, l.price)?)?
+                }
+                let rounded: decimal.Decimal = stock_round(worth, round)?
+                by_batch.rows.push([words_cell(items[item]), words_cell(places[place]), if b == "" { .Empty } else { words_cell(b) }, number_cell(many.normalize()), stock_cell(rounded, round)])
+                place_quantity = add(place_quantity, many)?
+                place_value = add(place_value, rounded)?
+            }
+            if batches.len() > 0 { by_place.rows.push([words_cell(items[item]), words_cell(places[place]), number_cell(place_quantity.normalize()), stock_cell(place_value, round)]) }
+            quantity = add(quantity, place_quantity)?
+            value = add(value, place_value)?
+        }
+        let whole_in: decimal.Decimal = stock_round(came[item], round)?
+        let out: decimal.Decimal = sub(whole_in, value)?
+        products.rows.push([words_cell(items[item]), stock_cell(whole_in, round), stock_cell(out, round), number_cell(quantity.normalize()), stock_cell(value, round)])
+        put(mut w, items[item], "${money(whole_in, round)} - ${in_brackets(money(out, round))}", value, money(value, round))
+        remark(mut w, "what came in, less what went out at cost")
+        ends.push(value)
+    }
+    let all: decimal.Decimal = sum_of(ends)?
+    put(mut w, "left", accounts_terms(ends), all, money(all, round))
+    Statement { title: "Stock by place and by batch", tables: [t, by_place, by_batch, products], worked: w }
+}

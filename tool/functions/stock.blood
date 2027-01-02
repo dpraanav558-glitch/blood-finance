@@ -43,7 +43,7 @@ fn stock_funs() -> Vec<Fun> {
             "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|when=moving", "",
             { a => try { stated(finance.stock_average(a.moves()?, a.stock_when()?, a.round("round")?)?, a) } }),
         fun("stock_lifo", "What is my stock worth when the newest goods go out first (LIFO)?",
-            "the value of the goods that are left. With moving, each sale takes the newest goods that are there on its day. With period, the goods left are the oldest ones of all that came in, whenever they were sold. $STOCK_TABLES. The table \"Left\" has the goods that are left, with the columns date, quantity, price and value. The working has \"came in\", \"left\" and \"cost of sales\". $STOCK_ROUNDING. $NOT_THERE, with period too. IAS 2 does not allow LIFO; the United States do",
+            "the value of the goods that are left. With moving, each sale takes the newest goods that are there on its day. With period, the goods left are the oldest ones of all that came in, whenever they were sold; then a single sale has no cost of its own, and the cells cost of goods that went out and value left are empty in the table Moves. $STOCK_TABLES. The table \"Left\" has the goods that are left, with the columns date, quantity, price and value. The working has \"came in\", \"left\" and \"cost of sales\". $STOCK_ROUNDING. $NOT_THERE, with period too. IAS 2 does not allow LIFO; the United States do",
             [moves_in(), stock_when_in(), money_round()],
             "moves=2026-04-01=in=100=10;2026-04-10=in=200=12;2026-04-15=out=150;2026-04-20=in=100=13;2026-04-28=out=120|when=moving", "",
             { a => try { stated(finance.stock_lifo(a.moves()?, a.stock_when()?, a.round("round")?)?, a) } }).known_as("lifo"),
@@ -129,7 +129,7 @@ fn stock_funs() -> Vec<Fun> {
             [
                 rows_in("moves", "what happened, in the order of time. $STOCK_LIMITS", [
                     date_in("date", "the day; never before the day of the row above it"), pick("kind", "what happens", "in: goods come in|out: goods go out|move: goods go from one place to another"), text_in("item", "the product"), text_in("place", "the store or the shelf; for move, the one that they leave"),
-                    num("quantity", "how many, above 0"), num("price", "only for in: what one of them cost, 0 or more").opt(), text_in("to", "only for move: the place where they go").opt(), text_in("batch", "the batch; for out and move it can be left out, and then the oldest goods go").opt(),
+                    num("quantity", "how many, above 0"), num("price", "for in: what one of them cost, 0 or more. For out and move it is not needed and not used").opt(), text_in("to", "only for move: the place where they go").opt(), text_in("batch", "the batch; for out and move it can be left out, and then the oldest goods go").opt(),
                 ]),
                 pick("by", "how goods get their cost", "fifo: the cost that they came in with, the oldest ones first|average: the average cost of the product in the place"), money_round(),
             ],

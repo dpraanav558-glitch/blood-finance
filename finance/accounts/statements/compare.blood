@@ -83,9 +83,9 @@ pub fn trend_table(amounts: [LinePeriod]) -> Statement fails { Trouble } {
     let .Some(first) = cells[0] else { fail Trouble.Input("${lines[0]}, the first line, has no amount in ${periods[0]}, the first period") }
     let .Some(last) = cells[periods.len() - 1] else { fail Trouble.Input("${lines[0]}, the first line, has no amount in ${periods[periods.len() - 1]}, the last period") }
     if !first.is_positive() { fail Trouble.Input("${lines[0]}, the first line, must have an amount above 0 in ${periods[0]}") }
-    let w: Worked = start("${lines[0]} from ${periods[0]} to ${periods[periods.len() - 1]}")
+    let w: Worked = start("${lines[0]}, the last period against the first one")
     put_percent(mut w, "trend", "${typed(last)} / ${plain(first)} x 100", div(mul(last, decimal.Decimal.ONE_HUNDRED)?, first)?)
-    remark(mut w, "${periods[0]} is 100%")
+    remark(mut w, "the first period is 100%")
     Statement { title: "Several periods side by side", tables: [plain_table, changes, trend], worked: w }
 }
 
