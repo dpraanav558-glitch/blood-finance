@@ -1,9 +1,6 @@
 /// Deciding against somebody else, without any chances, and with news that can be bought.
 namespace finance
 
-/// How should two players play when one wins what the other one loses?
-pub fn game_value(wins: [Vec<decimal.Decimal>], mine: [str], theirs: [str]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-
 /// Something that can be chosen, with its result in every case.
 pub struct CaseChoice {
     pub name: str
@@ -14,14 +11,292 @@ pub struct CaseChoice {
 @derive(Copy, std.Eq)
 pub enum ChanceFreeRule { Maximax, Maximin, Laplace, Hurwicz, Savage }
 
-/// What should I choose when nobody knows how likely each case is?
-pub fn decide_without_chances(choices: [CaseChoice], rule: ChanceFreeRule, hope: decimal.Decimal, goal: PlanGoal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-
 /// News that can come, and how likely it is in each case, in percent.
 pub struct CaseSignal {
     pub name: str
     pub chances: Vec<decimal.Decimal>
 }
 
+/// Names for lines: the own ones, or `row 1`, `row 2` and so on.
+priv fn game_names(given: [str], count: u64, word: str) -> Vec<str> fails { Trouble } {
+    let out: Vec<str> = []
+    if given.len() > 0 {
+        if given.len() != count { fail Trouble.Input("there are ${count_of(given.len(), "name")} for ${count_of(count, word)}") }
+        accounts_once(given, "name")?
+        for n in given { out.push(n.clone()) }
+    } else {
+        for i in 0..count { out.push("$word ${i + 1}") }
+    }
+    out
+}
+
+/// How should two players play when one wins what the other one loses?
+///
+/// Von Neumann (1928): with the right mix both can be sure of the same number, the value of the game. It is found as a best
+/// plan: all numbers are made larger than 0, and then the other one looks for the smallest sum that covers every row.
+pub fn game_value(wins: [Vec<decimal.Decimal>], mine: [str], theirs: [str]) -> Statement fails { Trouble } {
+    let m: u64 = wins.len()
+    accounts_count(m, 10, "rows")?
+    let n: u64 = wins[0].len()
+    accounts_count(n, 10, "columns")?
+    let all: Vec<decimal.Decimal> = []
+    for i in 0..m {
+        if wins[i].len() != n { fail Trouble.Input("row ${i + 1} has ${count_of(wins[i].len(), "number")}, and the first one has $n") }
+        for x in wins[i] { linear_check(x, "a number of row ${i + 1}")?; all.push(x) }
+    }
+    let rows: Vec<str> = game_names(mine, m, "row")?
+    let columns: Vec<str> = game_names(theirs, n, "column")?
+    let worst: Vec<decimal.Decimal> = []
+    for i in 0..m {
+        let low: decimal.Decimal = wins[i][0]
+        for x in wins[i] { low = low.min(x) }
+        worst.push(low)
+    }
+    let most: Vec<decimal.Decimal> = []
+    for j in 0..n {
+        let high: decimal.Decimal = wins[0][j]
+        for i in 0..m { high = high.max(wins[i][j]) }
+        most.push(high)
+    }
+    let row: u64 = project_order(worst, true)[0]
+    let column: u64 = project_order(most, false)[0]
+    let w: Worked = start("A game of ${count_of(m, "row")} against ${count_of(n, "column")}")
+    put(mut w, "sure with one row", "the highest of the lowest numbers of the rows", worst[row].normalize(), plain(worst[row]))
+    remark(mut w, "with ${rows[row]}")
+    put(mut w, "the other one gives at most", "the lowest of the highest numbers of the columns", most[column].normalize(), plain(most[column]))
+    remark(mut w, "with ${columns[column]}")
+    let my_part: Vec<decimal.Decimal> = Vec.filled(m, decimal.Decimal.ZERO)
+    let their_part: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let value: decimal.Decimal = worst[row]
+    let saddle: bool = same(worst[row], most[column])
+    if saddle {
+        my_part[row] = decimal.Decimal.ONE_HUNDRED
+        their_part[column] = decimal.Decimal.ONE_HUNDRED
+    } else {
+        let places: u8 = linear_places(all)
+        let low: decimal.Decimal = worst[0]
+        for x in worst { low = low.min(x) }
+        let one: std.bigint.BigInt = std.bigint.BigInt.one()
+        let shift: std.bigint.BigInt = one.sub(exact_int(low, places)?)
+        let limits: Vec<ExactLimit> = []
+        for i in 0..m {
+            let cells: Vec<std.bigint.BigInt> = []
+            for x in wins[i] { cells.push(exact_int(x, places)?.add(shift)) }
+            cells.push(one.clone())
+            limits.push(ExactLimit { cells, equal: false })
+        }
+        let gives: Vec<std.bigint.BigInt> = []
+        for _ in 0..n { gives.push(one.clone()) }
+        let .Best(t) = exact_best(gives, limits) else { fail Trouble.TooLarge }
+        // The sum of all parts is sum / den, and 1 over it is the value of the larger numbers.
+        let sum: std.bigint.BigInt = t.rows[m][n].clone()
+        let hundred: std.bigint.BigInt = std.bigint.BigInt.from_u64(100)
+        let parts: Vec<std.bigint.BigInt> = linear_amounts(t, n)
+        for j in 0..n { their_part[j] = exact_decimal(parts[j].mul(hundred), sum)? }
+        for c in 0..n { if t.side[c] >= n { my_part[t.side[c] - n] = exact_decimal(t.rows[m][c].mul(hundred), sum)? } }
+        value = exact_decimal(t.den.sub(shift.mul(sum)), sum.mul(std.bigint.BigInt.from_u64(10).pow(places.to_u32())))?
+    }
+    let me: Table = new_table("Me", ["row", "percent", "lowest win"])
+    for i in 0..m { me.rows.push([words_cell(rows[i]), project_number(my_part[i]), number_cell(worst[i].normalize())]) }
+    let they: Table = new_table("The other one", ["column", "percent", "highest loss"])
+    for j in 0..n { they.rows.push([words_cell(columns[j]), project_number(their_part[j]), number_cell(most[j].normalize())]) }
+    // Against any column that the other one plays, my mix brings the value.
+    let at: u64 = 0
+    for j in 0..n { if their_part[j].gt(their_part[at]) { at = j } }
+    let played: Vec<u64> = []
+    for i in 0..m { if my_part[i].is_positive() { played.push(i) } }
+    let formula: str = sum_text(played.len(), { k => "${project_factor(my_part[played[k]], value)} / 100 x ${typed(wins[played[k]][at])}" }, "percent / 100 x number of all rows, added")
+    let _ = costing_put(mut w, "value", formula, value)
+    remark(mut w, if saddle { "a saddle point: ${rows[row]} against ${columns[column]}, and nobody gains by changing" } else { "my mix against ${columns[at]}; it is the same against every column that the other one should play" })
+    remark(mut w, if value.is_positive() { "the game is good for me" } else if value.is_zero() { "the game is fair" } else { "the game is good for the other one" })
+    Statement { title: w.title.clone(), tables: [me, they], worked: w }
+}
+
+/// Checks the choices and gives the number of cases.
+priv fn case_check(choices: [CaseChoice]) -> u64 fails { Trouble } {
+    accounts_count(choices.len(), 50, "choices")?
+    let n: u64 = choices[0].results.len()
+    accounts_count(n, 50, "cases")?
+    let names: Vec<str> = []
+    for c in choices {
+        names.push(c.name.clone())
+        if c.results.len() != n { fail Trouble.Input("${c.name} has ${count_of(c.results.len(), "result")}, and ${choices[0].name} has $n; give one for each case") }
+        for x in c.results { ship_check(x, "a result of ${c.name}")? }
+    }
+    accounts_once(names, "choice")?
+    n
+}
+
+/// What should I choose when nobody knows how likely each case is?
+///
+/// The rules of Wald (maximin), Laplace, Hurwicz and Savage. They can give different answers, because they stand for
+/// different ways to look at the world. So all five are in the table.
+pub fn decide_without_chances(choices: [CaseChoice], rule: ChanceFreeRule, hope: decimal.Decimal, goal: PlanGoal) -> Statement fails { Trouble } {
+    let n: u64 = case_check(choices)?
+    costing_percent(hope, 100, "the hope")?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let care: decimal.Decimal = sub(hundred, hope)?
+    let highest: bool = goal == PlanGoal.Highest
+    let best_of: Vec<decimal.Decimal> = []
+    for k in 0..n {
+        let x: decimal.Decimal = choices[0].results[k]
+        for c in choices { x = if highest { x.max(c.results[k]) } else { x.min(c.results[k]) } }
+        best_of.push(x)
+    }
+    // For each rule the numbers of all choices, in the order of the enum. Averages are compared as sums.
+    let numbers: Vec<Vec<decimal.Decimal>> = [[], [], [], [], []]
+    let sums: Vec<decimal.Decimal> = []
+    let formulas: Vec<str> = []
+    let h: str = plain(hope)
+    for c in choices {
+        let top: decimal.Decimal = c.results[0]
+        let bottom: decimal.Decimal = c.results[0]
+        let regret: decimal.Decimal = decimal.Decimal.ZERO
+        let worst_at: u64 = 0
+        for k in 0..n {
+            top = top.max(c.results[k])
+            bottom = bottom.min(c.results[k])
+            let off: decimal.Decimal = sub(best_of[k], c.results[k])?.abs()
+            if off.gt(regret) { regret = off; worst_at = k }
+        }
+        let good: decimal.Decimal = if highest { top } else { bottom }
+        let bad: decimal.Decimal = if highest { bottom } else { top }
+        let sum: decimal.Decimal = sum_of(c.results)?
+        sums.push(sum)
+        numbers[0].push(good)
+        numbers[1].push(bad)
+        numbers[2].push(div(sum, int(n.to_i64()))?)
+        numbers[3].push(div(add(mul(hope, good)?, mul(care, bad)?)?, hundred)?)
+        numbers[4].push(regret)
+        formulas.push(match rule {
+            .Maximax => "the best of its results",
+            .Maximin => "the worst of its results",
+            .Laplace => "(${accounts_terms(c.results)}) / $n",
+            .Hurwicz => "$h / 100 x ${typed(good)} + (1 - $h / 100) x ${typed(bad)}",
+            .Savage => if highest { "${plain(best_of[worst_at])} - ${typed(c.results[worst_at])}" } else { "${plain(c.results[worst_at])} - ${typed(best_of[worst_at])}" },
+        })
+    }
+    let t: Table = new_table("Choices", ["choice", "best", "worst", "average", "hurwicz", "largest regret"])
+    for i in 0..choices.len() {
+        let row: Vec<Cell> = [words_cell(choices[i].name)]
+        for k in 0..5u64 { row.push(project_number(numbers[k][i])) }
+        t.rows.push(move row)
+    }
+    let rules: Table = new_table("Rules", ["rule", "choose", "number"])
+    let words: [str; 5] = ["maximax", "maximin", "laplace", "hurwicz", "savage"]
+    let mine: u64 = match rule { .Maximax => 0, .Maximin => 1, .Laplace => 2, .Hurwicz => 3, .Savage => 4 }
+    let chosen: u64 = 0
+    for k in 0..5u64 {
+        let at: u64 = project_order(if k == 2 { sums } else { numbers[k] }, highest && k != 4)[0]
+        if k == mine { chosen = at }
+        rules.rows.push([words_cell(words[k]), words_cell(choices[at].name), project_number(numbers[k][at])])
+    }
+    let w: Worked = start("A choice without chances, by the rule ${words[mine]}")
+    for i in 0..choices.len() { let _ = costing_put(mut w, choices[i].name, formulas[i], numbers[mine][i]) }
+    let _ = costing_put(mut w, "best choice", "the ${if highest && mine != 4 { "highest" } else { "lowest" }} of all ${choices.len()}: ${in_brackets(carried(numbers[mine][chosen]))}", numbers[mine][chosen])
+    remark(mut w, "choose ${choices[chosen].name}")
+    Statement { title: w.title.clone(), tables: [t, rules], worked: w }
+}
+
 /// What is it worth to know in advance what will happen?
-pub fn value_of_information(choices: [CaseChoice], chances: [decimal.Decimal], signals: [CaseSignal], cost: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// News is worth something only when it can change the choice. Nobody should pay more for a forecast than this.
+pub fn value_of_information(choices: [CaseChoice], chances: [decimal.Decimal], signals: [CaseSignal], cost: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = case_check(choices)?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    if chances.len() != n { fail Trouble.Input("there are ${count_of(chances.len(), "chance")} for ${count_of(n, "case")}; give one for each") }
+    for k in 0..n { costing_percent(chances[k], 100, "the chance of case ${k + 1}")? }
+    let sum: decimal.Decimal = sum_of(chances)?
+    if !same(sum, hundred) { fail not_100("the chances of the cases", sum) }
+    if signals.len() > 50 { fail Trouble.Input("there can be 50 signals at most") }
+    ship_check(cost, "the cost")?
+    if cost.is_negative() { fail Trouble.Input("the cost must not be below 0") }
+    let names: Vec<str> = []
+    for s in signals {
+        names.push(s.name.clone())
+        if s.chances.len() != n { fail Trouble.Input("${s.name} has ${count_of(s.chances.len(), "chance")} for ${count_of(n, "case")}; give one for each") }
+        for x in s.chances { costing_percent(x, 100, "a chance of ${s.name}")? }
+    }
+    accounts_once(names, "signal")?
+    if signals.len() > 0 {
+        for k in 0..n {
+            let all: decimal.Decimal = decimal.Decimal.ZERO
+            for s in signals { all = add(all, s.chances[k])? }
+            if !same(all, hundred) { fail not_100("the chances of the signals in case ${k + 1}", all) }
+        }
+    }
+    let w: Worked = start("What it is worth to know more before choosing one of ${choices.len()}")
+    let t: Table = new_table("Choices", ["choice", "expected"])
+    let expected: Vec<decimal.Decimal> = []
+    for c in choices {
+        let x: decimal.Decimal = case_expected(c, chances)?
+        expected.push(x)
+        t.rows.push([words_cell(c.name), project_cell(x, round)?])
+    }
+    let first: u64 = project_order(expected, true)[0]
+    let plain_best: decimal.Decimal = expected[first]
+    let _ = stock_put(mut w, "best without information", case_text(choices[first].results, chances), plain_best, round)?
+    remark(mut w, "with ${choices[first].name}")
+    let tops: Vec<decimal.Decimal> = []
+    for k in 0..n {
+        let x: decimal.Decimal = choices[0].results[k]
+        for c in choices { x = x.max(c.results[k]) }
+        tops.push(x)
+    }
+    let perfect: decimal.Decimal = case_expected(CaseChoice { name: "", results: tops.clone() }, chances)?
+    let _ = stock_put(mut w, "with perfect information", case_text(tops, chances), perfect, round)?
+    remark(mut w, "the best result of each case")
+    let worth: decimal.Decimal = tidy(sub(perfect, plain_best)?)
+    let formula: str = "${project_typed(perfect)} - ${project_typed(plain_best)}"
+    if signals.len() == 0 {
+        if cost.is_positive() { let _ = stock_put(mut w, "left after the cost", "${project_typed(worth)} - ${plain(cost)}", sub(worth, cost)?, round)? }
+        let _ = stock_put(mut w, "value of perfect information", formula, worth, round)?
+        remark(mut w, if worth.is_zero() { "one choice is the best one in every case, so nobody needs to know more" } else { "no forecast is worth more than this" })
+        return Statement { title: w.title.clone(), tables: [t], worked: w }
+    }
+    let _ = stock_put(mut w, "value of perfect information", formula, worth, round)?
+    remark(mut w, "no forecast is worth more than this")
+    let list: Table = new_table("Signals", ["signal", "chance", "choose", "expected"])
+    let later: Table = new_table("After the signal", ["signal", "case", "chance in percent"])
+    let parts: Vec<(decimal.Decimal, decimal.Decimal)> = []
+    let with_test: decimal.Decimal = decimal.Decimal.ZERO
+    for s in signals {
+        // The chance of the case and of the signal together, in percent.
+        let both: Vec<decimal.Decimal> = []
+        for k in 0..n { both.push(costing_hundred(chances[k], s.chances[k])?) }
+        let all: decimal.Decimal = sum_of(both)?
+        if !all.is_positive() {
+            list.rows.push([words_cell(s.name), number_cell(decimal.Decimal.ZERO), .Empty, .Empty])
+            continue
+        }
+        let weighed: Vec<decimal.Decimal> = []
+        for c in choices { weighed.push(case_expected(c, both)?) }
+        let at: u64 = project_order(weighed, true)[0]
+        with_test = add(with_test, weighed[at])?
+        let after: decimal.Decimal = tidy(div(mul(weighed[at], hundred)?, all)?)
+        parts.push((all, after))
+        list.rows.push([words_cell(s.name), project_number(all), words_cell(choices[at].name), project_cell(after, round)?])
+        for k in 0..n { later.rows.push([words_cell(s.name), number_cell(int((k + 1).to_i64())), project_number(div(mul(both[k], hundred)?, all)?)]) }
+    }
+    with_test = tidy(with_test)
+    let _ = stock_put(mut w, "with the test", sum_text(parts.len(), { i => "${carried(parts[i].0)} / 100 x ${project_typed(parts[i].1)}" }, "the chance of each signal x what is expected after it, added"), with_test, round)?
+    remark(mut w, "the best choice after each signal")
+    let gain: decimal.Decimal = tidy(sub(with_test, plain_best)?)
+    // The news can only help. What is below 0 here is the noise of the last digit.
+    if gain.is_negative() { gain = decimal.Decimal.ZERO }
+    if cost.is_positive() { let _ = stock_put(mut w, "left after the cost", "${project_typed(gain)} - ${plain(cost)}", sub(gain, cost)?, round)? }
+    let _ = stock_put(mut w, "value of the test", "${project_typed(with_test)} - ${project_typed(plain_best)}", gain, round)?
+    remark(mut w, if gain.is_zero() { "the test never changes the choice, so it is worth nothing" } else { "the most that one should pay for it" })
+    Statement { title: w.title.clone(), tables: [t, list, later], worked: w }
+}
+
+/// Each result x its chance in percent, added.
+priv fn case_expected(c: CaseChoice, chances: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for k in 0..chances.len() { sum = add(sum, mul(c.results[k], chances[k])?)? }
+    tidy(div(sum, decimal.Decimal.ONE_HUNDRED)?)
+}
+
+priv fn case_text(results: [decimal.Decimal], chances: [decimal.Decimal]) -> str {
+    sum_text(results.len(), { k => "${plain(chances[k])} / 100 x ${typed(results[k])}" }, "chance / 100 x result of all ${results.len()} cases, added")
+}

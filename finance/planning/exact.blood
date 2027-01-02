@@ -202,13 +202,8 @@ priv fn exact_best(gives: [std.bigint.BigInt], limits: [ExactLimit]) -> ExactEnd
             if out is .Some(c) { exact_turn(mut t, i, c) }
         }
         t.rows.truncate(m + 1)
-        let at: u64 = for c in 0..n + 1 { if t.side[c] == EXACT_HELP { break c } } else { n + 1 }
-        // It can only stay when its row has nothing but 0, and then the row never changes anything.
-        if at <= n {
-            for i in 0..m + 1 { let _ = try t.rows[i].remove(at) }
-            let _ = try t.side.remove(at)
-            let _ = try t.dead.remove(at)
-        }
+        // Its column stays 0 from now on. When it still has a row, there is nothing but 0 in it, and it never changes anything.
+        for c in 0..n + 1 { if t.side[c] == EXACT_HELP { t.dead[c] = true } }
     }
     if !exact_rise(mut t, m, m, .None, false) { return .NoLimit }
     .Best(t)

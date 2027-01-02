@@ -1,5 +1,148 @@
 /// The highest and the lowest result of a formula.
 namespace finance
 
+/// Into how many steps the stretch is cut, and around how many places it is looked at more closely.
+priv const PEAK_STEPS: i64 = 1000
+priv const PEAK_MOST: u64 = 20
+
+/// A place with the result there, turned around when the lowest one is looked for.
+@derive(Copy)
+priv struct PeakSpot {
+    place: decimal.Decimal
+    result: decimal.Decimal
+}
+
+/// The formula with one name still open.
+priv struct PeakSearch {
+    formula: Formula
+    values: Vec<decimal.Decimal>
+    hidden: u64
+    highest: bool
+}
+
+priv fn peak_at(s: PeakSearch, place: decimal.Decimal) -> Option<decimal.Decimal> {
+    match seek_at(s.formula, s.values, s.hidden, place, decimal.Decimal.ZERO) {
+        .Some(x) => .Some(if s.highest { x } else { minus(x) }),
+        .None => .None,
+    }
+}
+
+/// Is the result at `place` better than the one that is known?
+priv fn peak_try(s: PeakSearch, mut best: PeakSpot, place: decimal.Decimal) -> Option<decimal.Decimal> {
+    let found: Option<decimal.Decimal> = peak_at(s, place)
+    if found is .Some(x) && x.gt(best.result) { best = PeakSpot { place, result: x } }
+    found
+}
+
+/// Makes the stretch around a place smaller and smaller: the golden section (Kiefer, 1953).
+priv fn peak_close(s: PeakSearch, from: PeakSpot, low: decimal.Decimal, high: decimal.Decimal) -> PeakSpot fails { Trouble } {
+    let gold: decimal.Decimal = curve_number("0.6180339887498948482045868344")
+    let best: PeakSpot = from
+    let a: decimal.Decimal = low
+    let b: decimal.Decimal = high
+    let left: decimal.Decimal = sub(b, mul(sub(b, a)?, gold)?)?
+    let right: decimal.Decimal = add(a, mul(sub(b, a)?, gold)?)?
+    let at_left: Option<decimal.Decimal> = peak_try(s, mut best, left)
+    let at_right: Option<decimal.Decimal> = peak_try(s, mut best, right)
+    for _ in 0..70 {
+        let go_left: bool = match (at_left, at_right) { (.Some(x), .Some(y)) => !x.lt(y), (.Some(_), .None) => true, (.None, .Some(_)) => false, (.None, .None) => !best.place.gt(left) }
+        if go_left {
+            b = right
+            right = left
+            at_right = at_left
+            left = sub(b, mul(sub(b, a)?, gold)?)?
+            at_left = peak_try(s, mut best, left)
+        } else {
+            a = left
+            left = right
+            at_left = at_right
+            right = add(a, mul(sub(b, a)?, gold)?)?
+            at_right = peak_try(s, mut best, right)
+        }
+        if !left.lt(right) { break }
+    }
+    if same(best.place, from.place) { return best }
+    // The shortest number that is not worse: 72.5 and not 72.4999999999999.
+    for places in 0u8..13 {
+        let short: decimal.Decimal = cut(best.place, places).normalize()
+        if short.lt(low) || short.gt(high) { continue }
+        if peak_at(s, short) is .Some(x) && !x.lt(best.result) { return PeakSpot { place: short, result: x } }
+    }
+    let short: decimal.Decimal = kept(best.place)
+    match peak_at(s, short) { .Some(x) => PeakSpot { place: short, result: x }, .None => best }
+}
+
 /// For which number is the result of a formula highest or lowest?
-pub fn find_best_point(formula: str, find: str, low: decimal.Decimal, high: decimal.Decimal, goal: PlanGoal, others: [Named]) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// A search, and no proof: a formula can have a peak between two places that are looked at, and nobody sees it.
+pub fn find_best_point(formula: str, find: str, low: decimal.Decimal, high: decimal.Decimal, goal: PlanGoal, others: [Named]) -> Worked fails { Trouble } {
+    let f: Formula = read_formula(formula)?
+    stat_check([low, high], 1)?
+    if !low.lt(high) { fail Trouble.Input("the lowest number must be below the highest one") }
+    let values: Vec<decimal.Decimal> = []
+    let hidden: Option<u64> = .None
+    for i in 0..f.names.len() {
+        if f.names[i] == find { hidden = .Some(i); values.push(low); continue }
+        let value: Option<decimal.Decimal> = for o in others { if o.name == f.names[i] { break .Some(o.value) } } else { .None }
+        let .Some(v) = value else { fail Trouble.Input("the formula has the name ${f.names[i]}, and there is no number for it") }
+        stat_check([v], 1)?
+        values.push(v)
+    }
+    for i in 0..others.len() {
+        if others[i].name == find { fail Trouble.Input("$find is looked for, so it cannot have a number") }
+        for k in 0..i { if others[k].name == others[i].name { fail Trouble.Input("${others[i].name} is there twice") } }
+    }
+    let .Some(at) = hidden else { fail Trouble.Input("the formula has no name \"$find\"") }
+    let highest: bool = goal == PlanGoal.Highest
+    let word: str = if highest { "highest" } else { "lowest" }
+    let text: str = formula_shown(f, { name => name.clone() })
+    let s: PeakSearch = PeakSearch { formula: f, values, hidden: at, highest }
+    let wide: decimal.Decimal = sub(high, low)?
+    let places: Vec<decimal.Decimal> = []
+    let results: Vec<Option<decimal.Decimal>> = []
+    let gaps: bool = false
+    for k in 0..PEAK_STEPS + 1 {
+        let place: decimal.Decimal = if k == PEAK_STEPS { high } else { add(low, div(mul(wide, int(k))?, int(PEAK_STEPS))?)?.normalize() }
+        places.push(place)
+        let x: Option<decimal.Decimal> = peak_at(s, place)
+        if x is .None { gaps = true }
+        results.push(x)
+    }
+    let n: u64 = places.len()
+    // The places that are not worse than their neighbours, the best ones first.
+    let tops: Vec<u64> = []
+    let heights: Vec<decimal.Decimal> = []
+    for k in 0..n {
+        let .Some(x) = results[k] else { continue }
+        if k > 0 && results[k - 1] is .Some(y) && y.gt(x) { continue }
+        if k + 1 < n && results[k + 1] is .Some(y) && y.gt(x) { continue }
+        tops.push(k)
+        heights.push(x)
+    }
+    if tops.len() == 0 { fail Trouble.Input("the formula cannot be worked out between ${plain(low)} and ${plain(high)}") }
+    let best: Option<PeakSpot> = .None
+    let order: Vec<u64> = project_order(heights, true)
+    for i in 0..std.num.min(order.len(), PEAK_MOST) {
+        let k: u64 = tops[order[i]]
+        let spot: PeakSpot = peak_close(s, PeakSpot { place: places[k], result: heights[order[i]] }, places[if k == 0 { 0 } else { k - 1 }], places[if k + 1 == n { k } else { k + 1 }])?
+        if match best { .None => true, .Some(b) => spot.result.gt(b.result) || (same(spot.result, b.result) && spot.place.lt(b.place)) } { best = .Some(spot) }
+    }
+    let .Some(found) = best else { fail Trouble.DividedByZero }
+    let w: Worked = start("$find for the $word result of $text, between ${plain(low)} and ${plain(high)}")
+    for end in [(low, results[0], "at the low end"), (high, results[n - 1], "at the high end")] {
+        if end.1 is .Some(x) {
+            s.values[at] = end.0
+            let _ = costing_put(mut w, end.2, model_numbers(s.formula, s.values), if highest { x } else { minus(x) })
+        }
+    }
+    s.values[at] = found.place
+    let _ = costing_put(mut w, "result there", model_numbers(s.formula, s.values), if highest { found.result } else { minus(found.result) })
+    put(mut w, find, "searched between ${plain(low)} and ${plain(high)}", found.place.normalize(), plain(found.place))
+    remark(mut w, "the $word result that was found; a search looks at many places and proves nothing")
+    if same(found.place, low) || same(found.place, high) { remark(mut w, "this is an end of the stretch, so it could be better still outside of it") }
+    let largest: decimal.Decimal = decimal.Decimal.ONE
+    for x in results { if x is .Some(y) { largest = largest.max(y.abs()) } }
+    if found.result.abs().gt(mul(largest, int(1000))?) { remark(mut w, "close to this place the result seems to grow without end, so there is no $word one") }
+    if gaps { remark(mut w, "at some places the formula cannot be worked out, and close to them the result can grow without end") }
+    w
+}

@@ -1,0 +1,213 @@
+namespace finance
+
+priv fn plan_things(text: str) -> Vec<PlanThing> fails { Trouble } {
+    let out: Vec<PlanThing> = []
+    for x in numbers_of(text)? { out.push(PlanThing { name: "x${out.len() + 1}", gives: x, whole: false }) }
+    out
+}
+
+priv fn plan_limit(name: str, uses: str, sign: LimitSign, amount: i64) -> PlanLimit fails { Trouble } { PlanLimit { name: name.clone(), uses: numbers_of(uses)?, sign, amount: int(amount) } }
+
+priv fn plan_note(s: Statement) -> str { s.worked.steps[s.worked.steps.len() - 1].note.clone() }
+
+/// The price of a limit, or "none" when its cell is empty.
+priv fn plan_price(s: Statement, limit: str) -> str { match s.number("Limits", limit, "worth of one more") { .Some(x) => plain(x), .None => "none" } }
+
+test "the best plan, with the numbers of a textbook" {
+    // Hillier and Lieberman, Wyndor Glass: 3 x1 + 5 x2, best at 2 and 6 with 36, shadow prices 0, 3/2 and 1.
+    let limits: Vec<PlanLimit> = [plan_limit("Plant1", "1 0", .Most, 4)?, plan_limit("Plant2", "0 2", .Most, 12)?, plan_limit("Plant3", "3 2", .Most, 18)?]
+    let s: Statement = linear_plan(plan_things("3 5")?, limits, .Highest)?
+    assert is_value(s, "36")? && has_cell(s, "Plan", "x1", "amount", "2")? && has_cell(s, "Plan", "x2", "amount", "6")? && has_cell(s, "Limits", "Plant1", "left", "2")?
+    assert plan_price(s, "Plant1") == "0" && plan_price(s, "Plant2") == "1.5" && plan_price(s, "Plant3") == "1" && plan_note(s).contains("no other plan")
+    // With 3 and 2 the whole edge of the third limit is best.
+    assert plan_note(linear_plan(plan_things("3 2")?, limits, .Highest)?).contains("another plan is just as good")
+    // The lowest cost, with an exact limit: 3 + 1 of a mix of 4.
+    let low: Statement = linear_plan(plan_things("2 5")?, [plan_limit("All", "1 1", .Equal, 4)?, plan_limit("Good", "0 1", .Least, 1)?], .Lowest)?
+    assert is_value(low, "11")? && plan_price(low, "All") == "2" && plan_price(low, "Good") == "3"
+}
+
+test "a plan that is no plan, and a corner with too many limits" {
+    let against: str = why_not(try linear_plan(plan_things("1")?, [plan_limit("Most", "1", .Most, 3)?, plan_limit("Least", "1", .Least, 4)?, plan_limit("Other", "1", .Most, 9)?], .Highest))
+    assert against.contains("no solution") && against.contains("Most, Least") && !against.contains("Other")
+    assert why_not(try linear_plan(plan_things("1 1")?, [plan_limit("A", "1 -1", .Most, 3)?], .Highest)).contains("no limit")
+    // Both limits stop at 2: one more of a single one changes nothing, and one less takes 1 away.
+    let s: Statement = linear_plan(plan_things("1")?, [plan_limit("A", "1", .Most, 2)?, plan_limit("B", "1", .Most, 2)?], .Highest)?
+    assert is_value(s, "2")? && plan_price(s, "A") == "none" && plan_price(s, "B") == "none"
+    assert why_not(try linear_plan(plan_things("1 1")?, [plan_limit("A", "1", .Most, 2)?], .Highest)).contains("give one for each")
+}
+
+test "whole numbers in a plan" {
+    // 5 x1 + 4 x2 under 6 x1 + 4 x2 <= 24 and x1 + 2 x2 <= 6: 21 at 3 and 1.5, and 20 at 4 and 0 in whole numbers.
+    let things: Vec<PlanThing> = plan_things("5 4")?
+    let limits: Vec<PlanLimit> = [plan_limit("A", "6 4", .Most, 24)?, plan_limit("B", "1 2", .Most, 6)?]
+    assert is_value(linear_plan(things, limits, .Highest)?, "21")?
+    for t in mut things { t.whole = true }
+    let s: Statement = linear_plan(things, limits, .Highest)?
+    assert is_value(s, "20")? && plan_price(s, "A") == "none"
+    assert why_not(try linear_plan(things, [plan_limit("A", "2 2", .Equal, 3)?, plan_limit("B", "1 1", .Most, 9)?], .Highest)).contains("no plan with whole numbers")
+    // All whole amounts are tried one by one.
+    for k in 1i64..8 {
+        let most: i64 = 0
+        for a in 0i64..30 { for b in 0i64..30 { if 7 * a + (3 + k) * b <= 53 && 2 * a + 9 * b <= 41 && a + b >= 2 { most = std.num.max(most, 5 * a + (4 + k) * b) } } }
+        let pair: Vec<PlanThing> = plan_things("5 ${4 + k}")?
+        for t in mut pair { t.whole = true }
+        assert is_value(linear_plan(pair, [plan_limit("A", "7 ${3 + k}", .Most, 53)?, plan_limit("B", "2 9", .Most, 41)?, plan_limit("C", "1 1", .Least, 2)?], .Highest)?, "$most")?
+    }
+}
+
+priv fn ship_places(text: str) -> Vec<PlanPlace> fails { Trouble } {
+    let out: Vec<PlanPlace> = []
+    for x in sheet_amounts(text)? { out.push(PlanPlace { name: x.name.clone(), amount: x.amount }) }
+    out
+}
+
+/// `4 6 no; 3 5 2`
+priv fn ship_rows(text: str) -> Vec<Vec<Option<decimal.Decimal>>> fails { Trouble } {
+    let out: Vec<Vec<Option<decimal.Decimal>>> = []
+    for line in text.split("; ") {
+        let row: Vec<Option<decimal.Decimal>> = []
+        for c in line.split(" ") { row.push(if c == "no" { .None } else { .Some(number(c)?) }) }
+        out.push(move row)
+    }
+    out
+}
+
+test "the cheapest transport" {
+    let sources: Vec<PlanPlace> = ship_places("Pune 120; Surat 80")?
+    let places: Vec<PlanPlace> = ship_places("Delhi 70; Goa 60; Agra 70")?
+    let s: Statement = transport_plan(sources, places, ship_rows("5 2 7; 4 6 3")?, .Lowest)?
+    assert is_value(s, "670")? && plan_note(s).contains("no other plan") && s.worked.find("missing") is .None
+    // More than is needed stays, and the dearest way is left out first.
+    sources[1].amount = int(100)
+    let more: Statement = transport_plan(sources, places, ship_rows("5 2 7; 4 6 3")?, .Lowest)?
+    assert is_value(more, "650")? && has_step(more, "not sent", "20")?
+    sources[1].amount = int(10)
+    assert has_step(transport_plan(sources, places, ship_rows("5 2 7; 4 6 3")?, .Lowest)?, "missing", "70")?
+    assert plan_note(transport_plan(ship_places("A 1; B 1")?, ship_places("C 1; D 1")?, ship_rows("1 2; 3 4")?, .Lowest)?).contains("another plan is just as good")
+    assert is_value(transport_plan(ship_places("A 1; B 1")?, ship_places("C 1; D 1")?, ship_rows("1 2; 3 9")?, .Highest)?, "10")?
+    assert why_not(try transport_plan(ship_places("A 1; B 1")?, ship_places("C 1; D 1")?, ship_rows("1 no; 3 no")?, .Lowest)).contains("no plan is possible")
+}
+
+test "who does what" {
+    let s: Statement = assignment_plan(["Asha", "Ravi", "Meena"], ["Cut", "Sew", "Pack"], ship_rows("9 2 7; 6 4 3; 5 8 1")?, .Lowest)?
+    assert is_value(s, "9")? && s.tables.len() == 1
+    assert is_value(assignment_plan(["Asha", "Ravi", "Meena"], ["Cut", "Sew", "Pack"], ship_rows("9 2 7; 6 4 3; 5 8 1")?, .Highest)?, "21")?
+    let few: Statement = assignment_plan(["Asha"], ["Cut", "Sew"], ship_rows("3 2")?, .Lowest)?
+    assert is_value(few, "2")? && few.tables[1].rows.len() == 1 && has_step(few, "pairs", "1")?
+    assert assignment_plan(["Asha", "Ravi"], ["Cut"], ship_rows("3; 2")?, .Lowest)?.tables[0].rows[0][1] is .Empty
+    assert why_not(try assignment_plan(["Asha", "Ravi"], ["Cut", "Sew"], ship_rows("3 no; 2 no")?, .Lowest)).contains("no plan is possible")
+}
+
+priv fn a_net_task(name: str, after: str, time: i64, best: i64, worst: i64) -> NetworkTask {
+    let before: Vec<str> = []
+    for a in after.split(" ") { if a != "" { before.push(a.clone()) } }
+    NetworkTask { name: name.clone(), time: int(time), after: before, range: if worst == 0 { .None } else { .Some((int(best), int(worst))) } }
+}
+
+test "the critical path" {
+    let tasks: Vec<NetworkTask> = [a_net_task("Plan", "", 3, 0, 0), a_net_task("Dig", "Plan", 5, 0, 0), a_net_task("Order", "Plan", 8, 0, 0), a_net_task("Build", "Dig", 10, 0, 0), a_net_task("Fit", "Build Order", 4, 0, 0)]
+    let s: Statement = project_network(tasks, .Some(int(22)))?
+    assert is_value(s, "22")? && has_cell(s, "Tasks", "Order", "total float", "7")? && has_cell(s, "Tasks", "Order", "free float", "7")? && has_cell(s, "Tasks", "Build", "latest start", "8")? && has_step(s, "chance to finish in time", "100")?
+    assert plan_note(s).contains("Plan > Dig > Build > Fit") && has_step(project_network(tasks, .Some(int(21)))?, "chance to finish in time", "0")?
+    tasks[0].after.push("Fit")
+    assert why_not(try project_network(tasks, .None)).contains("waits for itself")
+}
+
+test "three times for a task" {
+    // Means of 4, 7 and 3 with variances of 4/9, 4 and 0 on the longest path.
+    let tasks: Vec<NetworkTask> = [a_net_task("A", "", 4, 2, 6), a_net_task("B", "A", 6, 3, 15), a_net_task("C", "A", 7, 5, 9), a_net_task("D", "B", 3, 3, 3)]
+    let s: Statement = project_network(tasks, .Some(int(14)))?
+    assert is_value(s, "14")? && is_about(s.worked.find("variance").unwrap_or(step_of("", "", int(0), "", "")).value, "4.4444444")? && has_step(s, "chance to finish in time", "50")?
+    // Two paths of 5: the one that varies more counts.
+    let two: Statement = project_network([a_net_task("A", "", 5, 5, 5), a_net_task("B", "", 5, 2, 8)], .None)?
+    assert two.tables[1].rows.len() == 2 && has_step(two, "standard deviation", "1")?
+    assert why_not(try project_network([a_net_task("A", "", 5, 6, 8)], .None)).contains("must rise")
+}
+
+priv fn a_crash(name: str, time: i64, shortest: i64, cost: i64, after: str) -> CrashTask {
+    let before: Vec<str> = []
+    for a in after.split(" ") { if a != "" { before.push(a.clone()) } }
+    CrashTask { name: name.clone(), time: int(time), shortest: int(shortest), cost: int(cost), after: before }
+}
+
+test "a shorter project at the lowest cost" {
+    let tasks: Vec<CrashTask> = [a_crash("A", 6, 4, 100, ""), a_crash("B", 8, 5, 300, "A"), a_crash("C", 7, 5, 200, "A"), a_crash("D", 5, 3, 250, "B C")]
+    let s: Statement = crash_project(tasks, .Some(int(15)), .None, paise())?
+    assert is_value(s, "700")? && has_step(s, "length now", "19")? && has_step(s, "shortest possible", "12")? && has_cell(s, "Tasks", "D", "time then", "3")?
+    // One day less costs 100, then 250, then 300: with 250 saved a day only the first two are worth it.
+    let best: Statement = crash_project(tasks, .None, .Some(int(250)), paise())?
+    assert has_step(best, "length then", "17")? && is_value(best, "200")? && has_step(best, "gained in all", "300")?
+    assert has_step(crash_project(tasks, .Some(int(30)), .None, paise())?, "length then", "19")?
+    assert why_not(try crash_project(tasks, .Some(int(11)), .None, paise())).contains("cannot be shorter than 12")
+}
+
+test "a task gets time back when the project gets shorter" {
+    // S X T takes 15, and S Y and Z T take 14. For one unit X is cheapest. For two, S and T get shorter, and X does not.
+    let tasks: Vec<CrashTask> = [a_crash("S", 5, 0, 3, ""), a_crash("X", 5, 0, 1, "S"), a_crash("T", 5, 0, 3, "X Z"), a_crash("Y", 9, 9, 0, "S"), a_crash("Z", 9, 9, 0, "")]
+    let one: Statement = crash_project(tasks, .Some(int(14)), .None, paise())?
+    assert is_value(one, "1")? && has_cell(one, "Tasks", "X", "shorter by", "1")?
+    let more: Statement = crash_project(tasks, .Some(int(13)), .None, paise())?
+    assert is_value(more, "6")? && has_cell(more, "Tasks", "X", "shorter by", "0")?
+}
+
+test "games with and without a saddle point" {
+    let mixed: Statement = game_value([numbers_of("3 -1")?, numbers_of("-2 4")?], [], [])?
+    assert is_value(mixed, "1")? && has_cell(mixed, "Me", "row 1", "percent", "60")? && has_cell(mixed, "The other one", "column 2", "percent", "50")?
+    let saddle: Statement = game_value([numbers_of("4 2")?, numbers_of("3 1")?], ["Up", "Down"], [])?
+    assert is_value(saddle, "2")? && has_cell(saddle, "Me", "Up", "percent", "100")? && plan_note(saddle).contains("saddle point")
+    // Stone, paper and scissors: fair, a third each.
+    let fair: Statement = game_value([numbers_of("0 -1 1")?, numbers_of("1 0 -1")?, numbers_of("-1 1 0")?], [], [])?
+    assert is_value(fair, "0")? && is_about(fair.number("Me", "row 3", "percent").unwrap_or(int(0)), "33.33333333")?
+    assert why_not(try game_value([numbers_of("1 2")?, numbers_of("1")?], [], [])).contains("row 2 has 1 number")
+}
+
+test "waiting lines" {
+    // M/M/1 with 10 and 12 an hour: 5/12 of an hour in the line, 5 people in all.
+    let s: Statement = waiting_line(int(10), int(12), 1, .None)?
+    assert is_about(s.worked.value, "0.4166666666")? && is_step(s.worked, "there in all", "5")? && is_step(s.worked, "time in all", "0.5")?
+    // M/M/2 with 3 and 2: nobody there in 1/7, 9/14 wait, 27/14 in the line.
+    let two: Statement = waiting_line(int(3), int(2), 2, .None)?
+    assert is_step(two.worked, "nobody there", "14.285714")? && is_step(two.worked, "has to wait", "64.285714")? && is_step(two.worked, "in the line", "1.928571")?
+    // One counter without a place to wait, half of all people find it busy.
+    let full: Statement = waiting_line(int(5), int(5), 1, .Some(1))?
+    assert is_value(full, "0")? && is_step(full.worked, "turned away", "50")? && full.tables[0].rows.len() == 2
+    // Much room is as good as no limit.
+    assert waiting_line(int(3), int(2), 2, .Some(300))?.worked.value.saturating_sub(two.worked.value).abs().lt(one_at(12))
+    assert why_not(try waiting_line(int(4), int(2), 2, .None)).contains("without end") && why_not(try waiting_line(int(4), int(2), 2, .Some(1))).contains("room")
+}
+
+priv fn a_case(name: str, results: str) -> CaseChoice fails { Trouble } { CaseChoice { name: name.clone(), results: numbers_of(results)? } }
+
+test "choices without chances" {
+    let all: Vec<CaseChoice> = [a_case("Large", "200 50 -120")?, a_case("Small", "90 60 -20")?, a_case("None", "0 0 0")?]
+    assert is_value(decide_without_chances(all, .Maximax, int(50), .Highest)?, "200")? && is_value(decide_without_chances(all, .Maximin, int(50), .Highest)?, "0")?
+    let s: Statement = decide_without_chances(all, .Savage, int(50), .Highest)?
+    assert is_value(s, "110")? && plan_note(s) == "choose Small" && has_cell(s, "Rules", "hurwicz", "number", "40")?
+    assert is_value(decide_without_chances(all, .Hurwicz, int(100), .Highest)?, "200")?
+    // As costs the lowest number is best: no regret for the one that is always cheapest.
+    assert is_value(decide_without_chances([a_case("A", "5 9")?, a_case("B", "4 9")?], .Savage, int(50), .Lowest)?, "0")?
+}
+
+test "the worth of knowing more" {
+    let all: Vec<CaseChoice> = [a_case("Launch", "500 -300")?, a_case("Stop", "0 0")?]
+    let chances: Vec<decimal.Decimal> = numbers_of("60 40")?
+    assert is_value(value_of_information(all, chances, [], int(0), paise())?, "120")?
+    let signals: Vec<CaseSignal> = [CaseSignal { name: "Good", chances: numbers_of("80 30")? }, CaseSignal { name: "Bad", chances: numbers_of("20 70")? }]
+    let s: Statement = value_of_information(all, chances, signals, int(10), paise())?
+    assert is_value(s, "24")? && has_step(s, "left after the cost", "14")? && has_step(s, "value of perfect information", "120")? && has_cell(s, "Signals", "Good", "chance", "60")?
+    // A test that says the same in every case is worth nothing.
+    assert is_value(value_of_information(all, chances, [CaseSignal { name: "Yes", chances: numbers_of("100 100")? }, CaseSignal { name: "No", chances: numbers_of("0 0")? }], int(0), paise())?, "0")?
+    signals[1].chances[0] = int(19)
+    assert why_not(try value_of_information(all, chances, signals, int(0), paise())).contains("in case 1")
+}
+
+test "the best point of a formula" {
+    let w: Worked = find_best_point("(price - cost) x (1000 - 8 x price)", "price", int(20), int(125), .Highest, [Named { name: "cost", value: int(20) }])?
+    assert same(w.value, d("72.5")?) && is_step(w, "result there", "22050")?
+    assert same(find_best_point("a^3 - 3 x a", "a", int(-3), int(2), .Lowest, [])?.value, int(-3))
+    // Two places are just as good: the lower one.
+    assert same(find_best_point("(a^2 - 1)^2", "a", int(-3), int(3), .Lowest, [])?.value, int(-1))
+    let pole: Worked = find_best_point("1 / (a - 0.5)", "a", int(0), int(2), .Highest, [])?
+    assert pole.steps[pole.steps.len() - 1].note.contains("without end")
+    assert why_not(try find_best_point("a + b", "a", int(0), int(2), .Highest, [])).contains("the name b")
+}

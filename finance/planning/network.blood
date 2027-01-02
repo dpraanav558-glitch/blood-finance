@@ -200,7 +200,6 @@ pub struct CrashTask {
 priv const CRASH_MOST_WAYS: u64 = 1000
 
 /// A connection in the network of a project: the one behind it is at least `length` later. `room` is how much can flow.
-@derive(Copy)
 priv struct CrashArc {
     from: u64
     to: u64
@@ -218,7 +217,7 @@ priv fn crash_longest(arcs: [CrashArc], places: u64) -> (Vec<Option<decimal.Deci
     for _ in 0..places + 1 {
         let moved: bool = false
         for a in 0..arcs.len() {
-            let c: CrashArc = arcs[a]
+            let c: view CrashArc = arcs[a]
             if match c.room { .Some(r) => c.flow.lt(r), .None => true } && far[c.from] is .Some(f) {
                 let x: decimal.Decimal = add(f, c.length)?
                 if match far[c.to] { .Some(old) => x.gt(old), .None => true } { far[c.to] = .Some(x); by[c.to] = a; moved = true }
@@ -354,12 +353,12 @@ pub fn crash_project(tasks: [CrashTask], length: Option<decimal.Decimal>, day_co
 ///
 /// At the flow that belongs to this length, a task may only be shorter when its way is full. The places get the earliest
 /// times that fit to this.
-priv fn crash_times(tasks: [CrashTask], empty: [CrashArc], places: u64, o: NetworkOrder, now: decimal.Decimal, goal: decimal.Decimal) -> Vec<decimal.Decimal> fails { Trouble } {
+priv fn crash_times(tasks: [CrashTask], empty: Vec<CrashArc>, places: u64, o: NetworkOrder, now: decimal.Decimal, goal: decimal.Decimal) -> Vec<decimal.Decimal> fails { Trouble } {
     let n: u64 = tasks.len()
     let zero: decimal.Decimal = decimal.Decimal.ZERO
     let out: Vec<decimal.Decimal> = Vec.filled(n, zero)
     if !goal.lt(now) { return out }
-    let arcs: Vec<CrashArc> = empty.to_vec()
+    let arcs: Vec<CrashArc> = empty.clone()
     let _ = crash_flow(mut arcs, places, now, goal)?
     arcs.push(CrashArc { from: 0, to: 1, length: goal, room: .None, flow: decimal.Decimal.ONE })
     let (far, _) = crash_longest(arcs, places)?
