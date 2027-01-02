@@ -1,0 +1,68 @@
+/// Options.
+namespace tool
+
+priv fn kind_in() -> Input { pick("kind", "what the option is", "call: the right to buy at the strike|put: the right to sell at the strike") }
+priv fn spot_in() -> Input { num("spot", "the price of the share today") }
+priv fn strike_in() -> Input { num("strike", "the price at which the option lets you buy or sell") }
+priv fn years_in_options() -> Input { num("years", "the years until the last day, such as 0.5") }
+priv fn rate_percent_in() -> Input { pct("percent", "the interest rate in percent a year") }
+priv fn dividend_in() -> Input { pct("dividend", "the dividend yield of the share in percent a year").or("0") }
+priv fn volatility_in() -> Input { pct("volatility", "the volatility of the share in percent a year") }
+
+priv fn contract_in(move more: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = [kind_in(), spot_in(), strike_in(), years_in_options(), rate_percent_in(), volatility_in()]
+    for i in move more { out.push(i) }
+    out.push(dividend_in())
+    out
+}
+
+priv fn Args.option_kind(a: Args) -> finance.OptionKind fails { finance.Trouble } {
+    match a.word("kind", "call put")? { 0 => .Call, _ => .Put }
+}
+
+priv fn Args.contract(a: Args) -> finance.Contract fails { finance.Trouble } {
+    finance.Contract { kind: a.option_kind()?, spot: a.num("spot")?, strike: a.num("strike")?, years: a.num("years")? }
+}
+
+priv fn Args.market(a: Args) -> finance.Market fails { finance.Trouble } {
+    finance.Market { percent: a.pct("percent")?, dividend: a.pct("dividend")?, volatility: a.pct("volatility")? }
+}
+
+priv const AN_OPTION: str = "kind=call|spot=100|strike=95|years=0.5|percent=5|volatility=20"
+
+fn option_funs() -> Vec<Fun> {
+    [
+        fun("option_price", "What is an option worth (Black-Scholes-Merton)?", "the price of an option that can be used on the last day only",
+            contract_in([money_round()]), AN_OPTION, "9.87",
+            { a => try { worked(finance.option_price(a.contract()?, a.market()?, a.round("round")?)?, a) } }),
+        fun("option_risks", "How does an option price move (delta, gamma, vega, theta, rho)?", "the delta; the text has all five",
+            contract_in([]), AN_OPTION, "0.729130611328804",
+            { a => try {
+                let r: finance.OptionRisks = finance.option_risks(a.contract()?, a.market()?)?
+                plain_out(.Some(r.delta.to_str()), r.text(a.style), r.json())
+            } }),
+        fun("option_tree", "What is an option worth by a tree, also when it can be used early?", "the price of the option",
+            contract_in([yes_in("early", "can it be used on any day before the last one (often called American)?"), count_in("count", "the number of steps of the tree"), money_round()]),
+            "kind=put|spot=100|strike=105|years=1|percent=5|volatility=20|early=yes|count=50", "8.74",
+            { a => try { worked(finance.option_tree(a.contract()?, a.market()?, a.yes("early")?, a.count("count")?, a.round("round")?)?, a) } }),
+        fun("implied_volatility", "Which volatility does an option price stand for?", "the volatility in percent a year",
+            [kind_in(), spot_in(), strike_in(), years_in_options(), num("price", "the price of the option"), rate_percent_in(), dividend_in()],
+            "kind=call|spot=100|strike=95|years=0.5|price=9.87|percent=5", "19.988288247365884",
+            { a => try { worked(finance.implied_volatility(a.contract()?, a.num("price")?, a.pct("percent")?, a.pct("dividend")?)?, a) } }),
+        fun("parity", "Do a call price and a put price fit each other (put-call parity)?", "the gap; above 0 the call is too dear next to the put",
+            [num("call", "the price of the call"), num("put_price", "the price of the put with the same strike and last day"), spot_in(), strike_in(), years_in_options(), rate_percent_in(), dividend_in()],
+            "call=9.87|put_price=2.52|spot=100|strike=95|years=0.5|percent=5", "0.004441642691604",
+            { a => try { worked(finance.parity(a.num("call")?, a.num("put_price")?, a.num("spot")?, a.num("strike")?, a.num("years")?, a.pct("percent")?, a.pct("dividend")?)?, a) } }),
+        fun("at_the_end", "What is the profit of a bought option when the share ends at this price?", "the profit for one share",
+            [kind_in(), strike_in(), num("paid", "what the option cost"), num("later", "the price of the share at the end")],
+            "kind=call|strike=95|paid=9.87|later=120", "15.13",
+            { a => try {
+                // The price today and the years do not count here.
+                let c: finance.Contract = finance.Contract { kind: a.option_kind()?, spot: a.num("strike")?, strike: a.num("strike")?, years: decimal.Decimal.ONE }
+                worked(finance.at_the_end(c, a.num("paid")?, a.num("later")?)?, a)
+            } }),
+        fun("continuous_rate", "Which continuous rate gives the same growth as a yearly rate?", "the continuous rate in percent a year",
+            [pct("percent", "the yearly rate in percent")], "percent=5", "4.8790164169432",
+            { a => try { worked(finance.continuous_rate(a.pct("percent")?)?, a) } }),
+    ]
+}

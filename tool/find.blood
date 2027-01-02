@@ -1,0 +1,40 @@
+/// Finding functions by words.
+namespace tool
+
+/// All that the catalogue says about a function, in small letters.
+priv fn about_of(group: str, f: Fun) -> str {
+    let all: Vec<str> = [group.clone(), f.name.clone(), f.asks.clone(), f.gives.clone()]
+    for i in f.inputs { all.push(i.name.clone()) }
+    std.text.ascii_lower_str(std.text.join(all, " "))
+}
+
+/// For each function, how many of the words it fits. Words such as "the" say nothing and are left out.
+fn scores(groups: Vec<Group>, words: [str]) -> (Vec<u64>, u64) {
+    let asked: Vec<str> = []
+    for w in words {
+        for one in std.text.ascii_lower_str(w).split(" ") {
+            let small: bool = " a an the of on in to for and or my is do i it what how much with ".contains(" $one ")
+            if one != "" && !small && asked.len() < 30 { asked.push(one.clone()) }
+        }
+    }
+    let out: Vec<u64> = []
+    for g in groups {
+        for f in g.funs {
+            let text: str = about_of(g.name, f)
+            let n: u64 = 0
+            for word in asked {
+                // A word in the name counts for more than one in the question.
+                if f.name.contains(word) { n += 3 } else if text.contains(word) { n += 2 }
+            }
+            out.push(n)
+        }
+    }
+    (out, asked.len())
+}
+
+/// `emi(loan, percent, months, [round])`: the inputs in short.
+fn in_short(f: Fun) -> str {
+    let all: Vec<str> = []
+    for i in f.inputs { all.push(if i.required { i.name.clone() } else { "[${i.name}]" }) }
+    "${f.name}(${std.text.join(all, ", ")})"
+}

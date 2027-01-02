@@ -1,0 +1,88 @@
+/// Leases and depreciation.
+namespace tool
+
+priv fn new_lease_in(move more: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = [
+        list_in("payments", "one amount for each period of the lease, from the first one to the last one"),
+        pct("percent", "the rate of the lease in percent a year, or your own borrowing rate"),
+        split_in(),
+        count_in("asset_periods", "over how many periods the asset is written off, most of the time the length of the lease"),
+    ]
+    for i in move more { out.push(i) }
+    let tail2: Vec<Input> = [
+        every_in(), when_in(),
+        num("paid_before", "paid to the lessor before the lease begins").or("0"),
+        num("incentives", "received from the lessor").or("0"),
+        num("costs", "direct costs of the lessee, such as a commission").or("0"),
+        num("restoring", "what it will cost to bring the thing back into its old state").or("0"),
+        money_round(),
+    ]
+    for i in move tail2 { out.push(i) }
+    out
+}
+
+priv fn Args.lease(a: Args) -> finance.Lease fails { finance.Trouble } {
+    let first: finance.FirstDay = finance.FirstDay { paid_before: a.num("paid_before")?, incentives: a.num("incentives")?, costs: a.num("costs")?, restoring: a.num("restoring")? }
+    finance.lease(a.numbers("payments")?, a.pct("percent")?, a.every("every")?, a.when("when")?, a.split("split")?, first, a.count("asset_periods")?, a.round("round")?)?
+}
+
+priv fn lease_out(l: finance.Lease, a: Args) -> Out fails { finance.Trouble } {
+    tabled(.Some(l.liability.to_str()), l.table(a.style, l.rounding.places)?, l.text(a.style), l.json())
+}
+
+priv fn first_in() -> Input { count_in("days", "in a short first year, the days for which the asset was there").opt() }
+priv fn first_year_in() -> Input { count_in("year_days", "the days of that year").or("365") }
+priv fn cost_in() -> Input { num("cost", "what the asset cost") }
+priv fn residual_in() -> Input { num("residual", "what it is still worth at the end of its life") }
+priv fn life_in() -> Input { count_in("life", "its life in years") }
+
+priv fn Args.first_year(a: Args) -> finance.FirstYear fails { finance.Trouble } {
+    if !a.has("days") { return finance.full_year() }
+    finance.FirstYear { days: a.count("days")?, year_days: a.count("year_days")? }
+}
+
+priv fn schedule_out(s: finance.Schedule, places: u8, a: Args) -> Out {
+    tabled(.None, s.text(a.style, places), s.steps_text(a.style), s.json())
+}
+
+fn lease_funs() -> Vec<Fun> {
+    [
+        fun("lease", "How does a lease stand in the books (IFRS 16)?", "the lease liability on the first day",
+            new_lease_in([]),
+            "payments=120000 120000 120000 120000 120000|percent=9|split=divided|asset_periods=5|every=year|when=beginning", "388766.39",
+            { a => try { lease_out(a.lease()?, a)? } }),
+        fun("lease_change", "What happens to a lease when its length or its payments change?", "the lease liability after the change",
+            new_lease_in([
+                count_in("after", "the change is at the end of this period"),
+                list_in("new_payments", "all payments from then on"),
+                pick("change", "what changes; it decides which rate is right", "longer: the lease gets longer; give new_percent|index: the payments change with a price index or a rent review; the old rate stays|payment: only the amount of the payments changes, by agreement; give new_percent|less: less space or a shorter time, which is refused because it is not worked out yet"),
+                count_in("new_asset_periods", "over how many periods the asset is still written off"),
+                pct("new_percent", "the new rate in percent a year, for longer and payment").opt(),
+            ]),
+            "payments=120000 120000 120000|percent=9|split=divided|asset_periods=3|after=2|new_payments=130000 130000 130000|change=longer|new_asset_periods=3|new_percent=10|every=year", "323290.76",
+            { a => try {
+                let kind: u64 = a.word("change", "longer index payment less")?
+                if (kind == 1 || kind == 3) && a.has("new_percent") { fail a.fault("new_percent", "new_percent is only used with change=longer or payment") }
+                let change: finance.LeaseChange = match kind { 0 => .Longer(a.pct("new_percent")?), 1 => .Index, 2 => .Payment(a.pct("new_percent")?), _ => .Less }
+                lease_out(finance.lease_change(a.lease()?, a.count("after")?, a.numbers("new_payments")?, change, a.count("new_asset_periods")?)?, a)?
+            } }),
+        fun("straight_line", "How much value does an asset lose each year, in equal parts?", "no single value; the table of the years",
+            [cost_in(), residual_in(), life_in(), first_in(), first_year_in(), money_round()],
+            "cost=100000|residual=10000|life=5", "",
+            { a => try {
+                let r: finance.Rounded = a.round("round")?
+                schedule_out(finance.straight_line(a.num("cost")?, a.num("residual")?, a.count("life")?, a.first_year()?, r)?, r.places, a)
+            } }),
+        fun("written_down", "How much value does an asset lose each year, as a percentage of what is left?", "no single value; the table of the years",
+            [cost_in(), residual_in(), pct("percent", "the percentage of the value that is left, taken off each year; rate_from_life gives it"), life_in(), first_in(), first_year_in(), money_round()],
+            "cost=100000|residual=10000|percent=36.9|life=5", "",
+            { a => try {
+                let r: finance.Rounded = a.round("round")?
+                schedule_out(finance.written_down(a.num("cost")?, a.num("residual")?, a.pct("percent")?, a.count("life")?, a.first_year()?, r)?, r.places, a)
+            } }),
+        fun("rate_from_life", "Which yearly percentage writes an asset down to its residual value?", "the percentage for written_down",
+            [cost_in(), residual_in(), life_in()],
+            "cost=100000|residual=10000|life=5", "36.904265551980675",
+            { a => try { worked(finance.rate_from_life(a.num("cost")?, a.num("residual")?, a.count("life")?)?, a) } }),
+    ]
+}

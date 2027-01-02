@@ -1,0 +1,26 @@
+/// Puts a result of the library into the shape of a reply.
+namespace tool
+
+fn quoted(s: str) -> str { std.json.encode(s) }
+
+/// A list of numbers as JSON strings.
+fn quoted_numbers(xs: [decimal.Decimal]) -> str {
+    let all: Vec<str> = []
+    for x in xs { all.push(quoted(x.to_str())) }
+    "[${std.text.join(all, ",")}]"
+}
+
+/// A working: its value, and the working as text.
+fn worked(w: finance.Worked, a: Args) -> Out {
+    Out { value: .Some(w.value.to_str()), text: w.text(a.style), steps: .None, answer: w.json() }
+}
+
+/// A result with a table for its text, and a working behind it.
+fn tabled(value: Option<str>, table: str, steps: str, answer: str) -> Out {
+    Out { value: value.clone(), text: table.clone(), steps: .Some(steps.clone()), answer: answer.clone() }
+}
+
+/// A result that has one text.
+fn plain_out(value: Option<str>, text: str, answer: str) -> Out {
+    Out { value: value.clone(), text: text.clone(), steps: .None, answer: answer.clone() }
+}

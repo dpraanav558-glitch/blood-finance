@@ -1,0 +1,116 @@
+/// Loans with real dates.
+namespace tool
+
+priv const DATE_LOAN: str = "loan=1000000|percent=9|payment=87451.48|paid_out=2026-01-12|first_due=2026-02-28|interest=period|rule=act365|extra_days=apart|day=last|count=12"
+
+/// The inputs of a plan with dates: the required ones, and `more`, which are required too.
+priv fn terms_in(move first: Vec<Input>, move more: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = move first
+    let tail3: Vec<Input> = [
+        date_in("paid_out", "the day on which the loan is paid out"),
+        date_in("first_due", "the day of the first payment; the same day as paid_out means payments at the start of each period"),
+        pick("interest", "how the interest of a whole period is worked out", "period: each whole period costs the same part of the yearly rate, such as 1/12|days: each period costs its real days, by the day rule"),
+        rule_in(),
+        pick("extra_days", "what happens to the interest for extra days before the first normal period", "apart: paid apart, when the first normal period begins|first: paid on top of the first payment|loan: added to the loan"),
+    ]
+    for i in move tail3 { out.push(i) }
+    for i in move more { out.push(i) }
+    let tail4: Vec<Input> = [
+        every_in(), day_of_month_in(),
+        count_in("count", "the number of payments; the last one takes all that is owed. Left out, the payments go on until nothing is owed").opt(),
+        matures_in(), money_round(),
+    ]
+    for i in move tail4 { out.push(i) }
+    out
+}
+
+fn Args.terms(a: Args) -> finance.Terms fails { finance.Trouble } {
+    let interest: finance.InterestBy = match a.word("interest", "period days")? { 0 => .Period, _ => .Days }
+    let extra: finance.ExtraDays = match a.word("extra_days", "apart first loan")? { 0 => .PaidApart, 1 => .WithFirst, _ => .AddedToLoan }
+    let ends: finance.Ends = if a.has("count") { .AfterPayments(a.count("count")?) } else { .WhenPaid }
+    finance.Terms {
+        paid_out: a.date("paid_out")?,
+        first_due: a.date("first_due")?,
+        every: a.every("every")?,
+        day: a.day_of_month("day")?,
+        interest,
+        rule: a.rule("rule")?,
+        extra_days: extra,
+        ends,
+    }
+}
+
+priv fn Args.one_early(a: Args) -> finance.Dated fails { finance.Trouble } {
+    let all: Vec<finance.Dated> = a.dated("early")?
+    if all.len() != 1 { fail a.fault("early", "early: only one early payment is possible") }
+    all[0]
+}
+
+priv fn Args.due_plan(a: Args, early: bool) -> finance.DuePlan fails { finance.Trouble } {
+    if early {
+        return finance.plan_dates_early(a.num("loan")?, a.pct("percent")?, a.num("payment")?, a.terms()?, a.one_early()?, a.round("round")?)?
+    }
+    finance.plan_dates(a.num("loan")?, a.pct("percent")?, a.num("payment")?, a.terms()?, a.round("round")?)?
+}
+
+priv fn due_out(p: finance.DuePlan, a: Args) -> Out {
+    tabled(.Some(p.interest.to_str()), p.text(a.style, p.rounding.places, 0), p.worked.text(a.style), p.json())
+}
+
+priv fn early_in() -> Input { dated_in("early", "one early payment as date=amount, such as 2026-05-15=100000") }
+
+fn date_funs() -> Vec<Fun> {
+    [
+        fun("due_dates", "On which days are the payments due?", "no single value; the dates",
+            [date_in("first", "the day of the first payment"), count_in("count", "how many dates"), every_in(), day_of_month_in()],
+            "first=2026-01-31|count=6", "",
+            { a => try {
+                let all: Vec<std.time.Date> = finance.due_dates(a.date("first")?, a.every("every")?, a.count("count")?, a.day_of_month("day")?)?
+                let text: str = "${all.len()} due dates\n"
+                let json: Vec<str> = []
+                for i in 0..all.len() {
+                    let d: str = std.time.format_date(all[i])
+                    text.push("\n  ${i + 1}  $d")
+                    json.push(quoted(d))
+                }
+                text.push("\n")
+                plain_out(.None, text, "{\"dates\":[${std.text.join(json, ",")}]}")
+            } }),
+        fun("broken_interest", "What is the interest for the days before the first normal period?", "the interest for those days",
+            [loan_in(), rate_in(), date_in("from", "the day of the payout"), date_in("to", "the day on which the first normal period begins"), rule_in(), matures_in(), money_round()],
+            "loan=1000000|percent=9|from=2026-01-12|to=2026-01-31|rule=act365", "4684.93",
+            { a => try { worked(finance.broken_interest(a.num("loan")?, a.pct("percent")?, a.date("from")?, a.date("to")?, a.rule("rule")?, a.round("round")?)?, a) } }),
+        fun("plan_dates", "What is the payment plan with real due dates?", "all interest of the loan together",
+            terms_in([loan_in(), rate_in(), payment_in()], []),
+            DATE_LOAN, "54102.66",
+            { a => try { due_out(a.due_plan(false)?, a) } }),
+        fun("plan_dates_early", "What is the dated plan when I pay something early between two due dates?", "all interest of the loan together",
+            terms_in([loan_in(), rate_in(), payment_in()], [early_in()]),
+            "loan=1000000|percent=9|payment=87451.48|paid_out=2026-01-12|first_due=2026-02-28|interest=days|rule=act365|extra_days=apart|early=2026-05-15=100000|day=last|count=12", "47255.91",
+            { a => try { due_out(a.due_plan(true)?, a) } }),
+        fun("plan_dates_explain", "How is one payment of a plan with due dates worked out?", "what is still owed after that payment",
+            terms_in([loan_in(), rate_in(), payment_in()], [count_in("number", "which payment of the plan, from 1 on"), early_in().opt()]),
+            "loan=1000000|percent=9|payment=87451.48|paid_out=2026-01-12|first_due=2026-02-28|interest=period|rule=act365|extra_days=apart|number=3|day=last|count=12", "758342.15",
+            { a => try { worked(a.due_plan(a.has("early"))?.explain(a.count("number")?)?, a) } }),
+        fun("prepay_between", "What is the interest at the next due date when I pay something between two due dates?", "the interest at the next due date",
+            [num("owed", "what is owed after the last due date"), rate_in(), date_in("last_due", "the last due date"), date_in("on", "the day of the early payment"),
+                date_in("next_due", "the next due date"), num("extra", "the money that is paid early"), rule_in(), matures_in(), money_round()],
+            "owed=500000|percent=9|last_due=2026-03-05|on=2026-03-20|next_due=2026-04-05|extra=100000|rule=act365", "3427.40",
+            { a => try { worked(finance.prepay_between(a.num("owed")?, a.pct("percent")?, a.date("last_due")?, a.date("on")?, a.date("next_due")?, a.num("extra")?, a.rule("rule")?, a.round("round")?)?, a) } }),
+        fun("close_on", "What do I pay to close the loan on this day?", "everything that is owed, with the interest since the last due date",
+            [num("owed", "what is owed after the last due date"), rate_in(), date_in("last_due", "the last due date"), date_in("on", "the day on which the loan is closed"), rule_in(), matures_in(), money_round()],
+            "owed=500000|percent=9|last_due=2026-03-05|on=2026-03-20|rule=act365", "501849.32",
+            { a => try { worked(finance.close_on(a.num("owed")?, a.pct("percent")?, a.date("last_due")?, a.date("on")?, a.rule("rule")?, a.round("round")?)?, a) } }),
+        fun("late_charge", "What does a late payment cost?", "interest, penal charge and tax together",
+            [num("overdue", "the amount that was not paid on time"), pct("loan_percent", "the normal interest rate of the loan in percent a year"),
+                date_in("from", "the day on which it was due"), date_in("to", "the day on which it is paid"), pct("percent", "the penal charge in percent a year of the overdue amount"), rule_in(),
+                num("least", "the charge is never less than this").opt(), num("most", "the charge is never more than this").opt(),
+                pct("tax_percent", "tax on the charge in percent").or("0"), matures_in(), money_round()],
+            "overdue=87451.48|loan_percent=9|from=2026-06-05|to=2026-06-25|percent=24|rule=act365", "1581.32",
+            { a => try {
+                let agreed: finance.LateTerms = finance.LateTerms { percent: a.pct("percent")?, least: a.maybe_num("least")?, most: a.maybe_num("most")?, tax_percent: a.pct("tax_percent")? }
+                let c: finance.LateCharge = finance.late_charge(a.num("overdue")?, a.pct("loan_percent")?, a.date("from")?, a.date("to")?, agreed, a.rule("rule")?, a.round("round")?)?
+                plain_out(.Some(c.worked.value.to_str()), c.text(a.style), c.json())
+            } }),
+    ]
+}

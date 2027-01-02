@@ -1,0 +1,123 @@
+/// The catalogue as a person reads it: lists and help pages.
+namespace tool
+
+priv fn pad(text: str, long: u64) -> str {
+    let out: str = text.clone()
+    while out.len() < long { out.push(" ") }
+    out
+}
+
+/// All functions by group, or only those that fit every word.
+fn list_text(words: [str]) -> str {
+    let groups: Vec<Group> = catalogue()
+    let (score, asked) = scores(groups, words)
+    let out: str = ""
+    let at: u64 = 0
+    for g in groups {
+        let head: bool = false
+        for f in g.funs {
+            let fits: bool = asked == 0 || fits_all(g.name, f, words)
+            at += 1
+            if !fits { continue }
+            if !head {
+                out.push(if out == "" { "" } else { "\n" })
+                out.push("${g.name}\n")
+                head = true
+            }
+            out.push("  ${pad(f.name, 28)} ${f.asks}\n")
+        }
+    }
+    if out == "" { return "nothing fits those words; \"list\" alone shows all functions\n" }
+    out
+}
+
+priv fn fits_all(group: str, f: Fun, words: [str]) -> bool {
+    for word in words {
+        let text: str = std.text.ascii_lower_str("$group ${f.name} ${f.asks} ${f.gives}")
+        let small: str = std.text.ascii_lower_str(word)
+        let found: bool = text.contains(small)
+        if !found {
+            for i in f.inputs { if i.name.contains(small) { found = true } }
+        }
+        if !found { return false }
+    }
+    true
+}
+
+priv fn kind_words(i: Input) -> str {
+    match i.kind {
+        .Number => "a number",
+        .Whole => "a whole number",
+        .Percent => "a percentage",
+        .Date => "a date such as 2026-06-01",
+        .Text => "text",
+        .YesNo => "yes or no",
+        .Choice => "one of the words below",
+        .Numbers => "numbers with blanks between them",
+        .Dated => "date=amount with blanks between them",
+        .Rows => "rows with ; between them and = between the cells",
+        .Round => "a way to round",
+    }
+}
+
+priv fn input_help(i: Input, indent: str, mut out: str) {
+    let need: str = if i.fallback != "" { "default ${i.fallback}" } else if i.required { "required" } else { "may be left out" }
+    let kind: str = if i.file { "a file name" } else { kind_words(i) }
+    out.push("$indent${i.name}  ($kind; $need)\n$indent    ${i.about}\n")
+    for c in i.choices {
+        if c.about == "" { out.push("$indent      ${c.name}\n") } else { out.push("$indent      ${pad(c.name, 12)} ${c.about}\n") }
+    }
+    if i.columns.len() > 0 {
+        let heads: Vec<str> = []
+        for c in i.columns { heads.push(c.name.clone()) }
+        out.push("$indent    the cells of a row: ${std.text.join(heads, "=")}\n")
+        for c in i.columns { input_help(c, "$indent      ", mut out) }
+    }
+}
+
+priv fn quoted_word(word: str) -> str {
+    for c in [" ", ";", "|", "<", ">", "&"] { if word.contains(c) { return "\"$word\"" } }
+    word.clone()
+}
+
+/// The example of a function as a command.
+fn example_command(f: Fun) -> str {
+    let words: Vec<str> = ["blood-finance", f.name.clone()]
+    let pairs: Vec<(str, str)> = example_of(f)
+    // By position as long as no input is left out, then by name.
+    let by_place: bool = true
+    let at: u64 = 0
+    for i in f.inputs {
+        let value: str = ""
+        let there: bool = false
+        for p in pairs { if p.0 == i.name { value = p.1.clone()
+            there = true } }
+        if !there {
+            by_place = false
+            continue
+        }
+        if i.file { value = if i.name == "sums" { "sums.txt" } else { "${i.name}.xml" } }
+        if by_place && at < f.inputs.len() { words.push(quoted_word(value)) } else {
+            words.push("--${i.name}")
+            words.push(quoted_word(value))
+        }
+        at += 1
+    }
+    std.text.join(words, " ")
+}
+
+/// The page of one function. `command` adds an example as a command.
+fn help_text(group: str, f: Fun, command: bool) -> str {
+    let out: str = "${f.name}: ${f.asks}\n$group. It gives ${f.gives}.\n\nInputs\n"
+    for i in f.inputs { input_help(i, "  ", mut out) }
+    if command {
+        out.push("\nExample\n  ${example_command(f)}\n")
+    } else {
+        out.push("\nExample inputs\n  {")
+        let pairs: Vec<str> = []
+        for p in example_of(f) { pairs.push("${quoted(p.0)}:${quoted(p.1)}") }
+        out.push("${std.text.join(pairs, ",")}}\n")
+    }
+    if f.example_value != "" { out.push("  gives ${f.example_value}\n") }
+    out
+}

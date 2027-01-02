@@ -1,0 +1,132 @@
+/// What a company or a share is worth.
+namespace tool
+
+priv fn beta_in() -> Input { num("beta", "how much the share moves with the market; 1 is like the market") }
+priv fn debt_in_worth() -> Input { num("debt", "the debt") }
+priv fn equity_in_worth() -> Input { num("equity", "the value of the shares, or the equity") }
+priv fn tax_in_worth() -> Input { pct("tax_percent", "the tax rate on profit in percent") }
+priv fn flows_in_worth() -> Input { list_in("flows", "the free cash flows of the coming years, one a year") }
+priv fn discount_in_worth() -> Input { pct("percent", "the discount rate a year in percent, such as the cost of capital") }
+priv fn timing_in() -> Input { pick("timing", "when the cash of a year comes in", "year_end: at the end of each year|mid_year: in the middle of each year").or("year_end") }
+priv fn next_dividend_in() -> Input { num("next_dividend", "the dividend that comes a year from now") }
+priv fn cost_percent_in() -> Input { pct("cost_percent", "the return that an owner expects, in percent a year") }
+priv fn growth_in() -> Input { pct("growth_percent", "the growth of the dividend in percent a year, for ever") }
+
+priv fn Args.timing(a: Args) -> finance.Timing fails { finance.Trouble } {
+    match a.word("timing", "year_end mid_year")? { 0 => .YearEnd, _ => .MidYear }
+}
+
+priv fn claim_inputs() -> Vec<Input> {
+    [
+        num("debt", "debt that comes before the shareholders").or("0"),
+        num("cash", "cash that comes with the company").or("0"),
+        num("others", "other claims before the shareholders, such as minority owners").or("0"),
+    ]
+}
+
+priv fn Args.claims(a: Args) -> finance.Claims fails { finance.Trouble } {
+    finance.Claims { debt: a.num("debt")?, cash: a.num("cash")?, others: a.num("others")?, shares: a.num("shares")? }
+}
+
+/// What comes after the last year. `growth` is not given for a sensitivity table, which has its own list.
+priv fn Args.ending(a: Args, table: bool) -> finance.Ending fails { finance.Trouble } {
+    let kind: u64 = a.word("ending", "growth multiple nothing")?
+    if kind != 0 && a.has("growth") { fail a.fault("growth", "growth is only used with ending=growth") }
+    if kind != 1 { for extra in ["times", "of"] { if a.has(extra) { fail a.fault(extra, "$extra is only used with ending=multiple") } } }
+    if kind == 0 { return .Growth(if table { decimal.Decimal.ZERO } else { a.pct("growth")? }) }
+    if kind == 1 { return .Multiple { times: if table { decimal.Decimal.ONE } else { a.num("times")? }, of: a.num("of")? } }
+    .Nothing
+}
+
+priv fn with_claims(move first: Vec<Input>, move rest: Vec<Input>) -> Vec<Input> {
+    let out: Vec<Input> = move first
+    for i in move claim_inputs() { out.push(i) }
+    for i in move rest { out.push(i) }
+    out
+}
+
+priv fn peers_in() -> Input {
+    rows_in("peers", "the other companies", [text_in("name", "the company"), num("worth", "what it is worth: market value or enterprise value"), num("metric", "its profit, EBITDA or other number, in the same unit")])
+}
+
+fn worth_funs() -> Vec<Fun> {
+    [
+        fun("cost_of_equity", "What return do owners expect (CAPM)?", "the cost of equity in percent a year",
+            [pct("risk_free", "the return without risk in percent a year"), beta_in(), pct("premium", "what the market pays for its risk, in percent a year"), pct("extra", "anything extra, such as for a small company").or("0")],
+            "risk_free=7|beta=1.2|premium=6", "14.2",
+            { a => try { worked(finance.cost_of_equity(a.pct("risk_free")?, a.num("beta")?, a.pct("premium")?, a.pct("extra")?)?, a) } }),
+        fun("unlevered_beta", "What would the beta be without debt?", "the beta without debt",
+            [beta_in(), debt_in_worth(), equity_in_worth(), tax_in_worth()], "beta=1.2|debt=300|equity=700|tax_percent=25", "0.908108108108108",
+            { a => try { worked(finance.unlevered_beta(a.num("beta")?, a.num("debt")?, a.num("equity")?, a.pct("tax_percent")?)?, a) } }),
+        fun("relevered_beta", "What is the beta with this much debt?", "the beta with the debt",
+            [num("unlevered", "the beta without debt"), debt_in_worth(), equity_in_worth(), tax_in_worth()], "unlevered=0.9|debt=300|equity=700|tax_percent=25", "1.189285714285714",
+            { a => try { worked(finance.relevered_beta(a.num("unlevered")?, a.num("debt")?, a.num("equity")?, a.pct("tax_percent")?)?, a) } }),
+        fun("cost_of_capital", "What does the money of a company cost (WACC)?", "the weighted average cost of capital in percent a year",
+            [equity_in_worth(), pct("cost_of_equity", "what owners expect, in percent a year"), debt_in_worth(), pct("cost_of_debt", "what lenders ask, in percent a year"), tax_in_worth()],
+            "equity=700|cost_of_equity=14.2|debt=300|cost_of_debt=10|tax_percent=25", "12.19",
+            { a => try { worked(finance.cost_of_capital(a.num("equity")?, a.pct("cost_of_equity")?, a.num("debt")?, a.pct("cost_of_debt")?, a.pct("tax_percent")?)?, a) } }),
+        fun("free_cash_flow", "What cash does a year of business leave for owners and lenders?", "the free cash flow",
+            [num("operating_profit", "the profit before interest and tax"), tax_in_worth(), num("depreciation", "the depreciation of the year"), num("capital_spending", "what was spent on new things that last"), num("more_working_capital", "what more is tied up in working capital; below 0 when less").or("0")],
+            "operating_profit=200|tax_percent=25|depreciation=50|capital_spending=80|more_working_capital=20", "100",
+            { a => try { worked(finance.free_cash_flow(a.num("operating_profit")?, a.pct("tax_percent")?, a.num("depreciation")?, a.num("capital_spending")?, a.num("more_working_capital")?)?, a) } }),
+        fun("dcf", "What is a company and one share worth (discounted cash flow)?", "the worth of one share",
+            with_claims([flows_in_worth(), discount_in_worth(), pick("ending", "what comes after the last year", "growth: the last cash flow grows for ever; give growth|multiple: the company is sold; give times and of|nothing: nothing comes"), num("shares", "the number of shares")], [
+                pct("growth", "for ending=growth: the growth a year in percent, for ever").opt(),
+                num("times", "for ending=multiple: how many times the amount").opt(),
+                num("of", "for ending=multiple: the amount, such as the EBITDA of the last year").opt(),
+                timing_in(), money_round(),
+            ]),
+            "flows=100 112 125 138 150|percent=11|ending=growth|shares=100|debt=200|cash=50|growth=3", "14.48",
+            { a => try {
+                let x: finance.Worth = finance.dcf(a.numbers("flows")?, a.pct("percent")?, a.ending(false)?, a.timing()?, a.claims()?, a.round("round")?)?
+                plain_out(.Some(x.per_share.to_str()), x.text(a.style), x.json())
+            } }),
+        fun("implied_growth", "What growth does a price expect?", "the growth after the last year in percent, for ever",
+            [flows_in_worth(), discount_in_worth(), num("enterprise", "the enterprise value that is asked"), timing_in()],
+            "flows=100 112 125 138 150|percent=11.22|enterprise=2400", "6.411064902900413",
+            { a => try { worked(finance.implied_growth(a.numbers("flows")?, a.pct("percent")?, a.num("enterprise")?, a.timing()?)?, a) } }),
+        fun("dividend_value", "What is a share worth from its growing dividend (Gordon)?", "the worth of one share",
+            [next_dividend_in(), cost_percent_in(), growth_in(), money_round()], "next_dividend=5|cost_percent=12|growth_percent=7", "100.00",
+            { a => try { worked(finance.dividend_value(a.num("next_dividend")?, a.pct("cost_percent")?, a.pct("growth_percent")?, a.round("round")?)?, a) } }),
+        fun("dividend_stages", "What is a share worth from the dividends of coming years and a steady growth after?", "the worth of one share",
+            [list_in("dividends", "the dividends of the coming years, one a year"), cost_percent_in(), growth_in(), money_round()],
+            "dividends=5 6 7|cost_percent=12|growth_percent=7", "120.85",
+            { a => try { worked(finance.dividend_stages(a.numbers("dividends")?, a.pct("cost_percent")?, a.pct("growth_percent")?, a.round("round")?)?, a) } }),
+        fun("return_in_price", "What yearly return can a buyer expect at this share price?", "the return in percent a year",
+            [num("price", "the price of one share"), next_dividend_in(), growth_in()], "price=100|next_dividend=5|growth_percent=7", "12",
+            { a => try { worked(finance.return_in_price(a.num("price")?, a.num("next_dividend")?, a.pct("growth_percent")?)?, a) } }),
+        fun("sensitivity", "How does the worth of a share move with the rate and the ending?", "no single value; a table",
+            with_claims([flows_in_worth(), list_in("rates", "the discount rates to try, in percent"), list_in("endings", "the endings to try: growth percentages, or times for a sale"), pick("ending", "what comes after the last year", "growth: the last cash flow grows for ever|multiple: the company is sold; give of|nothing: nothing comes"), num("shares", "the number of shares")], [
+                num("of", "for ending=multiple: the amount, such as the EBITDA of the last year").opt(),
+                timing_in(), money_round(),
+            ]),
+            "flows=100 112 125 138 150|rates=10 11 12|endings=2 3 4|ending=growth|shares=100|debt=200|cash=50", "",
+            { a => try {
+                let s: finance.Sensitivity = finance.sensitivity(a.numbers("flows")?, a.numbers("rates")?, a.ending(true)?, a.numbers("endings")?, a.timing()?, a.claims()?, a.round("round")?)?
+                plain_out(.None, s.text(a.style), s.json())
+            } }),
+        fun("peers", "What is a company worth next to others like it?", "the worth at the median multiple",
+            [text_in("what", "the number that is compared, such as EBITDA"), peers_in(), num("metric", "that number of your own company")],
+            "what=EBITDA|peers=A=900=100;B=1500=150;C=800=100|metric=120", "1080",
+            { a => try {
+                let all: Vec<finance.Peer> = []
+                for r in a.rows("peers", "name worth metric")? { all.push(finance.Peer { name: r.str_of("name")?, worth: r.num("worth")?, metric: r.num("metric")? }) }
+                let p: finance.Peers = finance.peers(a.str_of("what")?, all, a.num("metric")?)?
+                plain_out(.Some(p.worked.value.to_str()), p.text(a.style), p.json())
+            } }),
+        fun("break_even", "How much must I sell to lose nothing?", "the number of whole units",
+            [num("fixed", "the costs that stay the same however much is sold"), num("price", "what one unit brings"), num("variable", "what one unit costs"), num("profit", "a profit to earn on top").or("0")],
+            "fixed=500000|price=250|variable=150", "5000",
+            { a => try {
+                let b: finance.BreakEven = finance.break_even(a.num("fixed")?, a.num("price")?, a.num("variable")?, a.num("profit")?)?
+                plain_out(.Some(b.whole_units.to_str()), b.text(a.style), b.json())
+            } }),
+        fun("safety_margin", "How far can sales fall before there is a loss?", "the fall in percent",
+            [num("sales", "the sales"), num("break_even_sales", "the sales that cover all costs")], "sales=2000000|break_even_sales=1250000", "37.5",
+            { a => try { worked(finance.safety_margin(a.num("sales")?, a.num("break_even_sales")?)?, a) } }),
+        fun("operating_leverage", "By how much does profit move when sales move by 1%?", "the operating leverage",
+            [num("units", "the units that are sold"), num("price", "what one unit brings"), num("variable", "what one unit costs"), num("fixed", "the fixed costs")],
+            "units=8000|price=250|variable=150|fixed=500000", "2.666666666666667",
+            { a => try { worked(finance.operating_leverage(a.num("units")?, a.num("price")?, a.num("variable")?, a.num("fixed")?)?, a) } }),
+    ]
+}

@@ -1,0 +1,64 @@
+/// Short ways to write an input, and the inputs that many functions share.
+namespace tool
+
+priv fn input(name: str, kind: Kind, about: str) -> Input {
+    Input { name: name.clone(), kind, about: about.clone(), required: true, fallback: "", choices: [], columns: [], file: false }
+}
+
+fn num(name: str, about: str) -> Input { input(name, .Number, about) }
+fn pct(name: str, about: str) -> Input { input(name, .Percent, about) }
+fn count_in(name: str, about: str) -> Input { input(name, .Whole, about) }
+fn date_in(name: str, about: str) -> Input { input(name, .Date, about) }
+fn text_in(name: str, about: str) -> Input { input(name, .Text, about) }
+fn yes_in(name: str, about: str) -> Input { input(name, .YesNo, about) }
+fn list_in(name: str, about: str) -> Input { input(name, .Numbers, about) }
+fn dated_in(name: str, about: str) -> Input { input(name, .Dated, about) }
+
+fn file_in(name: str, about: str) -> Input { Input { file: true, ..input(name, .Text, about) } }
+
+fn rows_in(name: str, about: str, move columns: Vec<Input>) -> Input { Input { columns, ..input(name, .Rows, about) } }
+
+/// A choice. `words` has the words with their meaning: `end: at the end of each period|beginning: at the start`.
+fn pick(name: str, about: str, words: str) -> Input {
+    let choices: Vec<Choice> = []
+    for one in words.split("|") {
+        let two: Vec<str> = one.split(": ")
+        let meaning: str = if two.len() > 1 { two[1].clone() } else { "" }
+        choices.push(Choice { name: two[0].clone(), about: meaning })
+    }
+    Input { choices, ..input(name, .Choice, about) }
+}
+
+/// The input may be left out, and then `value` is used.
+fn Input.or(move i: Input, value: str) -> Input { Input { required: false, fallback: value.clone(), ..i } }
+
+/// The input may be left out, and nothing is used in its place.
+fn Input.opt(move i: Input) -> Input { Input { required: false, ..i } }
+
+const ROUNDING: str = "the number of decimals, and how: 2 (half up), 0 up, 2 down, 2 half even, 2 half down, or none"
+
+fn round_in(name: str, about: str) -> Input { input(name, .Round, about) }
+
+fn money_round() -> Input { round_in("round", "how money is rounded: $ROUNDING").or("2") }
+
+fn loan_in() -> Input { num("loan", "the amount borrowed") }
+fn rate_in() -> Input { pct("percent", "the interest rate in percent a year, such as 9") }
+
+const EVERY: str = "week: 52 times a year|fortnight: 26 times a year|month: 12 times a year|quarter: 4 times a year|half-year: twice a year|year: once a year"
+
+fn every_in() -> Input { pick("every", "how often a payment is made", EVERY).or("month") }
+
+fn when_in() -> Input { pick("when", "where in its period a payment is made", "end: at the end of each period|beginning: at the start of each period").or("end") }
+
+fn split_in() -> Input { pick("split", "how a yearly rate becomes a rate for one period; the two ways give different results", "divided: the yearly rate divided by the number of periods, so 12% a year is 1% a month|root: the rate that gives exactly the yearly rate after a year of interest on interest") }
+
+fn spread_in() -> Input { pick("spread", "are the returns a part of more returns, or all there are?", "sample: a part of more returns, divided by n - 1|population: all there are, divided by n") }
+
+fn a_year_in() -> Input { count_in("a_year", "how many of the periods are in a year, such as 12 for months or 252 for trading days") }
+
+const DAY_RULES: str = "act365: real days over 365|act360: real days over 360|actact: real days, split at 1 January, over 366 or 365 (ISDA actual/actual)|bond: months of 30 days, bond basis 30/360|us: months of 30 days, as in the United States|euro: months of 30 days, 30E/360|isda: months of 30 days, 30E/360 ISDA; also give matures"
+
+fn rule_in() -> Input { pick("rule", "how days are counted; the contract says it", DAY_RULES) }
+fn matures_in() -> Input { date_in("matures", "only for the rule isda: the day on which the contract ends").opt() }
+
+fn day_of_month_in() -> Input { pick("day", "what every month means when the first date is at the end of its month", "same: the same day, or the last day of a month that is too short|last: always the last day of the month").or("same") }

@@ -1,0 +1,84 @@
+/// What the three tools of MCP do.
+namespace tool
+
+priv fn tool_said(text: str) -> mcp.Tool.Result { mcp.Tool.Result.text(text.clone()) }
+priv fn tool_refused(text: str) -> mcp.Tool.Result { mcp.Tool.Result.error(text.clone()) }
+
+/// A text argument, or an empty one.
+priv fn text_of(fields: Vec<(str, str)>, name: str) -> str {
+    let .Some(json) = field(fields, name) else { return "" }
+    scalar(std.json.Cursor.new(json)) ?? ""
+}
+
+priv fn find_text(words: str) -> str {
+    let groups: Vec<Group> = catalogue()
+    let (score, asked) = scores(groups, [words.clone()])
+    if asked == 0 {
+        let out: str = "All functions by group. Give words to see their inputs, or call finance_help.\n"
+        for g in groups {
+            let names: Vec<str> = []
+            for f in g.funs { names.push(f.name.clone()) }
+            out.push("\n${g.name}: ${std.text.join(names, ", ")}\n")
+        }
+        return out
+    }
+    let best: u64 = 0
+    for n in score { best = std.num.max(best, n) }
+    if best == 0 { return "Nothing fits \"$words\". Call finance_find without words for all names." }
+    // The best ones first, until there are enough.
+    let out: str = ""
+    let found: u64 = 0
+    let least: u64 = best
+    while found < 12 && least > 0 {
+        let at: u64 = 0
+        for g in groups {
+            for f in g.funs {
+                if score[at] == least && found < 25 {
+                    out.push("${in_short(f)}\n    ${f.asks} Gives ${f.gives}.\n")
+                    found += 1
+                }
+                at += 1
+            }
+        }
+        if least < best - std.num.min(best, 2) { break }
+        least -= 1
+    }
+    out
+}
+
+/// The answer of one tool, as JSON text of its arguments says.
+fn tool_result(tool: str, arguments: str) -> mcp.Tool.Result fails { mcp.Error } {
+    let .Some(fields) = members(arguments) else { return tool_refused("the arguments must be a JSON object") }
+    if tool == "finance_find" { return tool_said(find_text(text_of(fields, "words"))) }
+    let name: str = text_of(fields, "function")
+    if name == "" { return tool_refused("say which function; finance_find finds it") }
+    let groups: Vec<Group> = catalogue()
+    let .Some((g, i)) = find(groups, name) else { return tool_refused(no_such(groups, name)) }
+    if tool == "finance_help" { return tool_said(help_text(groups[g].name, groups[g].funs[i], false)) }
+    let style_name: str = text_of(fields, "style")
+    let .Some(style) = style_of(if style_name == "" { "indian" } else { style_name }) else { return tool_refused("style must be indian or international") }
+    let inputs: str = field(fields, "inputs") ?? "{}"
+    // Some send the object as text.
+    if inputs.starts_with("\"") { inputs = scalar(std.json.Cursor.new(inputs)) ?? "{}" }
+    let .Some(all) = members(inputs) else { return tool_refused("inputs must be an object with the inputs by name; finance_help shows them") }
+    if all.len() > 100 { return tool_refused("inputs has ${all.len()} names; no function has that many inputs") }
+    let given: Vec<Given> = []
+    for one in all {
+        if raw_of(one.1) is .Some(raw) { given.push(Given { name: one.0.clone(), raw: raw.clone() }) }
+    }
+    match call(groups[g].funs[i], move given, style) {
+        .Ok(out) => {
+            let text: str = out.text.clone()
+            if out.steps is .Some(steps) {
+                if !text.ends_with("\n") { text.push("\n") }
+                text.push("\n$steps")
+            }
+            let structured: mcp.JsonValue = mcp.JsonValue.parse(succeeded(name, out))?
+            mcp.Tool.Result { content: [.Text(text)], structured: .Some(structured) }
+        }
+        .Err(r) => {
+            let what: str = if r.input == "" { "" } else { " Change the input \"${r.input}\"; finance_help shows what it takes." }
+            tool_refused("$name cannot be worked out: ${r.why}.$what")
+        }
+    }
+}

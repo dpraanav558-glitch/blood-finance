@@ -1,0 +1,62 @@
+/// Returns on money that went out and came back.
+namespace tool
+
+/// The rates of return: the value is the rate only when there is exactly one.
+priv fn rates_out(r: finance.Rates, a: Args) -> Out {
+    let value: Option<str> = match (try r.only()) { .Ok(x) => .Some(x.to_str()), .Err(_) => .None }
+    plain_out(value, r.text(a.style), r.json())
+}
+
+/// The years when the money comes in evenly through each year.
+priv fn payback_out(p: finance.PaidBack, a: Args) -> Out {
+    let value: Option<str> = match p.answer { .Never => .None, .After { years, year_end: _ } => .Some(years.to_str()) }
+    plain_out(value, p.text(a.style), p.json())
+}
+
+priv fn flows_in_returns() -> Input { list_in("flows", "the amounts in order, one period apart; money you pay out is below 0") }
+priv fn discount_in_returns() -> Input { pct("percent", "the discount rate in percent for one period: what money must earn") }
+priv fn dated_flows_in() -> Input { dated_in("flows", "each date with its amount; money you pay out is below 0") }
+priv fn years_in_returns() -> Input { count_in("years", "the number of whole years") }
+priv fn begin_in() -> Input { num("begin", "the value at the start") }
+priv fn end_in() -> Input { num("end", "the value at the end") }
+
+fn return_funs() -> Vec<Fun> {
+    [
+        fun("npv", "What are future amounts worth today, when the first amount is today?", "the net present value",
+            [discount_in_returns(), flows_in_returns(), money_round()],
+            "percent=10|flows=-1000 400 400 400", "-5.26",
+            { a => try { worked(finance.npv(a.pct("percent")?, a.numbers("flows")?, a.round("round")?)?, a) } }),
+        fun("npv_excel", "What does NPV in a spreadsheet give, where the first amount is one period away?", "the present value as a spreadsheet works it out",
+            [discount_in_returns(), list_in("flows", "the amounts in order; the first one is one period from today"), money_round()],
+            "percent=10|flows=-1000 400 400 400", "-4.78",
+            { a => try { worked(finance.npv_excel(a.pct("percent")?, a.numbers("flows")?, a.round("round")?)?, a) } }),
+        fun("xnpv", "What are amounts on dates worth on the day of the first one?", "the present value",
+            [pct("percent", "the discount rate in percent a year"), dated_flows_in(), money_round()],
+            "percent=10|flows=2026-01-01=-1000 2026-07-01=400 2027-01-01=800", "108.81",
+            { a => try { worked(finance.xnpv(a.pct("percent")?, a.dated("flows")?, a.round("round")?)?, a) } }),
+        fun("irr", "What is the rate of return of these amounts, one period apart?", "the rate in percent for one period; no value when there are several rates or none",
+            [flows_in_returns()],
+            "flows=-1000 400 400 400", "9.701025740327293",
+            { a => try { rates_out(finance.irr(a.numbers("flows")?)?, a) } }),
+        fun("xirr", "What is the yearly rate of return of amounts on dates?", "the rate in percent a year; no value when there are several rates or none",
+            [dated_flows_in()],
+            "flows=2026-04-10=-50000 2027-04-10=60000", "20",
+            { a => try { rates_out(finance.xirr(a.dated("flows")?)?, a) } }),
+        fun("cagr", "By how much did it grow a year, over whole years (CAGR)?", "the growth in percent a year",
+            [begin_in(), end_in(), years_in_returns()],
+            "begin=100000|end=161051|years=5", "10",
+            { a => try { worked(finance.cagr(a.num("begin")?, a.num("end")?, a.count("years")?)?, a) } }),
+        fun("cagr_dates", "By how much did it grow a year, between two dates?", "the growth in percent a year",
+            [begin_in(), end_in(), date_in("from", "the day of the start value"), date_in("to", "the day of the end value")],
+            "begin=100000|end=150000|from=2023-04-01|to=2026-10-01", "12.267172034217691",
+            { a => try { worked(finance.cagr_dates(a.num("begin")?, a.num("end")?, a.date("from")?, a.date("to")?)?, a) } }),
+        fun("payback", "When do I have my money back?", "the years until it is paid back, with money coming in evenly; no value when never",
+            [list_in("flows", "the amounts, one a year; the first one is today and what you pay out is below 0")],
+            "flows=-1000 400 400 400", "2.5",
+            { a => try { payback_out(finance.payback(a.numbers("flows")?)?, a) } }),
+        fun("payback_discounted", "When do I have my money back, if later money counts for less?", "the years until it is paid back; no value when never",
+            [discount_in_returns(), list_in("flows", "the amounts, one a year; the first one is today and what you pay out is below 0")],
+            "percent=10|flows=-1000 400 400 400 400", "3.01925",
+            { a => try { payback_out(finance.payback_discounted(a.pct("percent")?, a.numbers("flows")?)?, a) } }),
+    ]
+}
