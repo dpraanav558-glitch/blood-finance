@@ -85,6 +85,37 @@ jobs:
           grep -h -A 2 '^WRONG\|^wrong:' ./*-*.txt | head -40 || true
           test ! -e red
 
+  # The check of company reports against Arelle, with real filings to the SEC and the real taxonomies.
+  reports:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FILINGS: ceae06429f6f0102ef0803281443da4c29cac75d
+    steps:
+      - uses: actions/checkout@v7
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
+      - name: The linker for the browser build
+        run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
+      - name: The filings
+        run: |
+          git init -q "$RUNNER_TEMP/edgartools"
+          cd "$RUNNER_TEMP/edgartools"
+          git remote add origin https://github.com/dgunning/edgartools
+          git sparse-checkout set tests/fixtures/xbrl tests/fixtures/statement-fidelity data/xbrl/datafiles
+          git fetch -q --depth 1 --filter=blob:none origin "$FILINGS"
+          git checkout -q FETCH_HEAD
+      - name: Arelle
+        run: |
+          python3 -m venv "$RUNNER_TEMP/arelle"
+          "$RUNNER_TEMP/arelle/bin/pip" install -q arelle-release==2.49.0
+      - run: |
+          blood pkg fetch
+          blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
+          cd "$RUNNER_TEMP/edgartools"
+          "$RUNNER_TEMP/arelle/bin/python" "$GITHUB_WORKSPACE/check/reports.py" --real \
+            tests/fixtures/xbrl tests/fixtures/statement-fidelity data/xbrl/datafiles
+
   # Blood changes almost every day. This shows when its newest version breaks something here.
   newest:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

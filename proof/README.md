@@ -25,6 +25,10 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | GST, provident funds and the Public Provident Fund of India are right | [`india.mjs`](india.mjs) works with exact fractions, month by month | @COUNT@ |
 | Income tax of India for 2026-27 in both regimes, slabs and gains are right | [`tax.mjs`](tax.mjs) works with exact fractions, and starts from the Finance Act 2026 | @COUNT@ |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
+
+| A company report in XBRL is read as XBRL 2.1 says, and every sum is judged as Calculations 1.1 does with rounding to the nearest | [`report.mjs`](report.mjs) writes random reports, and knows the right answer before it writes them | @COUNT@ cases, @COUNT@ wrong |
+| On real filings the same sums do not add up as in Arelle, the processor that regulators use | [`../check/reports.py`](../check/reports.py), run every day with the real taxonomies | @COUNT@ filings, @COUNT@ sums, @COUNT@ differences |
+| Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | @COUNT@ requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
 
@@ -56,6 +60,7 @@ node proof/startups.mjs
 node proof/options.mjs
 node proof/india.mjs
 node proof/tax.mjs
+node proof/report.mjs
 node proof/broken.mjs
 ```
 
@@ -141,6 +146,26 @@ Both scripts were written from the specification and the official pages alone, b
 - The start of the limit of 15,000 on 1 September 2014.
 - No published example with amounts was found for GST, for contributions to a provident fund, or for a year of the Public Provident Fund.
 
+## How the proofs of version 1.0 work
+
+**Company reports** ([`report.mjs`](report.mjs)). The script first decides what is true: which contexts, units, numbers and links there are. From that it works out every sum with whole numbers. Only then it writes the XML, each time in another way: equal contexts under other ids, other prefixes, dimensions in another order, dates with and without a time, CDATA, entities, comments, tuples, unknown elements, and links that are split in two, doubled or taken back. So a reader that stumbles over any of these gives another answer. Many totals are built to fit exactly, to touch the edge of what rounding allows, or to miss it by the smallest step. Every field of the JSON is compared, the counts, the words, the notes and the working of single sums, also with sums of your own. Of the text the script checks that it says what it has to say, not how it is laid out. Broken files must be refused, and a report of 10 MB must be done in less than 8 seconds.
+
+**Arelle** ([`reports.py`](../check/reports.py)). [Arelle](https://arelle.org) and the library read the same real filing, and the script compares which sums were judged and which do not add up. The filings are not part of this repository. They come from [edgartools](https://github.com/dgunning/edgartools/tree/ceae06429f6f0102ef0803281443da4c29cac75d), and the script says from which folders. Without a network the script makes small stand-in taxonomies from the names in a filing, so that Arelle's own calculation code runs on the real numbers and links.
+
+```sh
+pip install arelle-release==2.49.0
+python check/reports.py FOLDER...            # stand-in taxonomies
+python check/reports.py --real FOLDER...     # the real ones, from the network
+```
+
+**Where the library and Arelle may differ.** These files do not occur among the filings:
+
+- A number that is no number, such as `n/a`: the library says which sum it could not judge. For Arelle the file is not valid, and it leaves the number out.
+- A number with an exponent, such as `1.5e3`: the library reads it. A decimal number of XML has no exponent, and Arelle does not take it.
+- `precision="0"`: the library does not judge the sum. Arelle takes the number as exact.
+- A total that is its own part: the library ignores this arc and says so. Arelle counts it.
+- Names are matched by the prefix that a filing uses, and not by the schema of the taxonomy.
+
 ## Why "exactly one rate" is a proof and not a guess
 
 Trying rates until one fits finds some rate, or none. The search in [`rates.blood`](../finance/rates.blood) works in another way:
@@ -174,6 +199,8 @@ Testers sent more than 700,000 requests to break the library. Normal loans, inte
 - For an early payment between two due dates no published example with numbers was found. The proof follows the rule that the library names: the whole debt for the days before, and what is left for the days after.
 - Two of the five Indian auctions were seen only as an extract of a search, and the page of the five US notes and nine US bills of December 2026 is not linked. The numbers fit to the last printed digit; one note needs its accrued interest rounded to six places first.
 - For leases, less space or a shorter time (examples 17 and 18) is refused and not worked out.
+- The limits of 64 MB and 2,000,000 numbers for a company report were not run up against.
+- A stand-in taxonomy knows nothing about types beyond numbers and dates. Only the run on GitHub uses the real ones.
 - Nobody outside has read the code yet. If you do and find something, please [open an issue](https://github.com/dpraanav558-glitch/blood-finance/issues).
 
 ## The requests
@@ -315,5 +342,13 @@ These came with version 0.7. A place is `same` or `other` (state), a regime `new
 | `salary_after_standard\|year\|salary\|regime` | a salary after the standard deduction |
 | `land_tax\|sold for\|cost of sale\|bought for\|improvements\|index then\|index now` | land bought before 23 July 2024 |
 | `share_cost_2018\|bought for\|price on 31 January 2018\|sold for` | the cost of a share bought before February 2018 |
+
+These came with version 1.0. Their texts are long and may have the sign `|` in them, so the request says how long the report is: `LENGTH` is the number of its bytes, and the links or the own sums stand right behind it.
+
+| Request | What it gives |
+|---|---|
+| `check_report\|LENGTH\|report links` | every sum of a company report, judged |
+| `check_report_own\|LENGTH\|report sums` | the same for sums of your own, one on a line, such as `Assets = Liabilities + StockholdersEquity` |
+| `report_sum\|LENGTH\|number\|report links` | the working of one sum, counted from 1 |
 
 All kinds are in [`library/proof.blood`](library/proof.blood).
