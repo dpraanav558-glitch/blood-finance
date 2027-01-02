@@ -218,7 +218,9 @@ pub fn freight_charge(x: Freight, terms: FreightTerms, by: FreightBy, round: Rou
         let weight: decimal.Decimal = x.weight
         let why: str = "the weight"
         if x.volume.is_positive() {
-            let room: decimal.Decimal = costing_put(mut w, "weight of the room", "${plain(x.volume)} / ${plain(x.divisor)}", div(x.volume, x.divisor)?)
+            // All digits go on from here, as in the limit for a customer.
+            let room: decimal.Decimal = div(x.volume, x.divisor)?
+            let _ = costing_put(mut w, "weight of the room", "${plain(x.volume)} / ${plain(x.divisor)}", room)
             why = "the higher one of ${plain(x.weight)} and ${carried(room)}"
             if room.gt(weight) { weight = room }
         }
@@ -228,7 +230,7 @@ pub fn freight_charge(x: Freight, terms: FreightTerms, by: FreightBy, round: Rou
             why = "$why, raised to a multiple of ${plain(x.unit)}"
         }
         weight = weight.normalize()
-        put(mut w, "weight that counts", why, weight, carried(weight))
+        put(mut w, "weight that counts", why, costing_kept(weight), carried(weight))
         let at: u64 = 0
         for i in 0..terms.rates.len() { if !terms.rates[i].from.gt(weight) { at = i } }
         let cost: decimal.Decimal = mul(weight, terms.rates[at].value)?
@@ -244,7 +246,8 @@ pub fn freight_charge(x: Freight, terms: FreightTerms, by: FreightBy, round: Rou
                 }
             }
         }
-        parts.push(costing_put(mut w, "by weight", formula, cost))
+        let _ = costing_put(mut w, "by weight", formula, cost)
+        parts.push(cost)
         if note != "" { remark(mut w, note) }
     }
     if by != FreightBy.Weight {

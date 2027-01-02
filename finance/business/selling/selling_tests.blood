@@ -86,3 +86,8 @@ test "credit, commission and the cheapest offer" {
     let s: Statement = compare_offers(int(1000), offers, int(12), int(365), paise())?
     assert is_value(s, "102")? && s.steps_text(.Plain).contains("Mehta") && has_cell(s, "Offers", "Shah", "good pieces", "980")?
 }
+
+test "a third that is not cut on the way stays below the next step" {
+    let x: CreditBasis = CreditBasis { sales: int(1000), days: int(60), a_year: int(360), equity: .None, equity_percent: int(10), most: .None, trust_percent: int(60) }
+    assert same(credit_limit(x, int(0), int(0), Rounded { places: 0, how: .AwayFromZero })?.value, int(100))
+}
