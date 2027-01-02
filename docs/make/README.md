@@ -1,6 +1,6 @@
 # Carrying on with this library
 
-Everything that somebody needs who takes over the work, on any computer. Read this page first, then [style.md](style.md) and [working.md](working.md).
+Everything that somebody needs who takes over the work, on any computer. Read this page first, then [style.md](style.md) and [working.md](working.md). The next work is cut into batches in [next-parts.md](next-parts.md).
 
 ## What it will be
 
@@ -29,6 +29,8 @@ node docs/make/list.mjs
 | 1.8 | Deals, going public, project finance, funds, property, one report for a company |
 | 1.9 | Insurance, pensions and banks |
 | 2.0 | Finishing: see below |
+
+1.2 to 1.5 are built and proven. **1.6 is next.**
 
 The work happens on the branch `next`. The branch `main` is what the website and the packages show, so it stays at 1.1 until 2.0. All of 1.2 to 2.0 is published together.
 
