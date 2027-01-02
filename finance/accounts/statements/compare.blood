@@ -119,7 +119,7 @@ pub fn compare_periods(amounts: [Dated], on: std.time.Date, first_month: u32) ->
     let month: i64 = compare_month(on)
     let into_year: i64 = (month - (first_month.to_i64() - 1)) % 12
     if into_year < 0 { into_year += 12 }
-    let t: Table = new_table("Comparison", ["period", "now", "before", "change", "change in percent", "a year ago", "change", "change in percent"])
+    let t: Table = new_table("Comparison", ["period", "now", "before", "change", "change in percent", "a year ago", "change in a year", "change in a year in percent"])
     let w: Worked = start("Compared at the end of ${date_text(on)[0..7]}")
     for p in [("month", 0i64, 1i64), ("quarter to date", into_year % 3, 3i64), ("year to date", into_year, 0i64)] {
         let from: i64 = month - p.1
