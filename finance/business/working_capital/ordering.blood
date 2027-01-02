@@ -175,7 +175,7 @@ pub fn order_quantity_shortage(x: OrderTerms, price: decimal.Decimal, shortage_c
     let quantity: decimal.Decimal = root(div(mul(div(mul(mul(int(2), x.demand)?, x.order_cost)?, one)?, both)?, shortage_cost)?, 2)?
     let _ = budget_exact(mut w, "order quantity", "(2 x ${plain(x.demand)} x ${plain(x.order_cost)} / $h x ($h + $b) / $b)^(1/2)", quantity)
     let missing: decimal.Decimal = budget_exact(mut w, "largest shortage", "${carried(quantity)} x $h / ($h + $b)", div(mul(quantity, one)?, both)?)
-    let most: decimal.Decimal = budget_exact(mut w, "largest stock", "${carried(quantity)} - ${carried(missing)}", div(mul(quantity, shortage_cost)?, both)?)
+    let most: decimal.Decimal = budget_exact(mut w, "largest stock", "${carried(quantity)} x $b / ($h + $b)", div(mul(quantity, shortage_cost)?, both)?)
     let ordering: decimal.Decimal = order_times(mut w, x, quantity, "orders a year", "days between orders", "cost of ordering", round)?
     let keeping: decimal.Decimal = stock_put(mut w, "cost of keeping", "${carried(most)}^2 / (2 x ${carried(quantity)}) x $h", div(mul(mul(div(most, quantity)?, most)?, one)?, int(2))?, round)?
     let waiting: decimal.Decimal = stock_put(mut w, "cost of waiting", "${carried(missing)}^2 / (2 x ${carried(quantity)}) x $b", div(mul(mul(div(missing, quantity)?, missing)?, shortage_cost)?, int(2))?, round)?
