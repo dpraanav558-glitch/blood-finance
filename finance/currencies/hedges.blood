@@ -1,0 +1,280 @@
+/// Protection against exchange rates: what is at risk, and forwards, loans, options, futures and swaps against it.
+namespace finance
+
+/// How much of the own currency is paid for 1 of a foreign one.
+pub struct CurrencyRate {
+    pub currency: str
+    pub rate: decimal.Decimal
+}
+
+/// Money in a foreign currency that will come in (above 0) or go out (below 0).
+pub struct ForeignItem {
+    pub name: str
+    pub currency: str
+    pub amount: decimal.Decimal
+    pub on: Option<std.time.Date>
+}
+
+pub struct HedgeTerms {
+    pub spot: decimal.Decimal
+    pub forward: decimal.Decimal
+    pub percent_first: decimal.Decimal
+    pub percent_second: decimal.Decimal
+    pub time: CurrencyTime
+}
+
+@derive(Copy)
+pub struct HedgeOption {
+    pub strike: decimal.Decimal
+    /// For 1 of the first currency, paid today.
+    pub premium: decimal.Decimal
+}
+
+pub struct CurrencySwap {
+    pub amount_first: decimal.Decimal
+    pub amount_second: decimal.Decimal
+    pub percent_first: decimal.Decimal
+    pub percent_second: decimal.Decimal
+    pub gets_first: bool
+}
+
+/// The rates of foreign currencies against the own one. Gives their names.
+priv fn fx_rates_check(rates: [CurrencyRate], own: str) -> Vec<str> fails { Trouble } {
+    if rates.len() > 100 { fail Trouble.Input("there can be 100 rates at most") }
+    let names: Vec<str> = []
+    for r in rates {
+        if r.currency == own { fail Trouble.Input("$own is your own currency, so it needs no rate") }
+        fx_rate_check(r.rate, "the rate of ${r.currency}")?
+        names.push(r.currency.clone())
+    }
+    accounts_once(names, "currency")?
+    names
+}
+
+/// A day as a number. Something without a day comes before all others.
+priv fn fx_day(on: Option<std.time.Date>) -> i64 { match on { .Some(d) => std.time.days_from_civil(d), .None => -1_000_000_000 } }
+
+/// How much money of my company depends on exchange rates?
+///
+/// What comes in and goes out in one currency protects itself. Only the net amounts are at risk.
+pub fn currency_exposure(items: [ForeignItem], rates: [CurrencyRate], change_percent: decimal.Decimal, own: str, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(items.len(), 2000, "items")?
+    accounts_count(rates.len(), 100, "rates")?
+    home_part(change_percent, "the change of the rates")?
+    let names: Vec<str> = fx_rates_check(rates, own)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let lists: Vec<Vec<u64>> = []
+    for _ in rates { lists.push([]) }
+    for i in 0..items.len() {
+        accounts_check(items[i].amount, items[i].name)?
+        let .Some(at) = accounts_place(names, items[i].currency) else { fail Trouble.Input("${items[i].name} is in ${items[i].currency}, and there is no rate for it") }
+        lists[at].push(i)
+    }
+    let dates: Table = new_table("Dates", ["currency", "date", "comes in", "goes out", "net"])
+    let t: Table = new_table("Currencies", ["currency", "comes in", "goes out", "net", "rate", "in own currency"])
+    let sum: decimal.Decimal = zero
+    let risk: decimal.Decimal = zero
+    let parts: Vec<decimal.Decimal> = []
+    for k in 0..rates.len() {
+        lists[k].sort_by { a, b =>
+            let order: Ordering = fx_day(items[a].on).cmp(fx_day(items[b].on))
+            if order is .Equal { a.cmp(b) } else { order }
+        }
+        let n: u64 = lists[k].len()
+        let all_in: decimal.Decimal = zero
+        let all_out: decimal.Decimal = zero
+        let come: decimal.Decimal = zero
+        let go: decimal.Decimal = zero
+        for j in 0..n {
+            let x: ForeignItem = items[lists[k][j]].clone()
+            if x.amount.is_negative() { go = add(go, x.amount.abs())? } else { come = add(come, x.amount)? }
+            if j + 1 == n || fx_day(items[lists[k][j + 1]].on) != fx_day(x.on) {
+                dates.rows.push([words_cell(names[k]), match x.on { .Some(d) => words_cell(date_text(d)), .None => .Empty }, number_cell(come.normalize()), number_cell(go.normalize()), number_cell(sub(come, go)?.normalize())])
+                all_in = add(all_in, come)?
+                all_out = add(all_out, go)?
+                come = zero
+                go = zero
+            }
+        }
+        let net: decimal.Decimal = sub(all_in, all_out)?.normalize()
+        let worth: decimal.Decimal = stock_round(mul(net, rates[k].rate)?, round)?
+        if worth.is_zero() { worth = stock_round(zero, round)? }
+        sum = add(sum, worth)?
+        risk = add(risk, worth.abs())?
+        parts.push(worth.abs())
+        t.rows.push([words_cell(names[k]), number_cell(all_in.normalize()), number_cell(all_out.normalize()), number_cell(net), number_cell(rates[k].rate.normalize()), stock_cell(worth, round)])
+    }
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, stock_cell(sum, round)])
+    t.total = true
+    let w: Worked = start("Open money in ${count_of(rates.len(), "foreign currency").replace("currencys", "currencies")}, in $own")
+    put(mut w, "added with the signs", "the last column of the table, added", sum, money(sum, round))
+    remark(mut w, "what would be left if all currencies moved together")
+    let _ = stock_put(mut w, "lost in the worst case", "${plain(risk)} x ${plain(change_percent)} / 100", costing_hundred(risk, change_percent)?, round)?
+    remark(mut w, "when every rate moves against you by ${plain(change_percent)}%")
+    put(mut w, "at risk", accounts_terms(parts), risk, money(risk, round))
+    remark(mut w, "each currency without its sign")
+    Statement { title: w.title.clone(), tables: [dates, t], worked: w }
+}
+
+/// Should I protect money in a foreign currency with a forward, a loan or an option?
+///
+/// Forward and money market give a sure result today. An option costs a premium and leaves the chance of a better rate. To do
+/// nothing can be best or worst, and nobody knows before.
+pub fn currency_hedge(amount: decimal.Decimal, gets: bool, terms: HedgeTerms, option: Option<HedgeOption>, rates: [decimal.Decimal], pair: CurrencyPair, round: Rounded) -> Statement fails { Trouble } {
+    swap_check_amount(amount)?
+    fx_rate_check(terms.spot, "the rate today")?
+    fx_rate_check(terms.forward, "the forward rate")?
+    fx_percent(terms.percent_first, "the interest of ${pair.first}")?
+    fx_percent(terms.percent_second, "the interest of ${pair.second}")?
+    fx_time_check(terms.time)?
+    accounts_count(rates.len(), 100, "rates")?
+    for r in rates { fx_rate_check(r, "a rate")? }
+    let (g1, text1) = fx_grown(terms.percent_first, terms.time, true)?
+    let (g2, text2) = fx_grown(terms.percent_second, terms.time, false)?
+    let w: Worked = start("${if gets { "Getting" } else { "Paying" }} ${plain(amount)} ${pair.first} in ${count_of(terms.time.days.to_u64(), "day")}")
+    let forward: decimal.Decimal = stock_put(mut w, "forward", "${plain(amount)} x ${plain(terms.forward)}", mul(amount, terms.forward)?, round)?
+    remark(mut w, "in ${pair.second}, agreed today")
+    let market: decimal.Decimal = stock_put(mut w, "money market", "${plain(amount)} / $text1 x ${plain(terms.spot)} x $text2", mul(div(mul(amount, terms.spot)?, g1)?, g2)?, round)?
+    remark(mut w, if gets { "borrow ${pair.first}, change it today, and lend ${pair.second}" } else { "borrow ${pair.second}, change it today, and lend ${pair.first}" })
+    let premium: decimal.Decimal = decimal.Decimal.ZERO
+    if option is .Some(o) {
+        fx_rate_check(o.strike, "the rate of the option")?
+        stock_check(o.premium, "the premium")?
+        premium = mul(mul(amount, o.premium)?, g2)?
+        let digits: u8 = home_digits(std.num.max(premium, mul(amount, o.strike)?), round)?
+        let text: str = home_line(mut w, "premium at the end", "${plain(amount)} x ${plain(o.premium)} x $text2", premium, digits)
+        remark(mut w, "it is paid today, so it costs interest until then")
+        let fixed_part: decimal.Decimal = mul(amount, o.strike)?
+        let _ = stock_put(mut w, "option at worst", "${plain(amount)} x ${plain(o.strike)} ${if gets { "-" } else { "+" }} $text", if gets { sub(fixed_part, premium)? } else { add(fixed_part, premium)? }, round)?
+        remark(mut w, if gets { "a put: the right to sell at ${plain(o.strike)}" } else { "a call: the right to buy at ${plain(o.strike)}" })
+    }
+    let heads: Vec<str> = ["rate then", "nothing", "forward", "money market"]
+    if option is .Some(_) { heads.push("option") }
+    let t: Table = new_table("Results", heads)
+    for r in rates {
+        let row: Vec<Cell> = [number_cell(r.normalize()), home_cell(mul(amount, r)?, round)?, stock_cell(forward, round), stock_cell(market, round)]
+        if option is .Some(o) {
+            let price: decimal.Decimal = mul(amount, if gets { std.num.max(r, o.strike) } else { std.num.min(r, o.strike) })?
+            row.push(home_cell(if gets { sub(price, premium)? } else { add(price, premium)? }, round)?)
+        }
+        t.rows.push(row)
+    }
+    let takes_market: bool = if gets { market.gt(forward) } else { market.lt(forward) }
+    let best: decimal.Decimal = if takes_market { market } else { forward }
+    put(mut w, "best sure result", "the ${if gets { "higher" } else { "lower" }} one of ${plain(forward)} and ${plain(market)}", best, money(best, round))
+    remark(mut w, if takes_market { "the money market" } else { "the forward" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// Which part of my risk should I hedge with futures?
+///
+/// The ratio of Johnson and Ederington with the least variance. It looks back: the two prices must go on moving together as
+/// they did.
+pub fn hedge_ratio(own: [decimal.Decimal], futures: [decimal.Decimal], amount: Option<decimal.Decimal>, contract_amount: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } {
+    stat_check_pair(own, futures, 2)?
+    let n: decimal.Decimal = int(own.len().to_i64())
+    let x: Scatter = stat_scatter(futures)?
+    if x.widest.is_zero() { fail Trouble.Input("the futures never change, so they cannot protect anything") }
+    let y: Scatter = stat_scatter(own)?
+    let products: decimal.Decimal = cross_of(futures, x, own, y)?
+    let ratio: decimal.Decimal = div(products, x.squares)?
+    let w: Worked = start("Hedge with futures, from ${own.len()} pairs of changes")
+    let mx: str = fx_put(mut w, "mean of the futures", "all ${plain(n)} changes added / ${plain(n)}", x.mean)
+    let my: str = fx_put(mut w, "mean of your own", "all ${plain(n)} changes added / ${plain(n)}", y.mean)
+    let p: str = fx_put(mut w, "sum of products", "(each change of the futures - ${in_brackets(mx)}) x (your own change - ${in_brackets(my)}), added", products)
+    let q: str = fx_put(mut w, "sum of squares of the futures", "(each change of the futures - ${in_brackets(mx)})^2, added", x.squares)
+    if !y.widest.is_zero() {
+        let all: decimal.Decimal = div(mul(products, ratio)?, y.squares)?
+        put_percent(mut w, "effectiveness in percent", "${in_brackets(p)}^2 / ($q x ${show(y.squares, places_for(y.squares, 20))}) x 100", std.num.min(mul(all, decimal.Decimal.ONE_HUNDRED)?, decimal.Decimal.ONE_HUNDRED))
+        remark(mut w, "so much of the variance goes away; the last number is the sum of squares of your own changes")
+    }
+    if amount is .Some(a) {
+        let .Some(c) = contract_amount else { fail Trouble.Input("amount needs contract_amount, the size of one contract") }
+        home_above_0(a, "the amount")?
+        home_above_0(c, "the amount of a contract")?
+        let _ = stock_put(mut w, "contracts", "${in_brackets(p)} / $q x ${plain(a)} / ${plain(c)}", div(mul(ratio, a)?, c)?, round)?
+        remark(mut w, if products.is_negative() { "below 0: take the same side in the futures as in your own thing" } else { "sell them when you own the thing, and buy them when you need it later" })
+    } else if contract_amount is .Some(_) { fail Trouble.Input("contract_amount needs amount, which is what you want to protect") }
+    let _ = fx_put(mut w, "hedge ratio", "${in_brackets(p)} / $q", ratio)
+    remark(mut w, "units of the futures for 1 unit of your own")
+    w
+}
+
+/// How many currency futures protect my money, and what does it come to in the end?
+pub fn currency_futures_hedge(amount: decimal.Decimal, gets: bool, contract_amount: decimal.Decimal, ratio: decimal.Decimal, prices: [decimal.Decimal], pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } {
+    swap_check_amount(amount)?
+    swap_check_amount(contract_amount)?
+    if !ratio.is_positive() || ratio.gt(decimal.Decimal.TEN) { fail Trouble.Input("the part that is protected must be above 0 and 10 at most; 1 is all of it") }
+    if prices.len() != 0 && prices.len() != 3 { fail Trouble.Input("futures_now, futures_then and spot_then belong together; give all three or none") }
+    let w: Worked = start("Futures for ${plain(amount)} ${pair.first} that ${if gets { "come in" } else { "must be paid" }}")
+    let exact: decimal.Decimal = div(mul(amount, ratio)?, contract_amount)?
+    let formula: str = "${plain(amount)} x ${plain(ratio)} / ${plain(contract_amount)}"
+    let contracts: decimal.Decimal = stock_put(mut w, "contracts needed", formula, exact, round)?
+    remark(mut w, if gets { "they are sold now, and bought back later" } else { "they are bought now, and sold later" })
+    if prices.len() == 3 {
+        for p in prices { fx_rate_check(p, "a price")? }
+        let plain_money: decimal.Decimal = mul(amount, prices[2])?.normalize()
+        put(mut w, "without the futures", "${plain(amount)} x ${plain(prices[2])}", plain_money, plain(plain_money))
+        remark(mut w, "in ${pair.second}")
+        let (high, low) = if gets { (prices[0], prices[1]) } else { (prices[1], prices[0]) }
+        let gain: decimal.Decimal = mul(mul(contracts, contract_amount)?, sub(high, low)?)?.normalize()
+        put(mut w, "gain on the futures", "${plain(contracts)} x ${plain(contract_amount)} x (${plain(high)} - ${plain(low)})", gain, plain(gain))
+        if gain.is_negative() { remark(mut w, "below 0: a loss on the futures; the rate itself was better than expected then") }
+        let end: decimal.Decimal = if gets { add(plain_money, gain)? } else { sub(plain_money, gain)? }.normalize()
+        put(mut w, "in the end", "${plain(plain_money)} ${if gets { "+" } else { "-" }} ${typed(gain)}", end, plain(end))
+        let _ = fx_put(mut w, "rate in the end", "${plain(end)} / ${plain(amount)}", div(end, amount)?)
+        remark(mut w, "it differs from the price of the futures at the start by how far the futures and the rate lie apart at the end (basis)")
+    }
+    put(mut w, "contracts", "$formula, as above", contracts, money(contracts, round))
+    w
+}
+
+/// What is a currency swap worth?
+///
+/// Two bonds in two currencies, one that is owned and one that is owed. Each one is discounted with the rates of its own
+/// currency, and the rate of today brings them together.
+pub fn currency_swap(swap: CurrencySwap, spot: decimal.Decimal, years: decimal.Decimal, curve_first: RateCurve, curve_second: RateCurve, every: Every, pair: CurrencyPair, round: Rounded) -> Statement fails { Trouble } {
+    swap_check_amount(swap.amount_first)?
+    swap_check_amount(swap.amount_second)?
+    fx_percent(swap.percent_first, "the interest in ${pair.first}")?
+    fx_percent(swap.percent_second, "the interest in ${pair.second}")?
+    fx_rate_check(spot, "the rate today")?
+    let count: u32 = curve_payments(years, every)?
+    let m: u32 = every.a_year()
+    let t: Table = new_table("Payments", ["years", "first", "first worth", "second", "second worth"])
+    let sides: Vec<decimal.Decimal> = []
+    let sums: Vec<str> = []
+    let flows: Vec<Vec<decimal.Decimal>> = []
+    let worths: Vec<Vec<decimal.Decimal>> = []
+    for side in [(swap.amount_first, swap.percent_first, true), (swap.amount_second, swap.percent_second, false)] {
+        let factors: Vec<decimal.Decimal> = curve_factors(if side.2 { curve_first } else { curve_second }, count, every)?
+        let each: decimal.Decimal = div(mul(side.0, side.1)?, int(100 * m.to_i64()))?
+        let one: Vec<decimal.Decimal> = []
+        let worth: Vec<decimal.Decimal> = []
+        for k in 0..factors.len() {
+            let pays: decimal.Decimal = if k + 1 == factors.len() { add(each, side.0)? } else { each }
+            one.push(pays)
+            worth.push(mul(pays, factors[k])?)
+        }
+        let all: decimal.Decimal = sum_of(factors)?
+        sides.push(sum_of(worth)?)
+        sums.push("${plain(side.0)} x (${typed(side.1)} / 100 / $m x ${curve_text(all, side.0)} + ${curve_text(factors[factors.len() - 1], side.0)})")
+        flows.push(one)
+        worths.push(worth)
+    }
+    for k in 0u32..count {
+        let i: u64 = k.to_u64()
+        t.rows.push([number_cell(kept(curve_time(k + 1, every)?)), home_cell(flows[0][i], round)?, home_cell(worths[0][i], round)?, home_cell(flows[1][i], round)?, home_cell(worths[1][i], round)?])
+    }
+    let w: Worked = start("Swap of ${plain(swap.amount_first)} ${pair.first} against ${plain(swap.amount_second)} ${pair.second}, ${plain(years)} years left")
+    let changed: decimal.Decimal = mul(sides[0], spot)?
+    let digits: u8 = home_digits(std.num.max(changed.abs(), sides[1].abs()), round)?
+    let a: str = home_line(mut w, "first side", sums[0], sides[0], digits)
+    remark(mut w, "in ${pair.first}: interest x the sum of all factors, and the amount x the last factor")
+    let b: str = home_line(mut w, "first side in the second currency", "${in_brackets(a)} x ${plain(spot)}", changed, digits)
+    let c: str = home_line(mut w, "second side", sums[1], sides[1], digits)
+    let exact: decimal.Decimal = home_clean(if swap.gets_first { sub(changed, sides[1])? } else { sub(sides[1], changed)? }, std.num.max(changed.abs(), sides[1].abs()))
+    let _ = stock_put(mut w, "worth", if swap.gets_first { "${in_brackets(b)} - ${in_brackets(c)}" } else { "${in_brackets(c)} - ${in_brackets(b)}" }, exact, round)?
+    remark(mut w, "in ${pair.second}, for the one who gets ${if swap.gets_first { pair.first.clone() } else { pair.second.clone() }}")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

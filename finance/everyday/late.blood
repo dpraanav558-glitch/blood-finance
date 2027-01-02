@@ -1,0 +1,223 @@
+/// Money that comes late: what a payment pays first, how late bills are, and what can be asked for on top.
+namespace finance
+
+/// Something that is open, in its three parts.
+pub struct LateItem {
+    pub name: str
+    pub charges: decimal.Decimal
+    pub interest: decimal.Decimal
+    pub principal: decimal.Decimal
+    pub due: Option<std.time.Date>
+}
+
+pub struct DueBill {
+    pub name: str
+    pub due: std.time.Date
+    pub amount: decimal.Decimal
+}
+
+/// What happens when a bill is late by this many days. Without a percentage the rate stays as it was.
+@derive(Copy)
+pub struct ReminderStep {
+    pub days: u32
+    pub fee: decimal.Decimal
+    pub percent: Option<decimal.Decimal>
+}
+
+/// The places of the items, the oldest first. Those without a day come last.
+priv fn late_places(items: [LateItem]) -> Vec<u64> {
+    let places: Vec<u64> = []
+    for i in 0..items.len() { places.push(i) }
+    places.sort_by { a, b =>
+        let order: Ordering = late_day(items[a].due).cmp(late_day(items[b].due))
+        if order is .Equal { a.cmp(b) } else { order }
+    }
+    places
+}
+
+priv fn late_day(on: Option<std.time.Date>) -> i64 { match on { .Some(d) => std.time.days_from_civil(d), .None => 1_000_000_000 } }
+
+/// What does a payment pay first: charges, interest or the debt itself?
+///
+/// The contract says it, and in many countries a law when the contract does not. For the one who pays it is best when the debt
+/// itself comes first, because interest runs on it.
+pub fn payment_order(payment: decimal.Decimal, items: [LateItem], order: [u64; 3], by_item: bool, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(payment, "the payment")?
+    accounts_count(items.len(), 1000, "items")?
+    for k in order { if k > 2 { fail Trouble.Input("the order has the parts charges, interest and principal, each one once") } }
+    if order[0] == order[1] || order[0] == order[2] || order[1] == order[2] { fail Trouble.Input("the order has the parts charges, interest and principal, each one once") }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let names: Vec<str> = []
+    let open: Vec<Vec<decimal.Decimal>> = []
+    let paid: Vec<Vec<decimal.Decimal>> = []
+    let all: decimal.Decimal = zero
+    for x in items {
+        names.push(x.name.clone())
+        let parts: Vec<decimal.Decimal> = []
+        for c in [(x.charges, "charges"), (x.interest, "interest"), (x.principal, "principal")] {
+            accounts_not_below_0(c.0, "the ${c.1} of ${x.name}")?
+            let part: decimal.Decimal = stock_round(c.0, round)?
+            parts.push(part)
+            all = add(all, part)?
+        }
+        open.push(parts)
+        paid.push([zero, zero, zero])
+    }
+    accounts_once(names, "item")?
+    let places: Vec<u64> = late_places(items)
+    let steps: Vec<(u64, u64)> = []
+    if by_item { for i in places { for k in order { steps.push((i, k)) } } } else { for k in order { for i in places { steps.push((i, k)) } } }
+    let comes: decimal.Decimal = stock_round(payment, round)?
+    let left: decimal.Decimal = comes
+    let sums: Vec<decimal.Decimal> = [zero, zero, zero]
+    for s in steps {
+        let pays: decimal.Decimal = std.num.min(left, open[s.0][s.1])
+        paid[s.0][s.1] = pays
+        open[s.0][s.1] = sub(open[s.0][s.1], pays)?
+        sums[s.1] = add(sums[s.1], pays)?
+        left = sub(left, pays)?
+    }
+    let t: Table = new_table("Items", ["item", "charges", "interest", "principal", "still owed"])
+    let owed: decimal.Decimal = zero
+    for i in places {
+        let rest: decimal.Decimal = sum_of(open[i])?
+        owed = add(owed, rest)?
+        t.rows.push([words_cell(names[i]), home_cell(paid[i][0], round)?, home_cell(paid[i][1], round)?, home_cell(paid[i][2], round)?, home_cell(rest, round)?])
+    }
+    t.rows.push([words_cell("total"), home_cell(sums[0], round)?, home_cell(sums[1], round)?, home_cell(sums[2], round)?, home_cell(owed, round)?])
+    t.total = true
+    let words: [str; 3] = ["charges", "interest", "principal"]
+    let w: Worked = start("A payment of ${plain(comes)} for ${count_of(items.len(), "item")}: ${words[order[0]]}, then ${words[order[1]]}, then ${words[order[2]]}")
+    put(mut w, "owed before", "all charges, interest and principal, added", all, money(all, round))
+    for k in 0u64..3 { put(mut w, "paid for ${words[k]}", "the column ${words[k]} of the table, added", sums[k], money(stock_round(sums[k], round)?, round)) }
+    put(mut w, "left over", "${plain(comes)} - ${plain(sums[0])} - ${plain(sums[1])} - ${plain(sums[2])}", left, money(stock_round(left, round)?, round))
+    if left.is_positive() { remark(mut w, "more than all that is owed") }
+    let rest: decimal.Decimal = stock_round(owed, round)?
+    put(mut w, "still owed", "${plain(all)} - ${plain(sums[0])} - ${plain(sums[1])} - ${plain(sums[2])}", rest, money(rest, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// By how many real days a bill is late. 0 when it is not.
+priv fn late_days(due: std.time.Date, on: std.time.Date) -> i64 { std.num.max(std.time.days_from_civil(on) - std.time.days_from_civil(due), 0) }
+
+/// Which bills are late, and for how long?
+///
+/// An ageing list. The older a bill, the less of it usually comes, so the last groups need help first.
+pub fn days_late(bills: [DueBill], on: std.time.Date, limits: [decimal.Decimal]) -> Statement fails { Trouble } {
+    accounts_count(bills.len(), 5000, "bills")?
+    accounts_count(limits.len(), 20, "limits")?
+    let groups: Vec<str> = ["not late"]
+    let before: i64 = 0
+    let ends: Vec<i64> = []
+    for l in limits {
+        if !l.is_integer() || !l.gt(int(before)) || l.gt(int(10_000)) { fail Trouble.Input("the limits must be whole numbers of days from 1 to 10000, each one higher than the one before; ${plain(l)} does not fit") }
+        let end: i64 = (l.to_u64_trunc() catch { std.Overflow {} => 0 }).to_i64()
+        groups.push("${before + 1} to $end")
+        ends.push(end)
+        before = end
+    }
+    groups.push("more than $before")
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let sums: Vec<decimal.Decimal> = Vec.filled(groups.len(), zero)
+    let counts: Vec<i64> = Vec.filled(groups.len(), 0i64)
+    let all: decimal.Decimal = zero
+    let late: decimal.Decimal = zero
+    let weighted: decimal.Decimal = zero
+    let longest: i64 = 0
+    let t: Table = new_table("Bills", ["bill", "due", "amount", "days late", "group"])
+    for b in bills {
+        accounts_not_below_0(b.amount, b.name)?
+        let days: i64 = late_days(b.due, on)
+        let at: u64 = 0
+        if days > 0 {
+            at = 1
+            while at <= ends.len() && days > ends[at - 1] { at += 1 }
+            late = add(late, b.amount)?
+            weighted = add(weighted, mul(b.amount, int(days))?)?
+            longest = std.num.max(longest, days)
+        }
+        sums[at] = add(sums[at], b.amount)?
+        counts[at] += 1
+        all = add(all, b.amount)?
+        t.rows.push([words_cell(b.name), words_cell(date_text(b.due)), number_cell(b.amount.normalize()), number_cell(int(days)), words_cell(groups[at])])
+    }
+    let g: Table = new_table("Groups", ["group", "bills", "amount", "part in percent"])
+    for k in 0..groups.len() { g.rows.push([words_cell(groups[k]), number_cell(int(counts[k])), number_cell(sums[k].normalize()), accounts_percent(sums[k], all)?]) }
+    g.rows.push([words_cell("total"), number_cell(int(bills.len().to_i64())), number_cell(all.normalize()), accounts_percent(all, all)?])
+    g.total = true
+    let w: Worked = start("${count_of(bills.len(), "bill")} on ${date_text(on)}")
+    put(mut w, "open", "all bills, added", all.normalize(), plain(all))
+    if all.is_positive() { put_percent(mut w, "late in percent", "${plain(late)} / ${plain(all)} x 100", div(mul(late, decimal.Decimal.ONE_HUNDRED)?, all)?) }
+    if late.is_positive() {
+        let _ = costing_put(mut w, "average days late", "${plain(weighted)} / ${plain(late)}", div(weighted, late)?)
+        remark(mut w, "amount x days of each late bill, added, / all that is late")
+    }
+    put(mut w, "longest", "the most days that a bill is late", int(longest), "$longest")
+    put(mut w, "late", "all bills that are late, added", late.normalize(), plain(late))
+    Statement { title: w.title.clone(), tables: [t, g], worked: w }
+}
+
+/// What can I ask for on late bills: interest and reminder fees?
+///
+/// Each reminder is a step with its own fee, and often with a higher rate. What a contract may ask for is limited by law in
+/// most countries, and differs between companies and consumers.
+pub fn dunning(bills: [DueBill], on: std.time.Date, percent: decimal.Decimal, steps: [ReminderStep], rule: DayRule, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(bills.len(), 1000, "bills")?
+    home_percent(percent, "the interest")?
+    if steps.len() > 20 { fail Trouble.Input("there can be 20 reminders at most") }
+    for k in 0..steps.len() {
+        home_count(steps[k].days, 1, 10_000, "the days of reminder ${k + 1}")?
+        if k > 0 && steps[k].days <= steps[k - 1].days { fail Trouble.Input("reminder ${k + 1} comes after ${steps[k].days} days, and the one before it after ${steps[k - 1].days}; the days must rise") }
+        accounts_not_below_0(steps[k].fee, "the fee of reminder ${k + 1}")?
+        if steps[k].percent is .Some(p) { home_percent(p, "the interest from reminder ${k + 1} on")? }
+    }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let sums: Vec<decimal.Decimal> = [zero, zero, zero]
+    let lists: Vec<Vec<decimal.Decimal>> = [[], [], []]
+    let t: Table = new_table("Bills", ["bill", "due", "amount", "days late", "step", "interest", "fees", "to pay"])
+    for b in bills {
+        accounts_not_below_0(b.amount, b.name)?
+        let amount: decimal.Decimal = stock_round(b.amount, round)?
+        let days_over: i64 = late_days(b.due, on)
+        let fees: decimal.Decimal = zero
+        let exact: decimal.Decimal = zero
+        let reached: i64 = 0
+        if days_over > 0 {
+            let rate: decimal.Decimal = percent
+            let from: std.time.Date = b.due
+            for s in steps {
+                if s.days.to_i64() > days_over { break }
+                reached += 1
+                fees = add(fees, stock_round(s.fee, round)?)?
+                if s.percent is .Some(p) {
+                    let to: std.time.Date = std.time.civil_from_days(std.time.days_from_civil(b.due) + s.days.to_i64())
+                    exact = add(exact, late_interest(amount, rate, from, to, rule)?)?
+                    from = to
+                    rate = p
+                }
+            }
+            exact = add(exact, late_interest(amount, rate, from, on, rule)?)?
+        }
+        let interest: decimal.Decimal = stock_round(exact, round)?
+        let one: [decimal.Decimal; 3] = [amount, interest, fees]
+        for k in 0u64..3 {
+            sums[k] = add(sums[k], one[k])?
+            lists[k].push(one[k])
+        }
+        t.rows.push([words_cell(b.name), words_cell(date_text(b.due)), stock_cell(amount, round), number_cell(int(days_over)), number_cell(int(reached)), home_cell(interest, round)?, home_cell(fees, round)?, home_cell(add(add(amount, interest)?, fees)?, round)?])
+    }
+    let all: decimal.Decimal = stock_round(sum_of(sums)?, round)?
+    t.rows.push([words_cell("total"), .Empty, home_cell(sums[0], round)?, .Empty, .Empty, home_cell(sums[1], round)?, home_cell(sums[2], round)?, home_cell(all, round)?])
+    t.total = true
+    let w: Worked = start("Late bills on ${date_text(on)}, with ${plain(percent)}% a year, ${rule.words()}")
+    let words: [str; 3] = ["bills", "interest", "fees"]
+    for k in 0u64..3 { put(mut w, words[k], accounts_terms(lists[k]), sums[k], money(stock_round(sums[k], round)?, round)) }
+    put(mut w, "to pay", "${plain(sums[0])} + ${plain(sums[1])} + ${plain(sums[2])}", all, money(all, round))
+    remark(mut w, "the contract and the law say how much interest and which fees are allowed")
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+priv fn late_interest(amount: decimal.Decimal, percent: decimal.Decimal, from: std.time.Date, to: std.time.Date, rule: DayRule) -> decimal.Decimal fails { Trouble } {
+    let c: Counted = days(from, to, rule)?
+    div(mul(mul(amount, percent)?, int(c.top))?, int(100 * c.bottom))?
+}

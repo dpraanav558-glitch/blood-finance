@@ -1,0 +1,251 @@
+/// A business with other countries: debts inside a group, the price of an export, and what a new rate does to the profit.
+namespace finance
+
+/// What one company of a group owes another one. An empty currency is the own one.
+pub struct GroupDebt {
+    pub from: str
+    pub to: str
+    pub amount: decimal.Decimal
+    pub currency: str
+}
+
+/// What lies between the cost of goods and their price in another country.
+pub struct ExportCosts {
+    pub to_port: decimal.Decimal
+    pub refund: decimal.Decimal
+    pub commission_percent: decimal.Decimal
+    pub freight: decimal.Decimal
+    pub insurance_percent: decimal.Decimal
+    pub insured_percent: decimal.Decimal
+    pub duty_percent: Option<decimal.Decimal>
+}
+
+@derive(Copy)
+pub enum ExportGoal {
+    /// The price, with this profit in percent.
+    Price { profit_percent: decimal.Decimal }
+    /// The profit, at this price in the currency of the buyer.
+    Profit { wanted: decimal.Decimal }
+}
+
+/// Sales or costs of a year, and how a new rate changes their amount.
+pub struct BusinessLine {
+    pub name: str
+    pub income: bool
+    pub foreign: bool
+    pub amount: decimal.Decimal
+    pub change_percent: decimal.Decimal
+}
+
+/// How much money must companies of a group really send to each other?
+///
+/// Debts in both directions cancel each other out, so less money is sent, and less is lost to banks. Some countries do not
+/// allow it, or only with a permission.
+pub fn netting(debts: [GroupDebt], rates: [CurrencyRate], centre: bool, cost_percent: Option<decimal.Decimal>, own: str, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(debts.len(), 2000, "debts")?
+    if cost_percent is .Some(c) { home_part(c, "the cost of moving money")? }
+    let currencies: Vec<str> = fx_rates_check(rates, own)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let names: Vec<str> = []
+    let gets: Vec<decimal.Decimal> = []
+    let pays: Vec<decimal.Decimal> = []
+    let amounts: Vec<decimal.Decimal> = []
+    let before: i64 = 0
+    for k in 0..debts.len() {
+        let what: str = "debt ${k + 1}"
+        accounts_not_below_0(debts[k].amount, what)?
+        if debts[k].amount.gt(stat_largest()) { fail Trouble.Input("$what is too large; 1000000000000 is the most") }
+        if debts[k].from == debts[k].to { fail Trouble.Input("$what goes from ${debts[k].from} to ${debts[k].to}; a company cannot owe money to itself") }
+        let rate: decimal.Decimal = decimal.Decimal.ONE
+        if debts[k].currency != "" && debts[k].currency != own {
+            let .Some(at) = accounts_place(currencies, debts[k].currency) else { fail Trouble.Input("$what is in ${debts[k].currency}, and there is no rate for it") }
+            rate = rates[at].rate
+        }
+        let amount: decimal.Decimal = stock_round(mul(debts[k].amount, rate)?, round)?
+        amounts.push(amount)
+        if amount.is_positive() { before += 1 }
+        for side in [(debts[k].from.clone(), true), (debts[k].to.clone(), false)] {
+            let at: u64 = match accounts_place(names, side.0) {
+                .Some(i) => i,
+                .None => {
+                    names.push(side.0.clone())
+                    gets.push(zero)
+                    pays.push(zero)
+                    names.len() - 1
+                }
+            }
+            if side.1 { pays[at] = add(pays[at], amount)? } else { gets[at] = add(gets[at], amount)? }
+        }
+    }
+    if names.len() > 500 { fail Trouble.Input("there can be 500 companies at most") }
+    let all: decimal.Decimal = sum_of(amounts)?
+    let t: Table = new_table("Companies", ["company", "gets", "pays", "net"])
+    let balance: Vec<decimal.Decimal> = []
+    let open: Vec<u64> = []
+    let plus: Vec<decimal.Decimal> = []
+    for i in 0..names.len() {
+        let net: decimal.Decimal = sub(gets[i], pays[i])?
+        balance.push(net)
+        if !net.is_zero() { open.push(i) }
+        if net.is_positive() { plus.push(net) }
+        t.rows.push([words_cell(names[i]), home_cell(gets[i], round)?, home_cell(pays[i], round)?, home_cell(net, round)?])
+    }
+    t.rows.push([words_cell("total"), home_cell(all, round)?, home_cell(all, round)?, home_cell(zero, round)?])
+    t.total = true
+    let p: Table = new_table("Payments", ["from", "to", "amount"])
+    let proven: bool = open.len() <= SHARE_TRIED
+    if centre {
+        for paying in [true, false] { for i in open { if balance[i].is_negative() == paying { p.rows.push([words_cell(if paying { names[i] } else { "centre" }), words_cell(if paying { "centre" } else { names[i] }), home_cell(balance[i].abs(), round)?]) } } }
+    } else {
+        let list: Vec<SharePayment> = []
+        if proven { for g in share_groups(balance, open)? { share_settle(mut balance, g, mut list)? } } else { share_settle(mut balance, open, mut list)? }
+        for x in list { p.rows.push([words_cell(names[x.from]), words_cell(names[x.to]), home_cell(x.amount, round)?]) }
+    }
+    let moved: decimal.Decimal = stock_round(sum_of(plus)?, round)?
+    let w: Worked = start("${count_of(debts.len(), "debt")} between ${names.len()} companies, in $own")
+    put(mut w, "moved without netting", accounts_terms(amounts), all, money(all, round))
+    put(mut w, "payments without netting", "each debt by itself", int(before), "$before")
+    put(mut w, "payments with netting", "counted in the table", int(p.rows.len().to_i64()), "${p.rows.len()}")
+    if !centre { remark(mut w, if proven { "proven: fewer payments cannot do it" } else { "not proven: with so many companies fewer payments may be possible" }) }
+    if !all.is_zero() { put_percent(mut w, "saved in percent", "(1 - ${plain(moved)} / ${plain(all)}) x 100", div(mul(sub(all, moved)?, decimal.Decimal.ONE_HUNDRED)?, all)?) }
+    if cost_percent is .Some(c) { let _ = stock_put(mut w, "cost saved", "(${plain(all)} - ${plain(moved)}) x ${plain(c)} / 100", costing_hundred(sub(all, moved)?, c)?, round)? }
+    put(mut w, "moved with netting", if plus.len() == 0 { "nobody has a net above 0" } else { accounts_terms(plus) }, moved, money(moved, round))
+    if plus.len() > 0 { remark(mut w, "the nets of all companies that get more than they pay${if centre { "; they come from the centre, which gets the same from the others" } else { "" }}") }
+    Statement { title: w.title.clone(), tables: [t, p], worked: w }
+}
+
+/// Adds the line of a sum of rounded amounts.
+priv fn trade_sum(mut w: Worked, name: str, formula: str, x: decimal.Decimal, round: Rounded) fails { Trouble } {
+    let rounded: decimal.Decimal = stock_round(x, round)?
+    put(mut w, name, formula, rounded, money(rounded, round))
+}
+
+/// The duty of the buyer and the price after it.
+priv fn trade_duty(mut w: Worked, cif: decimal.Decimal, duty: Option<decimal.Decimal>, round: Rounded) fails { Trouble } {
+    let .Some(percent) = duty else { return }
+    home_percent(percent, "the duty")?
+    let amount: decimal.Decimal = costing_part(mut w, "duty", cif, percent, round)?
+    remark(mut w, "the buyer pays it at home")
+    trade_sum(mut w, "landed", "${plain(cif)} + ${plain(amount)}", add(cif, amount)?, round)?
+}
+
+/// At which price must I sell abroad, and what is left at a price that the buyer wants to pay?
+///
+/// FOB, CFR and CIF are the terms of the International Chamber of Commerce (Incoterms): on board; with freight; with freight
+/// and insurance. The insured value is usually 110% of CIF.
+pub fn export_price(cost: decimal.Decimal, rate: decimal.Decimal, goal: ExportGoal, on_price: bool, costs: ExportCosts, round: Rounded) -> Worked fails { Trouble } {
+    home_above_0(cost, "the cost")?
+    fx_rate_check(rate, "the rate")?
+    for c in [(costs.to_port, "the way to the port"), (costs.refund, "the refund"), (costs.freight, "the freight")] { accounts_not_below_0(c.0, c.1)? }
+    costing_percent(costs.commission_percent, 100, "the commission")?
+    if !costs.commission_percent.lt(int(100)) { fail Trouble.Input("the commission must be below 100 percent of the price") }
+    costing_percent(costs.insurance_percent, 50, "the insurance")?
+    costing_percent(costs.insured_percent, 150, "the insured value")?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let goods: decimal.Decimal = stock_round(cost, round)?
+    if goods.is_zero() { fail Trouble.Input("the cost rounds to 0; round to more places") }
+    let port: decimal.Decimal = stock_round(costs.to_port, round)?
+    let refund: decimal.Decimal = stock_round(costs.refund, round)?
+    let freight: decimal.Decimal = stock_round(costs.freight, round)?
+    let agent: decimal.Decimal = costs.commission_percent
+    // The insurance as a part of CIF, times 10000.
+    let insured: decimal.Decimal = mul(costs.insurance_percent, costs.insured_percent)?
+    let myriad: decimal.Decimal = int(10_000)
+    let q: str = "${plain(costs.insurance_percent)} / 100 x ${plain(costs.insured_percent)} / 100"
+    match goal {
+        .Price { profit_percent } => {
+            costing_margin(profit_percent, if on_price { .Price } else { .Cost }, "the profit")?
+            home_percent(profit_percent, "the profit")?
+            let w: Worked = start("Price abroad for goods that cost ${plain(goods)}")
+            let profit: decimal.Decimal = costing_profit(mut w, goods, profit_percent, if on_price { .Price } else { .Cost }, round)?
+            let works: decimal.Decimal = add(goods, profit)?
+            trade_sum(mut w, "price ex works", "${plain(goods)} + ${plain(profit)}", works, round)?
+            let base: decimal.Decimal = sub(add(works, port)?, refund)?
+            if base.is_negative() { fail Trouble.Input("the refund of ${plain(refund)} is more than the price with the way to the port, so the price on board would be below 0") }
+            let base_text: str = "(${plain(works)} + ${plain(port)} - ${plain(refund)})"
+            let commission: decimal.Decimal = stock_put(mut w, "commission", "$base_text x ${plain(agent)} / (100 - ${plain(agent)})", div(mul(base, agent)?, sub(hundred, agent)?)?, round)?
+            if !agent.is_zero() { remark(mut w, "${plain(agent)}% of the price on board (FOB)") }
+            let fob: decimal.Decimal = add(base, commission)?
+            trade_sum(mut w, "FOB", "${plain(works)} + ${plain(port)} - ${plain(refund)} + ${plain(commission)}", fob, round)?
+            let cfr: decimal.Decimal = add(fob, freight)?
+            trade_sum(mut w, "CFR", "${plain(fob)} + ${plain(freight)}", cfr, round)?
+            let insurance: decimal.Decimal = stock_put(mut w, "insurance", "${plain(cfr)} x ($q) / (1 - $q)", div(mul(cfr, insured)?, sub(myriad, insured)?)?, round)?
+            remark(mut w, "${plain(costs.insurance_percent)}% of ${plain(costs.insured_percent)}% of CIF")
+            let cif: decimal.Decimal = add(cfr, insurance)?
+            trade_sum(mut w, "CIF", "${plain(cfr)} + ${plain(insurance)}", cif, round)?
+            trade_duty(mut w, cif, costs.duty_percent, round)?
+            let _ = stock_put(mut w, "price", "${plain(cif)} / ${plain(rate)}", div(cif, rate)?, round)?
+            remark(mut w, "CIF, in the currency of the buyer")
+            w
+        }
+        .Profit { wanted } => {
+            home_above_0(wanted, "the wanted price")?
+            let w: Worked = start("Profit at a price of ${plain(wanted)} in the currency of the buyer, for goods that cost ${plain(goods)}")
+            let cif: decimal.Decimal = stock_put(mut w, "CIF", "${plain(wanted)} x ${plain(rate)}", mul(wanted, rate)?, round)?
+            let insurance: decimal.Decimal = stock_put(mut w, "insurance", "${plain(cif)} x $q", div(mul(cif, insured)?, myriad)?, round)?
+            let cfr: decimal.Decimal = sub(cif, insurance)?
+            trade_sum(mut w, "CFR", "${plain(cif)} - ${plain(insurance)}", cfr, round)?
+            let fob: decimal.Decimal = sub(cfr, freight)?
+            if fob.is_negative() { fail Trouble.Input("the freight of ${plain(freight)} is more than the price of ${plain(cfr)} that is left for it, so nothing is left for the goods") }
+            trade_sum(mut w, "FOB", "${plain(cfr)} - ${plain(freight)}", fob, round)?
+            let commission: decimal.Decimal = costing_part(mut w, "commission", fob, agent, round)?
+            let works: decimal.Decimal = add(sub(sub(fob, commission)?, port)?, refund)?
+            trade_sum(mut w, "price ex works", "${plain(fob)} - ${plain(commission)} - ${plain(port)} + ${plain(refund)}", works, round)?
+            trade_duty(mut w, cif, costs.duty_percent, round)?
+            let profit: decimal.Decimal = sub(works, goods)?
+            let base: decimal.Decimal = if on_price { works } else { goods }
+            if base.is_positive() { put_percent(mut w, "profit in percent", "(${typed(works)} - ${plain(goods)}) / ${plain(base)} x 100", div(mul(profit, hundred)?, base)?) }
+            trade_sum(mut w, "profit", "${typed(works)} - ${plain(goods)}", profit, round)?
+            if profit.is_negative() { remark(mut w, "below 0: this price is too low for the cost") }
+            w
+        }
+    }
+}
+
+/// What does a change of the exchange rate do to the profit of my business?
+///
+/// Open bills are only a part of the risk. Later sales and costs move with the rate too, also through customers who buy less
+/// and suppliers who can be changed.
+pub fn operating_exposure(lines: [BusinessLine], rate_before: decimal.Decimal, rate_after: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), 200, "lines")?
+    fx_rate_check(rate_before, "the rate before")?
+    fx_rate_check(rate_after, "the rate after")?
+    let names: Vec<str> = []
+    let sums: [Vec<decimal.Decimal>; 2] = [[], []]
+    let t: Table = new_table("Profit", ["line", "before", "after", "change"])
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    for l in lines {
+        accounts_not_below_0(l.amount, l.name)?
+        if l.change_percent.lt(int(-100)) || l.change_percent.gt(int(1000)) { fail Trouble.Input("the change of ${l.name} must be from -100 to 1000 percent") }
+        names.push(l.name.clone())
+        let now: decimal.Decimal = stock_round(if l.foreign { mul(l.amount, rate_before)? } else { l.amount }, round)?
+        let changed: decimal.Decimal = div(mul(l.amount, add(hundred, l.change_percent)?)?, hundred)?
+        let then: decimal.Decimal = stock_round(if l.foreign { mul(changed, rate_after)? } else { changed }, round)?
+        let a: decimal.Decimal = if l.income { now } else { minus(now) }
+        let b: decimal.Decimal = if l.income { then } else { minus(then) }
+        sums[0].push(a)
+        sums[1].push(b)
+        t.rows.push([words_cell(l.name), home_cell(a, round)?, home_cell(b, round)?, home_cell(sub(b, a)?, round)?])
+    }
+    accounts_once(names, "line")?
+    let w: Worked = start("The profit at a rate of ${plain(rate_before)} and of ${plain(rate_after)}")
+    let moved: decimal.Decimal = div(mul(sub(rate_after, rate_before)?, hundred)?, rate_before)?
+    put_percent(mut w, "change of the rate in percent", "(${plain(rate_after)} / ${plain(rate_before)} - 1) x 100", moved)
+    let before: decimal.Decimal = sum_of(sums[0])?
+    let after: decimal.Decimal = sum_of(sums[1])?
+    trade_sum(mut w, "profit before", accounts_terms(sums[0]), before, round)?
+    trade_sum(mut w, "profit after", accounts_terms(sums[1]), after, round)?
+    let change: decimal.Decimal = sub(after, before)?
+    if before.is_positive() {
+        let percent: decimal.Decimal = div(mul(change, hundred)?, before)?
+        put_percent(mut w, "change of the profit in percent", "(${typed(after)} - ${typed(before)}) / ${typed(before)} x 100", percent)
+        if !moved.is_zero() {
+            let _ = fx_put(mut w, "percent for 1 percent", "(${typed(after)} - ${typed(before)}) / ${typed(before)} / (${plain(rate_after)} / ${plain(rate_before)} - 1)", div(mul(change, rate_before)?, mul(before, sub(rate_after, rate_before)?)?)?)
+            remark(mut w, "by how many percent the profit changes when the rate changes by 1 percent")
+        }
+    }
+    trade_sum(mut w, "change of the profit", "${typed(after)} - ${typed(before)}", change, round)?
+    t.rows.push([words_cell("profit"), home_cell(before, round)?, home_cell(after, round)?, home_cell(change, round)?])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

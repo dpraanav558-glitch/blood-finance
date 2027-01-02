@@ -1,0 +1,70 @@
+namespace finance
+
+priv fn fx_names() -> CurrencyPair { CurrencyPair { first: "USD", second: "INR" } }
+priv fn fx_time(days: u32, first: u32, second: u32, yearly: bool) -> CurrencyTime { CurrencyTime { days, year_first: first, year_second: second, yearly } }
+priv fn fx_leg_of(bid: str, ask: str, turned: bool) -> CrossLeg fails { Trouble } { CrossLeg { bid: number(bid)?, ask: if ask == "" { .None } else { .Some(number(ask)?) }, turned } }
+
+test "a rise of 25% is a fall of 20%" {
+    let w: Worked = currency_change(int(80), int(100), fx_names())?
+    assert is_about(w.value, "25")? && is_step(w, "change of the second currency", "-20")?
+    assert why_not(try currency_change(int(0), int(100), fx_names())).contains("above 0")
+}
+
+test "a rate over a third currency" {
+    assert is_about(cross_rate(fx_leg_of("1.08", "", false)?, fx_leg_of("85", "", false)?, fx_names(), "USD")?.value, "91.8")?
+    // 1 first is 1 / 4 of the middle, and 1 middle is 1 / 0.5 of the second.
+    assert is_about(cross_rate(fx_leg_of("4", "", true)?, fx_leg_of("0.5", "", true)?, fx_names(), "USD")?.value, "0.5")?
+    // Turned round, the bid comes from the ask.
+    let w: Worked = cross_rate(fx_leg_of("4", "5", true)?, fx_leg_of("10", "12", false)?, fx_names(), "USD")?
+    assert is_step(w, "bid", "2")? && is_step(w, "ask", "3")? && is_about(w.value, "2.5")?
+    assert why_not(try cross_rate(fx_leg_of("4", "3", true)?, fx_leg_of("10", "", false)?, fx_names(), "USD")).contains("below the bid")
+}
+
+test "what lies between buying and selling" {
+    let w: Worked = bid_ask_spread(int(98), int(100), .Ask, int(1), .Some(int(50)), fx_names(), paise())?
+    assert is_about(w.value, "2")? && is_step(w, "lost there and back", "100")? && is_step(w, "spread in points", "2")?
+    assert is_about(bid_ask_spread(int(99), int(101), .Middle, int(1), .None, fx_names(), paise())?.value, "2")?
+}
+
+test "a forward rate" {
+    // 100 x 1.05 / 1.1 for half a year at 20% and 10%, with years of 360 days.
+    let w: Worked = forward_currency_rate(int(100), int(20), int(10), fx_time(180, 360, 360, false), int(1), fx_names(), Rounded { places: 4, how: .HalfAwayFromZero })?
+    assert is_about(w.value, "95.4545")? && is_step(w, "premium in percent a year", "-9.090909")?
+    // Two years with interest on interest: 100 x 1.21 / 1.44.
+    assert is_about(forward_currency_rate(int(100), int(20), int(10), fx_time(730, 365, 365, true), int(1), fx_names(), Rounded { places: 4, how: .HalfAwayFromZero })?.value, "84.0278")?
+    assert why_not(try forward_currency_rate(int(100), int(20), int(10), fx_time(180, 364, 365, false), int(1), fx_names(), paise())).contains("360 or 365")
+}
+
+test "parity of interest, and nobody earns" {
+    let time: CurrencyTime = fx_time(360, 360, 360, false)
+    let loans: ParityInterest = ParityInterest { lend_first: int(5), borrow_first: .None, lend_second: int(10), borrow_second: .None }
+    // 105 x 1.1 / 1.05 is 110: at this forward rate both are worth the same.
+    let fair: Worked = interest_parity(ParityRates { spot_bid: int(105), spot_ask: .None, later_bid: int(110), later_ask: .None }, loans, time, true, .Some(int(1000)), fx_names(), whole_up())?
+    assert fair.value.is_zero() && is_step(fair, "gain", "0")? && is_step(fair, "highest later bid without a gain", "110")?
+    // Sold for 121 instead: 1.05 / 105 x 121 - 1.1 is 11%.
+    let w: Worked = interest_parity(ParityRates { spot_bid: int(105), spot_ask: .None, later_bid: int(121), later_ask: .None }, loans, time, true, .Some(int(1000)), fx_names(), paise())?
+    assert is_about(w.value, "11")? && is_step(w, "gain", "110")?
+}
+
+test "prices, inflation and interest" {
+    let w: Worked = purchasing_power_parity(.Prices { first: int(5), second: int(350), spot: .Some(int(84)) }, fx_names())?
+    assert is_about(w.value, "70")? && is_step(w, "first currency too dear in percent", "20")?
+    assert is_about(purchasing_power_parity(.Inflation { spot: int(100), first: int(0), second: int(10), years: 2 }, fx_names())?.value, "121")?
+    assert is_about(fisher_effect(.Nominal, int(5), int(10), true, .None)?.value, "15.5")? && is_about(fisher_effect(.Nominal, int(5), int(10), false, .None)?.value, "15")?
+    assert is_about(fisher_effect(.Real, number("15.5")?, int(10), true, .None)?.value, "5")?
+    assert is_step(fisher_effect(.Currency, int(0), int(10), true, .Some(int(50)))?, "expected rate", "55")?
+    let r: Worked = real_exchange_rate(int(80), int(100), int(4000), [int(80), int(50), int(4000)], fx_names())?
+    assert is_about(r.value, "2")? && is_step(r, "real change in percent", "100")? && is_step(r, "change of the rate in percent", "0")?
+}
+
+test "three currencies and back" {
+    let quotes: Vec<BidAsk> = [BidAsk { bid: int(2), ask: int(2) }, BidAsk { bid: int(5), ask: int(5) }, BidAsk { bid: number("0.11")?, ask: number("0.11")? }]
+    let names: Vec<str> = ["A", "B", "C"]
+    assert is_about(triangular_gain(int(1000), quotes, int(0), names, paise())?.value, "100")?
+    // The other way round is the good one when the last rate is low.
+    quotes[2] = BidAsk { bid: number("0.08")?, ask: number("0.08")? }
+    assert is_about(triangular_gain(int(1000), quotes, int(0), names, paise())?.value, "250")?
+    assert triangular_gain(int(1000), quotes, int(10), names, paise())?.value.is_zero()
+    quotes[2] = BidAsk { bid: number("0.1")?, ask: number("0.1")? }
+    assert triangular_gain(int(1000), quotes, int(0), names, whole_up())?.value.is_zero()
+}

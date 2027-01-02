@@ -1,0 +1,385 @@
+/// Exchange rates: how they change, how they fit together, and what interest and prices have to do with them.
+///
+/// A rate is always how much of the second currency is paid for 1 of the first one. Nothing here guesses a direction.
+namespace finance
+
+/// The names of two currencies. They only stand in the text.
+pub struct CurrencyPair {
+    pub first: str
+    pub second: str
+}
+
+/// A rate against a currency in the middle. `turned` says that it is written the other way round.
+@derive(Copy)
+pub struct CrossLeg {
+    pub bid: decimal.Decimal
+    pub ask: Option<decimal.Decimal>
+    pub turned: bool
+}
+
+/// What a spread is compared with.
+@derive(Copy)
+pub enum SpreadOf { Middle, Ask, Bid }
+
+@derive(Copy)
+pub struct BidAsk {
+    pub bid: decimal.Decimal
+    pub ask: decimal.Decimal
+}
+
+/// A time in days, with the days that a year has for the interest of each currency.
+@derive(Copy)
+pub struct CurrencyTime {
+    pub days: u32
+    pub year_first: u32
+    pub year_second: u32
+    /// With interest on interest once a year, and otherwise simple interest.
+    pub yearly: bool
+}
+
+pub struct ParityRates {
+    pub spot_bid: decimal.Decimal
+    pub spot_ask: Option<decimal.Decimal>
+    pub later_bid: decimal.Decimal
+    pub later_ask: Option<decimal.Decimal>
+}
+
+/// What lending brings and borrowing costs. A loan costs what lending brings when nothing else is said.
+pub struct ParityInterest {
+    pub lend_first: decimal.Decimal
+    pub borrow_first: Option<decimal.Decimal>
+    pub lend_second: decimal.Decimal
+    pub borrow_second: Option<decimal.Decimal>
+}
+
+@derive(Copy)
+pub enum PriceParity {
+    /// One basket in both countries.
+    Prices { first: decimal.Decimal, second: decimal.Decimal, spot: Option<decimal.Decimal> }
+    /// How fast prices rise in both countries.
+    Inflation { spot: decimal.Decimal, first: decimal.Decimal, second: decimal.Decimal, years: u32 }
+}
+
+@derive(Copy, std.Eq)
+pub enum FisherFind { Nominal, Real, Inflation, Currency }
+
+priv fn fx_rate_check(x: decimal.Decimal, what: str) fails { Trouble } { costing_above_0(x, what)? }
+
+priv fn fx_percent(x: decimal.Decimal, what: str) fails { Trouble } { home_growth(x, what)? }
+
+priv fn fx_ask(bid: decimal.Decimal, ask: Option<decimal.Decimal>, what: str) -> decimal.Decimal fails { Trouble } {
+    fx_rate_check(bid, what)?
+    let .Some(x) = ask else { return bid }
+    fx_rate_check(x, "the ask of $what")?
+    if x.lt(bid) { fail Trouble.Input("the ask of $what is ${plain(x)} and lies below the bid of ${plain(bid)}; the bid is what the bank pays, and the ask what it takes") }
+    x
+}
+
+/// A rate or a ratio that is not rounded, and how later lines write it.
+priv fn fx_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal) -> str {
+    let shown: str = if x.abs().lt(decimal.Decimal.ONE) { show(x, places_for(x, 20)) } else { show(x, 18) }
+    let long: bool = tidy(x).normalize().scale() > 18
+    put(mut w, name, formula, costing_kept(x), if long { shown.clone() } else { plain(tidy(x)) })
+    if long { shown } else { plain(tidy(x)) }
+}
+
+/// By how many percent did a currency rise or fall?
+///
+/// The two sides of a rate never change by the same percentage, because each one is measured against its own start.
+pub fn currency_change(before: decimal.Decimal, after: decimal.Decimal, pair: CurrencyPair) -> Worked fails { Trouble } {
+    fx_rate_check(before, "the rate before")?
+    fx_rate_check(after, "the rate after")?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("1 ${pair.first} was ${plain(before)} ${pair.second}, and is ${plain(after)} ${pair.second}")
+    let change: decimal.Decimal = sub(after, before)?.normalize()
+    put(mut w, "change of the rate", "${plain(after)} - ${plain(before)}", change, plain(change))
+    put_percent(mut w, "change of the second currency", "(${plain(before)} / ${plain(after)} - 1) x 100", div(mul(minus(change), hundred)?, after)?)
+    remark(mut w, fx_moved(pair.second, minus(change)))
+    put_percent(mut w, "change of the first currency", "(${plain(after)} / ${plain(before)} - 1) x 100", div(mul(change, hundred)?, before)?)
+    remark(mut w, fx_moved(pair.first, change))
+    w
+}
+
+priv fn fx_moved(name: str, change: decimal.Decimal) -> str { if change.is_zero() { "$name has not changed" } else if change.is_negative() { "$name has become cheaper" } else { "$name has become dearer" } }
+
+/// A leg of a cross rate, in the direction that is needed: the bid and the ask, and how they are written.
+priv struct FxLeg {
+    bid: decimal.Decimal
+    ask: decimal.Decimal
+    bid_text: str
+    ask_text: str
+}
+
+priv fn fx_leg(x: CrossLeg, what: str) -> FxLeg fails { Trouble } {
+    let ask: decimal.Decimal = fx_ask(x.bid, x.ask, what)?
+    if !x.turned { return FxLeg { bid: x.bid, ask, bid_text: plain(x.bid), ask_text: plain(ask) } }
+    // The one who sells the other currency pays the ask, so the two change their places.
+    FxLeg { bid: div(decimal.Decimal.ONE, ask)?, ask: div(decimal.Decimal.ONE, x.bid)?, bid_text: "(1 / ${plain(ask)})", ask_text: "(1 / ${plain(x.bid)})" }
+}
+
+/// What is the rate between two currencies when I only know both against a third one?
+pub fn cross_rate(first: CrossLeg, second: CrossLeg, pair: CurrencyPair, middle: str) -> Worked fails { Trouble } {
+    let a: FxLeg = fx_leg(first, "the first rate")?
+    let b: FxLeg = fx_leg(second, "the second rate")?
+    let w: Worked = start("How much ${pair.second} for 1 ${pair.first}, over $middle")
+    let bid: decimal.Decimal = mul(a.bid, b.bid)?
+    let bid_text: str = "${a.bid_text} x ${b.bid_text}"
+    if first.ask is .None && second.ask is .None {
+        let _ = fx_put(mut w, "cross rate", bid_text, bid)
+        remark(mut w, "1 ${pair.first} is ${a.bid_text} $middle, and 1 $middle is ${b.bid_text} ${pair.second}")
+        return w
+    }
+    let ask: decimal.Decimal = mul(a.ask, b.ask)?
+    let low: str = fx_put(mut w, "bid", bid_text, bid)
+    remark(mut w, "what you get for 1 ${pair.first}")
+    let high: str = fx_put(mut w, "ask", "${a.ask_text} x ${b.ask_text}", ask)
+    remark(mut w, "what 1 ${pair.first} costs you")
+    let _ = fx_put(mut w, "cross rate", "($low + $high) / 2", div(add(bid, ask)?, decimal.Decimal.TWO)?)
+    remark(mut w, "the middle of bid and ask")
+    w
+}
+
+/// How much does a bank earn between buying and selling a currency?
+pub fn bid_ask_spread(bid: decimal.Decimal, ask: decimal.Decimal, of: SpreadOf, point: decimal.Decimal, amount: Option<decimal.Decimal>, pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } {
+    let high: decimal.Decimal = fx_ask(bid, .Some(ask), "the rate")?
+    fx_rate_check(point, "the size of a point")?
+    let spread: decimal.Decimal = sub(high, bid)?.normalize()
+    let w: Worked = start("The bank buys 1 ${pair.first} for ${plain(bid)} ${pair.second} and sells it for ${plain(ask)} ${pair.second}")
+    put(mut w, "spread", "${plain(ask)} - ${plain(bid)}", spread, plain(spread))
+    let middle: decimal.Decimal = div(add(bid, ask)?, decimal.Decimal.TWO)?.normalize()
+    put(mut w, "middle", "(${plain(bid)} + ${plain(ask)}) / 2", middle, plain(middle))
+    let _ = fx_put(mut w, "spread in points", "${plain(spread)} / ${plain(point)}", div(spread, point)?)
+    if amount is .Some(x) {
+        accounts_not_below_0(x, "the money that is changed")?
+        let _ = stock_put(mut w, "lost there and back", "${plain(x)} x (${plain(ask)} - ${plain(bid)})", mul(x, spread)?, round)?
+        remark(mut w, "in ${pair.second}, when ${plain(x)} ${pair.first} are bought and sold again at once")
+    }
+    let base: decimal.Decimal = match of { .Middle => middle, .Ask => ask, .Bid => bid }
+    put_percent(mut w, "spread in percent", "${plain(spread)} / ${plain(base)} x 100", div(mul(spread, decimal.Decimal.ONE_HUNDRED)?, base)?)
+    remark(mut w, match of { .Middle => "of the middle", .Ask => "of the ask", .Bid => "of the bid" })
+    w
+}
+
+priv fn fx_time_check(t: CurrencyTime) fails { Trouble } {
+    home_count(t.days, 1, 36600, "the number of days")?
+    for y in [t.year_first, t.year_second] { if y != 360 && y != 365 { fail Trouble.Input("a year has 360 or 365 days for the interest of a currency, and not $y") } }
+}
+
+/// What 1 grows to in the time, and how that is written.
+priv fn fx_grown(percent: decimal.Decimal, t: CurrencyTime, first: bool) -> (decimal.Decimal, str) fails { Trouble } {
+    let year: u32 = if first { t.year_first } else { t.year_second }
+    if t.yearly {
+        let g: decimal.Decimal = as_growth(percent)?
+        let whole_years: u32 = t.days / year
+        let rest: u32 = t.days % year
+        // Whole years are exact, and only the days after them need a root.
+        let grown: decimal.Decimal = raised(g, whole_years)?
+        if rest > 0 { grown = mul(grown, raised(root(g, year)?, rest)?)? }
+        if !grown.is_positive() { fail too_small() }
+        return (grown, "${home_grown(percent)}^(${t.days} / $year)")
+    }
+    let grown: decimal.Decimal = add(decimal.Decimal.ONE, div(mul(percent, int(t.days.to_i64()))?, int(100 * year.to_i64()))?)?
+    if !grown.is_positive() { fail Trouble.Input("at ${plain(percent)}% a year nothing is left after ${t.days} days of simple interest") }
+    (grown, "(1 + ${typed(percent)} / 100 x ${t.days} / $year)")
+}
+
+/// At which rate is a currency fairly bought or sold later?
+///
+/// Covered interest parity: money in both currencies must earn the same when the way back is agreed today. Otherwise
+/// somebody would earn without any risk, and the rates would move until nobody can.
+pub fn forward_currency_rate(spot: decimal.Decimal, percent_first: decimal.Decimal, percent_second: decimal.Decimal, time: CurrencyTime, point: decimal.Decimal, pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } {
+    fx_rate_check(spot, "the rate today")?
+    fx_rate_check(point, "the size of a point")?
+    fx_percent(percent_first, "the interest of ${pair.first}")?
+    fx_percent(percent_second, "the interest of ${pair.second}")?
+    fx_time_check(time)?
+    let (g1, text1) = fx_grown(percent_first, time, true)?
+    let (g2, text2) = fx_grown(percent_second, time, false)?
+    let w: Worked = start("How much ${pair.second} for 1 ${pair.first} in ${count_of(time.days.to_u64(), "day")}, at ${plain(spot)} today")
+    let a: str = fx_put(mut w, "growth of the first currency", text1, g1)
+    let b: str = fx_put(mut w, "growth of the second currency", text2, g2)
+    let exact: decimal.Decimal = div(mul(spot, g2)?, g1)?
+    let f: str = fx_put(mut w, "forward rate exactly", "${plain(spot)} x $b / $a", exact)
+    let more: decimal.Decimal = home_clean(sub(exact, spot)?, spot)
+    let _ = fx_put(mut w, "forward points", "($f - ${plain(spot)}) / ${plain(point)}", div(more, point)?)
+    put_percent(mut w, "premium in percent a year", "($f / ${plain(spot)} - 1) x ${time.year_second} / ${time.days} x 100", div(mul(more, int(100 * time.year_second.to_i64()))?, mul(spot, int(time.days.to_i64()))?)?)
+    remark(mut w, if more.is_negative() { "below 0: a discount of ${pair.first}, which has the higher interest" } else if more.is_zero() { "no premium, because both earn the same" } else { "a premium of ${pair.first}, which has the lower interest" })
+    let _ = stock_put(mut w, "forward rate", "${plain(spot)} x $b / $a", exact, round)?
+    w
+}
+
+/// Is a currency dear or cheap when prices are counted too?
+pub fn real_exchange_rate(rate: decimal.Decimal, price_first: decimal.Decimal, price_second: decimal.Decimal, before: [decimal.Decimal], pair: CurrencyPair) -> Worked fails { Trouble } {
+    if before.len() != 0 && before.len() != 3 { fail Trouble.Input("rate_before, price_first_before and price_second_before belong together; give all three or none") }
+    fx_rate_check(rate, "the rate")?
+    fx_rate_check(price_first, "the price in ${pair.first}")?
+    fx_rate_check(price_second, "the price in ${pair.second}")?
+    let w: Worked = start("Real exchange rate of ${pair.first} against ${pair.second}")
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let top: decimal.Decimal = mul(rate, price_first)?
+    let formula: str = "${plain(rate)} x ${plain(price_first)} / ${plain(price_second)}"
+    if before.len() == 3 {
+        for x in before { fx_rate_check(x, "each number of before")? }
+        let old_top: decimal.Decimal = mul(before[0], before[1])?
+        let old: str = fx_put(mut w, "real rate before", "${plain(before[0])} x ${plain(before[1])} / ${plain(before[2])}", div(old_top, before[2])?)
+        put_percent(mut w, "change of the rate in percent", "(${plain(rate)} / ${plain(before[0])} - 1) x 100", div(mul(sub(rate, before[0])?, hundred)?, before[0])?)
+        let change: decimal.Decimal = home_clean(mul(sub(div(mul(div(top, price_second)?, before[2])?, old_top)?, decimal.Decimal.ONE)?, hundred)?, hundred)
+        put_percent(mut w, "real change in percent", "($formula / $old - 1) x 100", change)
+        remark(mut w, if change.is_zero() { "prices and the rate moved together" } else { "goods from the country of ${pair.first} have become ${if change.is_negative() { "cheaper" } else { "dearer" }} for the other one" })
+    }
+    let _ = fx_put(mut w, "real exchange rate", formula, div(top, price_second)?)
+    remark(mut w, "how many baskets in the country of ${pair.second} one basket in the country of ${pair.first} costs")
+    w
+}
+
+/// Can somebody earn by borrowing in one currency and lending in another?
+///
+/// With a forward rate that is agreed today the gain is sure, and banks take it within seconds, so there is almost never one.
+/// With an expected rate it is a bet on the currency (carry trade).
+pub fn interest_parity(rates: ParityRates, interest: ParityInterest, time: CurrencyTime, covered: bool, amount: Option<decimal.Decimal>, pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } {
+    let spot_ask: decimal.Decimal = fx_ask(rates.spot_bid, rates.spot_ask, "the rate today")?
+    let later_ask: decimal.Decimal = fx_ask(rates.later_bid, rates.later_ask, "the later rate")?
+    let borrow_first: decimal.Decimal = interest.borrow_first ?? interest.lend_first
+    let borrow_second: decimal.Decimal = interest.borrow_second ?? interest.lend_second
+    for c in [(interest.lend_first, pair.first.clone()), (borrow_first, pair.first.clone()), (interest.lend_second, pair.second.clone()), (borrow_second, pair.second.clone())] { fx_percent(c.0, "the interest of ${c.1}")? }
+    fx_time_check(time)?
+    let (l1, l1_text) = fx_grown(interest.lend_first, time, true)?
+    let (b1, b1_text) = fx_grown(borrow_first, time, true)?
+    let (l2, l2_text) = fx_grown(interest.lend_second, time, false)?
+    let (b2, b2_text) = fx_grown(borrow_second, time, false)?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("${pair.first} and ${pair.second} for ${count_of(time.days.to_u64(), "day")}, ${if covered { "with a forward rate" } else { "with an expected rate" }}")
+    let _ = fx_put(mut w, "highest later bid without a gain", "${plain(spot_ask)} x $b2_text / $l1_text", div(mul(spot_ask, b2)?, l1)?)
+    let _ = fx_put(mut w, "lowest later ask without a gain", "${plain(rates.spot_bid)} x $l2_text / $b1_text", div(mul(rates.spot_bid, l2)?, b1)?)
+    let one: decimal.Decimal = fx_gain(mul(sub(div(mul(l1, rates.later_bid)?, spot_ask)?, b2)?, hundred)?)
+    put_percent(mut w, "borrowing the second currency", "($l1_text / ${plain(spot_ask)} x ${plain(rates.later_bid)} - $b2_text) x 100", one)
+    remark(mut w, "borrow ${pair.second}, buy ${pair.first}, lend it, and sell it later; in percent of what is borrowed")
+    let two: decimal.Decimal = fx_gain(mul(sub(div(mul(rates.spot_bid, l2)?, later_ask)?, b1)?, hundred)?)
+    put_percent(mut w, "borrowing the first currency", "(${plain(rates.spot_bid)} x $l2_text / ${plain(later_ask)} - $b1_text) x 100", two)
+    remark(mut w, "borrow ${pair.first}, sell it, lend ${pair.second}, and buy ${pair.first} back later")
+    let best: decimal.Decimal = std.num.max(one, two)
+    let none: bool = !best.is_positive()
+    if none { best = decimal.Decimal.ZERO }
+    let borrowed: str = if !two.gt(one) { pair.second.clone() } else { pair.first.clone() }
+    if amount is .Some(x) {
+        accounts_not_below_0(x, "the amount")?
+        let _ = stock_put(mut w, "gain", "${plain(x)} x ${plain(best)} / 100", costing_hundred(x, best)?, round)?
+        if !none { remark(mut w, "in $borrowed, at the end") }
+    }
+    put(mut w, "earned in percent", "the better one of the two ways, and at least 0", kept(best), "${never_0(kept(best), 6)}%")
+    remark(mut w, if none { "nobody earns anything, so interest parity holds within the costs" } else if covered { "by borrowing $borrowed, and without risk: look at the numbers again, because such a gain is rare" } else { "by borrowing $borrowed, if the rate comes as expected; if not, it can be a large loss" })
+    w
+}
+
+/// A gain in percent, where less than the fifteenth decimal is nothing.
+priv fn fx_gain(x: decimal.Decimal) -> decimal.Decimal {
+    let out: decimal.Decimal = cut(x, 15).normalize()
+    if out.is_zero() { decimal.Decimal.ZERO } else { out }
+}
+
+/// Which exchange rate fits to the prices in two countries?
+///
+/// The idea of Cassel: in the long run money buys the same everywhere. Transport, taxes and services that cannot be traded
+/// keep real rates away from it for many years.
+pub fn purchasing_power_parity(by: PriceParity, pair: CurrencyPair) -> Worked fails { Trouble } {
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("Rate of ${pair.first} against ${pair.second} that fits to the prices")
+    match by {
+        .Prices { first, second, spot } => {
+            fx_rate_check(first, "the price in ${pair.first}")?
+            fx_rate_check(second, "the price in ${pair.second}")?
+            if spot is .Some(s) {
+                fx_rate_check(s, "the rate today")?
+                let dear: decimal.Decimal = div(mul(sub(mul(s, first)?, second)?, hundred)?, second)?
+                put_percent(mut w, "first currency too dear in percent", "(${plain(s)} / (${plain(second)} / ${plain(first)}) - 1) x 100", dear)
+                remark(mut w, if dear.is_zero() { "the rate fits exactly" } else { "${pair.first} is too ${if dear.is_negative() { "cheap" } else { "dear" }} when it is measured by this basket" })
+            }
+            let _ = fx_put(mut w, "rate that fits", "${plain(second)} / ${plain(first)}", div(second, first)?)
+            remark(mut w, "with it the basket costs the same in both countries")
+        }
+        .Inflation { spot, first, second, years } => {
+            fx_rate_check(spot, "the rate today")?
+            fx_percent(first, "the inflation of ${pair.first}")?
+            fx_percent(second, "the inflation of ${pair.second}")?
+            home_count(years, 1, 100, "the number of years")?
+            let growth: decimal.Decimal = raised(div(as_growth(second)?, as_growth(first)?)?, years)?
+            let fits: decimal.Decimal = mul(spot, growth)?
+            if !fits.is_positive() { fail too_small() }
+            let q: str = "(${home_grown(second)} / ${home_grown(first)})${if years == 1 { "" } else { "^$years" }}"
+            put_percent(mut w, "change of the first currency in percent", "($q - 1) x 100", home_clean(mul(sub(growth, decimal.Decimal.ONE)?, hundred)?, hundred))
+            let _ = fx_put(mut w, "rate that fits", "${plain(spot)} x $q", fits)
+            remark(mut w, "after ${count_of(years.to_u64(), "year")}; the currency with the higher inflation falls")
+        }
+    }
+    w
+}
+
+/// How do interest, inflation and the exchange rate belong together?
+///
+/// Irving Fisher: who lends wants to be paid for the loss of value too. Adding the two rates is the well-known short form, and
+/// it is good enough for small numbers only.
+pub fn fisher_effect(find: FisherFind, a: decimal.Decimal, b: decimal.Decimal, exact: bool, spot: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    fx_percent(a, "the first percentage")?
+    fx_percent(b, "the second percentage")?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let ga: decimal.Decimal = as_growth(a)?
+    let gb: decimal.Decimal = as_growth(b)?
+    let (name, title, long, long_text, short, short_text) = match find {
+        .Nominal => ("nominal", "Named interest from ${plain(a)}% real interest and ${plain(b)}% inflation", mul(ga, gb)?, "(${home_grown(a)} x ${home_grown(b)} - 1) x 100", add(a, b)?, "${typed(a)} + ${typed(b)}"),
+        .Real => ("real", "Real interest from ${plain(a)}% named interest and ${plain(b)}% inflation", div(ga, gb)?, "(${home_grown(a)} / ${home_grown(b)} - 1) x 100", sub(a, b)?, "${typed(a)} - ${typed(b)}"),
+        .Inflation => ("inflation", "Inflation in ${plain(a)}% named interest with ${plain(b)}% real interest", div(ga, gb)?, "(${home_grown(a)} / ${home_grown(b)} - 1) x 100", sub(a, b)?, "${typed(a)} - ${typed(b)}"),
+        .Currency => ("currency", "Expected change of the first currency with ${plain(a)}% interest, against the second one with ${plain(b)}%", div(gb, ga)?, "(${home_grown(b)} / ${home_grown(a)} - 1) x 100", sub(b, a)?, "${typed(b)} - ${typed(a)}"),
+    }
+    let long_percent: decimal.Decimal = home_clean(mul(sub(long, one)?, hundred)?, hundred)
+    let short_percent: decimal.Decimal = short.normalize()
+    let w: Worked = start(title)
+    put_percent(mut w, "the other form", if exact { short_text } else { long_text }, if exact { short_percent } else { long_percent })
+    remark(mut w, if exact { "short: only added or taken away" } else { "exact: with products" })
+    let result: decimal.Decimal = if exact { long_percent } else { short_percent }
+    let text: str = if exact { long_text } else { short_text }
+    if spot is .Some(s) {
+        fx_rate_check(s, "the rate today")?
+        let then: decimal.Decimal = mul(s, if exact { long } else { add(one, div(result, hundred)?)? })?
+        if !then.is_positive() { fail Trouble.Input("with these percentages the short form gives a rate of 0 or below; take the exact form") }
+        let _ = fx_put(mut w, "expected rate", "${plain(s)} x (1 + ($text) / 100)", then)
+        remark(mut w, "in a year")
+    }
+    put_percent(mut w, name, text, result)
+    if find == FisherFind.Currency { remark(mut w, if result.is_zero() { "both have the same interest, so no change is expected" } else if result.is_negative() { "below 0: the first currency has the higher interest, and is expected to fall" } else { "the second currency has the higher interest, and is expected to fall against the first one" }) }
+    w
+}
+
+/// Can I earn by changing money through three currencies and back?
+///
+/// When three rates do not fit together, one way round gives back more than it took. Real gaps are smaller than the costs for
+/// almost everybody, and they last for less than a second.
+pub fn triangular_gain(amount: decimal.Decimal, quotes: [BidAsk], fee_percent: decimal.Decimal, names: [str], round: Rounded) -> Worked fails { Trouble } {
+    home_above_0(amount, "the amount")?
+    if quotes.len() != 3 || names.len() != 3 { fail Trouble.Input("three rates and three names are needed") }
+    for q in quotes { let _ = fx_ask(q.bid, .Some(q.ask), "a rate")? }
+    let stays: decimal.Decimal = gains_left(fee_percent, "the fee")?
+    let keep: decimal.Decimal = raised(stays, 3)?
+    let fee: str = if fee_percent.is_zero() { "" } else { " x (1 - ${plain(fee_percent)} / 100)^3" }
+    let w: Worked = start("${plain(amount)} ${names[0]} changed through ${names[1]} and ${names[2]}")
+    let bids: decimal.Decimal = mul(mul(quotes[0].bid, quotes[1].bid)?, quotes[2].bid)?
+    let asks: decimal.Decimal = mul(mul(quotes[0].ask, quotes[1].ask)?, quotes[2].ask)?
+    let one: decimal.Decimal = mul(amount, mul(bids, keep)?)?
+    let two: decimal.Decimal = div(mul(amount, keep)?, asks)?
+    let largest: decimal.Decimal = std.num.max(amount, std.num.max(one, two))
+    let digits: u8 = home_digits(largest, round)?
+    let a: str = home_line(mut w, "way 1 gives back", "${plain(amount)} x ${plain(quotes[0].bid)} x ${plain(quotes[1].bid)} x ${plain(quotes[2].bid)}$fee", one, digits)
+    remark(mut w, "${names[0]} - ${names[1]} - ${names[2]} - ${names[0]}")
+    let b: str = home_line(mut w, "way 2 gives back", "${plain(amount)} / ${plain(quotes[2].ask)} / ${plain(quotes[1].ask)} / ${plain(quotes[0].ask)}$fee", two, digits)
+    remark(mut w, "${names[0]} - ${names[2]} - ${names[1]} - ${names[0]}")
+    let first: bool = !two.gt(one)
+    let gain: decimal.Decimal = home_clean(sub(if first { one } else { two }, amount)?, largest)
+    let none: bool = !gain.is_positive()
+    if none { gain = decimal.Decimal.ZERO }
+    let back: str = if first { a } else { b }
+    let least: str = if none { ", and at least 0" } else { "" }
+    put_percent(mut w, "gain in percent", "($back / ${plain(amount)} - 1) x 100$least", div(mul(gain, decimal.Decimal.ONE_HUNDRED)?, amount)?)
+    let _ = stock_put(mut w, "gain", "$back - ${plain(amount)}$least", gain, round)?
+    remark(mut w, if none { "neither way earns anything after costs" } else { "with way ${if first { "1" } else { "2" }}" })
+    w
+}

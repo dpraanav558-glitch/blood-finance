@@ -1,0 +1,33 @@
+namespace finance
+
+priv fn trade_debt(from: str, to: str, amount: i64, currency: str) -> GroupDebt { GroupDebt { from: from.clone(), to: to.clone(), amount: int(amount), currency: currency.clone() } }
+
+test "debts in a group" {
+    let debts: Vec<GroupDebt> = [trade_debt("A", "B", 100, ""), trade_debt("B", "A", 1, "USD"), trade_debt("C", "D", 50, "INR"), trade_debt("B", "C", 0, "")]
+    let rates: Vec<CurrencyRate> = [CurrencyRate { currency: "USD", rate: int(80) }]
+    let s: Statement = netting(debts, rates, true, .Some(int(1)), "INR", paise())?
+    assert is_value(s, "70")? && has_step(s, "moved without netting", "230")? && has_step(s, "payments without netting", "3")? && has_step(s, "payments with netting", "4")? && has_step(s, "cost saved", "1.6")? && has_cell(s, "Companies", "B", "net", "20")?
+    assert has_step(netting(debts, rates, false, .None, "INR", paise())?, "payments with netting", "2")?
+    assert why_not(try netting([trade_debt("A", "A", 1, "")], rates, true, .None, "INR", paise())).contains("itself")
+}
+
+priv fn trade_costs() -> ExportCosts { ExportCosts { to_port: int(50), refund: int(10), commission_percent: int(20), freight: int(95), insurance_percent: int(10), insured_percent: int(100), duty_percent: .Some(int(10)) } }
+
+test "an export, forwards and backwards" {
+    // 300 + 60 + 50 - 10 are 400; the agent gets 100, which is 20% of 500. With freight 595, and insurance is 10% of CIF.
+    let w: Worked = export_price(int(300), int(10), .Price(int(20)), false, trade_costs(), paise())?
+    assert is_step(w, "FOB", "500")? && is_step(w, "CFR", "595")? && is_step(w, "insurance", "66.11")? && is_step(w, "landed", "727.22")? && is_about(w.value, "66.11")?
+    let back: Worked = export_price(int(300), int(10), .Profit(number("66.111")?), false, trade_costs(), paise())?
+    assert is_about(back.value, "60.00")? && is_step(back, "FOB", "500")?
+    assert is_step(export_price(int(300), int(10), .Price(int(25)), true, trade_costs(), paise())?, "profit", "100")?
+    assert why_not(try export_price(int(300), int(10), .Profit(int(5)), false, trade_costs(), paise())).contains("nothing is left")
+    let loss: Worked = export_price(int(300), int(10), .Profit(int(20)), false, trade_costs(), paise())?
+    assert loss.value.is_negative()
+}
+
+test "what a rate does to the profit" {
+    let lines: Vec<BusinessLine> = [BusinessLine { name: "Sales", income: true, foreign: true, amount: int(10), change_percent: int(-10) }, BusinessLine { name: "Wages", income: false, foreign: false, amount: int(600), change_percent: int(0) }]
+    let s: Statement = operating_exposure(lines, int(80), int(100), paise())?
+    // 800 - 600 before, and 900 - 600 after: 50% more for a rate that is 25% higher.
+    assert is_value(s, "100")? && has_step(s, "percent for 1 percent", "2")? && has_cell(s, "Profit", "Sales", "after", "900")?
+}

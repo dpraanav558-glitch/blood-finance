@@ -15,7 +15,7 @@ fn Args.compounding(a: Args) -> finance.Compounding fails { finance.Trouble } {
     match a.word("compounding", "year half-year quarter month continuous")? { 0 => .Times(1), 1 => .Times(2), 2 => .Times(4), 3 => .Times(12), _ => .Continuous }
 }
 
-priv fn Args.between(a: Args) -> finance.CurveBetween fails { finance.Trouble } { if a.word("between", "rates factors")? == 0 { .Rates } else { .Factors } }
+fn Args.between(a: Args) -> finance.CurveBetween fails { finance.Trouble } { if a.word("between", "rates factors")? == 0 { .Rates } else { .Factors } }
 
 fn Args.timed(a: Args, name: str) -> Vec<finance.TimedAmount> fails { finance.Trouble } {
     let out: Vec<finance.TimedAmount> = []

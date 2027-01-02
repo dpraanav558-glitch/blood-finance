@@ -21,7 +21,7 @@ priv fn begin_in() -> Input { num("begin", "the value at the start") }
 priv fn end_in() -> Input { num("end", "the value at the end") }
 
 /// Dated amounts that may be left out.
-priv fn Args.maybe_dated(a: Args, name: str) -> Vec<finance.Dated> fails { finance.Trouble } {
+fn Args.maybe_dated(a: Args, name: str) -> Vec<finance.Dated> fails { finance.Trouble } {
     let none: Vec<finance.Dated> = []
     if a.has(name) { a.dated(name)? } else { none }
 }
