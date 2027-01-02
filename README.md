@@ -233,6 +233,8 @@ It needs Blood 0.0.29 or newer. Version 0.2.0 is for Blood 0.0.28 and older. It 
 
 The goal is a complete pack for finance work. Each part comes with its steps and its proofs, or it does not come yet.
 
+**This is not a library for the stock market.** It has no live prices, no trading signals and no tools for traders. Options, interest rates and currencies are in it as far as normal finance needs them, such as the options that a startup gives to its staff.
+
 | Version | What comes in |
 |---|---|
 | 0.1 | Loans, interest, days, returns, depreciation, totals |
@@ -244,6 +246,22 @@ The goal is a complete pack for finance work. Each part comes with its steps and
 | 0.7 India | GST, income tax, capital gains, provident funds, with the official page behind each rate |
 | 1.0 Company reports | A checker that reads a company report (XBRL) and says which totals do not add up |
 | **1.1 From everywhere** | A command for Linux, Mac and Windows, packages for JavaScript and Python, Excel, Google Sheets, a web API, and a way in for assistants. **This is what you get today** |
+
+Next, up to 2.0. None of this is in it yet:
+
+| Version | What comes in |
+|---|---|
+| 1.2 Base maths | Statistics, chance, forecasts, working days, taxes without a country. The Indian part moves into a pack of its own |
+| 1.3 Accounts | From the journal to the three statements, stock of goods, fixed assets, revenue, provisions |
+| 1.4 Groups, bonds and rates | Group accounts, financial instruments, more kinds of bonds, interest rates over time |
+| 1.5 Running a business | Cost of a product, prices, budgets, orders, working capital, pay |
+| 1.6 Projects, loans and everyday money | Choosing projects, more kinds of loans, credit cards, deposits, rent or buy, retirement |
+| 1.7 Worth of a company | Forecasts, more ways to value a company, more for startups |
+| 1.8 Deals | Mergers, buyouts, going public, project finance, property, one report for one company |
+| 1.9 Insurance, pensions and banks | Life tables, premiums, reserves, pensions, ratios for banks |
+| 2.0 Easy to find | A page for every function, and a search in everyday words |
+
+Packs with the rules of a country stand on top of this, one country at a time. India is the first.
 
 Is something missing that you need? [Tell me](https://github.com/dpraanav558-glitch/blood-finance/issues).
 
