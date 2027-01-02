@@ -98,7 +98,8 @@ pub fn working_capital_need(x: WorkingNeed, round: Rounded) -> Statement fails {
     let up: decimal.Decimal = accounts_put(mut w, "tied up", tied)?
     let less: decimal.Decimal = accounts_put(mut w, "owed", owed)?
     let before: decimal.Decimal = accounts_put(mut w, "before safety", [up, minus(less), x.cash])?
-    let safety: decimal.Decimal = budget_part(mut w, "safety", before, x.safety_percent, round)?
+    let safety: decimal.Decimal = budget_part(mut w, "safety", before.max(decimal.Decimal.ZERO), x.safety_percent, round)?
+    if before.is_negative() { remark(mut w, "nothing is tied up, so there is nothing to add") }
     let cycle: decimal.Decimal = accounts_put(mut w, "days from paying to being paid", [x.material_days, x.process_days, x.finished_days, x.customer_days, minus(x.supplier_days)])?
     if cycle.is_negative() { remark(mut w, "customers pay before the suppliers have to be paid") }
     let all: decimal.Decimal = accounts_put(mut w, "working capital", [before, safety])?

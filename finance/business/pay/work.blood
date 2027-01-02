@@ -125,15 +125,15 @@ pub fn commission(sales: decimal.Decimal, steps: [RateStep], by: CommissionBy, l
     }
     let all: decimal.Decimal = accounts_put(mut w, "all parts", parts)?
     if parts.len() == 0 { remark(mut w, "the sales do not reach the first step") }
-    let end: decimal.Decimal = all
+    let rounded: decimal.Decimal = stock_put(mut w, "rounded commission", plain(all), all, round)?
+    let end: decimal.Decimal = rounded
     if least is .Some(x) { end = end.max(x) }
     if most is .Some(x) { end = end.min(x) }
-    if !same(end, all) {
-        put(mut w, "lowest or highest", if end.gt(all) { "the larger one of ${plain(all)} and ${plain(end)}" } else { "the lower one of ${plain(all)} and ${plain(end)}" }, end.normalize(), plain(end))
+    if !same(end, rounded) {
+        put(mut w, "lowest or highest", if end.gt(rounded) { "the larger one of ${plain(rounded)} and ${plain(end)}" } else { "the lower one of ${plain(rounded)} and ${plain(end)}" }, end.normalize(), plain(end))
     }
-    let paid: decimal.Decimal = stock_round(end, round)?
-    if sales.is_positive() { let _ = budget_share(mut w, "rate on all sales", paid, sales)? }
-    let _ = stock_put(mut w, "commission", plain(end), end, round)?
+    if sales.is_positive() { let _ = budget_share(mut w, "rate on all sales", end, sales)? }
+    put(mut w, "commission", plain(end), end, plain(end))
     w
 }
 

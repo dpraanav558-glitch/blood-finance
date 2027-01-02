@@ -442,31 +442,33 @@ pub fn variance_control(costs: [WatchedCost], limits: WatchLimits, all: bool) ->
         let size: decimal.Decimal = gap.abs()
         let made: u64 = 0
         let passed: Vec<str> = []
-        if limits.amount is .Some(x) {
+        // What came out as planned is never worth a look, whatever the limits are.
+        let differs: bool = !gap.is_zero()
+        if limits.amount is .Some(x) && differs {
             made += 1
             if size.ge(x) { passed.push("amount") }
         }
-        if limits.percent is .Some(x) {
+        if limits.percent is .Some(x) && differs {
             made += 1
             if c.standard.is_zero() || mul(size, decimal.Decimal.ONE_HUNDRED)?.ge(mul(c.standard.abs(), x)?) { passed.push("percent") }
         }
         match (limits.times, c.deviation) {
             (.Some(x), .Some(one)) => {
-                made += 1
-                if size.ge(mul(x, one)?) { passed.push("times") }
+                if differs { made += 1 }
+                if differs && size.ge(mul(x, one)?) { passed.push("times") }
             }
             _ => {}
         }
         match (limits.look_cost, c.chance, c.loss) {
             (.Some(x), .Some(chance), .Some(loss)) => {
-                made += 1
-                if add(x, budget_of(limits.correct_cost, chance)?)?.lt(budget_of(loss, chance)?) { passed.push("look_cost") }
+                if differs { made += 1 }
+                if differs && add(x, budget_of(limits.correct_cost, chance)?)?.lt(budget_of(loss, chance)?) { passed.push("look_cost") }
             }
             _ => {}
         }
         let look: bool = made > 0 && (if all { passed.len() == made } else { passed.len() > 0 })
         if look { found += 1 }
-        remark(mut w, if made == 0 { "no test could be made" } else if passed.len() == 0 { "no test passed" } else { "passed: ${std.text.join(passed, ", ")}" })
+        remark(mut w, if !differs { "no difference, so there is nothing to look at" } else if made == 0 { "no test could be made" } else if passed.len() == 0 { "no test passed" } else { "passed: ${std.text.join(passed, ", ")}" })
         t.rows.push([words_cell(c.name), accounts_cell(c.standard, places), accounts_cell(c.real, places), accounts_cell(gap, places), accounts_percent(size, c.standard.abs())?, words_cell(std.text.join(passed, ", ")), words_cell(if look { "yes" } else { "no" })])
     }
     put(mut w, "worth a look", "${if all { "all tests" } else { "one test" }} passed", int(found), "$found")

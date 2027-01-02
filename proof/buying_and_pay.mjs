@@ -206,7 +206,7 @@ for (let i = 0; i < 180; i++) {
   const own = Q(wages).add(overheads), cost = own.add(materials), year = Q(x.year_days ?? 365), rows = [
     ["material in store", Q(materials), Q(x.material_days), 1], ["work in process", Q(materials).add(payPart(own, x.done_percent ?? 50)), Q(x.process_days), 1], ["finished goods", cost, Q(x.finished_days), 1], ["customers", at === "sales" ? Q(x.sales) : cost, Q(x.customer_days), 1],
     ["suppliers", Q(materials), Q(x.supplier_days), -1], ["wages owed", Q(wages), Q(x.wage_days ?? 0), -1], ["overheads owed", Q(overheads), Q(x.overhead_days ?? 0), -1]].map(([name, a, n, sign]) => [name, a, n, rnd(a.div(year).mul(n)).mul(sign)]);
-  const up = sum(rows.slice(0, 4).map((r) => r[3])), owed = sum(rows.slice(4).map((r) => r[3])).neg(), before = up.sub(owed).add(x.cash ?? 0), safety = rnd(payPart(before, x.safety_percent ?? 0));
+  const up = sum(rows.slice(0, 4).map((r) => r[3])), owed = sum(rows.slice(4).map((r) => r[3])).neg(), before = up.sub(owed).add(x.cash ?? 0), safety = rnd(payPart(payMax(before, ZERO), x.safety_percent ?? 0));
   payCheck("working_capital_need", x, { value: before.add(safety), steps: { ...Object.fromEntries(rows.map((r) => [r[0], r[3].abs()])), "tied up": up, owed, "before safety": before, safety, "working capital": before.add(safety), "days from paying to being paid": Q(x.material_days).add(x.process_days).add(x.finished_days).add(x.customer_days).sub(x.supplier_days) },
     test: (r) => { // the rows cash and safety may be left out when nobody asked for them
       const table = r.answer.tables[0], want = [...rows, ["cash", null, null, Q(x.cash ?? 0)], ["safety", null, null, safety], ["working capital", null, null, before.add(safety)]].filter((w) => table.rows.some((g) => g[0] === w[0]) || w[3].sign);
@@ -426,7 +426,7 @@ const paySlipCheck = (x, more = {}, steps = {}) => {
       Totals: { columns: ["what", "amount"], rows: [["gross pay", s.gross], ["deductions", s.off], ["net pay", s.net], ["part of the employer", s.part], ["cost of the employer", s.gross.add(s.part)]] } },
     test: (r) => { // the line of the rest names the sum of all other earnings
       const line = r.answer.steps.find((y) => s.of("rest")[0]?.name === y.name.replace(", full month", "")), named = / - the other earnings of (-?[\d.,]+)$/.exec(line?.formula ?? ""), others_ = sum(s.earnings.filter((l) => l.kind !== "rest").map((l) => s.full(l.name)));
-      return named && payRound(x.round)(x.gross).eq(x.gross) && !Q(named[1]).eq(others_) ? `the other earnings are ${others_}, and the line says ${named[1]}` : "";
+      return named && !Q(named[1]).eq(others_) ? `the other earnings are ${others_}, and the line says ${named[1]}` : "";
     },
   });
 };
@@ -535,8 +535,8 @@ for (let i = 0; i < 220; i++) {
   const sales = t.chance(25) ? t.one(steps)[0] : t.chance(5) ? "0" : t.decimal(0, 250000, 2), least = payMaybe(30, () => t.decimal(0, 9000, 2)), most = payMaybe(30, () => Q(least ?? 0).add(t.pick(0, 20000)).text());
   // in parts, each step adds only what its rate is above the one before, for all sales above its beginning
   const reached = steps.filter((s) => Q(sales).cmp(s[0]) >= 0), raw = by === "all" ? payPart(sales, reached.at(-1)?.[1] ?? 0) : sum(steps.map(([f, p], k) => payPart(payMax(Q(sales).sub(f), ZERO), Q(p).sub(steps[k - 1]?.[1] ?? 0))));
-  let x = raw; if (least !== undefined) x = payMax(x, Q(least)); if (most !== undefined) x = payMin(x, Q(most));
-  payCheck("commission", { sales, steps: payGive(["from", "percent"], steps), by, least, most, round }, { value: rnd(x), steps: { commission: rnd(x), "rate on all sales": Q(sales).sign ? rnd(x).mul(100).div(sales) : null, ...(x.eq(raw) ? {} : { "lowest or highest": x }) } });
+  const first = rnd(raw); let x = first; if (least !== undefined) x = payMax(x, Q(least)); if (most !== undefined) x = payMin(x, Q(most));
+  payCheck("commission", { sales, steps: payGive(["from", "percent"], steps), by, least, most, round }, { value: x, steps: { "rounded commission": first, commission: x, "rate on all sales": Q(sales).sign ? x.mul(100).div(sales) : null, ...(x.eq(first) ? {} : { "lowest or highest": x }) } });
 }
 t.refuses("commission", { sales: "5", steps: "5=3;4=6", by: "parts" }, /./);
 t.refuses("commission", { sales: "5", steps: "5=3" }, /by/);

@@ -1,5 +1,15 @@
 namespace finance
 
+test "money that should go out and comes in gets a note" {
+    let lamp: MasterProduct = MasterProduct { name: "Lamp", price: int(10), sales: list("100")?, hours: int(0), rate: int(0), opening: int(0), opening_cost: int(0), stock_percent: int(0), closing: int(0) }
+    let machine: MasterCash = MasterCash { name: "Machine", group: .Asset, amounts: list("500")? }
+    let begin: MasterStart = MasterStart { collected: list("100")?, paid: list("100")?, receivables: [], payables: [], fixed_assets: int(0), tax_owed: int(0), capital: int(0), tax_percent: int(0) }
+    let s: Statement = master_budget([lamp], [], [], [], [machine], begin, CashTerms { opening: int(0), minimum: .None, loan: int(0), percent_period: int(0), step: int(0) }, paise())?
+    let .Some(cash) = s.worked.find("lowest cash") else { fail Trouble.Input("no line") }
+    let .Some(assets) = s.worked.find("all assets") else { fail Trouble.Input("no line") }
+    assert cash.note.contains("Machine is above 0, so it brings cash in. For money that goes out type it with a minus") && assets.note == ""
+}
+
 /// One product, two periods, no stock: 100 and 200 pieces at 10, 1 kg of steel at 2 and half an hour at 6 for each.
 priv fn small_master(closing: i64, minimum: Option<decimal.Decimal>, tax: i64) -> Statement fails { Trouble } {
     let lamp: MasterProduct = MasterProduct { name: "Lamp", price: int(10), sales: list("100 200")?, hours: d("0.5")?, rate: int(6), opening: int(0), opening_cost: int(0), stock_percent: int(0), closing: int(closing) }
