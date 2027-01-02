@@ -45,6 +45,8 @@ for (let i = 0; i < 260; i++) {
     value, steps: { "percent part": part, "asked for": asked, "at least": atLeast ? floor : null, "at most": atMost ? B : null, "lowest payment": value },
   });
 }
+// the parts of a bill of 10.4, each rounded up, are more than the bill: nothing is left for the percentage
+purseCheck("card_minimum", { balance: "10.4", percent_min: "5", of: "rest", interest: "5.2", fees: "5.2", round: "0 up" }, { value: Q(11), steps: { "percent part": NIL } });
 t.refuses("card_minimum", { balance: "100", percent_min: "5", of: "rest", interest: "60", fees: "41" }, /balance/);
 t.refuses("card_minimum", { balance: "-1", percent_min: "5", of: "rest" }, /balance/);
 t.refuses("card_minimum", { balance: "100", percent_min: "101", of: "rest" }, /100/);

@@ -105,6 +105,8 @@ planCase({ ...PLAIN, age: 50, retire_age: 60, end_age: 70, have: "0", save: "99.
 planCase({ ...PLAIN, age: 50, retire_age: 60, end_age: 70, have: "0", save: "0", spending: "0" });
 planCase({ ...PLAIN, age: 60, retire_age: 60, end_age: 64, have: "1200", save: "0", spending: "100", incomes: [["Late", "300", 62]] }); // one year is missing, although in the end there is more
 planCase({ ...PLAIN, age: 60, retire_age: 60, end_age: 62, have: "100", save: "0", spending: "100", incomes: [["All", "150", 50, 70]] });
+// where nothing is there nothing grows, in no rounding: what is spent and missing then must not leave dust
+planCase({ ...PLAIN, age: 55, retire_age: 55, end_age: 66, have: "5000", save: "0", spending: "3276.5", inflation: "4.467", percent_after: "4.696", incomes: [["A", "10.3", 62], ["B", "5", 63]], every: "quarter", round: "0 up" });
 t.refuses("retirement_plan", { age: 50, retire_age: 49, end_age: 70, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /retire_age/);
 t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 60, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /end_age/);
 t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 121, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /120/);
