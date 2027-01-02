@@ -45,6 +45,14 @@ jobs:
         run: |
           blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o finance.wasm
           node demo/try.mjs finance.wasm
+      - name: The core of all connectors, against the library and its guide
+        run: |
+          blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o tool/finance.wasm
+          node tool/compare.mjs
+          node tool/rubbish.mjs
+          blood build tool.main --release -o blood-finance
+          node tool/docs_check.mjs ./blood-finance
+          sh tool/try.sh ./blood-finance
       - name: The page to try it, with its own file and with the new one
         run: |
           node page/test.mjs | tail -1
