@@ -12,7 +12,7 @@ test "a fixed deposit" {
     assert is_about(fixed_deposit(int(10000), int(8), short, deposit_rule(.Quarter, .Compound, 6), false, paise())?.value, "10333.33")?
     // 73 days are a fifth of a year: 1.21^(1/5).
     let days: DepositTime = DepositTime { months: 0, days: 73 }
-    assert is_about(fixed_deposit(int(10000), int(21), days, deposit_rule(.Year, .Compound, 0), false, paise())?.value, "10388.61")?
+    assert is_about(fixed_deposit(int(10000), int(21), days, deposit_rule(.Year, .Compound, 0), false, paise())?.value, "10388.60")?
     assert is_about(fixed_deposit(int(10000), int(21), days, deposit_rule(.Year, .Simple, 0), false, paise())?.value, "10420.00")?
     assert why_not(try fixed_deposit(int(10000), int(8), DepositTime { months: 0, days: 0 }, deposit_rule(.Year, .Simple, 0), false, paise())).contains("some months or days")
 }

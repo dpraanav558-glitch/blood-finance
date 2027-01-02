@@ -35,7 +35,7 @@ fn everyday_funs() -> Vec<Fun> {
             { a => try {
                 let i: u64 = a.word("by", "payment minimum minimum-and-interest")?
                 if i == 0 { for n in ["percent_min", "least"] { if a.has(n) { fail bad(n, "$n is not used with by: payment") } } } else if a.has("payment") { fail bad("payment", "payment is only used with by: payment") }
-                let pays: finance.CardPays = if i == 0 { .Fixed(a.num("payment")?) } else { finance.CardPays.Least { percent: a.pct("percent_min")?, least: a.or_num("least", 0)?, interest_on_top: i == 2 } }
+                let pays: finance.CardPays = if i == 0 { .Fixed(a.num("payment")?) } else { finance.CardPays.Least { part: a.pct("percent_min")?, least: a.or_num("least", 0)?, interest_on_top: i == 2 } }
                 stated(finance.card_payoff(a.num("balance")?, a.pct("percent")?, pays, a.round("round")?)?, a)
             } }),
         fun("debt_order", "Which debt should I pay off first?",
