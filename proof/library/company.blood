@@ -1,7 +1,95 @@
 /// The requests of 0.3: reading a company.
 namespace proof
 
+/// `2400` stands at the end of the year, `2000>2400` is the average of the start and the end.
+priv fn held(text: str) -> finance.Held fails { finance.Trouble } {
+    let two: Vec<str> = text.split(">")
+    if two.len() == 2 { return .Average { before: n(two, 0)?, after: n(two, 1)? } }
+    .AtEnd(finance.number(text)?)
+}
+
+/// `800@2026-05-31 -250@2026-12-01`, or nothing when there was no change.
+priv fn changes(text: str) -> Vec<finance.Dated> fails { finance.Trouble } {
+    if text == "" { return [] }
+    dated(text)?
+}
+
+/// The 15 numbers of one year, in the order of `finance.Year`.
+priv fn year(text: str) -> finance.Year fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = list(text)?
+    if x.len() != 15 { fail finance.Trouble.Input("a year of a company has 15 numbers") }
+    finance.Year {
+        revenue: x[0], cost_of_sales: x[1], operating_profit: x[2], depreciation: x[3], interest: x[4], profit: x[5],
+        assets: x[6], current_assets: x[7], inventory: x[8], receivables: x[9], cash: x[10],
+        current_liabilities: x[11], payables: x[12], debt: x[13], equity: x[14],
+    }
+}
+
+priv fn company_of(a: [str]) -> finance.Company fails { finance.Trouble } {
+    finance.read_company(w(a, 0), year(w(a, 1))?, year(w(a, 2))?, u(a, 3)?)?
+}
+
+/// The functions that give a `Worked`.
+priv fn company_worked(kind: str, a: [str]) -> Option<finance.Worked> fails { finance.Trouble } {
+    let x: finance.Worked = match kind {
+        "gross_margin" => finance.gross_margin(n(a, 0)?, n(a, 1)?)?,
+        "ebitda_margin" => finance.ebitda_margin(n(a, 0)?, n(a, 1)?, n(a, 2)?)?,
+        "operating_margin" => finance.operating_margin(n(a, 0)?, n(a, 1)?)?,
+        "net_margin" => finance.net_margin(n(a, 0)?, n(a, 1)?)?,
+        "return_on_equity" => finance.return_on_equity(n(a, 0)?, held(w(a, 1))?)?,
+        "return_on_assets" => finance.return_on_assets(n(a, 0)?, held(w(a, 1))?)?,
+        "return_on_capital" => finance.return_on_capital(n(a, 0)?, held(w(a, 1))?)?,
+        "return_on_invested_capital" => finance.return_on_invested_capital(n(a, 0)?, n(a, 1)?, held(w(a, 2))?)?,
+        "debt_to_equity" => finance.debt_to_equity(n(a, 0)?, n(a, 1)?)?,
+        "debt_to_assets" => finance.debt_to_assets(n(a, 0)?, n(a, 1)?)?,
+        "net_debt" => finance.net_debt(n(a, 0)?, n(a, 1)?)?,
+        "net_debt_to_ebitda" => finance.net_debt_to_ebitda(n(a, 0)?, n(a, 1)?, n(a, 2)?)?,
+        "interest_cover" => finance.interest_cover(n(a, 0)?, n(a, 1)?)?,
+        "debt_service_cover" => finance.debt_service_cover(n(a, 0)?, n(a, 1)?, n(a, 2)?)?,
+        "current_ratio" => finance.current_ratio(n(a, 0)?, n(a, 1)?)?,
+        "quick_ratio" => finance.quick_ratio(n(a, 0)?, n(a, 1)?, n(a, 2)?)?,
+        "cash_ratio" => finance.cash_ratio(n(a, 0)?, n(a, 1)?)?,
+        "working_capital" => finance.working_capital(n(a, 0)?, n(a, 1)?)?,
+        "turnover" => finance.turnover(n(a, 0)?, held(w(a, 1))?)?,
+        "inventory_days" => finance.inventory_days(held(w(a, 0))?, n(a, 1)?, u(a, 2)?)?,
+        "receivable_days" => finance.receivable_days(held(w(a, 0))?, n(a, 1)?, u(a, 2)?)?,
+        "payable_days" => finance.payable_days(held(w(a, 0))?, n(a, 1)?, u(a, 2)?)?,
+        "cash_cycle" => finance.cash_cycle(n(a, 0)?, n(a, 1)?, n(a, 2)?)?,
+        "growth" => finance.growth(n(a, 0)?, n(a, 1)?)?,
+        "earnings_per_share" => finance.earnings_per_share(n(a, 0)?, n(a, 1)?, n(a, 2)?)?,
+        "diluted_earnings_per_share" => finance.diluted_earnings_per_share(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?)?,
+        "book_value_per_share" => finance.book_value_per_share(n(a, 0)?, n(a, 1)?, n(a, 2)?)?,
+        "payout" => finance.payout(n(a, 0)?, n(a, 1)?)?,
+        "price_to_earnings" => finance.price_to_earnings(n(a, 0)?, n(a, 1)?)?,
+        "price_to_book" => finance.price_to_book(n(a, 0)?, n(a, 1)?)?,
+        "price_to_sales" => finance.price_to_sales(n(a, 0)?, n(a, 1)?)?,
+        "dividend_yield" => finance.dividend_yield(n(a, 0)?, n(a, 1)?)?,
+        "peg" => finance.peg(n(a, 0)?, n(a, 1)?)?,
+        "enterprise_value" => finance.enterprise_value(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?)?,
+        "ev_to_ebitda" => finance.ev_to_ebitda(n(a, 0)?, n(a, 1)?)?,
+        "ev_to_sales" => finance.ev_to_sales(n(a, 0)?, n(a, 1)?)?,
+        // No changes at all is an empty word.
+        "weighted_shares" => finance.weighted_shares(n(a, 0)?, changes(w(a, 1))?, day(w(a, 2))?, day(w(a, 3))?)?,
+        "explain_company" => company_of(a)?.explain(w(a, 4))?,
+        _ => return .None,
+    }
+    .Some(x)
+}
+
 /// The reply to a request about a company, or nothing when the request is about something else.
 priv fn company_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
+    if company_worked(kind, a)? is .Some(x) { return .Some(worked(x, style)) }
+    if kind == "dupont" {
+        let d: finance.DuPont = finance.dupont(n(a, 0)?, n(a, 1)?, held(w(a, 2))?, held(w(a, 3))?)?
+        return .Some("{\"margin\":\"${d.margin.to_str()}\",\"turnover\":\"${d.turnover.to_str()}\",\"leverage\":\"${d.leverage.to_str()}\",\"json\":${d.json()},\"text\":${std.json.encode(d.text(style))}}")
+    }
+    if kind == "dupont_five" {
+        let d: finance.DuPontFive = finance.dupont_five(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, held(w(a, 4))?, held(w(a, 5))?)?
+        return .Some("{\"tax_burden\":\"${d.tax_burden.to_str()}\",\"interest_burden\":\"${d.interest_burden.to_str()}\",\"margin\":\"${d.margin.to_str()}\",\"turnover\":\"${d.turnover.to_str()}\",\"leverage\":\"${d.leverage.to_str()}\",\"json\":${d.json()},\"text\":${std.json.encode(d.text(style))}}")
+    }
+    if kind == "read_company" {
+        let c: finance.Company = company_of(a)?
+        return .Some("{\"json\":${c.json()},\"text\":${std.json.encode(c.text(style))}}")
+    }
     .None
 }

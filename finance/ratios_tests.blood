@@ -1,0 +1,290 @@
+namespace finance
+
+priv fn at_end(text: str) -> Held fails { Trouble } { .AtEnd(d(text)?) }
+
+priv fn average(before: str, after: str) -> Held fails { Trouble } { .Average { before: d(before)?, after: d(after)? } }
+
+/// The value is this one, the last step has this name, and the JSON can be read.
+priv fn gives(w: Worked, name: str, value: str) -> bool fails { Trouble, std.json.Bad } {
+    let _ = std.json.format_pretty(w.json())?
+    w.steps[w.steps.len() - 1].name == name && is_about(w.value, value)?
+}
+
+/// No result, and the reason has this word.
+priv fn refuses(r: Result<Worked, Trouble>, word: str) -> bool {
+    match r { .Ok(_) => false, .Err(t) => t.words().contains(word) }
+}
+
+test "margins" {
+    // (5000 - 3000) / 5000
+    assert gives(gross_margin(int(5000), int(3000))?, "gross margin", "40")?
+    assert gives(gross_margin(int(100), int(130))?, "gross margin", "-30")?
+    // (450 + 150) / 5000
+    assert gives(ebitda_margin(int(5000), int(450), int(150))?, "EBITDA margin", "12")?
+    assert gives(ebitda_margin(int(1000), int(-200), int(50))?, "EBITDA margin", "-15")?
+    assert gives(operating_margin(int(8000), int(-960))?, "operating margin", "-12")?
+    assert gives(net_margin(d("29811.07")?, d("3517.41")?)?, "net margin", "11.799006")?
+    assert gives(net_margin(int(5000), int(-600))?, "net margin", "-12")?
+    assert refuses(try gross_margin(int(0), int(1)), "revenue")
+    assert refuses(try gross_margin(int(1), int(-1)), "cost of sales")
+    assert refuses(try ebitda_margin(int(1), int(1), int(-1)), "depreciation")
+    assert refuses(try ebitda_margin(int(-1), int(1), int(1)), "revenue")
+    assert refuses(try operating_margin(int(0), int(1)), "revenue")
+    assert refuses(try net_margin(int(0), int(1)), "revenue")
+}
+
+test "returns" {
+    // 600 / ((2000 + 2400) / 2)
+    let w: Worked = return_on_equity(int(600), average("2000", "2400")?)?
+    assert gives(w, "return on equity", "27.272727")? && w.steps[0].name == "average equity"
+    assert return_on_equity(int(600), at_end("2400")?)?.steps.len() == 1
+    assert gives(return_on_equity(int(-120), at_end("2400")?)?, "return on equity", "-5")?
+    assert gives(return_on_assets(int(450), average("5000", "7000")?)?, "return on assets", "7.5")?
+    assert gives(return_on_capital(int(900), at_end("4500")?)?, "return on capital", "20")?
+    // 1000 x 75 / 100 = 750, of 6000
+    let invested: Worked = return_on_invested_capital(int(1000), int(25), at_end("6000")?)?
+    assert gives(invested, "return on invested capital", "12.5")? && is_about(shown_in(invested, "after tax")?, "750")?
+    assert gives(return_on_invested_capital(int(-400), int(25), average("1000", "3000")?)?, "return on invested capital", "-15")?
+    assert refuses(try return_on_equity(int(1), at_end("0")?), "equity")
+    // Both ends of an average must be above 0.
+    assert refuses(try return_on_equity(int(1), average("-1", "5")?), "equity")
+    assert refuses(try return_on_assets(int(1), average("5", "0")?), "assets")
+    assert refuses(try return_on_capital(int(1), at_end("-3")?), "capital")
+    assert refuses(try return_on_invested_capital(int(1), int(101), at_end("1")?), "tax")
+    assert refuses(try return_on_invested_capital(int(1), int(-1), at_end("1")?), "tax")
+    assert refuses(try return_on_invested_capital(int(1), int(1), at_end("0")?), "invested")
+}
+
+test "debt" {
+    assert gives(debt_to_equity(int(1500), int(2000))?, "debt to equity", "0.75")?
+    assert gives(debt_to_assets(int(1500), int(6000))?, "debt to assets", "25")?
+    assert gives(net_debt(int(1500), int(400))?, "net debt", "1100")?
+    let rich: Worked = net_debt(int(100), int(400))?
+    assert gives(rich, "net debt", "-300")? && rich.steps[0].note.contains("more cash than debt")
+    assert gives(net_debt_to_ebitda(int(1500), int(300), int(480))?, "net debt to EBITDA", "2.5")?
+    assert gives(net_debt_to_ebitda(int(100), int(400), int(600))?, "net debt to EBITDA", "-0.5")?
+    assert gives(interest_cover(int(900), int(150))?, "interest cover", "6")?
+    assert gives(interest_cover(int(-90), int(150))?, "interest cover", "-0.6")?
+    // 500 / (150 + 250)
+    assert gives(debt_service_cover(int(500), int(150), int(250))?, "debt service cover", "1.25")?
+    assert gives(debt_service_cover(int(-100), int(0), int(400))?, "debt service cover", "-0.25")?
+    assert refuses(try debt_to_equity(int(1), int(0)), "equity")
+    assert refuses(try debt_to_equity(int(-1), int(1)), "debt")
+    assert refuses(try debt_to_assets(int(1), int(0)), "assets")
+    assert refuses(try debt_to_assets(int(-1), int(1)), "debt")
+    assert refuses(try net_debt(int(-1), int(1)), "debt")
+    assert refuses(try net_debt(int(1), int(-1)), "cash")
+    assert refuses(try net_debt_to_ebitda(int(1), int(1), int(0)), "EBITDA")
+    assert refuses(try net_debt_to_ebitda(int(1), int(-1), int(1)), "cash")
+    assert refuses(try interest_cover(int(1), int(0)), "interest")
+    assert refuses(try debt_service_cover(int(1), int(0), int(0)), "together")
+    assert refuses(try debt_service_cover(int(1), int(-1), int(5)), "interest")
+    assert refuses(try debt_service_cover(int(1), int(5), int(-1)), "principal")
+}
+
+test "working capital and days" {
+    assert gives(current_ratio(int(2600), int(1600))?, "current ratio", "1.625")?
+    assert gives(quick_ratio(int(2600), int(950), int(1500))?, "quick ratio", "1.1")?
+    assert gives(cash_ratio(int(300), int(1500))?, "cash ratio", "0.2")?
+    assert gives(working_capital(int(900), int(1500))?, "working capital", "-600")?
+    assert gives(turnover(int(9000), average("5000", "7000")?)?, "turnover", "1.5")?
+    // 900 x 365 / 6000
+    assert gives(inventory_days(at_end("900")?, int(6000), 365)?, "inventory days", "54.75")?
+    assert gives(receivable_days(average("700", "900")?, int(9600), 360)?, "receivable days", "30")?
+    assert gives(payable_days(at_end("500")?, int(6000), 360)?, "payable days", "30")?
+    assert gives(cash_cycle(d("54.75")?, int(30), int(40))?, "cash cycle", "44.75")?
+    assert gives(cash_cycle(int(0), int(10), int(40))?, "cash cycle", "-30")?
+    assert refuses(try current_ratio(int(1), int(0)), "current liabilities")
+    assert refuses(try current_ratio(int(-1), int(1)), "current assets")
+    assert refuses(try quick_ratio(int(1), int(2), int(1)), "more than current assets")
+    assert refuses(try quick_ratio(int(1), int(-1), int(1)), "inventory")
+    assert refuses(try quick_ratio(int(1), int(1), int(0)), "current liabilities")
+    assert refuses(try cash_ratio(int(-1), int(1)), "cash")
+    assert refuses(try cash_ratio(int(1), int(0)), "current liabilities")
+    assert refuses(try working_capital(int(-1), int(1)), "current assets")
+    assert refuses(try working_capital(int(1), int(-1)), "current liabilities")
+    assert refuses(try turnover(int(1), at_end("0")?), "held")
+    assert refuses(try turnover(int(-1), at_end("1")?), "revenue")
+    assert refuses(try inventory_days(at_end("-1")?, int(1), 365), "inventory")
+    assert refuses(try inventory_days(at_end("1")?, int(0), 365), "cost of sales")
+    assert refuses(try receivable_days(at_end("1")?, int(1), 0), "days")
+    assert refuses(try receivable_days(average("1", "-1")?, int(1), 365), "receivables")
+    assert refuses(try payable_days(at_end("1")?, int(0), 365), "purchases")
+    assert refuses(try cash_cycle(int(-1), int(1), int(1)), "inventory days")
+    assert refuses(try cash_cycle(int(1), int(-1), int(1)), "receivable days")
+    assert refuses(try cash_cycle(int(1), int(1), int(-1)), "payable days")
+}
+
+test "growth and one share" {
+    assert gives(growth(int(8000), int(9000))?, "growth", "12.5")?
+    assert gives(growth(int(500), int(-20))?, "growth", "-104")?
+    // (600 - 50) / 100
+    let eps: Worked = earnings_per_share(int(600), int(50), int(100))?
+    assert gives(eps, "earnings per share", "5.5")? && eps.steps[0].name == "for the shareholders"
+    assert earnings_per_share(int(600), int(0), int(100))?.steps.len() == 1
+    assert gives(earnings_per_share(int(-100), int(0), int(100))?, "earnings per share", "-1")?
+    // (550 + 20) / 110
+    let diluted: Worked = diluted_earnings_per_share(int(600), int(50), int(100), int(20), int(10))?
+    assert gives(diluted, "diluted earnings per share", "5.181818")? && diluted.steps[1].name == "with the new shares"
+    // The new shares would raise it, so the basic number stands.
+    let up: Worked = diluted_earnings_per_share(int(100), int(0), int(100), int(50), int(10))?
+    assert gives(up, "diluted earnings per share", "1")? && up.steps[2].note.contains("do not dilute")
+    // A loss: -1.00 basic and -0.80 with the new shares.
+    assert gives(diluted_earnings_per_share(int(-100), int(0), int(100), int(0), int(25))?, "diluted earnings per share", "-1")?
+    assert gives(book_value_per_share(int(2500), int(500), int(100))?, "book value per share", "20")?
+    assert gives(book_value_per_share(int(-300), int(0), int(100))?, "book value per share", "-3")?
+    assert gives(payout(int(150), int(600))?, "payout", "25")?
+    assert refuses(try growth(int(0), int(1)), "no meaning")
+    assert refuses(try growth(int(-5), int(1)), "no meaning")
+    assert refuses(try earnings_per_share(int(1), int(0), int(0)), "shares")
+    assert refuses(try earnings_per_share(int(1), int(-1), int(1)), "preferred")
+    assert refuses(try diluted_earnings_per_share(int(1), int(0), int(0), int(0), int(0)), "shares")
+    assert refuses(try diluted_earnings_per_share(int(1), int(-1), int(1), int(0), int(0)), "preferred")
+    assert refuses(try diluted_earnings_per_share(int(1), int(0), int(1), int(-1), int(0)), "added profit")
+    assert refuses(try diluted_earnings_per_share(int(1), int(0), int(1), int(0), int(-1)), "added shares")
+    assert refuses(try book_value_per_share(int(1), int(0), int(0)), "shares")
+    assert refuses(try book_value_per_share(int(1), int(-1), int(1)), "preferred")
+    assert refuses(try payout(int(-1), int(1)), "dividends")
+    assert refuses(try payout(int(1), int(0)), "profit")
+}
+
+test "the price of a share" {
+    assert gives(price_to_earnings(int(110), d("5.5")?)?, "price to earnings", "20")?
+    assert gives(price_to_book(int(110), int(20))?, "price to book", "5.5")?
+    assert gives(price_to_sales(int(12000), int(8000))?, "price to sales", "1.5")?
+    assert gives(dividend_yield(d("2.2")?, int(110))?, "dividend yield", "2")?
+    assert gives(peg(int(20), int(16))?, "price to earnings to growth", "1.25")?
+    // 12000 + 1500 + 200 + 100 - 800
+    assert gives(enterprise_value(int(12000), int(1500), int(200), int(100), int(800))?, "enterprise value", "13000")?
+    let cheap: Worked = enterprise_value(int(100), int(0), int(0), int(0), int(400))?
+    assert gives(cheap, "enterprise value", "-300")? && cheap.steps[0].note.contains("worth more than the whole company")
+    assert gives(ev_to_ebitda(int(13000), int(1300))?, "enterprise value to EBITDA", "10")?
+    assert gives(ev_to_sales(int(13000), int(8000))?, "enterprise value to sales", "1.625")?
+    assert refuses(try price_to_earnings(int(0), int(1)), "price")
+    assert refuses(try price_to_earnings(int(1), int(-1)), "loss")
+    assert refuses(try price_to_book(int(1), int(0)), "book value")
+    assert refuses(try price_to_book(int(-1), int(1)), "price")
+    assert refuses(try price_to_sales(int(0), int(1)), "market value")
+    assert refuses(try price_to_sales(int(1), int(0)), "revenue")
+    assert refuses(try dividend_yield(int(-1), int(1)), "dividend")
+    assert refuses(try dividend_yield(int(1), int(0)), "price")
+    assert refuses(try peg(int(0), int(1)), "price to earnings")
+    assert refuses(try peg(int(1), int(-2)), "growth")
+    assert refuses(try enterprise_value(int(0), int(0), int(0), int(0), int(0)), "market value")
+    assert refuses(try enterprise_value(int(1), int(-1), int(0), int(0), int(0)), "debt")
+    assert refuses(try enterprise_value(int(1), int(0), int(-1), int(0), int(0)), "minority")
+    assert refuses(try enterprise_value(int(1), int(0), int(0), int(-1), int(0)), "preferred")
+    assert refuses(try enterprise_value(int(1), int(0), int(0), int(0), int(-1)), "cash")
+    assert refuses(try ev_to_ebitda(int(-1), int(1)), "enterprise value")
+    assert refuses(try ev_to_ebitda(int(1), int(0)), "EBITDA")
+    assert refuses(try ev_to_sales(int(0), int(1)), "enterprise value")
+    assert refuses(try ev_to_sales(int(1), int(0)), "revenue")
+}
+
+test "shares in the middle of a year" {
+    let from: std.time.Date = day("2026-01-01")?
+    let to: std.time.Date = day("2026-12-31")?
+    // Out of order on purpose. 800 for 215 days of 365, and 250 fewer for 31 days.
+    let w: Worked = weighted_shares(int(1700), dated("2026-12-01 -250 2026-05-31 800")?, from, to)?
+    // 1700 + 800 x 215 / 365 - 250 x 31 / 365 = 2150
+    assert gives(w, "weighted shares", "2150")?
+    assert w.steps[0].name == "2026-05-31" && w.steps[1].name == "2026-12-01"
+    assert w.text(.Plain).contains("1700 + 471.232876712329 + (-21.232876712329)")
+    assert gives(weighted_shares(int(1000), [], from, to)?, "weighted shares", "1000")?
+    // Half of a year of 2 days.
+    assert gives(weighted_shares(int(0), dated("2026-01-02 100")?, from, day("2026-01-02")?)?, "weighted shares", "50")?
+    // All are bought back and new ones are issued on the same day.
+    assert gives(weighted_shares(int(100), dated("2026-01-02 -200 2026-01-02 300")?, from, day("2026-01-02")?)?, "weighted shares", "150")?
+    assert refuses(try weighted_shares(int(-1), [], from, to), "start")
+    assert refuses(try weighted_shares(int(1), [], to, from), "before it begins")
+    assert refuses(try weighted_shares(int(1), dated("2027-01-01 5")?, from, to), "within the year")
+    assert refuses(try weighted_shares(int(1), dated("2025-12-31 5")?, from, to), "within the year")
+    assert refuses(try weighted_shares(int(100), dated("2026-03-01 -101 2026-04-01 500")?, from, to), "below 0")
+    assert refuses(try weighted_shares(int(0), [], from, to), "no shares")
+}
+
+test "the return on equity in three and five parts" {
+    // 10% x 2 x 2.5
+    let three: DuPont = dupont(int(1000), int(10000), at_end("5000")?, at_end("2000")?)?
+    assert three.margin.to_str() == "10" && three.turnover.to_str() == "2" && three.leverage.to_str() == "2.5"
+    assert gives(three.worked, "check", "50")? && is_about(shown_in_percent(three.worked, "return on equity")?, "50")?
+    // 750 / 1000 x 1000 / 1200 x 12% x 2 x 2.5 = 37.5%
+    let five: DuPontFive = dupont_five(int(750), int(1000), int(1200), int(10000), average("4000", "6000")?, at_end("2000")?)?
+    assert five.tax_burden.to_str() == "0.75" && is_about(five.interest_burden, "0.833333333333333")? && five.margin.to_str() == "12"
+    assert five.turnover.to_str() == "2" && five.leverage.to_str() == "2.5" && gives(five.worked, "check", "37.5")?
+    assert five.worked.steps[0].name == "average assets" && five.worked.steps[1].name == "tax burden"
+    assert dupont(int(-100), int(1000), at_end("500")?, at_end("250")?)?.worked.value.to_str() == "-40"
+    assert dupont_five(int(-50), int(10), int(20), int(1000), at_end("500")?, at_end("250")?)?.worked.value.to_str() == "-20"
+    let _ = std.json.format_pretty(three.json())?
+    let _ = std.json.format_pretty(five.json())?
+    assert (try dupont(int(1), int(0), at_end("1")?, at_end("1")?)) is .Err(_)
+    assert (try dupont(int(1), int(1), at_end("0")?, at_end("1")?)) is .Err(_)
+    assert (try dupont(int(1), int(1), at_end("1")?, average("1", "-1")?)) is .Err(_)
+    match try dupont_five(int(1), int(0), int(1), int(1), at_end("1")?, at_end("1")?) { .Ok(_) => assert false, .Err(t) => assert t.words().contains("dupont") }
+    match try dupont_five(int(1), int(1), int(-1), int(1), at_end("1")?, at_end("1")?) { .Ok(_) => assert false, .Err(t) => assert t.words().contains("dupont") }
+}
+
+/// The number that a step prints before its `%`.
+priv fn shown_in_percent(w: Worked, name: str) -> decimal.Decimal fails { Trouble } {
+    let .Some(s) = w.find(name) else { fail Trouble.Input("there is no step $name") }
+    number(s.shown.replace("%", ""))?
+}
+
+test "the printed lines of a few results" {
+    assert net_margin(d("29811.07")?, d("3517.41")?)?.text(.Indian).contains("net margin   3,517.41 / 29,811.07 x 100 = 11.799006%")
+    assert net_debt(int(100), d("100.5")?)?.text(.Plain).contains("net debt   100 - 100.5 = -0.5")
+    assert return_on_equity(int(600), average("2000", "2400")?)?.text(.Plain).contains("average equity     (2000 + 2400) / 2 = 2200")
+    assert price_to_sales(int(1), d("1000000000")?)?.text(.Plain).contains("= 0.000000001\n")
+    assert growth(int(500), int(-20))?.text(.Plain).contains("(-20 - 500) / 500 x 100 = -104%")
+}
+
+// Each call may give a result or a reason. A crash would end the test.
+test "odd numbers give a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = odd_numbers()?
+    let dates: Vec<std.time.Date> = [day("0001-01-01")?, day("2024-02-29")?, day("2026-12-31")?, day("9999-12-31")?]
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..150 {
+        let n: u64 = (seed * 150 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 11]
+        let b: decimal.Decimal = odd[n / 11 % 11]
+        let c: decimal.Decimal = odd[n / 121 % 11]
+        let e: decimal.Decimal = odd[n / 7 % 11]
+        let f: decimal.Decimal = odd[n / 13 % 11]
+        let held: Held = if n % 2 == 0 { .AtEnd(b) } else { .Average { before: b, after: c } }
+        let other: Held = if n % 3 == 0 { .AtEnd(e) } else { .Average { before: e, after: f } }
+        let count: u32 = ([0u32, 1, 360, 365, std.u32.MAX])[n / 7 % 5]
+        let from: std.time.Date = dates[n % 4]
+        let to: std.time.Date = dates[n / 4 % 4]
+        let changes: Vec<Dated> = [Dated { on: dates[n / 16 % 4], amount: b }, Dated { on: from, amount: c }]
+        let answers: Vec<Result<Worked, Trouble>> = [
+            try gross_margin(a, b), try ebitda_margin(a, b, c), try operating_margin(a, b), try net_margin(a, b),
+            try return_on_equity(a, held), try return_on_assets(a, held), try return_on_capital(a, held),
+            try return_on_invested_capital(a, e, held), try debt_to_equity(a, b), try debt_to_assets(a, b),
+            try net_debt(a, b), try net_debt_to_ebitda(a, b, c), try interest_cover(a, b), try debt_service_cover(a, b, c),
+            try current_ratio(a, b), try quick_ratio(a, b, c), try cash_ratio(a, b), try working_capital(a, b),
+            try turnover(a, held), try inventory_days(held, a, count), try receivable_days(held, a, count),
+            try payable_days(held, a, count), try cash_cycle(a, b, c), try growth(a, b), try earnings_per_share(a, b, c),
+            try diluted_earnings_per_share(a, b, c, e, f), try book_value_per_share(a, b, c), try payout(a, b),
+            try price_to_earnings(a, b), try price_to_book(a, b), try price_to_sales(a, b), try dividend_yield(a, b),
+            try peg(a, b), try enterprise_value(a, b, c, e, f), try ev_to_ebitda(a, b), try ev_to_sales(a, b),
+            try weighted_shares(a, changes, from, to),
+        ]
+        for answer in answers {
+            match answer {
+                .Ok(w) => {
+                    results += 1
+                    let _ = w.text(.Indian)
+                    let _ = std.json.format_pretty(w.json())?
+                },
+                .Err(t) => {
+                    reasons += 1
+                    assert !(t is .DividedByZero)
+                },
+            }
+        }
+        match try dupont(a, b, held, other) { .Ok(_) => { results += 1 }, .Err(t) => assert !(t is .DividedByZero) }
+        match try dupont_five(a, c, f, b, held, other) { .Ok(_) => { results += 1 }, .Err(t) => assert !(t is .DividedByZero) }
+    }
+    assert results > 0 && reasons > 0
+}

@@ -1,0 +1,626 @@
+/// Reading a company: margins, returns, debt, working capital, numbers for one share and for the price of a share.
+///
+/// All amounts that go into one function are in the same unit, such as lakhs. A ratio in percent is a rate, a ratio in
+/// "times" is a plain number. Nothing is rounded here: a result is printed with 6 decimals.
+namespace finance
+
+/// A number of the balance sheet, for a ratio that compares it with a whole year.
+@derive(Copy)
+pub enum Held {
+    /// As it stands at the end of the year.
+    AtEnd { amount: decimal.Decimal }
+    /// The middle between the start and the end of the year.
+    Average { before: decimal.Decimal, after: decimal.Decimal }
+}
+
+// Margins -----------------------------------------------------------------------------------------------------------
+
+/// What is left of each 100 of sales after the cost of the goods, in percent.
+pub fn gross_margin(revenue: decimal.Decimal, cost_of_sales: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(revenue, "revenue")?
+    ratio_not_below_0(cost_of_sales, "cost of sales")?
+    let w: Worked = start("Gross margin on a revenue of ${plain(revenue)}")
+    let profit: decimal.Decimal = sub(revenue, cost_of_sales)?
+    ratio_amount(mut w, "gross profit", "${plain(revenue)} - ${plain(cost_of_sales)}", profit)
+    ratio_percent(mut w, "gross margin", profit, revenue)?
+    w
+}
+
+/// Operating profit before depreciation (EBITDA), in percent of revenue.
+pub fn ebitda_margin(revenue: decimal.Decimal, operating_profit: decimal.Decimal, depreciation: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(revenue, "revenue")?
+    ratio_not_below_0(depreciation, "depreciation")?
+    let w: Worked = start("EBITDA margin on a revenue of ${plain(revenue)}")
+    let ebitda: decimal.Decimal = add(operating_profit, depreciation)?
+    ratio_amount(mut w, "EBITDA", "${plain(operating_profit)} + ${plain(depreciation)}", ebitda)
+    remark(mut w, "the operating profit before depreciation is taken off")
+    ratio_percent(mut w, "EBITDA margin", ebitda, revenue)?
+    w
+}
+
+/// Operating profit in percent of revenue.
+pub fn operating_margin(revenue: decimal.Decimal, operating_profit: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(revenue, "revenue")?
+    let w: Worked = start("Operating margin on a revenue of ${plain(revenue)}")
+    ratio_percent(mut w, "operating margin", operating_profit, revenue)?
+    w
+}
+
+/// Profit in percent of revenue.
+pub fn net_margin(revenue: decimal.Decimal, profit: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(revenue, "revenue")?
+    let w: Worked = start("Net margin on a revenue of ${plain(revenue)}")
+    ratio_percent(mut w, "net margin", profit, revenue)?
+    w
+}
+
+// Returns -----------------------------------------------------------------------------------------------------------
+
+/// Profit in percent of what belongs to the owners.
+pub fn return_on_equity(profit: decimal.Decimal, equity: Held) -> Worked fails { Trouble } {
+    ratio_above_0(held_lowest(equity), "equity")?
+    let w: Worked = start("Return on equity with a profit of ${plain(profit)}")
+    let base: decimal.Decimal = held_put(mut w, equity, "equity")?
+    ratio_percent(mut w, "return on equity", profit, base)?
+    w
+}
+
+/// Profit in percent of everything that the company has.
+pub fn return_on_assets(profit: decimal.Decimal, assets: Held) -> Worked fails { Trouble } {
+    ratio_above_0(held_lowest(assets), "assets")?
+    let w: Worked = start("Return on assets with a profit of ${plain(profit)}")
+    let base: decimal.Decimal = held_put(mut w, assets, "assets")?
+    ratio_percent(mut w, "return on assets", profit, base)?
+    w
+}
+
+/// Operating profit in percent of the capital at work, before tax. Often called ROCE.
+pub fn return_on_capital(operating_profit: decimal.Decimal, capital: Held) -> Worked fails { Trouble } {
+    ratio_above_0(held_lowest(capital), "capital")?
+    let w: Worked = start("Return on capital with an operating profit of ${plain(operating_profit)}")
+    let base: decimal.Decimal = held_put(mut w, capital, "capital")?
+    ratio_percent(mut w, "return on capital", operating_profit, base)?
+    remark(mut w, "before tax; often called ROCE")
+    w
+}
+
+/// Operating profit after tax, in percent of the capital that was put into the business.
+pub fn return_on_invested_capital(operating_profit: decimal.Decimal, tax_percent: decimal.Decimal, invested: Held) -> Worked fails { Trouble } {
+    ratio_above_0(held_lowest(invested), "invested capital")?
+    if tax_percent.is_negative() || tax_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the tax rate must lie between 0 and 100 percent") }
+    let w: Worked = start("Return on invested capital with an operating profit of ${plain(operating_profit)} and ${plain(tax_percent)}% tax")
+    let base: decimal.Decimal = held_put(mut w, invested, "invested capital")?
+    let after: decimal.Decimal = div(mul(operating_profit, sub(decimal.Decimal.ONE_HUNDRED, tax_percent)?)?, decimal.Decimal.ONE_HUNDRED)?
+    ratio_amount(mut w, "after tax", "${plain(operating_profit)} x (100 - ${plain(tax_percent)}) / 100", after)
+    ratio_percent(mut w, "return on invested capital", after, base)?
+    w
+}
+
+// Debt --------------------------------------------------------------------------------------------------------------
+
+/// How many times the debt is as large as the equity.
+pub fn debt_to_equity(debt: decimal.Decimal, equity: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(equity, "equity")?
+    ratio_not_below_0(debt, "debt")?
+    let w: Worked = start("Debt of ${plain(debt)} against equity of ${plain(equity)}")
+    ratio_times(mut w, "debt to equity", debt, equity)?
+    w
+}
+
+/// Which part of the assets is paid for with debt, in percent.
+pub fn debt_to_assets(debt: decimal.Decimal, assets: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(assets, "assets")?
+    ratio_not_below_0(debt, "debt")?
+    let w: Worked = start("Debt of ${plain(debt)} against assets of ${plain(assets)}")
+    ratio_percent(mut w, "debt to assets", debt, assets)?
+    w
+}
+
+/// Debt that would be left after paying with all the cash.
+pub fn net_debt(debt: decimal.Decimal, cash: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(debt, "debt")?
+    ratio_not_below_0(cash, "cash")?
+    let w: Worked = start("Net debt with debt of ${plain(debt)} and cash of ${plain(cash)}")
+    put_net_debt(mut w, debt, cash)?
+    w
+}
+
+/// How many years of EBITDA it would take to pay the net debt.
+pub fn net_debt_to_ebitda(debt: decimal.Decimal, cash: decimal.Decimal, ebitda: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(debt, "debt")?
+    ratio_not_below_0(cash, "cash")?
+    ratio_above_0(ebitda, "EBITDA")?
+    let w: Worked = start("Net debt against an EBITDA of ${plain(ebitda)}")
+    let left: decimal.Decimal = put_net_debt(mut w, debt, cash)?
+    ratio_times(mut w, "net debt to EBITDA", left, ebitda)?
+    w
+}
+
+/// How many times the operating profit pays the interest.
+pub fn interest_cover(operating_profit: decimal.Decimal, interest: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(interest, "interest")?
+    let w: Worked = start("Interest cover with interest of ${plain(interest)}")
+    ratio_times(mut w, "interest cover", operating_profit, interest)?
+    w
+}
+
+/// How many times the money at hand pays a year of interest and repayments.
+pub fn debt_service_cover(available: decimal.Decimal, interest: decimal.Decimal, principal: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(interest, "interest")?
+    ratio_not_below_0(principal, "principal")?
+    let service: decimal.Decimal = add(interest, principal)?
+    ratio_above_0(service, "interest and principal together")?
+    let w: Worked = start("Debt service cover with ${plain(available)} available")
+    ratio_amount(mut w, "debt service", "${plain(interest)} + ${plain(principal)}", service)
+    remark(mut w, "interest and repayments together")
+    ratio_times(mut w, "debt service cover", available, service)?
+    w
+}
+
+// Working capital ---------------------------------------------------------------------------------------------------
+
+/// How many times the current assets pay the current liabilities: what is due within a year.
+pub fn current_ratio(current_assets: decimal.Decimal, current_liabilities: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(current_assets, "current assets")?
+    ratio_above_0(current_liabilities, "current liabilities")?
+    let w: Worked = start("Current ratio with current liabilities of ${plain(current_liabilities)}")
+    ratio_times(mut w, "current ratio", current_assets, current_liabilities)?
+    w
+}
+
+/// The current ratio without the inventory, which has to be sold first.
+pub fn quick_ratio(current_assets: decimal.Decimal, inventory: decimal.Decimal, current_liabilities: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(inventory, "inventory")?
+    if inventory.gt(current_assets) { fail Trouble.Input("inventory of ${plain(inventory)} is more than current assets of ${plain(current_assets)}") }
+    ratio_above_0(current_liabilities, "current liabilities")?
+    let w: Worked = start("Quick ratio with current liabilities of ${plain(current_liabilities)}")
+    let quick: decimal.Decimal = sub(current_assets, inventory)?
+    ratio_amount(mut w, "without inventory", "${plain(current_assets)} - ${plain(inventory)}", quick)
+    ratio_times(mut w, "quick ratio", quick, current_liabilities)?
+    w
+}
+
+/// How many times the cash alone pays the current liabilities.
+pub fn cash_ratio(cash: decimal.Decimal, current_liabilities: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(cash, "cash")?
+    ratio_above_0(current_liabilities, "current liabilities")?
+    let w: Worked = start("Cash ratio with current liabilities of ${plain(current_liabilities)}")
+    ratio_times(mut w, "cash ratio", cash, current_liabilities)?
+    w
+}
+
+/// Current assets less current liabilities.
+pub fn working_capital(current_assets: decimal.Decimal, current_liabilities: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(current_assets, "current assets")?
+    ratio_not_below_0(current_liabilities, "current liabilities")?
+    let w: Worked = start("Working capital with current assets of ${plain(current_assets)}")
+    let left: decimal.Decimal = sub(current_assets, current_liabilities)?
+    ratio_amount(mut w, "working capital", "${plain(current_assets)} - ${plain(current_liabilities)}", left)
+    if left.is_negative() { remark(mut w, "more is due within a year than there is to pay it with") }
+    w
+}
+
+/// How many times a year the revenue is as large as what is held, such as all assets.
+pub fn turnover(revenue: decimal.Decimal, held: Held) -> Worked fails { Trouble } {
+    turnover_of(revenue, held, "the amount held", "held")?
+}
+
+priv fn turnover_of(revenue: decimal.Decimal, held: Held, what: str, short: str) -> Worked fails { Trouble } {
+    ratio_above_0(held_lowest(held), what)?
+    ratio_not_below_0(revenue, "revenue")?
+    let w: Worked = start("Turnover with a revenue of ${plain(revenue)}")
+    let base: decimal.Decimal = held_put(mut w, held, short)?
+    ratio_times(mut w, "turnover", revenue, base)?
+    w
+}
+
+/// How many days the goods lie in store. `days` is the length of the year that you count with, such as 365.
+pub fn inventory_days(inventory: Held, cost_of_sales: decimal.Decimal, days: u32) -> Worked fails { Trouble } {
+    days_held("inventory days", inventory, "inventory", cost_of_sales, "cost of sales", days)?
+}
+
+/// How many days customers take to pay.
+pub fn receivable_days(receivables: Held, revenue: decimal.Decimal, days: u32) -> Worked fails { Trouble } {
+    days_held("receivable days", receivables, "receivables", revenue, "revenue", days)?
+}
+
+/// How many days the company takes to pay its suppliers.
+pub fn payable_days(payables: Held, purchases: decimal.Decimal, days: u32) -> Worked fails { Trouble } {
+    days_held("payable days", payables, "payables", purchases, "purchases", days)?
+}
+
+priv fn days_held(name: str, held: Held, what: str, flow: decimal.Decimal, flow_name: str, days: u32) -> Worked fails { Trouble } {
+    ratio_not_below_0(held_lowest(held), what)?
+    ratio_above_0(flow, flow_name)?
+    if days == 0 { fail Trouble.Input("a year needs more than 0 days") }
+    let w: Worked = start("Days of $what, with $flow_name of ${plain(flow)} and a year of $days days")
+    let amount: decimal.Decimal = held_put(mut w, held, what)?
+    let top: decimal.Decimal = mul(amount, int(days.to_i64()))?
+    ratio_put(mut w, name, "${plain(amount)} x $days / ${plain(flow)}", div(top, flow)?, "")
+    w
+}
+
+/// The days from paying a supplier to being paid by a customer.
+pub fn cash_cycle(inventory_days: decimal.Decimal, receivable_days: decimal.Decimal, payable_days: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(inventory_days, "inventory days")?
+    ratio_not_below_0(receivable_days, "receivable days")?
+    ratio_not_below_0(payable_days, "payable days")?
+    let w: Worked = start("Cash cycle in days")
+    let cycle: decimal.Decimal = sub(add(inventory_days, receivable_days)?, payable_days)?
+    ratio_put(mut w, "cash cycle", "${plain(inventory_days)} + ${plain(receivable_days)} - ${plain(payable_days)}", cycle, "")
+    if cycle.is_negative() { remark(mut w, "customers pay before the suppliers have to be paid") }
+    w
+}
+
+// Growth and one share ----------------------------------------------------------------------------------------------
+
+/// By how many percent a number grew.
+pub fn growth(before: decimal.Decimal, now: decimal.Decimal) -> Worked fails { Trouble } {
+    if !before.is_positive() { fail Trouble.Input("growth from 0 or from a loss has no meaning; the number before must be above 0") }
+    let w: Worked = start("Growth from ${plain(before)} to ${plain(now)}")
+    let more: decimal.Decimal = sub(now, before)?
+    let exact: decimal.Decimal = div(mul(more, decimal.Decimal.ONE_HUNDRED)?, before)?
+    ratio_put(mut w, "growth", "(${plain(now)} - ${plain(before)}) / ${plain(before)} x 100", exact, "%")
+    w
+}
+
+/// The profit that belongs to one share. The preferred dividend goes to other shareholders first.
+pub fn earnings_per_share(profit: decimal.Decimal, preferred_dividend: decimal.Decimal, shares: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(shares, "the number of shares")?
+    ratio_not_below_0(preferred_dividend, "the preferred dividend")?
+    let w: Worked = start("Earnings per share with a profit of ${plain(profit)} and ${plain(shares)} shares")
+    per_share(mut w, "earnings per share", profit, preferred_dividend, shares)?
+    w
+}
+
+/// Earnings per share as if more shares existed already, such as from options or from a loan that can become shares
+/// (IAS 33, one kind of extra shares). `added_profit` is what the company would save then, such as interest after tax.
+pub fn diluted_earnings_per_share(
+    profit: decimal.Decimal,
+    preferred_dividend: decimal.Decimal,
+    shares: decimal.Decimal,
+    added_profit: decimal.Decimal,
+    added_shares: decimal.Decimal,
+) -> Worked fails { Trouble } {
+    ratio_above_0(shares, "the number of shares")?
+    ratio_not_below_0(preferred_dividend, "the preferred dividend")?
+    ratio_not_below_0(added_profit, "the added profit")?
+    ratio_not_below_0(added_shares, "the number of added shares")?
+    let w: Worked = start("Diluted earnings per share with a profit of ${plain(profit)} and ${plain(added_shares)} new shares")
+    let left: decimal.Decimal = sub(profit, preferred_dividend)?
+    let less: str = if preferred_dividend.is_zero() { plain(profit) } else { "${plain(profit)} - ${plain(preferred_dividend)}" }
+    let basic: decimal.Decimal = div(left, shares)?
+    let basic_formula: str = if preferred_dividend.is_zero() { "$less / ${plain(shares)}" } else { "($less) / ${plain(shares)}" }
+    put(mut w, "earnings per share", basic_formula, basic, ratio_mid(basic))
+    let more: decimal.Decimal = div(add(left, added_profit)?, add(shares, added_shares)?)?
+    put(mut w, "with the new shares", "($less + ${plain(added_profit)}) / (${plain(shares)} + ${plain(added_shares)})", more, ratio_mid(more))
+    ratio_put(mut w, "diluted earnings per share", "the lower of ${ratio_mid(basic)} and ${ratio_mid(more)}", basic.min(more), "")
+    if more.gt(basic) { remark(mut w, "the new shares would not make it lower, so they do not dilute; the value is the one without them") }
+    w
+}
+
+/// The equity that belongs to one share.
+pub fn book_value_per_share(equity: decimal.Decimal, preferred: decimal.Decimal, shares: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(shares, "the number of shares")?
+    ratio_not_below_0(preferred, "the preferred capital")?
+    let w: Worked = start("Book value per share with equity of ${plain(equity)} and ${plain(shares)} shares")
+    per_share(mut w, "book value per share", equity, preferred, shares)?
+    w
+}
+
+/// Which part of the profit was paid out as dividends, in percent.
+pub fn payout(dividends: decimal.Decimal, profit: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(dividends, "dividends")?
+    ratio_above_0(profit, "profit")?
+    let w: Worked = start("Payout of ${plain(dividends)} in dividends from a profit of ${plain(profit)}")
+    ratio_percent(mut w, "payout", dividends, profit)?
+    w
+}
+
+// The price of a share ----------------------------------------------------------------------------------------------
+
+/// How many years of earnings the price of a share is.
+pub fn price_to_earnings(price: decimal.Decimal, earnings_per_share: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(price, "the price")?
+    if !earnings_per_share.is_positive() { fail Trouble.Input("earnings per share must be above 0; a company with a loss has no such number") }
+    let w: Worked = start("Price of ${plain(price)} against earnings of ${plain(earnings_per_share)} per share")
+    ratio_times(mut w, "price to earnings", price, earnings_per_share)?
+    w
+}
+
+/// How many times the book value the price of a share is.
+pub fn price_to_book(price: decimal.Decimal, book_value_per_share: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(price, "the price")?
+    ratio_above_0(book_value_per_share, "book value per share")?
+    let w: Worked = start("Price of ${plain(price)} against a book value of ${plain(book_value_per_share)} per share")
+    ratio_times(mut w, "price to book", price, book_value_per_share)?
+    w
+}
+
+/// How many years of revenue all shares together cost.
+pub fn price_to_sales(market_value: decimal.Decimal, revenue: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(market_value, "the market value")?
+    ratio_above_0(revenue, "revenue")?
+    let w: Worked = start("Market value of ${plain(market_value)} against a revenue of ${plain(revenue)}")
+    ratio_times(mut w, "price to sales", market_value, revenue)?
+    w
+}
+
+/// The dividend of a year in percent of the price.
+pub fn dividend_yield(dividend: decimal.Decimal, price: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_not_below_0(dividend, "the dividend")?
+    ratio_above_0(price, "the price")?
+    let w: Worked = start("Dividend of ${plain(dividend)} at a price of ${plain(price)}")
+    ratio_percent(mut w, "dividend yield", dividend, price)?
+    w
+}
+
+/// Price to earnings divided by the yearly growth of the earnings in percent, often called PEG.
+pub fn peg(price_to_earnings: decimal.Decimal, growth_percent: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(price_to_earnings, "price to earnings")?
+    ratio_above_0(growth_percent, "the growth")?
+    let w: Worked = start("Price to earnings of ${plain(price_to_earnings)} with ${plain(growth_percent)}% growth")
+    ratio_times(mut w, "price to earnings to growth", price_to_earnings, growth_percent)?
+    w
+}
+
+/// What the whole business costs: the shares and everybody else with a claim on it, less the cash that comes with it.
+pub fn enterprise_value(
+    market_value: decimal.Decimal,
+    debt: decimal.Decimal,
+    minority: decimal.Decimal,
+    preferred: decimal.Decimal,
+    cash: decimal.Decimal,
+) -> Worked fails { Trouble } {
+    ratio_above_0(market_value, "the market value")?
+    ratio_not_below_0(debt, "debt")?
+    ratio_not_below_0(minority, "the share of minority owners")?
+    ratio_not_below_0(preferred, "the preferred capital")?
+    ratio_not_below_0(cash, "cash")?
+    let w: Worked = start("Enterprise value with a market value of ${plain(market_value)}")
+    let all: decimal.Decimal = sub(add(add(add(market_value, debt)?, minority)?, preferred)?, cash)?
+    ratio_amount(mut w, "enterprise value", "${plain(market_value)} + ${plain(debt)} + ${plain(minority)} + ${plain(preferred)} - ${plain(cash)}", all)
+    if all.is_negative() { remark(mut w, "below 0: the cash is worth more than the whole company") }
+    w
+}
+
+/// How many years of EBITDA the whole business costs.
+pub fn ev_to_ebitda(enterprise_value: decimal.Decimal, ebitda: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(enterprise_value, "enterprise value")?
+    ratio_above_0(ebitda, "EBITDA")?
+    let w: Worked = start("Enterprise value of ${plain(enterprise_value)} against an EBITDA of ${plain(ebitda)}")
+    ratio_times(mut w, "enterprise value to EBITDA", enterprise_value, ebitda)?
+    w
+}
+
+/// How many years of revenue the whole business costs.
+pub fn ev_to_sales(enterprise_value: decimal.Decimal, revenue: decimal.Decimal) -> Worked fails { Trouble } {
+    ratio_above_0(enterprise_value, "enterprise value")?
+    ratio_above_0(revenue, "revenue")?
+    let w: Worked = start("Enterprise value of ${plain(enterprise_value)} against a revenue of ${plain(revenue)}")
+    ratio_times(mut w, "enterprise value to sales", enterprise_value, revenue)?
+    w
+}
+
+// Shares in the middle of a year ------------------------------------------------------------------------------------
+
+/// The number of shares that earned the profit of a year, when shares were issued or bought back during it.
+/// `from` and `to` are the first and the last day of the year. A change counts from its own day on.
+pub fn weighted_shares(at_start: decimal.Decimal, changes: [Dated], from: std.time.Date, to: std.time.Date) -> Worked fails { Trouble } {
+    ratio_not_below_0(at_start, "the number of shares at the start")?
+    let first: i64 = std.time.days_from_civil(from)
+    let last: i64 = std.time.days_from_civil(to)
+    if first > last { fail Trouble.Input("the year ends on ${date_text(to)}, before it begins on ${date_text(from)}") }
+    let all: i64 = last - first + 1
+    let sorted: Vec<Dated> = []
+    for c in changes {
+        let on: i64 = std.time.days_from_civil(c.on)
+        if on < first || on > last { fail Trouble.Input("${date_text(c.on)} does not lie within the year") }
+        sorted.push(c)
+    }
+    sorted.sort_by { a, b => std.time.days_from_civil(a.on).cmp(std.time.days_from_civil(b.on)) }
+    let w: Worked = start("Weighted number of shares from ${date_text(from)} to ${date_text(to)}")
+    let held: decimal.Decimal = at_start
+    // Shares times days, so that the value is divided only once.
+    let share_days: decimal.Decimal = mul(at_start, int(all))?
+    let sum: str = plain(at_start)
+    for i in 0..sorted.len() {
+        let c: Dated = sorted[i]
+        let left: i64 = last - std.time.days_from_civil(c.on) + 1
+        held = add(held, c.amount)?
+        // Several changes on one day count together.
+        if held.is_negative() && (i + 1 == sorted.len() || std.time.days_from_civil(sorted[i + 1].on) != std.time.days_from_civil(c.on)) {
+            fail Trouble.Input("on ${date_text(c.on)} the number of shares would fall below 0")
+        }
+        let product: decimal.Decimal = mul(c.amount, int(left))?
+        share_days = add(share_days, product)?
+        let part: decimal.Decimal = div(product, int(all))?
+        put(mut w, date_text(c.on), "${plain(c.amount)} x $left / $all", part, ratio_mid(part))
+        sum.push(" + ${ratio_in(ratio_mid(part))}")
+    }
+    let result: decimal.Decimal = div(share_days, int(all))?
+    if !result.is_positive() { fail Trouble.Input("there were no shares during the year") }
+    ratio_put(mut w, "weighted shares", sum, result, "")
+    remark(mut w, "bonus shares and splits are not handled here, because they change earlier years too")
+    w
+}
+
+// DuPont ------------------------------------------------------------------------------------------------------------
+
+/// Return on equity taken apart into three parts.
+pub struct DuPont {
+    /// Net margin in percent.
+    pub margin: decimal.Decimal
+    /// Revenue for each 1 of assets.
+    pub turnover: decimal.Decimal
+    /// Assets for each 1 of equity.
+    pub leverage: decimal.Decimal
+    /// Its value is the return on equity in percent.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn DuPont.text(d: DuPont, style: Style) -> str { d.worked.text(style) }
+
+/// The workings as JSON.
+pub fn DuPont.json(d: DuPont) -> str { d.worked.json() }
+
+/// Margin x turnover x leverage gives the return on equity. It shows where a return comes from.
+pub fn dupont(profit: decimal.Decimal, revenue: decimal.Decimal, assets: Held, equity: Held) -> DuPont fails { Trouble } {
+    check_dupont(revenue, assets, equity)?
+    let w: Worked = start("Return on equity in three parts, with a profit of ${plain(profit)}")
+    let has: decimal.Decimal = held_put(mut w, assets, "assets")?
+    let own: decimal.Decimal = held_put(mut w, equity, "equity")?
+    let margin: decimal.Decimal = div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, revenue)?
+    put(mut w, "net margin", "${plain(profit)} / ${plain(revenue)} x 100", margin, "${ratio_mid(margin)}%")
+    let turns: decimal.Decimal = div(revenue, has)?
+    put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, ratio_mid(turns))
+    let leverage: decimal.Decimal = div(has, own)?
+    put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, ratio_mid(leverage))
+    put_dupont_end(mut w, profit, own, [margin, turns, leverage], "${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
+    DuPont { margin: cut(margin, 15).normalize(), turnover: cut(turns, 15).normalize(), leverage: cut(leverage, 15).normalize(), worked: w }
+}
+
+/// Return on equity taken apart into five parts.
+pub struct DuPontFive {
+    /// Profit for each 1 of profit before tax.
+    pub tax_burden: decimal.Decimal
+    /// Profit before tax for each 1 of operating profit.
+    pub interest_burden: decimal.Decimal
+    /// Operating margin in percent.
+    pub margin: decimal.Decimal
+    pub turnover: decimal.Decimal
+    pub leverage: decimal.Decimal
+    /// Its value is the return on equity in percent.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn DuPontFive.text(d: DuPontFive, style: Style) -> str { d.worked.text(style) }
+
+/// The workings as JSON.
+pub fn DuPontFive.json(d: DuPontFive) -> str { d.worked.json() }
+
+/// The same as `dupont`, with the margin split into tax, interest and the business itself.
+pub fn dupont_five(
+    profit: decimal.Decimal,
+    before_tax: decimal.Decimal,
+    operating_profit: decimal.Decimal,
+    revenue: decimal.Decimal,
+    assets: Held,
+    equity: Held,
+) -> DuPontFive fails { Trouble } {
+    check_dupont(revenue, assets, equity)?
+    if !before_tax.is_positive() || !operating_profit.is_positive() { fail Trouble.Input("profit before tax and operating profit must be above 0, or the five parts have no meaning; use dupont") }
+    let w: Worked = start("Return on equity in five parts, with a profit of ${plain(profit)}")
+    let has: decimal.Decimal = held_put(mut w, assets, "assets")?
+    let own: decimal.Decimal = held_put(mut w, equity, "equity")?
+    let tax: decimal.Decimal = div(profit, before_tax)?
+    put(mut w, "tax burden", "${plain(profit)} / ${plain(before_tax)}", tax, ratio_mid(tax))
+    remark(mut w, "what tax leaves of each 1 of profit before tax")
+    let interest: decimal.Decimal = div(before_tax, operating_profit)?
+    put(mut w, "interest burden", "${plain(before_tax)} / ${plain(operating_profit)}", interest, ratio_mid(interest))
+    remark(mut w, "what interest leaves of each 1 of operating profit")
+    let margin: decimal.Decimal = div(mul(operating_profit, decimal.Decimal.ONE_HUNDRED)?, revenue)?
+    put(mut w, "operating margin", "${plain(operating_profit)} / ${plain(revenue)} x 100", margin, "${ratio_mid(margin)}%")
+    let turns: decimal.Decimal = div(revenue, has)?
+    put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, ratio_mid(turns))
+    let leverage: decimal.Decimal = div(has, own)?
+    put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, ratio_mid(leverage))
+    put_dupont_end(mut w, profit, own, [tax, interest, margin, turns, leverage], "${ratio_mid(tax)} x ${ratio_mid(interest)} x ${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
+    DuPontFive {
+        tax_burden: cut(tax, 15).normalize(),
+        interest_burden: cut(interest, 15).normalize(),
+        margin: cut(margin, 15).normalize(),
+        turnover: cut(turns, 15).normalize(),
+        leverage: cut(leverage, 15).normalize(),
+        worked: w,
+    }
+}
+
+priv fn check_dupont(revenue: decimal.Decimal, assets: Held, equity: Held) fails { Trouble } {
+    ratio_above_0(revenue, "revenue")?
+    ratio_above_0(held_lowest(assets), "assets")?
+    ratio_above_0(held_lowest(equity), "equity")?
+}
+
+/// The return straight from the profit, which has no rounding of the parts, and then as the product of the parts.
+priv fn put_dupont_end(mut w: Worked, profit: decimal.Decimal, equity: decimal.Decimal, parts: [decimal.Decimal], printed: str) fails { Trouble } {
+    let product: decimal.Decimal = decimal.Decimal.ONE
+    for x in parts { product = mul(product, x)? }
+    let straight: decimal.Decimal = div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, equity)?
+    ratio_put(mut w, "return on equity", printed, straight, "%")
+    ratio_percent(mut w, "check", profit, equity)?
+    remark(mut w, "a second way to work it out: ${agreement(straight, product)?}")
+}
+
+// Shared lines ------------------------------------------------------------------------------------------------------
+
+priv fn ratio_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    if !x.is_positive() { fail Trouble.Input("$what must be above 0") }
+}
+
+priv fn ratio_not_below_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.is_negative() { fail Trouble.Input("$what must not be below 0") }
+}
+
+/// A ratio, a percentage or a number of days: fifteen places are kept, and six are printed.
+priv fn ratio_put(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, unit: str) {
+    let value: decimal.Decimal = cut(exact, 15).normalize()
+    put(mut w, name, formula, value, "${never_0(value, 6)}$unit")
+}
+
+/// `top / bottom`, as a number of times. Every caller has seen to it that `bottom` is above 0.
+priv fn ratio_times(mut w: Worked, name: str, top: decimal.Decimal, bottom: decimal.Decimal) fails { Trouble } {
+    ratio_put(mut w, name, "${plain(top)} / ${plain(bottom)}", div(top, bottom)?, "")
+}
+
+/// `top / bottom x 100`, in percent. Multiply first and divide last, so it is rounded once.
+priv fn ratio_percent(mut w: Worked, name: str, top: decimal.Decimal, bottom: decimal.Decimal) fails { Trouble } {
+    ratio_put(mut w, name, "${plain(top)} / ${plain(bottom)} x 100", div(mul(top, decimal.Decimal.ONE_HUNDRED)?, bottom)?, "%")
+}
+
+/// An amount that is a sum or a difference, with all its digits.
+priv fn ratio_amount(mut w: Worked, name: str, formula: str, amount: decimal.Decimal) {
+    put(mut w, name, formula, amount.normalize(), plain(amount))
+}
+
+/// A number that a later line uses again: 12 decimals, or more digits when it is small.
+priv fn ratio_mid(x: decimal.Decimal) -> str { if x.abs().lt(decimal.Decimal.ONE) { telling(x) } else { show(x, 12) } }
+
+/// A number in the middle of a formula: a minus number stands in brackets.
+priv fn ratio_in(number: str) -> str { if number.starts_with("-") { "($number)" } else { number.clone() } }
+
+/// The smaller of the two numbers of an average, so that one check covers both.
+priv fn held_lowest(held: Held) -> decimal.Decimal {
+    match held {
+        .AtEnd(amount) => amount,
+        .Average { before, after } => before.min(after),
+    }
+}
+
+/// The number that a ratio is worked out with. An average gets a line of its own.
+priv fn held_put(mut w: Worked, held: Held, what: str) -> decimal.Decimal fails { Trouble } {
+    match held {
+        .AtEnd(amount) => amount,
+        .Average { before, after } => {
+            let middle: decimal.Decimal = div(add(before, after)?, decimal.Decimal.TWO)?
+            ratio_amount(mut w, "average $what", "(${plain(before)} + ${ratio_in(plain(after))}) / 2", middle)
+            middle
+        }
+    }
+}
+
+priv fn put_net_debt(mut w: Worked, debt: decimal.Decimal, cash: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let left: decimal.Decimal = sub(debt, cash)?
+    ratio_amount(mut w, "net debt", "${plain(debt)} - ${plain(cash)}", left)
+    if left.is_negative() { remark(mut w, "below 0: there is more cash than debt") }
+    left
+}
+
+/// `(amount - first) / shares`, with a line for the difference only when something goes off first.
+priv fn per_share(mut w: Worked, name: str, amount: decimal.Decimal, first: decimal.Decimal, shares: decimal.Decimal) fails { Trouble } {
+    let left: decimal.Decimal = sub(amount, first)?
+    if first.is_positive() { ratio_amount(mut w, "for the shareholders", "${plain(amount)} - ${plain(first)}", left) }
+    ratio_times(mut w, name, left, shares)?
+}

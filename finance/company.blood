@@ -1,0 +1,214 @@
+/// A whole company in one go: two years of numbers in, the usual ratios of both years out.
+namespace finance
+
+/// The numbers of one year, all in the same unit. Zero where a company has none.
+pub struct Year {
+    pub revenue: decimal.Decimal
+    pub cost_of_sales: decimal.Decimal
+    pub operating_profit: decimal.Decimal
+    pub depreciation: decimal.Decimal
+    pub interest: decimal.Decimal
+    pub profit: decimal.Decimal
+    pub assets: decimal.Decimal
+    pub current_assets: decimal.Decimal
+    pub inventory: decimal.Decimal
+    pub receivables: decimal.Decimal
+    pub cash: decimal.Decimal
+    pub current_liabilities: decimal.Decimal
+    pub payables: decimal.Decimal
+    pub debt: decimal.Decimal
+    pub equity: decimal.Decimal
+}
+
+/// One ratio for both years.
+pub struct Reading {
+    pub name: str
+    /// The year before. The two growth readings have nothing here.
+    pub before: Option<decimal.Decimal>
+    pub now: Option<decimal.Decimal>
+    pub percent: bool
+    /// Why a number is missing, or nothing.
+    pub why: str
+    /// The workings of this year.
+    pub worked: Option<Worked>
+}
+
+pub struct Company {
+    pub name: str
+    pub readings: Vec<Reading>
+}
+
+/// Reads two years of a company. Every ratio uses the balance at the end of its year, so that the years can be compared.
+/// A ratio that has no meaning is left out with its reason. Numbers that cannot be true are refused as a whole.
+pub fn read_company(name: str, before: Year, now: Year, days: u32) -> Company fails { Trouble } {
+    check_year(before, "the year before")?
+    check_year(now, "this year")?
+    if days == 0 { fail Trouble.Input("a year needs more than 0 days") }
+    let readings: Vec<Reading> = []
+    for figure in ["growth of revenue", "growth of profit"] {
+        let (value, worked, why) = company_outcome(try company_growth(figure, before, now))
+        readings.push(Reading { name: figure.clone(), before: .None, now: value, percent: true, why, worked })
+    }
+    for figure in ["gross margin", "EBITDA margin", "operating margin", "net margin", "return on equity", "return on assets", "return on capital", "asset turnover", "debt to equity", "net debt to EBITDA", "interest cover", "current ratio", "quick ratio", "cash ratio", "inventory days", "receivable days", "payable days", "cash cycle"] {
+        let (value, worked, why) = company_outcome(try company_figure(figure, now, days))
+        let (earlier, _, why_earlier) = company_outcome(try company_figure(figure, before, days))
+        let percent: bool = figure.ends_with("margin") || figure.starts_with("return")
+        readings.push(Reading { name: figure.clone(), before: earlier, now: value, percent, why: if why.len() > 0 { why } else { why_earlier }, worked })
+    }
+    Company { name: name.clone(), readings }
+}
+
+/// The reading with this name, or nothing.
+pub fn Company.find(c: Company, name: str) -> Option<Reading> {
+    for r in c.readings {
+        if r.name == name { return .Some(r.clone()) }
+    }
+    .None
+}
+
+/// The steps behind a number of this year.
+pub fn Company.explain(c: Company, name: str) -> Worked fails { Trouble } {
+    let .Some(r) = c.find(name) else { fail Trouble.Input("there is no reading with the name \"$name\"") }
+    let .Some(worked) = r.worked else { fail Trouble.Input(r.why.clone()) }
+    worked.clone()
+}
+
+/// A table of both years, the reasons for what is missing, and how the balance is taken.
+pub fn Company.text(c: Company, style: Style) -> str {
+    let names: u64 = 0
+    let befores: u64 = width_of("year before")
+    let nows: u64 = width_of("this year")
+    for r in c.readings {
+        names = std.num.max(names, width_of(r.name))
+        befores = std.num.max(befores, width_of(company_cell(r.before, r.percent, style)))
+        nows = std.num.max(nows, width_of(company_cell(r.now, r.percent, style)))
+    }
+    let out: str = "${c.name}\n\n"
+    company_line(mut out, "", "year before", "this year", [names, befores, nows])
+    for r in c.readings { company_line(mut out, r.name, company_cell(r.before, r.percent, style), company_cell(r.now, r.percent, style), [names, befores, nows]) }
+    out.push("\n")
+    for r in c.readings {
+        if r.why.len() == 0 { continue }
+        // With a number for this year, the reason is about the year before.
+        let year: str = if r.now.is_some() { " in the year before" } else { "" }
+        out.push("  ${r.name}$year: ${r.why}\n")
+    }
+    out.push("  both years use the balance at the end of the year, so that they can be compared\n")
+    out
+}
+
+/// The readings as JSON, with every number as a string.
+pub fn Company.json(c: Company) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"name\":")
+    quote(mut out, c.name)
+    out.push_str(",\"readings\":[")
+    for i in 0..c.readings.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, c.readings[i].name)
+        out.push_str(",\"before\":")
+        company_number(mut out, c.readings[i].before)
+        out.push_str(",\"now\":")
+        company_number(mut out, c.readings[i].now)
+        out.push_str(",\"percent\":${c.readings[i].percent},\"why\":")
+        quote(mut out, c.readings[i].why)
+        out.push_str("}")
+    }
+    out.push_str("]}")
+    finished(out)
+}
+
+/// Numbers that cannot be true are most likely a typing mistake.
+priv fn check_year(y: Year, year: str) fails { Trouble } {
+    let names: [str; 12] = ["revenue", "cost of sales", "depreciation", "interest", "all assets", "current assets", "inventory", "receivables", "cash", "current liabilities", "payables", "debt"]
+    let values: [decimal.Decimal; 12] = [y.revenue, y.cost_of_sales, y.depreciation, y.interest, y.assets, y.current_assets, y.inventory, y.receivables, y.cash, y.current_liabilities, y.payables, y.debt]
+    for i in 0..12 {
+        if values[i].is_negative() { fail Trouble.Input("$year: ${names[i]} must not be below 0, and it is ${plain(values[i])}") }
+    }
+    if y.current_assets.gt(y.assets) { fail Trouble.Input("$year: current assets of ${plain(y.current_assets)} are more than all assets of ${plain(y.assets)}") }
+    let parts: decimal.Decimal = add(add(y.inventory, y.receivables)?, y.cash)?
+    if parts.gt(y.current_assets) { fail Trouble.Input("$year: inventory, receivables and cash of ${plain(parts)} together are more than current assets of ${plain(y.current_assets)}") }
+    if y.payables.gt(y.current_liabilities) { fail Trouble.Input("$year: payables of ${plain(y.payables)} are more than current liabilities of ${plain(y.current_liabilities)}") }
+}
+
+priv fn company_growth(figure: str, before: Year, now: Year) -> Worked fails { Trouble } {
+    if figure == "growth of revenue" { return growth(before.revenue, now.revenue)? }
+    growth(before.profit, now.profit)?
+}
+
+/// One ratio of one year. The payable days are counted on the cost of sales.
+priv fn company_figure(figure: str, y: Year, days: u32) -> Worked fails { Trouble } {
+    match figure {
+        "gross margin" => gross_margin(y.revenue, y.cost_of_sales)?,
+        "EBITDA margin" => ebitda_margin(y.revenue, y.operating_profit, y.depreciation)?,
+        "operating margin" => operating_margin(y.revenue, y.operating_profit)?,
+        "net margin" => net_margin(y.revenue, y.profit)?,
+        "return on equity" => return_on_equity(y.profit, .AtEnd(y.equity))?,
+        "return on assets" => return_on_assets(y.profit, .AtEnd(y.assets))?,
+        "return on capital" => {
+            let capital: decimal.Decimal = sub(y.assets, y.current_liabilities)?
+            let first: Step = step_of("capital", "${plain(y.assets)} - ${plain(y.current_liabilities)}", capital, plain(capital), "all assets less current liabilities")
+            company_after([first], return_on_capital(y.operating_profit, .AtEnd(capital))?)
+        }
+        "asset turnover" => turnover_of(y.revenue, .AtEnd(y.assets), "assets", "assets")?,
+        "debt to equity" => debt_to_equity(y.debt, y.equity)?,
+        "net debt to EBITDA" => {
+            let ebitda: decimal.Decimal = add(y.operating_profit, y.depreciation)?
+            let first: Step = step_of("EBITDA", "${plain(y.operating_profit)} + ${plain(y.depreciation)}", ebitda, plain(ebitda), "the operating profit before depreciation is taken off")
+            company_after([first], net_debt_to_ebitda(y.debt, y.cash, ebitda)?)
+        }
+        "interest cover" => interest_cover(y.operating_profit, y.interest)?,
+        "current ratio" => current_ratio(y.current_assets, y.current_liabilities)?,
+        "quick ratio" => quick_ratio(y.current_assets, y.inventory, y.current_liabilities)?,
+        "cash ratio" => cash_ratio(y.cash, y.current_liabilities)?,
+        "inventory days" => inventory_days(.AtEnd(y.inventory), y.cost_of_sales, days)?,
+        "receivable days" => receivable_days(.AtEnd(y.receivables), y.revenue, days)?,
+        "payable days" => payable_days(.AtEnd(y.payables), y.cost_of_sales, days)?,
+        _ => {
+            let parts: Vec<Step> = []
+            for name in ["inventory days", "receivable days", "payable days"] { parts.push(company_figure(name, y, days)?.steps[0].clone()) }
+            company_after(parts, cash_cycle(parts[0].value, parts[1].value, parts[2].value)?)
+        }
+    }
+}
+
+/// The workings with some lines in front, for what goes into them.
+priv fn company_after(first: [Step], w: Worked) -> Worked {
+    let steps: Vec<Step> = []
+    for s in first { steps.push(s.clone()) }
+    for s in w.steps { steps.push(s.clone()) }
+    Worked { title: w.title.clone(), value: w.value, steps, sources: [] }
+}
+
+/// The value and the workings, or the reason why there are none.
+priv fn company_outcome(result: Result<Worked, Trouble>) -> (Option<decimal.Decimal>, Option<Worked>, str) {
+    match result {
+        .Ok(w) => (.Some(w.value), .Some(w.clone()), ""),
+        .Err(t) => (.None, .None, t.words()),
+    }
+}
+
+/// A number of the table: 2 decimals, `%` behind a percentage, `-` when there is none.
+priv fn company_cell(x: Option<decimal.Decimal>, percent: bool, style: Style) -> str {
+    let .Some(value) = x else { return "-" }
+    let number: str = group_text(fixed(value, 2), style)
+    if percent { "$number%" } else { number }
+}
+
+priv fn company_line(mut out: str, name: str, before: str, now: str, widths: [u64; 3]) {
+    out.push("  ")
+    push_left(mut out, name, widths[0])
+    out.push("  ")
+    push_right(mut out, before, widths[1])
+    out.push("  ")
+    push_right(mut out, now, widths[2])
+    out.push("\n")
+}
+
+priv fn company_number(mut out: std.bytes.Bytes, x: Option<decimal.Decimal>) {
+    match x {
+        .Some(value) => quote(mut out, value.to_str()),
+        .None => out.push_str("null"),
+    }
+}
