@@ -1,0 +1,87 @@
+namespace finance
+
+priv fn pool_sample(count: u32) -> LoanPool { LoanPool { loan: int(1000), percent: int(12), count, every: .Month } }
+
+priv fn pool_fail(percent: i64, lost: i64) -> PoolFails { PoolFails { percents: [int(percent)], loss_percent: int(lost) } }
+
+test "early payments by the PSA ramp, as the textbook has them" {
+    // Fabozzi, Bond Markets, the pass-through of 400 million at 8.125% with 357 months left, at 100 PSA. First month:
+    // principal 267,535 and early payments 267,470.
+    let x: LoanPool = LoanPool { loan: int(400_000_000), percent: d("8.125")?, count: 357, every: .Month }
+    let s: Statement = pool_prepayment(x, .Psa { percent: int(100), age: 3 }, whole())?
+    assert shape_at(s, "Pool", "1", "principal") == "267535" && shape_at(s, "Pool", "1", "early") == "267470"
+    // At 165 PSA: 442,389.
+    assert shape_at(pool_prepayment(x, .Psa { percent: int(165), age: 3 }, whole())?, "Pool", "1", "early") == "442389"
+    // From month 30 on the ramp is flat.
+    let flat: Statement = pool_prepayment(x, .Psa { percent: int(100), age: 29 }, whole())?
+    assert same(flat.worked.value, pool_prepayment(x, .Yearly { percents: [int(6)] }, whole())?.worked.value)
+    assert (try pool_prepayment(LoanPool { every: .Week, ..x }, .Psa { percent: int(100), age: 3 }, whole())) is .Err(_)
+}
+
+test "a pool without trouble is a loan" {
+    let none: PoolFails = PoolFails { percents: [], loss_percent: int(100) }
+    let s: Statement = pool_losses(pool_sample(6), none, [], unrounded())?
+    assert s.worked.value.is_zero() && same(cut(shape_line(s.worked, "interest"), 10), cut(shape_sum(shape_equal(shape_sample(), unrounded())?, 0)?, 10))
+    let all: Statement = pool_losses(pool_sample(6), pool_fail(100, 40), [], paise())?
+    assert all.worked.value.to_str() == "400.00" && shape_at(all, "Pool", "2", "failed") == ""
+    // 20% in a year are 1.84% in a month, and the last number of the list goes on.
+    let list: PoolFails = PoolFails { percents: [int(20), int(0)], loss_percent: int(60) }
+    let some: Statement = pool_losses(pool_sample(24), list, [], paise())?
+    assert is_about(shape_line(some.worked, "failing rate of a period in percent"), "1.8423470126")? && shape_at(some, "Pool", "12", "failed") != "0.00" && shape_at(some, "Pool", "13", "failed") == "0.00"
+    assert (try pool_losses(pool_sample(6), pool_fail(101, 40), [], paise())) is .Err(_)
+}
+
+test "the expected cash of many loans" {
+    let one: fn(str, i64) -> ManyLoan = { name, fails => ManyLoan { name: name.clone(), loan: int(1000), percent: int(12), count: 6, fails_percent: int(fails), loss_percent: int(50) } }
+    let s: Statement = portfolio_cash_flow([one("A", 0), one("B", 100)], int(0), .Some(int(12)), .Month, paise())?
+    // B fails at once, and half of it comes back.
+    assert s.worked.value.to_str() == "1535.28" && shape_at(s, "Cash", "1", "back") == "500.00" && shape_at(s, "Loans", "B", "lost") == "500.00"
+    // At its own rate a loan is worth what is owed, but for the rounding, and the 500 come a month from now.
+    assert shape_line(s.worked, "worth today").saturating_sub(d("1495.05")?).abs().lt(d("0.03")?)
+    assert (try portfolio_cash_flow([one("A", 0), one("A", 1)], int(0), .None, .Month, paise())) is .Err(_)
+}
+
+test "loans that are late" {
+    let late: fn(str, i64, u32, bool) -> LateLoan = { name, loan, days, renewed => LateLoan { name: name.clone(), loan: int(loan), days, renewed } }
+    let loans: Vec<LateLoan> = [late("A", 50, 0, false), late("B", 30, 30, false), late("C", 15, 31, false), late("D", 5, 0, true)]
+    let s: Statement = portfolio_at_risk(loans, 30, [30, 60], [int(0), int(10), int(50), int(100)], .Some(int(5)), paise())?
+    // Exactly 30 days is not more than 30, and a renewed loan counts.
+    assert s.worked.value.to_str() == "20" && shape_line(s.worked, "covered in percent").to_str() == "25" && shape_line(s.worked, "to set aside").to_str() == "10.50"
+    assert shape_at(s, "Bands", "1-30", "owed") == "30.00" && shape_at(s, "Bands", "31-60", "loans") == "1" && shape_at(s, "Bands", "more than 60", "owed") == "0.00"
+    assert (try portfolio_at_risk(loans, 30, [60, 30], [], .None, paise())) is .Err(_)
+    assert (try portfolio_at_risk(loans, 30, [30], [int(1)], .None, paise())) is .Err(t) && t.words().contains("3 numbers")
+}
+
+priv fn pool_tranche(name: str, amount: i64, percent: i64) -> PoolTranche { PoolTranche { name: name.clone(), amount: int(amount), percent: int(percent) } }
+
+priv fn pool_deal(fails: i64, reserve: i64, together: bool) -> PoolDeal { PoolDeal { fails: pool_fail(fails, 60), early: [], fee_percent: int(0), reserve: int(reserve), together } }
+
+test "a pool that is sold in tranches" {
+    let three: Vec<PoolTranche> = [pool_tranche("A", 700, 6), pool_tranche("B", 200, 12), pool_tranche("C", 100, 24)]
+    let good: Statement = securitisation(pool_sample(6), three, pool_deal(0, 20, false), paise())?
+    // Nothing fails: everybody is paid, and the reserve comes back.
+    assert shape_line(good.worked, "written off").is_zero() && shape_at(good, "Tranches", "C", "principal") == "100.00" && shape_at(good, "Cash", "6", "reserve") == "0.00"
+    assert shape_at(good, "Balances", "4", "A") == "39.99" && shape_at(good, "Balances", "5", "A") == "0.00" && shape_at(good, "Balances", "1", "B") == "200.00"
+    // 35.28 of interest and the reserve of 20, less the interest of the tranches.
+    assert same(good.worked.value, sub(d("55.28")?, shape_line(good.worked, "interest to the tranches"))?)
+    let bad: Statement = securitisation(pool_sample(6), three, pool_deal(60, 20, false), paise())?
+    // The last tranche bears the losses first, and every tranche is paid or written off to the last paisa.
+    assert shape_at(bad, "Tranches", "C", "written off") == "100.00" && shape_at(bad, "Tranches", "A", "written off") == "0.00"
+    for t in three { assert same(add(shape_near(bad, "Tranches", t.name, "principal"), shape_near(bad, "Tranches", t.name, "written off"))?, t.amount) }
+    // Together: all balances fall in the same proportion.
+    let both: Statement = securitisation(pool_sample(6), three, pool_deal(0, 0, true), unrounded())?
+    assert is_about(div(shape_near(both, "Balances", "3", "A"), shape_near(both, "Balances", "3", "B"))?, "3.5000000000")?
+    assert (try securitisation(pool_sample(6), [pool_tranche("A", 1001, 6)], pool_deal(0, 0, false), paise())) is .Err(t) && t.words().contains("only 1000")
+}
+
+test "cover for tranches" {
+    let pool: TestedPool = TestedPool { loans: int(1000), percent: int(8), cash: int(0), fees: int(0), every: .Year }
+    let t: fn(str, i64, i64, i64, i64) -> TestedTranche = { name, amount, percent, a, b => TestedTranche { name: name.clone(), amount: int(amount), percent: int(percent), loans_limit: .Some(int(a)), interest_limit: .Some(int(b)) } }
+    let s: Statement = coverage_tests(pool, [t("A", 800, 5, 125, 200), t("B", 100, 10, 120, 200)], paise())?
+    // A: 1000 / 800 is exactly 125%, and 80 / 40 exactly 200%. B: 111.1% and 160%.
+    assert s.worked.value.to_str() == "2" && shape_at(s, "Tests", "A loans", "to repair") == "0.00"
+    // 900 - 1000 / 1.2 is 66.67 raised. Interest must fall from 50 to 40, at 5% of what is paid to A: 200.
+    assert shape_at(s, "Tests", "B loans", "to repair") == "66.67" && shape_at(s, "Tests", "B interest", "to repair") == "200.00"
+    let none: TestedTranche = TestedTranche { name: "A", amount: int(5), percent: int(5), loans_limit: .None, interest_limit: .None }
+    assert (try coverage_tests(pool, [none], paise())) is .Err(_)
+}
