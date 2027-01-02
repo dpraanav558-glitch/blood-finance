@@ -65,9 +65,10 @@ fn stock_funs() -> Vec<Fun> {
             "the stock at the end at cost, rounded. First at sale prices: opening_retail + retail + markups - markdowns - sales, which must not be below 0. Then times the share of cost, which is not rounded. average: (opening_cost + cost) / (opening_retail + retail + markups - markdowns). conventional: the same without taking off the markdowns, which comes near to the lower of cost and sale value. fifo: cost / (retail + markups - markdowns), so that the stock at the end is from this year; what is more than that at sale prices is from the opening stock, at opening_cost / opening_retail. The working has \"stock at sale prices\", \"share of cost\" in percent, \"stock at cost\" and \"cost of sales\" (opening_cost + cost - the rounded stock)",
             [
                 num("cost", "what the goods bought cost, with freight and without returns, 0 or more"), num("retail", "the same goods at their first sale prices, 0 or more"), num("sales", "the sales, without returns, and with goods stolen or broken at sale prices; 0 or more"),
+                pick("by", "which share of cost counts", "average: all goods, after markdowns|conventional: all goods, before markdowns|fifo: only the goods bought this year"),
                 num("opening_cost", "the stock at the start, at cost").or("0"), num("opening_retail", "the stock at the start, at sale prices").or("0"),
                 num("markups", "by how much sale prices were raised later, less raises that were taken back; 0 or more").or("0"), num("markdowns", "by how much sale prices were lowered, less what was taken back; 0 or more").or("0"),
-                pick("by", "which share of cost counts", "average: all goods, after markdowns|conventional: all goods, before markdowns|fifo: only the goods bought this year"), money_round(),
+                money_round(),
             ],
             "cost=64000|retail=100000|sales=92000|opening_cost=14000|opening_retail=20000|markups=5000|markdowns=3000|by=conventional", "18720.00",
             { a => try { stated(finance.stock_retail(a.num("cost")?, a.num("retail")?, a.num("sales")?, a.num("opening_cost")?, a.num("opening_retail")?, a.num("markups")?, a.num("markdowns")?, match a.word("by", "average conventional fifo")? { 0 => .Average, 1 => .Conventional, _ => .Fifo }, a.round("round")?)?, a) } }),
