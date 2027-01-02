@@ -1,0 +1,86 @@
+/// Partners of a firm: how they share the profit, what happens when one joins, leaves or dies, and how a firm is closed or
+/// turned into a company.
+namespace finance
+
+/// A partner. Shares are weights, as the 3 and the 2 in 3:2.
+pub struct Partner {
+    pub name: str
+    /// Below 0 when the partner owes the firm money.
+    pub capital: decimal.Decimal
+    pub share: decimal.Decimal
+    /// The weight in the new ratio. `.None`: the same as `share`.
+    pub new_share: Option<decimal.Decimal>
+    pub drawings: decimal.Decimal
+    pub salary: decimal.Decimal
+    /// Money that comes in from the partner.
+    pub brings: decimal.Decimal
+    /// What a partner who is insolvent can still pay in. `.None`: the partner can pay everything.
+    pub can_pay: Option<decimal.Decimal>
+}
+
+@derive(Copy)
+pub enum FirmEvent { Share, Join, Leave, Change, Close }
+
+/// Who bears what an insolvent partner can't pay.
+@derive(Copy)
+pub enum PartnerShortfall { Ratio, GarnerMurray }
+
+/// What a firm decides, or what it has when it is closed.
+pub struct FirmTerms {
+    pub profit: decimal.Decimal
+    pub capital_percent: decimal.Decimal
+    pub drawings_percent: decimal.Decimal
+    pub drawings_months: decimal.Decimal
+    /// Interest on capital and salaries are paid in full even when the profit is too small.
+    pub full_charge: bool
+    pub goodwill: decimal.Decimal
+    pub revaluation: decimal.Decimal
+    pub reserves: decimal.Decimal
+    pub cash: decimal.Decimal
+    pub assets: decimal.Decimal
+    pub realised: decimal.Decimal
+    pub liabilities: decimal.Decimal
+    pub expenses: decimal.Decimal
+    pub shortfall: PartnerShortfall
+}
+
+/// What is known on the day when a partner dies.
+pub struct DeathTerms {
+    pub who: str
+    pub months: decimal.Decimal
+    pub profit_year: decimal.Decimal
+    pub sales_year: Option<decimal.Decimal>
+    pub sales_until: Option<decimal.Decimal>
+    pub capital_percent: decimal.Decimal
+    pub goodwill: decimal.Decimal
+    pub revaluation: decimal.Decimal
+    pub reserves: decimal.Decimal
+    pub policy: decimal.Decimal
+    pub policy_in_books: decimal.Decimal
+}
+
+@derive(Copy)
+pub enum PiecemealBy { SurplusCapital, MaximumLoss }
+
+/// An asset or a liability that a company takes over.
+pub struct TakenOver {
+    pub name: str
+    pub asset: bool
+    pub book: decimal.Decimal
+    pub agreed: decimal.Decimal
+}
+
+pub struct TakeoverTerms {
+    /// The price that was agreed. `.None`: the net assets at the agreed values.
+    pub price: Option<decimal.Decimal>
+    /// The part of the price that is paid in shares. `.None`: all of it.
+    pub in_shares: Option<decimal.Decimal>
+    pub expenses: decimal.Decimal
+    /// The shares go to the partners by their capital at the end, and not by their profit shares.
+    pub by_capital: bool
+}
+
+pub fn partnership(event: FirmEvent, partners: [Partner], terms: FirmTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn partner_death(partners: [Partner], terms: DeathTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn piecemeal_payments(partners: [Partner], liabilities: decimal.Decimal, receipts: [decimal.Decimal], by: PiecemealBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn firm_to_company(items: [TakenOver], partners: [Partner], terms: TakeoverTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

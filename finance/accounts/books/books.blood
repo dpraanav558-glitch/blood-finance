@@ -1,0 +1,60 @@
+/// Double-entry books: the kinds of accounts, entries that must balance, the ledger, and small books such as petty cash.
+///
+/// Every debit has a credit. Assets and expenses grow on the debit side; liabilities, equity and income on the credit side.
+namespace finance
+
+/// What an account is.
+@derive(Copy)
+pub enum BookKind { Asset, Liability, Equity, Income, Expense }
+
+/// An account with its balance on one side.
+pub struct BookAccount {
+    pub name: str
+    pub kind: BookKind
+    pub debit: decimal.Decimal
+    pub credit: decimal.Decimal
+}
+
+/// One row of an entry. Rows with the same number belong to one entry; rows without a number belong to the entry of their date.
+pub struct BookEntry {
+    pub on: std.time.Date
+    pub account: str
+    pub debit: decimal.Decimal
+    pub credit: decimal.Decimal
+    pub text: str
+    pub entry: str
+}
+
+/// A document of a day book.
+@derive(Copy)
+pub enum DayBookKind { Sale, Purchase, SaleReturn, PurchaseReturn, Receipt, Payment }
+
+pub struct DayBookRow {
+    pub on: std.time.Date
+    pub kind: DayBookKind
+    pub party: str
+    pub amount: decimal.Decimal
+    pub tax: decimal.Decimal
+}
+
+/// A payment out of the petty cash.
+pub struct PettyPayment {
+    pub on: std.time.Date
+    pub head: str
+    pub amount: decimal.Decimal
+    pub text: str
+}
+
+/// How an average balance is found.
+@derive(Copy)
+pub enum AverageBy { Days, MonthEnds, Ends }
+
+pub fn account_list(accounts: [BookAccount]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn journal_entry(entries: [BookEntry]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn ledger(accounts: [BookAccount], entries: [BookEntry]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn trial_balance(accounts: [BookAccount]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn day_book(rows: [DayBookRow]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn running_balance(opening: decimal.Decimal, lines: [BookEntry], debits_add: bool) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn average_balance(opening: decimal.Decimal, changes: [Dated], from: std.time.Date, to: std.time.Date, by: AverageBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn opening_balance(parts: [BookAccount], into: str) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn petty_cash(float: decimal.Decimal, payments: [PettyPayment], counted: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

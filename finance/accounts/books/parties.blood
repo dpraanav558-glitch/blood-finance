@@ -1,0 +1,31 @@
+/// Customers and suppliers: who owes what, which payment belongs to which bill, and how long it takes.
+namespace finance
+
+/// A bill that somebody has to pay.
+pub struct OpenBill {
+    pub name: str
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+}
+
+/// A payment. `bill` is empty when nobody said what it is for.
+pub struct BillPayment {
+    pub name: str
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+    pub bill: str
+}
+
+/// A bill with the day on which it was paid.
+pub struct PaidBill {
+    pub name: str
+    pub on: std.time.Date
+    pub amount: decimal.Decimal
+    pub paid: Option<std.time.Date>
+    pub due: Option<std.time.Date>
+}
+
+pub fn party_balances(entries: [BookEntry]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn match_payments(bills: [OpenBill], payments: [BillPayment], rest_goes_on: bool) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn days_to_pay(bills: [PaidBill], on: Option<std.time.Date>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn apply_advance(advance: decimal.Decimal, bills: [(str, decimal.Decimal)], percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

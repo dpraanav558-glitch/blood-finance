@@ -1,0 +1,32 @@
+/// Bills of exchange, the one day on which several bills can be paid, and an account between two people with interest.
+namespace finance
+
+/// A bill of exchange, as it is drawn and as it ends.
+pub struct ExchangeBill {
+    pub amount: decimal.Decimal
+    pub drawn: std.time.Date
+    pub count: u32
+    pub in_months: bool
+    pub grace: u32
+    /// The bank's rate, when the bill is sold to a bank.
+    pub discount_percent: Option<decimal.Decimal>
+    pub discount_on: Option<std.time.Date>
+    pub dishonoured: bool
+    pub noting: decimal.Decimal
+}
+
+/// A result whose main value is a date.
+pub struct DatedStatement {
+    pub on: std.time.Date
+    pub statement: Statement
+}
+
+/// The result as JSON, with the `date` before the rest.
+pub fn DatedStatement.json(x: DatedStatement) -> str {
+    let all: str = x.statement.json()
+    "{\"date\":\"${date_text(x.on)}\",${all[1..all.len()]}"
+}
+
+pub fn bill_of_exchange(x: ExchangeBill, rule: DayRule, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn average_due_date(amounts: [Dated], base: Option<std.time.Date>) -> DatedStatement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn account_current(lines: [BookEntry], to: std.time.Date, percent: decimal.Decimal, rule: DayRule, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

@@ -1,0 +1,91 @@
+/// Branches and departments, goods that are sold by others or on trial, deals done together, hire purchase, and costs that
+/// several centres share.
+namespace finance
+
+@derive(Copy)
+pub enum BranchKind { StockStart, AssetStart, LiabilityStart, GoodsSent, MoneySent, GoodsBack, Received, StockEnd, AssetEnd, LiabilityEnd }
+
+pub struct BranchItem {
+    pub name: str
+    pub kind: BranchKind
+    pub amount: decimal.Decimal
+}
+
+pub struct Department {
+    pub name: str
+    pub sales: decimal.Decimal
+    pub stock_start: decimal.Decimal
+    pub purchases: decimal.Decimal
+    pub stock_end: decimal.Decimal
+    pub expenses: decimal.Decimal
+}
+
+/// How a shared expense is split.
+pub enum SharedBy { Sales, Purchases, Equal, Ratio { weights: Vec<decimal.Decimal> } }
+
+pub struct SharedCost {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub by: SharedBy
+}
+
+/// An account of a branch in another country.
+pub struct ForeignAccount {
+    pub name: str
+    pub kind: BookKind
+    pub debit: decimal.Decimal
+    pub credit: decimal.Decimal
+    pub rate: Option<decimal.Decimal>
+    pub home: Option<decimal.Decimal>
+}
+
+pub struct ConsignmentDeal {
+    pub quantity: decimal.Decimal
+    pub cost: decimal.Decimal
+    pub sent_costs: decimal.Decimal
+    pub sold: decimal.Decimal
+    pub sales: decimal.Decimal
+    pub commission_percent: decimal.Decimal
+    pub del_credere_percent: decimal.Decimal
+    pub agent_costs: decimal.Decimal
+    pub selling_costs: decimal.Decimal
+    pub lost: decimal.Decimal
+    pub normal_loss: decimal.Decimal
+    pub insurance: decimal.Decimal
+    pub bad_debts: decimal.Decimal
+    pub advance: decimal.Decimal
+}
+
+pub struct Venturer {
+    pub name: str
+    pub share: decimal.Decimal
+    pub paid: decimal.Decimal
+    pub received: decimal.Decimal
+    pub taken: decimal.Decimal
+    pub earned: decimal.Decimal
+}
+
+@derive(Copy)
+pub enum ApprovalState { Kept, Returned, Open }
+
+pub struct ApprovalItem {
+    pub customer: str
+    pub price: decimal.Decimal
+    pub state: ApprovalState
+}
+
+/// A cost centre: a fixed amount, a share of the rest, or both.
+pub struct CostCentre {
+    pub name: str
+    pub share: decimal.Decimal
+    pub fixed: decimal.Decimal
+}
+
+pub fn branch_accounts(items: [BranchItem], markup_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn department_accounts(departments: [Department], shared: [SharedCost], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn foreign_branch(accounts: [ForeignAccount], closing_rate: decimal.Decimal, average_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn consignment(x: ConsignmentDeal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn venture_account(people: [Venturer], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn goods_on_approval(items: [ApprovalItem], markup_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn hire_purchase(down: decimal.Decimal, instalments: [decimal.Decimal], cash_price: Option<decimal.Decimal>, percent: Option<decimal.Decimal>, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn split_cost_centres(amount: decimal.Decimal, centres: [CostCentre], places: u8) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

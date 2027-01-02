@@ -1,0 +1,106 @@
+/// The end of a year: adjusting and closing entries, errors, the bank, accounts from records that are not complete, and
+/// amounts that belong to other months.
+namespace finance
+
+/// What an adjustment does.
+@derive(Copy)
+pub enum AdjustKind { AccruedExpense, PrepaidExpense, AccruedIncome, IncomeInAdvance, Depreciation, BadDebt, StockLeft, GoodsTaken }
+
+pub struct Adjustment {
+    pub kind: AdjustKind
+    pub account: str
+    pub amount: decimal.Decimal
+}
+
+/// A row of an entry with an error: as it was booked, or as it is right.
+pub struct ErrorRow {
+    pub name: str
+    pub right: bool
+    pub account: str
+    pub debit: decimal.Decimal
+    pub credit: decimal.Decimal
+    pub kind: Option<BookKind>
+}
+
+/// Why the cash book and the bank do not show the same.
+@derive(Copy)
+pub enum BankKind { ChequeNotPaid, DepositNotSeen, BankAdded, BankTook, BookError, BankError }
+
+pub struct BankItem {
+    pub name: str
+    pub kind: BankKind
+    pub amount: decimal.Decimal
+}
+
+/// An asset or a liability at the start and at the end.
+pub struct TwoDays {
+    pub name: str
+    pub asset: bool
+    pub before: decimal.Decimal
+    pub after: decimal.Decimal
+}
+
+@derive(Copy)
+pub enum NonProfitKind { Income, Expense, Asset, Liability, GeneralFund, ToGeneralFund, Fund, FundIncome, FundExpense }
+
+pub struct NonProfitItem {
+    pub name: str
+    pub kind: NonProfitKind
+    pub amount: decimal.Decimal
+}
+
+/// Money received or paid under one head, and what was still open.
+pub struct ReceiptHead {
+    pub name: str
+    pub income: bool
+    pub cash: decimal.Decimal
+    pub due_start: decimal.Decimal
+    pub due_end: decimal.Decimal
+    pub advance_start: decimal.Decimal
+    pub advance_end: decimal.Decimal
+}
+
+/// A change of a balance. Its amount can be the one number that is not known.
+pub struct Movement {
+    pub name: str
+    pub amount: Option<decimal.Decimal>
+}
+
+pub struct Debts {
+    pub debtors: decimal.Decimal
+    pub write_off: decimal.Decimal
+    pub doubtful_percent: decimal.Decimal
+    pub discount_percent: decimal.Decimal
+    pub written_off: decimal.Decimal
+    pub old_doubtful: decimal.Decimal
+    pub old_discount: decimal.Decimal
+    pub recovered: decimal.Decimal
+}
+
+/// What happens with a period that is not whole.
+@derive(Copy)
+pub enum BillPart { Days, Full, Free }
+
+/// A bill in another currency.
+pub struct CurrencyBill {
+    pub name: str
+    pub receivable: bool
+    pub amount: decimal.Decimal
+    pub rate: decimal.Decimal
+    pub settled: decimal.Decimal
+    pub settled_rate: Option<decimal.Decimal>
+}
+
+pub fn adjusting_entries(accounts: [BookAccount], adjustments: [Adjustment]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn closing_entries(accounts: [BookAccount], capital: str, drawings: Option<str>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn correct_errors(rows: [ErrorRow]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn bank_reconciliation(book_balance: decimal.Decimal, bank_balance: decimal.Decimal, items: [BankItem]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn incomplete_records(items: [TwoDays], drawings: decimal.Decimal, added: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn non_profit_accounts(items: [NonProfitItem]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn income_from_receipts(heads: [ReceiptHead]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn accrual_from_cash(received: decimal.Decimal, paid: decimal.Decimal, balances: [TwoDays], depreciation: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn roll_forward(opening: Option<decimal.Decimal>, movements: [Movement], closing: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn doubtful_debts(x: Debts, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn spread_over_months(amount: decimal.Decimal, from: std.time.Date, to: std.time.Date, on: std.time.Date, by_days: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn recurring_bill(amount: decimal.Decimal, from: std.time.Date, to: std.time.Date, every: Every, calendar: bool, part: BillPart, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn currency_gain(bills: [CurrencyBill], closing_rate: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
