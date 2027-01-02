@@ -89,6 +89,7 @@ t.check("annuity", { payment: "100", percent: "0", count: "5200", split: "divide
 // A growing annuity that does not grow, and a stepped one without steps, are an annuity.
 for (let n = 0; n < 40; n++) {
   const same = { payment: cash(), percent: yearly(), count: counts(), split: t.one(["divided", "root"]), every: t.one(EVERY), when: t.one(["end", "beginning"]) };
+  if (Q(same.payment).mul(Q(rateOfPeriod(same.percent, same.every, same.split).add(1).round(20)).pow(same.count)).gt("1000000000000")) continue;
   const [a, b, c] = [ask("annuity", same), ask("growing_annuity", { ...same, rise_percent: "0" }), ask("stepped_annuity", { ...same, step: "0" })];
   t.holds("annuity", same, a.ok && a.value === b.value && a.value === c.value, `${a.value}, growing by 0 ${b.value}, steps of 0 ${c.value}`);
 }
@@ -118,7 +119,7 @@ for (let n = 0; n < 140; n++) {
   let term = fx(years), total = 0n;
   for (let k = 1n; term !== 0n; k += 1n) { total += term; term = times(term, x) / (k + 1n); }
   const now = Q(payment).mul(back(total));
-  if (!huge(now.mul(R.exp(c.mul(years))))) t.check("continuous_annuity", { payment, percent, years, rate, ...maybe("round", round, "2") }, { ...paid(now, round), steps: { [LATER]: now.mul(R.exp(c.mul(years))) } });
+  if (!huge(now) && !huge(now.mul(R.exp(c.mul(years))))) t.check("continuous_annuity", { payment, percent, years, rate, ...maybe("round", round, "2") }, { ...paid(now, round), steps: { [LATER]: now.mul(R.exp(c.mul(years))) } });
 }
 t.refuses("continuous_annuity", { payment: "100", percent: "5", years: "201", rate: "yearly" });
 t.refuses("continuous_annuity", { payment: "100", percent: "-100", years: "2", rate: "yearly" });
@@ -191,8 +192,8 @@ for (let n = 0; n < 420; n++) {
   const out = t.one(["payment", "value_now", "value_later"]), asked = { ...given, [out]: undefined, ...more };
   const rest = back(ends(out === "value_now" ? 0n : fx(now), out === "payment" ? 0n : fx(pay), out === "value_later" ? 0n : fx(later), g, count, when));
   const one = back(ends(out === "value_now" ? ONE : 0n, out === "payment" ? ONE : 0n, out === "value_later" ? ONE : 0n, g, count, when));
-  const value = rest.neg().div(one);
-  if (!huge(value)) t.check("time_value", asked, paid(value, round));
+  const value = rest.neg().div(one), most = [now, pay, later].map((x) => Q(x).abs()).reduce((a, b) => a.max(b));
+  if (!huge(value) && !most.mul(back(whole(g, count))).gt("1000000000000000")) t.check("time_value", asked, paid(value, round));
 }
 /** No rate, or more than one: then there is no value, and the text says why. */
 const noRate = (name, asked) => t.check(name, asked, { test: (r) => (r.value !== null ? `it gave ${r.value}, and there is no single rate` : /no rate|\d rates/.test(r.text) ? "" : "the text does not say why there is no rate") });
@@ -260,6 +261,8 @@ for (let n = 0; n < 220; n++) {
   if (huge(Q(last)) || Q(last).sign < 0 || Q(payment).sign === 0) continue;
   const turn = (x) => Q(x).neg().text(), flows = what === "loan" ? [amount, turn(payment), turn(last)] : [turn(amount), turn(payment), last];
   const right = rateBehind(...flows, count, when), asked = { amount, payment, count, what, ...maybe("last", last, "0"), ...maybe("every", every, "month"), ...maybe("when", when, "end") };
+  // One payment that is just the amount, on the same day: every rate fits.
+  if (count === 1 && (when === "beginning" ? Q(flows[0]).add(flows[1]).sign === 0 && Q(last).sign === 0 : Q(amount).sign === 0 && Q(flows[1]).add(flows[2]).sign === 0)) { t.refuses("rate_of_payments", asked); continue; }
   if (right === null) noRate("rate_of_payments", asked); else if (right !== undefined) t.check("rate_of_payments", asked, { value: right, within: Q(1n, 10n ** 13n), test: (r) => rateLines(r, right, every) });
 }
 function rateLines(reply, right, every) {

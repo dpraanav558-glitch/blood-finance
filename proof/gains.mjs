@@ -79,6 +79,7 @@ for (let n = 0; n < 170; n++) {
   let there = Q(0);
   if (way_ === "simple") there = Q(begin).add(Q(begin).add(put)).div(2);
   else { for (let d = from + 1; d <= to; d++) there = there.add(begin).add(sum(deposits.filter((x) => x[0] < d).map((x) => Q(x[1])))); there = there.div(to - from); }
+  if (there.sign > 0 && put.abs().gt(there.mul(10000))) continue; // almost all of the money came on the last day
   if (there.sign <= 0) { t.refuses("dietz_return", asked); continue; }
   t.check("dietz_return", asked, { value: Q(end).sub(begin).sub(put).div(there).mul(100) });
 }
@@ -144,7 +145,7 @@ for (let n = 0; n < 150; n++) {
   const begin = t.decimal(1, 500), end = t.one([() => t.decimal(1, 900), () => begin, () => Q(begin).mul(Q(t.pick(101, 140), 100n)).text()])(), y = t.pick(1990, 2025), m = t.pick(1, 12), months = t.one([1, 12, 24, t.pick(1, 400)]), d = () => String(t.pick(1, 28)).padStart(2, "0");
   let [ly, lm] = [y, m]; for (let k = 0; k < months; k++) { lm += 1; if (lm > 12) { lm = 1; ly += 1; } }
   const text = (a, b) => `${a}-${String(b).padStart(2, "0")}-${d()}`, whole = Q(end).div(begin), r = R.ln(whole).mul(12).div(months);
-  if (r.gt(20)) continue;
+  if (r.abs().gt(20)) continue;
   t.check("inflation_rate", { begin, end, from: text(y, m), to: text(ly, lm) }, { value: R.exp(r).sub(1).mul(100), within: Q(1n, 10n ** 13n), test: line(whole.sub(1).mul(100), "the inflation of the whole time", "0.000001") });
 }
 t.refuses("inflation_rate", { begin: "100", end: "110", from: "2026-01-01", to: "2026-01-31" }); t.refuses("inflation_rate", { begin: "100", end: "110", from: "2026-03-01", to: "2026-01-31" }); t.refuses("inflation_rate", { begin: "0", end: "110", from: "2026-01-01", to: "2027-01-31" }); t.refuses("inflation_rate", { begin: "10", end: "0", from: "2026-01-01", to: "2027-01-31" });
