@@ -86,7 +86,7 @@ fn return_funs() -> Vec<Fun> {
             { a => try { worked(finance.return_on_investment(a.num("cost")?, a.num("returned")?)?, a) } }).known_as("roi"),
         fun("yearly_from_short", "What is a return of some days as a return of a year?",
             "the return in percent a year, up to 15 decimals. compound: ((1 + percent / 100)^(year_days / count) - 1) x 100. simple: percent x year_days / count",
-            [pct("percent", "the return of the whole time, in percent"), count_in("count", "how many days the time has, 36600 at most; or months, with year_days=12"), pick("by", "how the short time is repeated", "compound: with interest on interest|simple: without interest on interest"), count_in("year_days", "how many of these days a year has: 365, 360, or 252 trading days; 366 at most").or("365")],
+            [pct("percent", "the return of the whole time, in percent, above -100"), count_in("count", "how many days the time has, 36600 at most; or months, with year_days=12"), pick("by", "how the short time is repeated", "compound: with interest on interest|simple: without interest on interest"), count_in("year_days", "how many of these days a year has: 365, 360, or 252 trading days; 366 at most").or("365")],
             "percent=2|count=90|by=compound", "8.362364865431264",
             { a => try { worked(finance.yearly_from_short(a.pct("percent")?, a.count("count")?, match a.word("by", "compound simple")? { 0 => .Compound, _ => .Simple }, a.count("year_days")?)?, a) } }),
         fun("log_returns", "What are the continuous (log) returns behind a list of prices?",

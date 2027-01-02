@@ -166,7 +166,7 @@ for (let n = 0; n < 50; n++) { // a whole year, payment by payment: in the end a
 // Abroad, rates, wear ----------------------------------------------------------------------------------------------------
 for (let n = 0; n < 160; n++) {
   const income = cash(), foreign_income = t.one([() => "0", () => income, () => Q(income).mul(Q(t.pick(1, 99), 100n)).text()])(), tax = Q(income).percent(rate(45)).round(2).text(), round = way(), share = Q(foreign_income).div(income).mul(tax);
-  const foreign_tax = t.one([() => "0", () => Q(foreign_income).percent(rate(45)).text(), cash, () => share.round(2).text()])(), credit = money(share.min(foreign_tax), round);
+  const foreign_tax = t.one([() => "0", () => Q(foreign_income).percent(rate(45)).text(), cash, () => share.round(2).text()])(), credit = money(share.min(foreign_tax), round).min(foreign_tax);
   // The most is the tax that was paid abroad and no more, so what is rounded up beyond that is a fault as well.
   t.check("foreign_tax_credit", { foreign_income, foreign_tax, income, tax, ...maybe("round", round, "2") }, { value: credit, exact: round !== "none", test: allOf(line(Q(tax).sub(credit), "the tax left at home"), line(share.lt(foreign_tax) && credit.cmp(foreign_tax) <= 0 ? Q(foreign_tax).sub(credit).max(0) : Q(0), "the foreign tax without a credit")) });
 }

@@ -20,5 +20,7 @@ test "coupon days by other rules" {
     // On a coupon date that coupon is the last one.
     let on: CouponDates = coupon_dates(day("2026-02-28")?, day("2026-08-31")?, .HalfYear, .LastDay)?
     assert date_text(on.last) == "2026-02-28" && date_text(on.next) == "2026-08-31"
-    assert why_not(try coupon_count(maturity, maturity, .Year, .SameDay)).contains("not before the maturity") && why_not(try coupon_count(settle, maturity, .Year, .LastDay)).contains("not the last day")
+    assert why_not(try coupon_count(maturity, maturity, .Year, .SameDay)).contains("not before the maturity")
+    // A maturity that is no end of a month: then the choice changes nothing.
+    assert date_text(coupon_dates(day("2039-11-08")?, day("2052-11-09")?, .Year, .LastDay)?.next) == "2039-11-09" && date_text(coupon_dates(day("2039-11-09")?, day("2052-11-09")?, .Year, .LastDay)?.next) == "2040-11-09"
 }

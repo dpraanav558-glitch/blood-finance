@@ -66,3 +66,11 @@ test "payments more often than interest" {
     assert why_not(try annuity_often(int(100), int(12), 5, .Year, .Simple, .End, .Quarter, .End, paise())).contains("fill whole periods")
     assert why_not(try annuity_often(int(100), int(12), 52, .Month, .Simple, .End, .Week, .End, paise())).contains("take compound")
 }
+
+test "the most payments" {
+    // 1000 / 0.01, because nothing is left of the last payments.
+    let w: Worked = annuity(int(1000), int(12), 5200, .Divided, 0, .Month, .End, paise())?
+    assert w.value.to_str() == "100000.00" && w.find("worth at the end") is .None
+    assert growing_annuity(int(1000), int(12), int(0), 5200, .Divided, .Month, .End, paise())?.value.to_str() == "100000.00" && stepped_annuity(int(1000), int(12), int(0), 5200, .Divided, .Month, .End, paise())?.value.to_str() == "100000.00"
+    assert annuity_often(int(1000), int(12), 5200, .Month, .Compound, .Start, .Month, .End, paise())?.value.to_str() == "100000.00"
+}

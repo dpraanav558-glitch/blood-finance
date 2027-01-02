@@ -31,7 +31,7 @@ priv const ALSO_LATER: str = "the working also says what the payments are worth 
 fn time_value_funs() -> Vec<Fun> {
     [
         fun("time_value", "Which one of payment, value now, value later, rate and number of periods belongs to the other four?",
-            "the one that is left out. Money that you get is above 0 and money that you pay is below 0, so with g = 1 + percent_period / 100 this is 0: value_now x g^count + payment x (g^count - 1) / (g - 1) + value_later; with when=beginning the part with the payment is multiplied by g once more, and at a rate of 0 it is payment x count. A rate is in percent for one period, and there is no value when several rates fit or none does. A number of periods can have a part, such as 22.57. Rates and numbers of periods have up to 15 decimals and are not rounded with round",
+            "the one that is left out. Money that you get is above 0 and money that you pay is below 0, so with g = 1 + percent_period / 100 this is 0: value_now x g^count + payment x (g^count - 1) / (g - 1) + value_later; with when=beginning the part with the payment is multiplied by g once more, and at a rate of 0 it is payment x count. A rate is in percent for one period, and there is no value when several rates fit or none does; when every rate fits, because the amounts cancel each other, it is refused. A number of periods can have a part, such as 22.57. Rates and numbers of periods have up to 15 decimals and are not rounded with round",
             [
                 num("payment", "the same amount in every period; 0 when there is none").opt(),
                 num("value_now", "the amount on the first day; 0 when there is none").opt(),
@@ -43,7 +43,7 @@ fn time_value_funs() -> Vec<Fun> {
             "value_now=100000|value_later=0|percent_period=1|count=12", "-8884.88",
             { a => try { found_out(finance.time_value(a.maybe_num("payment")?, a.maybe_num("value_now")?, a.maybe_num("value_later")?, if a.has("percent_period") { .Some(a.pct("percent_period")?) } else { .None }, a.maybe_count("count")?, a.when("when")?, a.round("round")?)?, a) } }).known_as("tvm pv nper"),
         fun("rate_of_payments", "Which rate is behind the payments of a loan or of a saving plan?",
-            "the rate in percent for one period, up to 15 decimals; no value when several rates fit or none does. The working also has the rate for a year in two ways: the rate of a period times the number of periods in a year, and with interest on interest",
+            "the rate in percent for one period, up to 15 decimals; no value when several rates fit or none does, and a refusal when every rate fits, because the amounts cancel each other. The working also has the rate for a year in two ways: the rate of a period times the number of periods in a year, and with interest on interest",
             [
                 num("amount", "for a loan: what is paid out on the first day. For saving: what is put in on the first day, or 0"),
                 num("payment", "what is paid in every period. An amount below 0 goes the other way: for saving it is taken out"),
