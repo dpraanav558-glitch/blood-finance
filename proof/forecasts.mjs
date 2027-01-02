@@ -394,7 +394,7 @@ t.refuses("forecast_errors", { actual: "1 2", forecast: "1" });
 t.refuses("forecast_errors", { actual: "", forecast: "" });
 
 // Found by other seeds: a 0 that came out as -0.0000000000000000000000000001.
-t.table("trend", { values: "7 2 5 3 2 6 1", ahead: 5 }, { value: Q(0), tables: { Forecast: { columns: ["period", "forecast"], rows: [8, 9, 10, 11, 12].map((p) => [Q(p), Q(12 - p).mul(Q(3n, 7n))]) } } });
+t.table("trend", { values: "7 2 5 3 2 6 1", ahead: 5 }, { value: Q(0), tables: { Forecast: { columns: ["period", "forecast"], rows: [8, 9, 10, 11, 12].map((p) => [Q(p), Q(12 - p).mul(Q(13n, 28n))]) } } });
 {
   const y = QS("0.5 22 28.8 25 17.4 9.7 41.6".split(" ")), causes = "-3 1 -3 -4;0 -3 4 0;3 -2 -3 1;2 1 0 -4;2 0 4 0;1 -2 -4 4;4 -3 3 0", f = fit(withOne(causes.split(";").map((r) => r.split(" "))), y);
   const reply = t.check("multiple_regression", { y: y.join(" "), causes }, { value: f.R2 });
