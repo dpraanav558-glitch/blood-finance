@@ -57,7 +57,7 @@ priv fn chance_kept(x: decimal.Decimal) -> decimal.Decimal { cut(x, places_for(x
 priv fn chance_places(percent: decimal.Decimal) -> u8 {
     let rest: decimal.Decimal = decimal.Decimal.ONE_HUNDRED.saturating_sub(percent)
     // A part has 28 places, and the last ones are not sure.
-    std.num.min(if !rest.is_positive() || rest.gt(one_at(3)) { places_for(percent, 6) } else { places_for(rest, 3) }, 25)
+    std.num.min(if !rest.is_positive() || rest.gt(one_at(3)) { places_for(percent, 6) } else { places_for(rest, 3) }, 24)
 }
 
 priv fn chance_text(percent: decimal.Decimal) -> str { "${show(percent, chance_places(percent))}%" }
@@ -200,6 +200,7 @@ pub fn lognormal(mean_log: decimal.Decimal, deviation_log: decimal.Decimal, of: 
             let z: decimal.Decimal = normal_value(chance_part(percent)?)?
             let value: decimal.Decimal = exp(add(mean_log, mul(z, deviation_log)?)?)?
             check_curve_value(value)?
+            if value.lt(one_at(24)) { fail Trouble.Input("the number is so close to 0 that it has no digits here") }
             let printed: str = chance_carried(z, chance_whole(value))
             put(mut w, "z", "the number of standard deviations with ${plain(percent)}% of the normal distribution below it", z, printed)
             put_curve_value(mut w, "e^($m + ${in_brackets(printed)} x $s)", value)?
@@ -597,7 +598,8 @@ priv fn put_counted(mut w: Worked, c: CountCurve, of: CountOf, shift: u32, top: 
     // The last count that is listed. When only the ends are few, the rest is what they leave of 100%.
     let end: u32 = if open { match top { .Some(n) => n, .None => CHANCE_MOST } } else { high }
     let direct: bool = end - low < CHANCE_LISTED
-    let rest: bool = !direct && open && low <= CHANCE_LISTED && low > 0
+    // Of a tiny rest the listed chances would not have enough digits.
+    let rest: bool = !direct && open && low <= CHANCE_LISTED && low > 0 && part.gt(one_at(12))
     if !direct && !rest {
         let words: str = if open { if low == 0 { "every count there is" } else { "all chances from $least on added" } } else { "all chances from $least to $most added" }
         put_chance(mut w, words, part)?
@@ -626,7 +628,7 @@ priv fn put_counted(mut w: Worked, c: CountCurve, of: CountOf, shift: u32, top: 
 }
 
 priv fn check_counts(of: CountOf, most: u32, what: str) fails { Trouble } {
-    let largest: u32 = match of { .Exactly(k) => k, .AtMost(k) => k, .AtLeast(k) => k, .Between { least, most } => { if most < least { fail Trouble.Input("the second count must not be below the first") }; most } }
+    let largest: u32 = match of { .Exactly(k) => k, .AtMost(k) => k, .AtLeast(k) => k, .Between { least, most: last } => { if last < least { fail Trouble.Input("the second count must not be below the first") }; last } }
     if largest > most { fail Trouble.Input(what.clone()) }
 }
 

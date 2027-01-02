@@ -2,14 +2,14 @@
 namespace tool
 
 priv fn side_in(what: str) -> Input { pick("side", "what the test looks for", "two-sided: $what in any direction|less: only below|greater: only above").or("two-sided") }
-priv fn level_in() -> Input { pct("level", "how often the test may see a difference where there is none, in percent; above 0 and below 50").or("5") }
-priv fn known_in() -> Input { num("known", "the standard deviation of all, when it is known from elsewhere; then the normal distribution is used and not the Student t").opt() }
+priv fn level_in() -> Input { pct("level", "how often the test may see a difference where there is none, in percent; from 0.000001, and below 50").or("5") }
+priv fn known_in() -> Input { num("known", "the standard deviation of all, when it is known from elsewhere, from 0.000001 to 1000000000000; then the normal distribution is used and not the Student t").opt() }
 
 /// The inputs of a sample: a list, or its three numbers. `end` stands after each name: `_a` or `_b`.
 priv fn push_sample(mut out: Vec<Input>, end: str, what: str) {
-    out.push(num("mean$end", "instead of the values $what: their average").opt())
-    out.push(num("deviation$end", "instead of the values $what: their standard deviation, divided by n - 1").opt())
-    out.push(count_in("count$end", "instead of the values $what: how many there are").opt())
+    out.push(num("mean$end", "instead of the values$what: their average").opt())
+    out.push(num("deviation$end", "instead of the values$what: their standard deviation, divided by n - 1").opt())
+    out.push(count_in("count$end", "instead of the values$what: how many there are, from 2 to 500000").opt())
 }
 
 priv fn one_sample(move before: Vec<Input>, move after: Vec<Input>) -> Vec<Input> {
@@ -26,8 +26,8 @@ priv fn two_samples(move before: Vec<Input>, move after: Vec<Input>) -> Vec<Inpu
     for i in move before { out.push(i) }
     out.push(list_in("a", "the values of the first group, at least 2 and 10000 at most; or give mean_a, deviation_a and count_a").opt())
     out.push(list_in("b", "the values of the second group; or give mean_b, deviation_b and count_b").opt())
-    push_sample(mut out, "_a", "of the first group")
-    push_sample(mut out, "_b", "of the second group")
+    push_sample(mut out, "_a", " of the first group")
+    push_sample(mut out, "_b", " of the second group")
     for i in move after { out.push(i) }
     out
 }
@@ -48,9 +48,9 @@ priv fn spread_samples() -> Vec<Input> {
         list_in("a", "the values of the first group, at least 2 and 10000 at most; or give deviation_a and count_a").opt(),
         list_in("b", "the values of the second group; or give deviation_b and count_b").opt(),
         num("deviation_a", "instead of the values of the first group: their standard deviation, divided by n - 1").opt(),
-        count_in("count_a", "instead of the values of the first group: how many there are").opt(),
+        count_in("count_a", "instead of the values of the first group: how many there are, from 2 to 500000").opt(),
         num("deviation_b", "instead of the values of the second group: their standard deviation, divided by n - 1").opt(),
-        count_in("count_b", "instead of the values of the second group: how many there are").opt(),
+        count_in("count_b", "instead of the values of the second group: how many there are, from 2 to 500000").opt(),
         side_in("another spread"), level_in(),
     ]
 }
@@ -90,42 +90,42 @@ priv fn Args.counts_table(a: Args, name: str) -> Vec<Vec<decimal.Decimal>> fails
 
 priv fn tested(t: finance.Tested, a: Args) -> Out { plain_out(.Some(t.p_value.to_str()), t.text(a.style), t.json()) }
 
-priv const P_VALUE: str = "the p-value in percent, with 15 decimals: how often chance alone gives a statistic at least this far out. The difference is called more than chance when the p-value is not above the level."
+priv const P_VALUE: str = "the p-value in percent, with 15 decimals, or with 15 digits that count when it is small: how often chance alone gives a statistic at least this far out. The difference is called more than chance when the p-value is not above the level."
 priv const LINES: str = "The working also has the lines"
 
 fn testing_funs() -> Vec<Fun> {
     [
         fun("confidence_interval", "In which range does the true average lie?", "the margin: half of the range. The working has the lines low and high, which are the average of the sample less the margin and with it. The margin is t x deviation / count^(1/2), with the Student t and count - 1 degrees of freedom; with `known` it is z x known / count^(1/2). Nothing is rounded on the way",
-            one_sample([], [pct("confidence", "how often such a range holds the true average, in percent: above 0 and below 100").or("95"), known_in()]),
-            "values=48 52 51 47 55 49", "0",
+            one_sample([], [pct("confidence", "how often such a range holds the true average, in percent: from 1 to 99.999999").or("95"), known_in()]),
+            "values=48 52 51 47 55 49", "3.08945487205436",
             { a => try {
                 let r: finance.MeanRange = finance.confidence_interval(a.sample("values", "")?, a.known()?, a.pct("confidence")?)?
                 plain_out(.Some(r.worked.value.to_str()), r.text(a.style), r.json())
             } }),
         fun("test_mean", "Is the true average different from this number, or could that be chance?", "$P_VALUE $LINES standard error, t (or z with `known`), degrees of freedom, critical value. Two measurements of the same things (pairs) are tested with this function too: give the differences, and compare with 0",
             one_sample([num("compare", "the average to compare with")], [side_in("another average"), level_in(), known_in()]),
-            "compare=50|values=48 52 51 47 55 58", "0",
+            "compare=50|values=48 52 51 47 55 58", "33.043223478405437",
             { a => try { tested(finance.test_mean(a.sample("values", "")?, a.num("compare")?, a.known()?, a.side()?, a.pct("level")?)?, a) } }).known_as("t_test"),
         fun("test_two_means", "Do two separate groups have different averages, or could that be chance?", "$P_VALUE $LINES standard error, t, degrees of freedom, critical value. With Welch the degrees of freedom are not rounded. For two measurements of the same things use test_mean with the differences",
             two_samples([pick("spreads", "are both groups spread alike? It changes the result", "equal: yes, one spread is taken from both together (pooled), with n1 + n2 - 2 degrees of freedom|unequal: not for sure, each group has its own (Welch)")],
                 [num("difference", "the difference, first less second, that the test starts from").or("0"), side_in("another difference"), level_in()]),
-            "spreads=unequal|a=48 52 51 47 55|b=58 54 60 52 57 61", "0",
+            "spreads=unequal|a=48 52 51 47 55|b=58 54 60 52 57 61", "1.147907204868701",
             { a => try { tested(finance.test_two_means(a.sample("a", "_a")?, a.sample("b", "_b")?, if a.word("spreads", "equal unequal")? == 0 { .Equal } else { .Unequal }, a.num("difference")?, a.side()?, a.pct("level")?)?, a) } }),
         fun("test_variance", "Is the spread different from this one, or could that be chance?", "$P_VALUE $LINES chi-square, which is (count - 1) x deviation^2 / compare^2, degrees of freedom, and critical value, or for two-sided `critical value, low` and `critical value, high`, each with half of the level beyond it. The two-sided p-value is twice the smaller side, and 100% at most",
             [num("compare", "the standard deviation to compare with; above 0. For a variance give its root"),
                 list_in("values", "the values of the sample, at least 2 and 10000 at most; or give deviation and count").opt(),
-                num("deviation", "instead of the values: their standard deviation, divided by n - 1").opt(), count_in("count", "instead of the values: how many there are").opt(),
+                num("deviation", "instead of the values: their standard deviation, divided by n - 1").opt(), count_in("count", "instead of the values: how many there are, from 2 to 500000").opt(),
                 side_in("another spread"), level_in()],
-            "compare=2|values=48 52 51 47 55 49", "0",
+            "compare=2|values=48 52 51 47 55 49", "10.957296620477838",
             { a => try { tested(finance.test_variance(a.spread_sample("values", "")?, a.num("compare")?, a.side()?, a.pct("level")?)?, a) } }),
         fun("test_two_variances", "Are two groups spread differently, or could that be chance?", "$P_VALUE $LINES F, which is the variance of the first group divided by that of the second and not the larger by the smaller, degrees of freedom 1, degrees of freedom 2, and critical value, or for two-sided `critical value, low` and `critical value, high`, each with half of the level beyond it. The two-sided p-value is twice the smaller side, and 100% at most",
-            spread_samples(), "a=48 52 51 47 55|b=58 54 60 42 57 61", "0",
+            spread_samples(), "a=48 52 51 47 55|b=58 54 60 42 57 61", "15.762919867185308",
             { a => try { tested(finance.test_two_variances(a.spread_sample("a", "_a")?, a.spread_sample("b", "_b")?, a.side()?, a.pct("level")?)?, a) } }).known_as("f_test"),
         fun("test_correlation", "Do two things really move together, or could that be chance?", "$P_VALUE $LINES correlation, t, which is r x (count - 2)^(1/2) / (1 - r^2)^(1/2), degrees of freedom (count - 2) and critical value. The test starts from a correlation of 0",
             [list_in("a", "the first numbers, at least 3 and 10000 at most; or give correlation and count").opt(), list_in("b", "the second numbers, one for each of the first").opt(),
-                num("correlation", "instead of a and b: their correlation, above -1 and below 1").opt(), count_in("count", "instead of a and b: how many pairs there are").opt(),
+                num("correlation", "instead of a and b: their correlation, above -1 and below 1").opt(), count_in("count", "instead of a and b: how many pairs there are, from 3 to 500000").opt(),
                 side_in("another correlation than 0"), level_in()],
-            "a=2 -1 3 1 -2|b=1 -1 2 2 -1", "0",
+            "a=2 -1 3 1 -2|b=1 -1 2 2 -1", "4.286296967043814",
             { a => try {
                 let listed: bool = a.has("a") || a.has("b")
                 let given: bool = a.has("correlation") || a.has("count")
@@ -136,37 +136,37 @@ fn testing_funs() -> Vec<Fun> {
             } }),
         fun("test_independence", "Do two ways to sort people or things have to do with each other, or could that be chance?", "$P_VALUE $LINES chi-square, degrees of freedom ((rows - 1) x (columns - 1)) and critical value. What is expected in a cell is total of its row x total of its column / total of all. A note says when fewer than 5 are expected somewhere, because the result is rough then",
             [text_in("table", "how many there are of each kind: a row with blanks between the numbers, and ; between the rows, such as 30 10;20 40, without totals. Whole numbers from 0; 2 to 50 rows and columns; no row and no column with only 0"),
-                yes_in("yates", "only for 2 rows and 2 columns: take 0.5 from every difference before it is squared, or the whole difference when it is smaller (Yates)?").or("no"), level_in()],
-            "table=30 10;20 40", "0",
+                yes_in("yates", "only for 2 rows and 2 columns: take 0.5 from every difference before it is squared, or the whole difference when that is smaller (Yates)?").or("no"), level_in()],
+            "table=30 10;20 40", "0.00445570906040562",
             { a => try { tested(finance.test_independence(a.counts_table("table")?, a.yes("yates")?, a.pct("level")?)?, a) } }).known_as("chi_square_test"),
-        fun("test_ranks", "Is one group higher than the other, when only the order of the values counts?", "$P_VALUE $LINES rank sum and U for apart (U = rank sum of a - n1 x (n1 + 1) / 2), and W for pairs (the ranks of the differences above 0 added), and with the normal distribution mean, standard deviation and z. Equal values share the average of their ranks. Exact: all orders are counted; two-sided it is twice the smaller side, where each side has the found number in it, and 100% at most. Normal: z = (U - n1 n2 / 2) / s with s^2 = n1 n2 / 12 x (N + 1 - T / (N (N - 1))), or z = (W - n (n + 1) / 4) / s with s^2 = n (n + 1) (2 n + 1) / 24 - T / 48; T is the sum of t^3 - t over every group of t equal values. Pairs whose difference is 0 are left out first, and do not count in n",
+        fun("test_ranks", "Is one group higher than the other, when only the order of the values counts?", "$P_VALUE $LINES rank sum and U for apart (U = rank sum of a - n1 x (n1 + 1) / 2), and W for pairs (the ranks of the differences above 0 added), and with the normal distribution middle, standard deviation, z and critical value. Equal values share the average of their ranks. Exact: all orders are counted; two-sided it is twice the smaller side, where each side has the found number in it, and 100% at most. Normal: z = (U - n1 n2 / 2) / s with s^2 = n1 n2 / 12 x (N + 1 - T / (N (N - 1))), or z = (W - n (n + 1) / 4) / s with s^2 = n (n + 1) (2 n + 1) / 24 - T / 48; T is the sum of t^3 - t over every group of t equal values. Pairs whose difference is 0 are left out first, and do not count in n",
             [pick("of", "how the two lists belong together", "apart: two separate groups (Wilcoxon rank sum, Mann-Whitney U)|pairs: two numbers for each thing, in the same order (Wilcoxon signed ranks); the test looks at a - b"),
                 list_in("a", "the first numbers; 1000 at most"), list_in("b", "the second numbers; 1000 at most"),
                 pick("method", "how the p-value is found", "usual: exact when no values are equal and each group has 25 values at most, or for pairs 25 differences that are not 0, and otherwise normal|exact: always exact, and refused where the usual way would not do it|normal: always the normal distribution").or("usual"),
-                yes_in("continuity", "with the normal distribution: bring U or W nearer to the middle by 0.5 before z is found? It corrects that they move in steps").or("yes"),
+                yes_in("continuity", "only with the normal distribution: move U or W by 0.5 before z is found, because they move in steps? Two-sided 0.5 nearer to the middle and never past it, for less 0.5 is added, for greater 0.5 is taken away").or("yes"),
                 side_in("another level"), level_in()],
-            "of=apart|a=48 52 51 47 55|b=58 54 60 53 57 61", "0",
+            "of=apart|a=48 52 51 47 55|b=58 54 60 53 57 61", "1.731601731601732",
             { a => try {
                 let method: finance.RankMethod = match a.word("method", "usual exact normal")? { 0 => .Usual, 1 => .Exact, _ => .Normal }
                 tested(finance.test_ranks(if a.word("of", "apart pairs")? == 0 { .Apart } else { .Pairs }, a.numbers("a")?, a.numbers("b")?, method, a.yes("continuity")?, a.side()?, a.pct("level")?)?, a)
             } }).known_as("mann_whitney wilcoxon"),
         fun("test_signs", "Are more values above this number than below it, or could that be chance?", "$P_VALUE $LINES above, below. It is exact, from the binomial distribution with a chance of 50%: two-sided it is twice the smaller side, where each side has the found number in it, and 100% at most. Values equal to the number are left out. For two measurements of the same things give the differences",
             [list_in("values", "the values, or the differences of pairs; 10000 at most"), num("compare", "the middle value (median) to compare with").or("0"), side_in("another middle value"), level_in()],
-            "values=3 -1 4 2 5 6 2 -2 3 1", "0",
+            "values=3 -1 4 2 5 6 2 -2 3 1", "10.9375",
             { a => try { tested(finance.test_signs(a.numbers("values")?, a.num("compare")?, a.side()?, a.pct("level")?)?, a) } }).known_as("sign_test"),
         fun("test_power", "How many do I need to see a difference, and how likely does a test see it?", "for size the count, rounded up, and for two averages it is the count in each group; for power the chance in percent that the test sees the difference. By the normal distribution: power = N(d x n^(1/2) / deviation - z), and for two averages d x (n / 2)^(1/2) / deviation. z has the level beyond it, or half of it when two-sided; the side away from the difference is left out",
             [pick("of", "what is asked", "size: how many are needed for a power|power: how likely a test with this count sees the difference"),
                 pick("means", "what is compared", "one: one average with a fixed number, or pairs|two: the averages of two groups of the same size"),
                 num("difference", "the difference that should be seen; its sign does not matter"), num("deviation", "the standard deviation of the values, or of the differences for pairs; the same in both groups"),
-                pct("power", "only for size: how likely the test should see the difference, in percent, such as 80; above the level and below 100").opt(), count_in("count", "only for power: how many there are, and for two averages how many in each group").opt(),
+                pct("power", "only for size: how likely the test should see the difference, in percent, such as 80; above the level, and 99.999999 at most").opt(), count_in("count", "only for power: how many there are, and for two averages how many in each group; 1000000 at most").opt(),
                 pick("side", "what the test looks for", "two-sided: a difference in any direction|one-sided: only in one direction").or("two-sided"), level_in()],
-            "of=size|means=two|difference=5|deviation=10|power=80", "0",
+            "of=size|means=two|difference=5|deviation=10|power=80", "63",
             { a => try {
                 let size: bool = a.word("of", "size power")? == 0
                 if size && a.has("count") { fail bad("count", "count is only used when of is power") }
                 if !size && a.has("power") { fail bad("power", "power is only used when of is size") }
                 let of: finance.PowerOf = if size { .Size(a.pct("power")?) } else { .Power(a.count("count")?) }
-                worked(finance.test_power(of, a.word("means", "one two")? == 1, a.num("difference")?, a.num("deviation")?, a.word("side", "two-sided one-sided")? == 0, a.pct("level")?)?, a)
+                worked(finance.test_power(of, if a.word("means", "one two")? == 0 { .One } else { .Two }, a.num("difference")?, a.num("deviation")?, a.word("side", "two-sided one-sided")? == 0, a.pct("level")?)?, a)
             } }),
     ]
 }

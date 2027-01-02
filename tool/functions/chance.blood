@@ -4,7 +4,7 @@ namespace tool
 /// A curve: the choice, and the two inputs that it needs.
 priv fn of_curve() -> Input { pick("of", "what is asked", "below: the chance in percent of a number below x|above: the chance in percent of a number above x|density: the height of the curve at x, which is a plain number and no chance|value: the number that has the chance `chance` below it (the inverse)") }
 priv fn x_in() -> Input { num("x", "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0").opt() }
-priv fn chance_below() -> Input { pct("chance", "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999").opt() }
+priv fn chance_below() -> Input { pct("chance", "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point").opt() }
 
 priv fn curve_in(move shape: Vec<Input>) -> Vec<Input> {
     let out: Vec<Input> = []
@@ -60,7 +60,7 @@ priv const A_COUNT_CHANCE: str = "the chance in percent, with 15 decimals, or wi
 
 fn chance_funs() -> Vec<Fun> {
     [
-        fun("normal_inverse", "Below which number does this part of the normal distribution lie?", "the number of standard deviations from the average, with 15 decimals; below 0 for a part below 0.5. It is the opposite of normal, and so it takes a part from 0 to 1 and no percent",
+        fun("normal_inverse", "Below which number does this part of the normal distribution lie?", "the number of standard deviations from the average, with 15 decimals, and not rounded in any other way; below 0 for a part below 0.5. It is the opposite of normal, and so it takes a part from 0 to 1 and no percent",
             [num("part", "the part below the wanted number: above 0 and below 1, such as 0.975 for 97.5%")], "part=0.975", "1.959963984540054",
             { a => try {
                 let x: decimal.Decimal = finance.normal_inverse(a.num("part")?)?
@@ -68,31 +68,31 @@ fn chance_funs() -> Vec<Fun> {
             } }).known_as("normsinv"),
         fun("lognormal", "How likely is a number whose logarithm is normal, such as a price?", A_CHANCE,
             curve_in([num("mean_log", "the average of the natural logarithm of the number, and not of the number itself; from -30 to 30"), num("deviation_log", "the standard deviation of the natural logarithm; from 0.000001 to 5")]),
-            "mean_log=0|deviation_log=0.25|of=below|x=1.5", "0",
+            "mean_log=0|deviation_log=0.25|of=below|x=1.5", "94.758338235719833",
             { a => try { worked(finance.lognormal(a.num("mean_log")?, a.num("deviation_log")?, a.curve()?)?, a) } }),
         fun("student_t", "How likely is a number of the Student t distribution?", A_CHANCE,
             curve_in([num("degrees", "the degrees of freedom: from 1 to 1000000, and not always a whole number")]),
-            "degrees=9|of=value|chance=97.5", "0",
+            "degrees=9|of=value|chance=97.5", "2.262157162798206",
             { a => try { worked(finance.student_t(a.num("degrees")?, a.curve()?)?, a) } }),
         fun("chi_square", "How likely is a number of the chi-square distribution?", A_CHANCE,
             curve_in([num("degrees", "the degrees of freedom: from 1 to 1000000, and not always a whole number")]),
-            "degrees=5|of=above|x=11.07", "0",
+            "degrees=5|of=above|x=11.07", "5.000961862240549",
             { a => try { worked(finance.chi_square(a.num("degrees")?, a.curve()?)?, a) } }),
         fun("f_distribution", "How likely is a number of the F distribution?", A_CHANCE,
             curve_in([num("degrees_1", "the degrees of freedom of the number above the line: from 1 to 1000000"), num("degrees_2", "the degrees of freedom of the number below the line: from 1 to 1000000")]),
-            "degrees_1=3|degrees_2=20|of=value|chance=95", "0",
+            "degrees_1=3|degrees_2=20|of=value|chance=95", "3.09839121214078",
             { a => try { worked(finance.f_distribution(a.num("degrees_1")?, a.num("degrees_2")?, a.curve()?)?, a) } }),
         fun("binomial", "How likely are so many successes in a number of trials?", A_COUNT_CHANCE,
             counts_in("the number of successes; not more than there are trials", [count_in("trials", "the number of trials, from 1 to 1000000"), success_in()]),
-            "trials=10|chance=20|of=exactly|count=3", "0",
+            "trials=10|chance=20|of=exactly|count=3", "20.1326592",
             { a => try { worked(finance.binomial(a.count("trials")?, a.pct("chance")?, a.counted()?)?, a) } }),
         fun("poisson", "How likely are so many events, when only their average number is known?", A_COUNT_CHANCE,
             counts_in("the number of events; 1000000 at most", [num("mean", "how many events there are on average in the same time; from 0.000001 to 100000")]),
-            "mean=2.5|of=at-most|count=4", "0",
+            "mean=2.5|of=at-most|count=4", "89.117801891415124",
             { a => try { worked(finance.poisson(a.num("mean")?, a.counted()?)?, a) } }),
         fun("negative_binomial", "How long does it take until there are so many successes?", A_COUNT_CHANCE,
             counts_in("the number of failures or of trials, as `counts` says; 1000000 at most; trials are never fewer than successes", [count_in("successes", "how many successes are needed, from 1 to 100000"), success_in(), until_in()]),
-            "successes=3|chance=40|counts=failures|of=exactly|count=4", "0",
+            "successes=3|chance=40|counts=failures|of=exactly|count=4", "12.4416",
             { a => try { worked(finance.negative_binomial(a.count("successes")?, a.pct("chance")?, a.until()?, a.counted()?)?, a) } }),
         fun("geometric", "How long does it take until the first success?", A_COUNT_CHANCE,
             counts_in("the number of failures or of trials, as `counts` says; 1000000 at most; there is at least 1 trial", [success_in(), until_in()]),
@@ -100,11 +100,11 @@ fn chance_funs() -> Vec<Fun> {
             { a => try { worked(finance.geometric(a.pct("chance")?, a.until()?, a.counted()?)?, a) } }),
         fun("exponential", "How likely is such a wait until the next event?", A_CHANCE,
             curve_in([num("mean", "the average wait, which is 1 divided by the number of events for each unit of time; from 0.000001 to 1000000000000")]),
-            "mean=10|of=below|x=5", "0",
+            "mean=10|of=below|x=5", "39.346934028736658",
             { a => try { worked(finance.exponential(a.num("mean")?, a.curve()?)?, a) } }),
         fun("gamma_distribution", "How likely is a number of the gamma distribution, such as the wait for several events?", A_CHANCE,
             curve_in([num("shape", "the shape, often k or alpha: from 0.01 to 1000000"), num("scale", "the scale, often theta or beta; from 0.000001 to 1000000000000. The average is shape x scale. Where a book gives a rate, the scale is 1 / rate")]),
-            "shape=3|scale=2|of=below|x=5", "0",
+            "shape=3|scale=2|of=below|x=5", "45.618688411667048",
             { a => try { worked(finance.gamma_distribution(a.num("shape")?, a.num("scale")?, a.curve()?)?, a) } }),
         fun("pareto", "How likely is a very large number, such as a large loss or income (Pareto)?", A_CHANCE,
             curve_in([num("shape", "how fast large numbers become rare, often alpha: from 0.01 to 1000"), num("least", "the smallest number that there can be; from 0.000001 to 1000000000000")]),
@@ -112,7 +112,7 @@ fn chance_funs() -> Vec<Fun> {
             { a => try { worked(finance.pareto(a.num("shape")?, a.num("least")?, a.curve()?)?, a) } }),
         fun("weibull", "How likely does something last for less than this time (Weibull)?", A_CHANCE,
             curve_in([num("shape", "the shape, often k or beta: from 0.05 to 1000; below 1 failures become rarer with age, above 1 more frequent"), num("scale", "the scale, often lambda or eta: the time by which 63.2% have failed; from 0.000001 to 1000000000000")]),
-            "shape=1.5|scale=10|of=below|x=5", "0",
+            "shape=1.5|scale=10|of=below|x=5", "29.78114986734404",
             { a => try { worked(finance.weibull(a.num("shape")?, a.num("scale")?, a.curve()?)?, a) } }),
         fun("expected_value", "What do I get on average, and how far can it be off?", "the expected value. The working also has the lines variance and standard deviation (of all outcomes, each square weighed with its chance)",
             [rows_in("outcomes", "everything that can happen; 1000 rows at most", [num("value", "what this outcome brings; below 0 for a loss"), pct("chance", "its chance in percent, from 0 to 100; all of them together must give exactly 100")])],
@@ -124,7 +124,7 @@ fn chance_funs() -> Vec<Fun> {
             } }),
         fun("bayes", "How likely is it now, after this news?", "the chance in percent after the news has come. The working also has the line `without the news`: the chance when it is known that the news did not come",
             [pct("before", "how likely it was before, in percent, such as 1 for 1 firm in 100 that fails"), pct("if_true", "how often the news comes when it is true, in percent, such as 90"), pct("if_false", "how often the news comes although it is not true, in percent, such as 5")],
-            "before=1|if_true=90|if_false=5", "0",
+            "before=1|if_true=90|if_false=5", "15.384615384615385",
             { a => try { worked(finance.bayes(a.pct("before")?, a.pct("if_true")?, a.pct("if_false")?)?, a) } }),
         fun("chance_tree", "How likely is each end of a chain of chances?", "the expected value when every end has a value, and otherwise no single value. The table has the chance of every end in percent: all chances on its way multiplied",
             [rows_in("branches", "each branch of the tree once, in any order; 1000 at most, and 20 on one way", [
@@ -146,12 +146,12 @@ fn chance_funs() -> Vec<Fun> {
         fun("combinations", "In how many ways can things be chosen, whatever the order?", "the number of ways, exact; the order does not count",
             [count_in("things", "how many things there are; 1000000 at most"), count_in("taken", "how many of them are taken; 1000000 at most"), again_in()], "things=10|taken=3", "120",
             { a => try { worked(finance.combinations(a.count("things")?, a.count("taken")?, a.yes("again")?)?, a) } }).known_as("ncr"),
-        fun("sample_size", "How many must I ask or measure?", "the number, always rounded up. It is z^2 x deviation^2 / margin^2 for an average and z^2 x share x (1 - share) / margin^2 for a share, where z is the number of standard deviations for the confidence with all its digits and not 1.96. With a population that number n, before it is rounded, becomes n / (1 + (n - 1) / population)",
+        fun("sample_size", "How many must I ask or measure?", "the number, always rounded up. It is z^2 x deviation^2 / margin^2 for an average and z^2 x share x (1 - share) / margin^2 for a share, where z is the number of standard deviations for the confidence with all its digits and not 1.96. With a population that number n, before it is rounded, becomes n / (1 + (n - 1) / population). A number above 1000000000000 is refused, before the population counts",
             [pick("of", "what the sample should tell", "mean: the average of a number|share: how large a part of all is, such as the customers who pay late"),
                 num("margin", "how far the answer may be off on each side: in the unit of the number for an average, and in percentage points for a share, such as 5"),
                 num("deviation", "only for a mean: the standard deviation of the number").opt(),
                 pct("share", "only for a share: what the share is likely to be, in percent; 50 is the careful choice, because it gives the largest sample").opt(),
-                pct("confidence", "how sure the answer should be, in percent: above 0 and below 100").or("95"),
+                pct("confidence", "how sure the answer should be, in percent: from 1 to 99.999999").or("95"),
                 count_in("population", "how many there are in all, when they are few; left out, there are very many").opt()],
             "of=share|margin=5|share=50", "385",
             { a => try {
