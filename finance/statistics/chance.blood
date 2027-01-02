@@ -381,7 +381,7 @@ pub fn sample_size(of: SampleFor, margin: decimal.Decimal, confidence: decimal.D
         put(mut w, "needed of $n", "$many / (1 + ($many - 1) / $n)", exact, carried(exact))
         remark(mut w, "fewer are enough, because there are only $n in all")
     }
-    put_rounded(mut w, settle(exact, whole_up())?, whole_up())
+    put_rounded(mut w, std.num.max(settle(exact, whole_up())?, decimal.Decimal.ONE), whole_up())
     w
 }
 
