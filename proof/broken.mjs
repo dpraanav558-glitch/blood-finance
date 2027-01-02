@@ -35,8 +35,84 @@ const counts = ["0", "-1", "0.5", "", "abc", "201", "1201", "1000000", "40000000
   "18446744073709551616"];
 const ordinary = () => pick([() => String(1 + below(1000)), () => `${below(100000)}.${digits(2)}`,
   () => `${1 + below(9)}${"0".repeat(below(12))}`, () => `0.${digits(1 + below(12))}`, () => `${1 + below(99)}.5`])();
+// Company reports in XBRL: a small one that fits, and then one thing or several things in it are broken or extreme.
+const CONCEPT = ["us-gaap_Assets", "us-gaap_Cash", "us-gaap_Debt", "abc_Other", "us-gaap_Equity"];
+const oddValue = () => pick(["1", "-5", "1000", "0.5", "", " ", "abc", "1e5", "1e999999999", "-1E-999999999", "1.", ".5", "+5",
+  "--1", "1,000", "٣", "9".repeat(28), "9".repeat(29), "9".repeat(5000), "79228162514264337593543950335",
+  "0.0000000000000000000000000001", `0.${"0".repeat(40)}1`, "&#49;", "<![CDATA[7]]>", "<!-- -->2", "<b>3</b>", "é₹😀"]);
+const oddPlaces = () => pick(["0", "-3", "2", "INF", "-6", "28", "-28", "29", "-29", "1000", "-1000", "999999999999999999999",
+  "-999999999999999999999", "", "abc", "1.5", "inf"]);
+const oddDate = () => pick(["2023-12-31", "2023-01-01", "9999-12-31", "0001-01-01", "0000-00-00", "2023-02-29", "2023-13-01",
+  "2023-12-31T24:00:00", "2023-12-31T12:00:00+14:00", "2023-12-31Z", "-2023-01-01", "99999-01-01", "", "abc"]);
+const oddId = (ids) => (below(30) ? pick(ids) : pick(["", "nowhere", ids[0] + " ", "é", "c".repeat(3000)]));
+const now = (percent, odd, even) => (below(100) < percent ? odd() : even);
+function xbrlReport() {
+  const contexts = [0, 1, 2].map((i) => {
+    const date = now(5, oddDate, "2023-12-31");
+    const period = now(5, () => pick(["<forever/>", "", `<startDate>${oddDate()}</startDate>`, "<instant/>"]),
+      i === 2 ? `<startDate>2023-01-01</startDate><endDate>${date}</endDate>` : `<instant>${date}</instant>`);
+    const segment = i === 1 ? '<segment><d:explicitMember dimension="abc:SomeAxis">abc:OneMember</d:explicitMember></segment>' : "";
+    return `<context id="c${i}"><entity><identifier scheme="x">${now(3, make.text, "1")}</identifier>${segment}</entity><period>${period}</period></context>`;
+  });
+  const units = ['<unit id="u0"><measure>iso4217:USD</measure></unit>',
+    '<unit id="u1"><divide><unitNumerator><measure>iso4217:USD</measure></unitNumerator><unitDenominator><measure>shares</measure></unitDenominator></divide></unit>',
+    now(5, () => pick(['<unit id="u2"/>', '<unit id="u2"><divide/></unit>', '<unit id="u0"><measure>a:b</measure></unit>', "<unit/>"]), "")];
+  const facts = many(below(30), () => {
+    const name = pick(CONCEPT).replace("_", ":");
+    const precision = now(12, () => pick([`precision="${oddPlaces()}"`, `decimals="${oddPlaces()}" precision="${oddPlaces()}"`, "", 'xsi:nil="true"']),
+      `decimals="${now(20, oddPlaces, pick(["0", "-3", "INF"]))}"`);
+    return `<${name} contextRef="${oddId(["c0", "c1", "c2"])}" unitRef="${oddId(["u0", "u0", "u1"])}" ${precision}>${now(15, oddValue, String(below(100) * 1000))}</${name}>`;
+  });
+  return `<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="g" xmlns:abc="a" xmlns:d="http://xbrl.org/2006/xbrldi" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${[...contexts, ...units, ...facts].join("")}</xbrl>`;
+}
+function xbrlLinks() {
+  const labels = [...CONCEPT.keys()].map((i) => `l${i}`);
+  const locators = CONCEPT.map((c, i) => `<link:loc xlink:type="locator" xlink:href="${now(3, () => pick(["", "x.xsd", "#", "#_", "a#b#c"]), `x.xsd#${c}`)}" xlink:label="${now(3, () => pick(["l0", "", "é"]), `l${i}`)}"/>`);
+  const arcs = many(below(12), () => {
+    const more = now(15, () => pick([` order="${oddValue()}"`, ` priority="${oddPlaces()}"`, ' use="prohibited"', ' use="x"', ` weight="${oddValue()}"`]), "");
+    const weight = more.includes("weight=") ? "" : ` weight="${now(5, () => pick(["0", "-0.0", "1e999999999", "abc", "", "9".repeat(40)]), pick(["1", "-1", "0.5"]))}"`;
+    return `<link:calculationArc xlink:type="arc" xlink:arcrole="${now(3, () => "x", "http://www.xbrl.org/2003/arcrole/summation-item")}" xlink:from="${oddId(labels)}" xlink:to="${oddId(labels)}"${weight}${more}/>`;
+  });
+  const role = now(5, () => pick(["", "/", "x/".repeat(2000), "é₹😀", "AAAAaaaa".repeat(2000)]), "http://x/role/BalanceSheet");
+  return `<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink"><link:calculationLink xlink:type="extended" xlink:role="${role}">${locators.join("")}${arcs.join("")}</link:calculationLink></link:linkbase>`;
+}
+function xbrlOwnSums() {
+  const name = () => now(15, () => pick(["", "Nothing", "x:Assets", "2", "=", "a b", "é", "us-gaap:", "_", "A".repeat(5000)]),
+    pick(["Assets", "us-gaap:Cash", "us-gaap_Debt", "abc_Other", "Equity"]));
+  const term = () => now(15, () => `${oddValue()} x `, pick(["", "", "2 x "])) + name();
+  return many(below(6), () => now(10, () => pick(["# a sum", "", "=", "Assets", "Assets =", "= Cash", "Assets = Cash = Debt",
+    "Assets = + -", "Assets = 2 x", "Assets = x Cash", "Assets = Assets"]),
+    `${name()} = ${many(1 + below(4), term).join(pick([" + ", " - ", "+", " "]))}`)).join("\n");
+}
+/** `LENGTH|report` followed by the links. Now and then the text is damaged, or the length is wrong. */
+function filing(links) {
+  let report = now(3, () => pick(["", "<a/>", "<html xmlns=\"http://www.w3.org/1999/xhtml\"/>", "<?xml version=\"1.0\"?>", "\ufeff",
+    "<a>".repeat(20000), `<!DOCTYPE x [<!ENTITY a "${"a".repeat(100)}"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">]><x>&b;</x>`,
+    `<xbrl xmlns="http://www.xbrl.org/2003/instance">${"<a>".repeat(20000)}${"</a>".repeat(20000)}</xbrl>`]), xbrlReport());
+  const damage = (text) => {
+    for (let times = now(25, () => 1 + below(3), 0); times > 0; times -= 1) {
+      const at = below(text.length + 1), until = at + below(40);
+      const piece = pick(["", "<", ">", "&", '"', "'", "/", "=", "</x>", "<x>", "<!--", "<![CDATA[", "<?", "é₹😀", "\0", " ",
+        text.slice(at, until), text.slice(below(text.length + 1)).slice(0, 60)]);
+      text = text.slice(0, at) + piece + text.slice(pick([at, until]));
+    }
+    return text;
+  };
+  report = damage(report);
+  const rest = damage(links), bytes = new TextEncoder().encode(report).length;
+  const length = now(8, () => pick(["0", String(bytes - 1), String(bytes + 1), String(bytes + new TextEncoder().encode(rest).length + 1),
+    String(below(bytes + 1)), "-1", "", "abc", "4294967296", "99999999999999999999999"]), String(bytes));
+  return `${length}|${report}${rest}`;
+}
 /** For each part of a request: how to make one. */
 const make = {
+  // The words of 1.0: the length of the report in bytes, the report, and right behind it the links or the own sums.
+  filing: () => filing(xbrlLinks()),
+  own: () => filing(xbrlOwnSums()),
+  numbered: () => {
+    const [length, ...text] = filing(xbrlLinks()).split("|");
+    return `${length}|${pick(["1", "2", "0", "-1", "", "abc", "4000000000", "99999999999999999999", "1.5"])}|${text.join("|")}`;
+  },
   number: () => pick([ordinary, ordinary, ordinary, () => `-${ordinary()}`, () => pick(extreme), () => pick(junk),
     () => `${digits(1 + below(30))}.${digits(below(30))}`])(),
   percent: () => pick(["9", "8.5", "0", "0.01", "100", "0.0000001", "99999", "-5", "-99.99", ...many(9, make.number)]),
@@ -174,7 +250,9 @@ const kinds = ["emi number percent count rounding", "plan number percent count n
   "sharpe numbers percent count split spread", "sortino numbers percent count split", "correlation pair",
   "tracking_error pair count spread", "time_weighted stretches",
   "market_risk pair percent count split", "drawdown numbers", "portfolio holdings correlations",
-  "least_risk number number number", "concentration numbers", "rebalance balanced number rounding"];
+  "least_risk number number number", "concentration numbers", "rebalance balanced number rounding",
+  // 1.0
+  "check_report filing", "check_report_own own", "report_sum numbered"];
 /** One request of a kind. Now and then a part gets lost, or a strange one comes in. */
 function request(kind) {
   const [name, ...parts] = kind.split(" ");
@@ -234,6 +312,20 @@ for (const kind of ["irr", "npv|9", "payback", "payback_discounted|9"]) {
   for (const every of [10000, 400, 2]) test(`P|${kind}|${long(every).join(" ")}`);
 }
 test(`P|xirr|${long(10000).map((amount, i) => `${amount}@${2000 + i % 7000}-01-01`).join(" ")}`);
+// Reports with thousands of the same things.
+const filed = (report, links) => test(`P|check_report|${new TextEncoder().encode(report).length}|${report}${links}`);
+const open = '<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:a="a"><context id="c"><entity><identifier scheme="x">1</identifier></entity><period><instant>2023-12-31</instant></period></context><unit id="u"><measure>a:u</measure></unit>';
+const arcs = (locators, list) => `<l:linkbase xmlns:l="http://www.xbrl.org/2003/linkbase" xmlns:x="http://www.w3.org/1999/xlink"><l:calculationLink x:role="r">${locators}${list}</l:calculationLink></l:linkbase>`;
+const loc = (label, concept) => `<l:loc x:href="s#${concept}" x:label="${label}"/>`;
+const arc = (from, to) => `<l:calculationArc x:arcrole="http://www.xbrl.org/2003/arcrole/summation-item" x:from="${from}" x:to="${to}" weight="1"/>`;
+const number = (name, text) => `<a:${name} contextRef="c" unitRef="u" decimals="0">${text}</a:${name}>`;
+// one number 10,000 times, and then a sum of 2,000 parts
+filed(`${open}${number("T", 5).repeat(10000)}${number("P", 5)}</xbrl>`, arcs(loc("t", "a_T") + loc("p", "a_P"), arc("t", "p")));
+filed(`${open}${number("T", 2000)}${many(2000, (i) => number(`P${i}`, 1)).join("")}</xbrl>`,
+  arcs(loc("t", "a_T") + many(2000, (i) => loc(`p${i}`, `a_P${i}`)).join(""), many(2000, (i) => arc("t", `p${i}`)).join("")));
+// 300 locators with one label on both ends of one arc: 90,000 arcs
+filed(`${open}${number("T0", 1)}${number("P0", 1)}</xbrl>`,
+  arcs(many(300, (i) => loc("t", `a_T${i}`) + loc("p", `a_P${i}`)).join(""), arc("t", "p")));
 for (const kind of ["number", "cite", "irr", "", "|"]) test(`P|${kind}|${'9"|'.repeat(33334)}`);
 console.log(`${kinds.length} kinds of requests: ${refused} refused with a reason, ${plans} plans as CSV`);
 console.log(`the longest answer took ${longest.toFixed(0)} ms`);

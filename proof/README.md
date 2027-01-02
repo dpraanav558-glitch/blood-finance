@@ -20,7 +20,9 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 2,029,482 more with 441 other sets, 0 wrong |
 | Savings plans, goals, inflation and taking money out are right | [`saving.mjs`](saving.mjs) works with fractions, and walks period by period where time is asked for | 3,798 cases, 0 wrong; 760,787 more with 200 other sets, 0 wrong |
 | Volatility, Sharpe, beta, drawdown, portfolios and rebalancing are right | [`risk.mjs`](risk.mjs) works with exact fractions, and takes only the roots with 80 decimals | 4,692 cases, 0 wrong; 939,084 more with 200 other sets, 0 wrong |
-| Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
+| A company report in XBRL is read as XBRL 2.1 says, and every sum is judged as Calculations 1.1 does with rounding to the nearest | [`report.mjs`](report.mjs) writes random reports, and knows the right answer before it writes them | @COUNT@ cases, @COUNT@ wrong |
+| On real filings the same sums do not add up as in Arelle, the processor that regulators use | [`../check/reports.py`](../check/reports.py), run every day with the real taxonomies | @COUNT@ filings, @COUNT@ sums, @COUNT@ differences |
+| Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | @COUNT@ requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
 
@@ -48,6 +50,7 @@ node proof/company.mjs
 node proof/worth.mjs
 node proof/saving.mjs
 node proof/risk.mjs
+node proof/report.mjs
 node proof/broken.mjs
 ```
 
@@ -87,6 +90,26 @@ Both scripts also type every printed formula into [`calculator.mjs`](calculator.
 
 **An older fault in the rates of return** came out on the way. A rate such as 5.123456783% was shown as 5.12345678% and still called exact. And when a rate lies between two roundings by less than its 20th digit, eight decimals cannot say on which side it is. Both get a ninth decimal now, and [`rates.mjs`](rates.mjs) builds 400 such cases on purpose in every run. For a loss of 99.999999998% a year the printed check line gave 0.26 on a calculator and not 0.00. It now grows the amounts to the last day, and comes out.
 
+## How the proofs of version 1.0 work
+
+**Company reports** ([`report.mjs`](report.mjs)). The script first decides what is true: which contexts, units, numbers and links there are. From that it works out every sum with whole numbers. Only then it writes the XML, each time in another way: equal contexts under other ids, other prefixes, dimensions in another order, dates with and without a time, CDATA, entities, comments, tuples, unknown elements, and links that are split in two, doubled or taken back. So a reader that stumbles over any of these gives another answer. Many totals are built to fit exactly, to touch the edge of what rounding allows, or to miss it by the smallest step. Every field of the JSON is compared, the counts, the words, the notes and the working of single sums, also with sums of your own. Of the text the script checks that it says what it has to say, not how it is laid out. Broken files must be refused, and a report of 10 MB must be done in less than 8 seconds.
+
+**Arelle** ([`reports.py`](../check/reports.py)). [Arelle](https://arelle.org) and the library read the same real filing, and the script compares which sums were judged and which do not add up. The filings are not part of this repository. They come from [edgartools](https://github.com/dgunning/edgartools/tree/ceae06429f6f0102ef0803281443da4c29cac75d), and the script says from which folders. Without a network the script makes small stand-in taxonomies from the names in a filing, so that Arelle's own calculation code runs on the real numbers and links.
+
+```sh
+pip install arelle-release==2.49.0
+python check/reports.py FOLDER...            # stand-in taxonomies
+python check/reports.py --real FOLDER...     # the real ones, from the network
+```
+
+**Where the library and Arelle may differ.** These files do not occur among the filings:
+
+- A number that is no number, such as `n/a`: the library says which sum it could not judge. For Arelle the file is not valid, and it leaves the number out.
+- A number with an exponent, such as `1.5e3`: the library reads it. A decimal number of XML has no exponent, and Arelle does not take it.
+- `precision="0"`: the library does not judge the sum. Arelle takes the number as exact.
+- A total that is its own part: the library ignores this arc and says so. Arelle counts it.
+- Names are matched by the prefix that a filing uses, and not by the schema of the taxonomy.
+
 ## Why "exactly one rate" is a proof and not a guess
 
 Trying rates until one fits finds some rate, or none. The search in [`rates.blood`](../finance/rates.blood) works in another way:
@@ -120,6 +143,8 @@ Testers sent more than 700,000 requests to break the library. Normal loans, inte
 - For an early payment between two due dates no published example with numbers was found. The proof follows the rule that the library names: the whole debt for the days before, and what is left for the days after.
 - Two of the five Indian auctions were seen only as an extract of a search, and the page of the five US notes and nine US bills of December 2026 is not linked. The numbers fit to the last printed digit; one note needs its accrued interest rounded to six places first.
 - For leases, less space or a shorter time (examples 17 and 18) is refused and not worked out.
+- The limits of 64 MB and 2,000,000 numbers for a company report were not run up against.
+- A stand-in taxonomy knows nothing about types beyond numbers and dates. Only the run on GitHub uses the real ones.
 - Nobody outside has read the code yet. If you do and find something, please [open an issue](https://github.com/dpraanav558-glitch/blood-finance/issues).
 
 ## The requests
@@ -220,5 +245,13 @@ The words in capitals stand for several values:
 node proof/lab.mjs "I|payment|1000000|9|quarter|8|beginning|200000|2h"
 node proof/lab.mjs "I|bond_yield|indian 2035-05-05 6.33 same unrounded|2025-06-30|100.19"
 ```
+
+These came with version 1.0. Their texts are long and may have the sign `|` in them, so the request says how long the report is: `LENGTH` is the number of its bytes, and the links or the own sums stand right behind it.
+
+| Request | What it gives |
+|---|---|
+| `check_report\|LENGTH\|report links` | every sum of a company report, judged |
+| `check_report_own\|LENGTH\|report sums` | the same for sums of your own, one on a line, such as `Assets = Liabilities + StockholdersEquity` |
+| `report_sum\|LENGTH\|number\|report links` | the working of one sum, counted from 1 |
 
 All kinds are in [`library/proof.blood`](library/proof.blood).
