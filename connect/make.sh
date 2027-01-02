@@ -15,3 +15,4 @@ if [ -z "$python" ]; then
 fi
 "$python" connect/python/generate.py tool/finance.wasm
 "$python" connect/python/wheel.py
+node docs/make/functions.mjs
