@@ -7,10 +7,274 @@ pub struct PlanPlace {
     pub amount: decimal.Decimal
 }
 
+/// The most places on each side.
+priv const SHIP_MOST: u64 = 80
+
+/// With these limits every cost and every sum is exact.
+priv fn ship_check(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.abs().gt(int(1_000_000_000)) { fail Trouble.Input("$what can be 1000000000 at most, without its sign") }
+    if x.normalize().scale() > 4 { fail Trouble.Input("$what has more than 4 decimals; round it first") }
+}
+
+/// What goes from each row to each column, and whether another plan costs the same.
+priv struct Shipped {
+    amounts: Vec<Vec<decimal.Decimal>>
+    other: bool
+}
+
+/// The cheapest plan, or nothing when the ways do not suffice. `there` and `needed` have the same sum.
+///
+/// The method of the shortest way: again and again as much as possible is sent along the cheapest way that is still open,
+/// where taking back what was planned before is a way too. Every place has a price that is kept right all the time, and
+/// these prices prove at the end that no plan is cheaper.
+priv fn ship_best(there: [decimal.Decimal], needed: [decimal.Decimal], costs: [Vec<Option<decimal.Decimal>>]) -> Option<Shipped> fails { Trouble } {
+    let m: u64 = there.len()
+    let p: u64 = needed.len()
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let left: Vec<decimal.Decimal> = there.to_vec()
+    let open: Vec<decimal.Decimal> = needed.to_vec()
+    let x: Vec<Vec<decimal.Decimal>> = []
+    for _ in 0..m { x.push(Vec.filled(p, zero)) }
+    // The nodes: the rows, the columns, and the end. The beginning has the price 0 and is only in the first distances.
+    let end: u64 = m + p
+    let price: Vec<decimal.Decimal> = Vec.filled(end + 1, zero)
+    let least: decimal.Decimal = zero
+    for j in 0..p {
+        let low: Option<decimal.Decimal> = .None
+        for i in 0..m { if costs[i][j] is .Some(c) { low = .Some(match low { .Some(l) => l.min(c), .None => c }) } }
+        price[m + j] = low ?? zero
+        least = least.min(price[m + j])
+    }
+    price[end] = least
+    let begin: decimal.Decimal = zero
+    loop {
+        let more: bool = for j in 0..p { if open[j].is_positive() { break true } } else { false }
+        if !more { break }
+        let far: Vec<Option<decimal.Decimal>> = Vec.filled(end + 1, Option.None)
+        let from: Vec<u64> = Vec.filled(end + 1, end + 1)
+        let done: Vec<bool> = Vec.filled(end + 1, false)
+        for i in 0..m { if left[i].is_positive() { far[i] = .Some(sub(begin, price[i])?) } }
+        loop {
+            let at: Option<u64> = .None
+            for v in 0..end + 1 {
+                let .Some(f) = far[v] else { continue }
+                if done[v] { continue }
+                if match at { .None => true, .Some(a) => f.lt(far[a] ?? zero) } { at = .Some(v) }
+            }
+            let .Some(v) = at else { break }
+            done[v] = true
+            let here: decimal.Decimal = add(far[v] ?? zero, price[v])?
+            if v == end { break }
+            if v < m {
+                for j in 0..p {
+                    let .Some(c) = costs[v][j] else { continue }
+                    let to: decimal.Decimal = sub(add(here, c)?, price[m + j])?
+                    if !done[m + j] && match far[m + j] { .None => true, .Some(f) => to.lt(f) } { far[m + j] = .Some(to); from[m + j] = v }
+                }
+            } else {
+                for i in 0..m {
+                    if !x[i][v - m].is_positive() || done[i] { continue }
+                    let to: decimal.Decimal = sub(sub(here, costs[i][v - m] ?? zero)?, price[i])?
+                    if match far[i] { .None => true, .Some(f) => to.lt(f) } { far[i] = .Some(to); from[i] = v }
+                }
+                if open[v - m].is_positive() {
+                    let to: decimal.Decimal = sub(here, price[end])?
+                    if match far[end] { .None => true, .Some(f) => to.lt(f) } { far[end] = .Some(to); from[end] = v }
+                }
+            }
+        }
+        let .Some(way) = far[end] else { return .None }
+        for v in 0..end + 1 { price[v] = add(price[v], match far[v] { .Some(f) => if done[v] { f.min(way) } else { way }, .None => way })? }
+        // Back along the way: how much fits, and then it is sent.
+        let size: decimal.Decimal = open[from[end] - m]
+        let v: u64 = from[end]
+        while from[v] <= end {
+            if v < m { size = size.min(x[v][from[v] - m]) }
+            v = from[v]
+        }
+        size = size.min(left[v])
+        left[v] = sub(left[v], size)?
+        v = from[end]
+        open[v - m] = sub(open[v - m], size)?
+        while from[v] <= end {
+            let u: u64 = from[v]
+            if v < m { x[v][u - m] = sub(x[v][u - m], size)? } else { x[u][v - m] = add(x[u][v - m], size)? }
+            v = u
+        }
+    }
+    // Ways that cost nothing more than the prices say.
+    let even: Vec<Vec<bool>> = []
+    for i in 0..m {
+        let row: Vec<bool> = []
+        for j in 0..p { row.push(match costs[i][j] { .Some(c) => same(add(price[i], c)?, price[m + j]), .None => false }) }
+        even.push(move row)
+    }
+    .Some(Shipped { amounts: x.clone(), other: ship_other(x, even) })
+}
+
+/// Is there another plan that costs the same? Two plans differ by circles in which the amounts go up and down in turn, so
+/// it is enough to look for a circle among the ways that cost nothing more.
+priv fn ship_other(x: [Vec<decimal.Decimal>], even: [Vec<bool>]) -> bool {
+    let m: u64 = x.len()
+    let p: u64 = x[0].len()
+    let n: u64 = m + p
+    // A circle among the ways that are used.
+    let group: Vec<u64> = []
+    for v in 0..n { group.push(v) }
+    for i in 0..m {
+        for j in 0..p {
+            if !x[i][j].is_positive() { continue }
+            let a: u64 = group[i]
+            let b: u64 = group[m + j]
+            if a == b { return true }
+            for v in 0..n { if group[v] == b { group[v] = a } }
+        }
+    }
+    // A circle with a way that is not used now: from its end back to its start.
+    for j in 0..p {
+        let seen: Vec<bool> = Vec.filled(n, false)
+        let line: Vec<u64> = [m + j]
+        seen[m + j] = true
+        let at: u64 = 0
+        while at < line.len() {
+            let v: u64 = line[at]
+            at += 1
+            if v < m {
+                for k in 0..p { if even[v][k] && !seen[m + k] { seen[m + k] = true; line.push(m + k) } }
+            } else {
+                for i in 0..m { if x[i][v - m].is_positive() && !seen[i] { seen[i] = true; line.push(i) } }
+            }
+        }
+        for i in 0..m { if seen[i] && even[i][j] && !x[i][j].is_positive() { return true } }
+    }
+    false
+}
+
+/// The costs with the sign that makes the lowest one best, and with a row or a column of 0 for what is left over.
+priv fn ship_costs(costs: [Vec<Option<decimal.Decimal>>], highest: bool, more_rows: u64, more_columns: u64) -> Vec<Vec<Option<decimal.Decimal>>> {
+    let out: Vec<Vec<Option<decimal.Decimal>>> = []
+    for line in costs {
+        let row: Vec<Option<decimal.Decimal>> = []
+        for c in line { row.push(match c { .Some(v) => .Some(if highest { minus(v) } else { v }), .None => .None }) }
+        for _ in 0..more_columns { row.push(.Some(decimal.Decimal.ZERO)) }
+        out.push(move row)
+    }
+    for _ in 0..more_rows { out.push(Vec.filled(costs[0].len() + more_columns, Option.Some(decimal.Decimal.ZERO))) }
+    out
+}
+
+/// Checks that a table of costs fits to the two lists.
+priv fn ship_table(costs: [Vec<Option<decimal.Decimal>>], rows: [str], columns: [str], what: str) fails { Trouble } {
+    if costs.len() != rows.len() { fail Trouble.Input("$what has ${count_of(costs.len(), "row")}, and ${rows.len()} are needed") }
+    for i in 0..costs.len() {
+        if costs[i].len() != columns.len() { fail Trouble.Input("the row of ${rows[i]} in $what has ${count_of(costs[i].len(), "number")}, and ${columns.len()} are needed") }
+        for j in 0..costs[i].len() { if costs[i][j] is .Some(c) { ship_check(c, "the number of ${rows[i]} and ${columns[j]}")? } }
+    }
+}
+
+priv fn ship_note(other: bool) -> str { if other { "another plan is just as good; this is one of them" } else { "no other plan is as good" } }
+
 /// What is the cheapest way to bring goods from several places to several others?
 ///
-/// A cost that is missing is a way that does not exist.
-pub fn transport_plan(sources: [PlanPlace], places: [PlanPlace], costs: [Vec<Option<decimal.Decimal>>], goal: PlanGoal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The transportation problem of Hitchcock (1941) and Koopmans. A cost that is missing is a way that does not exist.
+pub fn transport_plan(sources: [PlanPlace], places: [PlanPlace], costs: [Vec<Option<decimal.Decimal>>], goal: PlanGoal) -> Statement fails { Trouble } {
+    accounts_count(sources.len(), SHIP_MOST, "sources")?
+    accounts_count(places.len(), SHIP_MOST, "places")?
+    let from: Vec<str> = []
+    let to: Vec<str> = []
+    let there: Vec<decimal.Decimal> = []
+    let needed: Vec<decimal.Decimal> = []
+    for s in sources { from.push(s.name.clone()); there.push(s.amount) }
+    for s in places { to.push(s.name.clone()); needed.push(s.amount) }
+    for i in 0..from.len() + to.len() {
+        let name: str = if i < from.len() { from[i].clone() } else { to[i - from.len()].clone() }
+        let amount: decimal.Decimal = if i < from.len() { there[i] } else { needed[i - from.len()] }
+        ship_check(amount, "the amount of $name")?
+        if amount.is_negative() { fail Trouble.Input("the amount of $name must not be below 0") }
+    }
+    ship_table(costs, from, to, "costs")?
+    let w: Worked = start("The best transport from ${count_of(from.len(), "source")} to ${count_of(to.len(), "place")}")
+    let all: decimal.Decimal = accounts_put(mut w, "there", there)?
+    let wanted: decimal.Decimal = accounts_put(mut w, "needed", needed)?
+    let rest: decimal.Decimal = sub(all, wanted)?
+    if rest.is_positive() {
+        to.push("not sent")
+        needed.push(rest)
+    } else if rest.is_negative() {
+        from.push("missing")
+        there.push(rest.neg())
+    }
+    accounts_once(from, "source")?
+    accounts_once(to, "place")?
+    if !rest.is_zero() { let _ = accounts_put(mut w, if rest.is_positive() { "not sent" } else { "missing" }, if rest.is_positive() { [all, minus(wanted)] } else { [wanted, minus(all)] })? }
+    let table: Vec<Vec<Option<decimal.Decimal>>> = ship_costs(costs, goal == PlanGoal.Highest, if rest.is_negative() { 1 } else { 0 }, if rest.is_positive() { 1 } else { 0 })
+    let .Some(best) = ship_best(there, needed, table)? else { fail Trouble.Input("no plan is possible: with the ways that exist not everything that is needed can be brought") }
+    let t: Table = new_table("Plan", ["from", "to", "amount", "cost of one", "cost"])
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let moved: decimal.Decimal = decimal.Decimal.ZERO
+    let parts: Vec<str> = []
+    for i in 0..from.len() {
+        for j in 0..to.len() {
+            let amount: decimal.Decimal = best.amounts[i][j]
+            if !amount.is_positive() { continue }
+            let real: bool = i < sources.len() && j < places.len()
+            let one: decimal.Decimal = if real { costs[i][j] ?? decimal.Decimal.ZERO } else { decimal.Decimal.ZERO }
+            let cost: decimal.Decimal = mul(amount, one)?
+            sum = add(sum, cost)?
+            moved = add(moved, amount)?
+            if real { parts.push("${plain(amount)} x ${typed(one)}") }
+            t.rows.push([words_cell(from[i]), words_cell(to[j]), number_cell(amount.normalize()), number_cell(one.normalize()), number_cell(cost.normalize())])
+        }
+    }
+    t.rows.push([words_cell("total"), .Empty, number_cell(moved.normalize()), .Empty, number_cell(sum.normalize())])
+    t.total = true
+    put(mut w, if goal == PlanGoal.Highest { "result" } else { "cost" }, if parts.len() == 0 { "0" } else { sum_text(parts.len(), { i => parts[i].clone() }, "amount x cost of all ${parts.len()} ways, added") }, sum.normalize(), plain(sum))
+    remark(mut w, ship_note(best.other))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// Who should do which task, so that all together is best?
-pub fn assignment_plan(people: [str], tasks: [str], numbers: [Vec<Option<decimal.Decimal>>], goal: PlanGoal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The assignment problem. It is a transport of one from everybody to every task.
+pub fn assignment_plan(people: [str], tasks: [str], numbers: [Vec<Option<decimal.Decimal>>], goal: PlanGoal) -> Statement fails { Trouble } {
+    accounts_count(people.len(), SHIP_MOST, "people")?
+    accounts_count(tasks.len(), SHIP_MOST, "tasks")?
+    accounts_once(people, "name")?
+    accounts_once(tasks, "task")?
+    ship_table(numbers, people, tasks, "numbers")?
+    let m: u64 = people.len()
+    let p: u64 = tasks.len()
+    let there: Vec<decimal.Decimal> = Vec.filled(m, decimal.Decimal.ONE)
+    let needed: Vec<decimal.Decimal> = Vec.filled(p, decimal.Decimal.ONE)
+    if m > p { needed.push(int((m - p).to_i64())) } else if p > m { there.push(int((p - m).to_i64())) }
+    let table: Vec<Vec<Option<decimal.Decimal>>> = ship_costs(numbers, goal == PlanGoal.Highest, if p > m { 1 } else { 0 }, if m > p { 1 } else { 0 })
+    let .Some(best) = ship_best(there, needed, table)? else { fail Trouble.Input("no plan is possible: with the pairs that are allowed not everybody of the shorter list has a partner") }
+    let w: Worked = start("${count_of(m, "name")} for ${count_of(p, "task")}")
+    let pairs: u64 = std.num.min(m, p)
+    put(mut w, "pairs", "the shorter one of both lists", int(pairs.to_i64()), "$pairs")
+    let t: Table = new_table("Plan", ["who", "task", "number"])
+    let used: Vec<decimal.Decimal> = []
+    let busy: Vec<bool> = Vec.filled(p, false)
+    for i in 0..m {
+        let mine: Option<u64> = for j in 0..p { if best.amounts[i][j].is_positive() { break .Some(j) } } else { .None }
+        if mine is .Some(j) {
+            let x: decimal.Decimal = numbers[i][j] ?? decimal.Decimal.ZERO
+            busy[j] = true
+            used.push(x)
+            t.rows.push([words_cell(people[i]), words_cell(tasks[j]), number_cell(x.normalize())])
+        } else {
+            t.rows.push([words_cell(people[i]), .Empty, .Empty])
+        }
+    }
+    let sum: decimal.Decimal = accounts_put(mut w, "sum", used)?
+    remark(mut w, ship_note(best.other))
+    t.rows.push([words_cell("total"), .Empty, number_cell(sum)])
+    t.total = true
+    let tables: Vec<Table> = [t]
+    if p > m {
+        let rest: Table = new_table("Left over", ["task"])
+        for j in 0..p { if !busy[j] { rest.rows.push([words_cell(tasks[j])]) } }
+        tables.push(rest)
+    }
+    Statement { title: w.title.clone(), tables, worked: w }
+}
