@@ -2,7 +2,6 @@
 namespace finance
 
 /// A time in which interest is counted day by day.
-@derive(Copy)
 pub struct DailyTerms {
     pub percent: decimal.Decimal
     pub from: std.time.Date
@@ -20,7 +19,6 @@ pub struct DailyTerms {
 }
 
 /// A loan with interest for every day.
-@derive(Copy)
 pub struct DailyRest {
     pub loan: decimal.Decimal
     pub percent: decimal.Decimal
@@ -32,7 +30,396 @@ pub struct DailyRest {
     pub rule: DayRule
 }
 
-pub fn overdraft(opening: decimal.Decimal, moves: [Dated], limit: Option<decimal.Decimal>, x: DailyTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn credit_line(limit: decimal.Decimal, used: decimal.Decimal, moves: [Dated], x: DailyTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn changing_limit(limits: [Dated], used: decimal.Decimal, moves: [Dated], x: DailyTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn daily_rest_loan(x: DailyRest, early: [Dated], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Days in a row on which nothing changes.
+priv struct DailyStretch {
+    from: std.time.Date
+    to: std.time.Date
+    days: i64
+    limit: decimal.Decimal
+    /// What is owed; below 0 is money on the account.
+    owed: decimal.Decimal
+    interest: decimal.Decimal
+    extra: decimal.Decimal
+    fee: decimal.Decimal
+}
+
+/// What is charged on one day, and what is owed after it.
+priv struct DailyCharge {
+    on: std.time.Date
+    interest: decimal.Decimal
+    extra: decimal.Decimal
+    fee: decimal.Decimal
+    owed: decimal.Decimal
+}
+
+/// How an account may be used.
+@derive(Copy, std.Eq)
+priv enum DailyUse { Account, Line, Open }
+
+priv struct DailyRun {
+    stretches: Vec<DailyStretch>
+    charges: Vec<DailyCharge>
+    interest: decimal.Decimal
+    extra: decimal.Decimal
+    fee: decimal.Decimal
+    owed: decimal.Decimal
+}
+
+priv fn daily_number(d: std.time.Date) -> i64 { std.time.days_from_civil(d) }
+
+/// The dated amounts, rounded and in the order of time.
+priv fn daily_sorted(all: [Dated], what: str, round: Rounded) -> Vec<Dated> fails { Trouble } {
+    let out: Vec<Dated> = []
+    for a in all {
+        shape_amount(a.amount.abs(), "$what on ${date_text(a.on)}")?
+        out.push(Dated { on: a.on, amount: stock_round(a.amount, round)? })
+    }
+    out.sort_by { a, b => daily_number(a.on).cmp(daily_number(b.on)) }
+    out
+}
+
+priv fn daily_checks(x: DailyTerms) fails { Trouble } {
+    shape_rate_check(x.percent)?
+    costing_percent(x.over_percent, 1000, "the extra rate above the limit")?
+    costing_percent(x.fee_percent, 1000, "the fee on what is not used")?
+    if !is_before(x.from, x.to) { fail Trouble.Input("the last day ${date_text(x.to)} must come after the first day ${date_text(x.from)}") }
+    if is_before(shifted(x.from, .Year, LONGEST_YEARS.to_i64(), .SameDay)?, x.to) { fail Trouble.Input("$LONGEST_YEARS years are the longest time here") }
+}
+
+/// `amount x percent / 100 x` the part of a year.
+priv fn daily_cost(amount: decimal.Decimal, percent: decimal.Decimal, c: Counted) -> decimal.Decimal fails { Trouble } {
+    if !amount.is_positive() { return decimal.Decimal.ZERO }
+    div(mul(mul(amount, percent)?, int(c.top))?, int(100 * c.bottom))?
+}
+
+/// Goes through the days. Moves above 0 make the debt larger. Moves and limits are in order, and every move lies between
+/// the first day and the last one; the first limit holds from the first day on.
+priv fn daily_run(start_owed: decimal.Decimal, moves: [Dated], limits: [Dated], use_as: DailyUse, x: DailyTerms, round: Rounded) -> DailyRun fails { Trouble } {
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let out: DailyRun = DailyRun { stretches: [], charges: [], interest: zero, extra: zero, fee: zero, owed: start_owed }
+    // The first days of all stretches.
+    let begins: Vec<std.time.Date> = [x.from]
+    for m in moves { begins.push(m.on) }
+    for l in limits { if is_before(x.from, l.on) { begins.push(l.on) } }
+    if x.monthly {
+        let first: std.time.Date = try { std.time.date(x.from.year, x.from.month, 1)? } catch { std.Malformed { .. } => x.from }
+        for k in 1i64..=(12 * LONGEST_YEARS.to_i64() + 1) {
+            let next: std.time.Date = shifted(first, .Month, k, .SameDay)?
+            if !is_before(next, x.to) { break }
+            begins.push(next)
+        }
+    }
+    begins.sort_by { a, b => daily_number(a).cmp(daily_number(b)) }
+    let since: std.time.Date = x.from
+    let (interest, extra, fee) = (zero, zero, zero)
+    let (at_move, at_limit) = (0u64, 0u64)
+    let limit: decimal.Decimal = zero
+    let n: u64 = begins.len()
+    for i in 0..n {
+        let from: std.time.Date = begins[i]
+        if i > 0 && daily_number(from) == daily_number(begins[i - 1]) { continue }
+        if x.monthly && from.day.to_i64() == 1 && is_before(x.from, from) {
+            daily_charge(mut out, from, interest, extra, fee, x.added, round)?
+            interest = zero
+            extra = zero
+            fee = zero
+            since = from
+        }
+        while at_limit < limits.len() && !is_before(from, limits[at_limit].on) {
+            limit = limits[at_limit].amount
+            at_limit += 1
+        }
+        let moved: bool = false
+        while at_move < moves.len() && !is_before(from, moves[at_move].on) {
+            out.owed = add(out.owed, moves[at_move].amount)?
+            at_move += 1
+            moved = true
+        }
+        if moved && use_as != DailyUse.Account && out.owed.is_negative() { fail Trouble.Input("on ${date_text(from)} ${plain(out.owed.neg())} more is paid back than is used") }
+        if moved && use_as == DailyUse.Line && out.owed.gt(limit) && moves[at_move - 1].amount.is_positive() { fail Trouble.Input("on ${date_text(from)} ${plain(out.owed)} would be used, and the limit is ${plain(limit)}") }
+        let to: std.time.Date = x.to
+        for j in i + 1..n {
+            if is_before(from, begins[j]) {
+                to = begins[j]
+                break
+            }
+        }
+        let c: Counted = days_after(since, from, to, x.rule)?
+        let owed: decimal.Decimal = out.owed
+        let none: bool = use_as == DailyUse.Account && limits.len() == 0
+        let over: decimal.Decimal = if none { zero } else { sub(owed.max(zero), limit)?.max(zero) }
+        let s: DailyStretch = DailyStretch { from, to, days: c.days, limit, owed, interest: daily_cost(owed, x.percent, c)?, extra: daily_cost(over, x.over_percent, c)?, fee: daily_cost(sub(limit, owed.max(zero))?, x.fee_percent, c)? }
+        if use_as == DailyUse.Account {
+            // For an overdraft both are one interest, so that they are rounded together.
+            s.interest = add(s.interest, s.extra)?
+            s.extra = zero
+        }
+        interest = add(interest, s.interest)?
+        extra = add(extra, s.extra)?
+        fee = add(fee, s.fee)?
+        out.stretches.push(s)
+    }
+    daily_charge(mut out, x.to, interest, extra, fee, x.added, round)?
+    out
+}
+
+priv fn daily_charge(mut out: DailyRun, on: std.time.Date, interest: decimal.Decimal, extra: decimal.Decimal, fee: decimal.Decimal, added: bool, round: Rounded) fails { Trouble } {
+    let c: DailyCharge = DailyCharge { on, interest: stock_round(interest, round)?, extra: stock_round(extra, round)?, fee: stock_round(fee, round)?, owed: out.owed }
+    if added { c.owed = add(add(add(out.owed, c.interest)?, c.extra)?, c.fee)? }
+    out.owed = c.owed
+    out.interest = add(out.interest, c.interest)?
+    out.extra = add(out.extra, c.extra)?
+    out.fee = add(out.fee, c.fee)?
+    out.charges.push(c)
+}
+
+/// Checks that every amount lies on a day that counts.
+priv fn daily_inside(all: [Dated], x: DailyTerms) fails { Trouble } {
+    if all.len() > 5000 { fail Trouble.Input("there can be 5000 moves at most") }
+    for a in all { if is_before(a.on, x.from) || !is_before(a.on, x.to) { fail Trouble.Input("there is a move on ${date_text(a.on)}; moves must lie from ${date_text(x.from)} to the day before ${date_text(x.to)}") } }
+}
+
+priv fn daily_cells(s: DailyStretch) -> Vec<Cell> { [words_cell(date_text(s.from)), words_cell(date_text(s.to)), number_cell(int(s.days))] }
+
+priv fn daily_time(x: DailyTerms) -> str { "from ${date_text(x.from)} to ${date_text(x.to)} at ${plain(x.percent)}% a year, ${x.rule.words()}" }
+
+priv fn daily_all(n: u64) -> str { if n == 1 { "charged once" } else { "$n charges added" } }
+
+/// What interest does my overdrawn account cost, day by day?
+///
+/// Banks count the debt at the end of every day and charge the interest when the month is over. The fee that some take for
+/// an overdraft that was not agreed is not counted here.
+pub fn overdraft(opening: decimal.Decimal, moves: [Dated], limit: Option<decimal.Decimal>, x: DailyTerms, round: Rounded) -> Statement fails { Trouble } {
+    daily_checks(x)?
+    shape_amount(opening.abs(), "the opening balance")?
+    daily_inside(moves, x)?
+    if limit is .None && !x.over_percent.is_zero() { fail Trouble.Input("an extra rate above the limit needs a limit") }
+    let sorted: Vec<Dated> = []
+    for m in daily_sorted(moves, "the move", round)? { sorted.push(Dated { on: m.on, amount: minus(m.amount) }) }
+    let limits: Vec<Dated> = []
+    if limit is .Some(l) {
+        shape_amount(l, "the limit")?
+        limits.push(Dated { on: x.from, amount: stock_round(l, round)? })
+    }
+    let first: decimal.Decimal = stock_round(opening, round)?
+    let terms: DailyTerms = DailyTerms { added: true, ..x }
+    let r: DailyRun = daily_run(minus(first), sorted, limits, .Account, terms, round)?
+    let zero: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
+    let t: Table = new_table("Days", ["from", "to", "days", "balance", "above the limit", "interest"])
+    let days: i64 = 0
+    let highest: decimal.Decimal = zero
+    for s in r.stretches {
+        let line: Vec<Cell> = daily_cells(s)
+        line.push(stock_cell(minus(s.owed), round))
+        line.push(if limit is .None { .Empty } else { stock_cell(sub(s.owed.max(zero), s.limit)?.max(zero), round) })
+        line.push(number_cell(costing_kept(s.interest)))
+        t.rows.push(move line)
+        if s.owed.is_positive() { days += s.days }
+        highest = highest.max(s.owed)
+    }
+    let charged: Table = new_table("Charges", ["date", "interest", "balance"])
+    let title: str = "Interest on an overdrawn account ${daily_time(x)}"
+    let w: Worked = start(title)
+    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), stock_cell(c.interest, round), stock_cell(minus(c.owed), round)]) }
+    shape_put_count(mut w, "days overdrawn", "the days on which the balance is below 0", days.to_u64())
+    shape_put(mut w, "highest overdraft", "the most that is overdrawn on a day", highest, round)
+    shape_put(mut w, "balance at the end", "with the interest that is charged on ${date_text(x.to)}", minus(r.owed), round)
+    shape_put(mut w, "interest", daily_all(r.charges.len()), r.interest, round)
+    Statement { title, tables: [t, charged], worked: w }
+}
+
+/// What does a line of credit cost: interest on what I use, and a fee on what I do not use?
+pub fn credit_line(limit: decimal.Decimal, used: decimal.Decimal, moves: [Dated], x: DailyTerms, round: Rounded) -> Statement fails { Trouble } {
+    daily_checks(x)?
+    let most: decimal.Decimal = shape_typed(limit, "the limit", round)?
+    shape_amount(used, "what is used at the start")?
+    let first: decimal.Decimal = stock_round(used, round)?
+    if first.gt(most) { fail Trouble.Input("${plain(first)} is used at the start, and the limit is ${plain(most)}") }
+    daily_inside(moves, x)?
+    let r: DailyRun = daily_run(first, daily_by_day(daily_sorted(moves, "the move", round)?)?, [Dated { on: x.from, amount: most }], .Line, x, round)?
+    let zero: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
+    let t: Table = new_table("Days", ["from", "to", "days", "used", "unused", "interest", "fee"])
+    let days: i64 = 0
+    let sum: decimal.Decimal = zero
+    for s in r.stretches {
+        let line: Vec<Cell> = daily_cells(s)
+        line.push(stock_cell(s.owed, round))
+        line.push(stock_cell(sub(s.limit, s.owed)?.max(zero), round))
+        line.push(number_cell(costing_kept(s.interest)))
+        line.push(number_cell(costing_kept(s.fee)))
+        t.rows.push(move line)
+        days += s.days
+        sum = add(sum, mul(s.owed, int(s.days))?)?
+    }
+    let charged: Table = new_table("Charges", ["date", "interest", "fee", "used"])
+    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), stock_cell(c.interest, round), stock_cell(c.fee, round), stock_cell(c.owed, round)]) }
+    let title: str = "Line of credit of ${plain(most)} ${daily_time(x)}"
+    let w: Worked = start(title)
+    if days > 0 { costing_all(mut w, "used on average", "${plain(sum)} / $days", div(sum, int(days))?) }
+    if days > 0 { remark(mut w, "what is used x its days, added, for all days") }
+    shape_put(mut w, "used at the end", if x.added { "with what is charged on ${date_text(x.to)}" } else { "what is charged is paid at once" }, r.owed, round)
+    shape_put(mut w, "interest", daily_all(r.charges.len()), r.interest, round)
+    shape_put(mut w, "fee", daily_all(r.charges.len()), r.fee, round)
+    shape_put(mut w, "cost", "${plain(r.interest)} + ${plain(r.fee)}", add(r.interest, r.fee)?, round)
+    Statement { title, tables: [t, charged], worked: w }
+}
+
+/// The moves of one day added, so that only their sum counts. They are in order.
+priv fn daily_by_day(moves: [Dated]) -> Vec<Dated> fails { Trouble } {
+    let out: Vec<Dated> = []
+    for m in moves {
+        let n: u64 = out.len()
+        if n > 0 && daily_number(out[n - 1].on) == daily_number(m.on) { out[n - 1].amount = add(out[n - 1].amount, m.amount)? } else { out.push(m) }
+    }
+    out
+}
+
+/// What does my credit cost when the limit changes too, and when am I above the limit?
+pub fn changing_limit(limits: [Dated], used: decimal.Decimal, moves: [Dated], x: DailyTerms, round: Rounded) -> Statement fails { Trouble } {
+    daily_checks(x)?
+    shape_amount(used, "what is used at the start")?
+    daily_inside(moves, x)?
+    if limits.len() == 0 || limits.len() > 1200 { fail Trouble.Input("there must be from 1 to 1200 limits") }
+    for l in limits { if l.amount.is_negative() { fail Trouble.Input("the limit from ${date_text(l.on)} on must not be below 0") } }
+    let sorted: Vec<Dated> = daily_sorted(limits, "the limit", round)?
+    for i in 1..sorted.len() { if daily_number(sorted[i].on) == daily_number(sorted[i - 1].on) { fail Trouble.Input("there are two limits for ${date_text(sorted[i].on)}") } }
+    if is_before(x.from, sorted[0].on) { fail Trouble.Input("the first limit holds from ${date_text(sorted[0].on)} on, and a limit is needed from ${date_text(x.from)} on") }
+    if !is_before(sorted[sorted.len() - 1].on, x.to) { fail Trouble.Input("the limit from ${date_text(sorted[sorted.len() - 1].on)} on begins when all is over; the last day that counts is the one before ${date_text(x.to)}") }
+    let r: DailyRun = daily_run(stock_round(used, round)?, daily_by_day(daily_sorted(moves, "the move", round)?)?, sorted, .Open, x, round)?
+    let zero: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
+    let t: Table = new_table("Days", ["from", "to", "days", "limit", "used", "free", "above the limit", "interest", "extra interest", "fee"])
+    let days: i64 = 0
+    let highest: decimal.Decimal = zero
+    for s in r.stretches {
+        let over: decimal.Decimal = sub(s.owed, s.limit)?.max(zero)
+        let line: Vec<Cell> = daily_cells(s)
+        for m in [s.limit, s.owed, sub(s.limit, s.owed)?.max(zero), over] { line.push(stock_cell(m, round)) }
+        for m in [s.interest, s.extra, s.fee] { line.push(number_cell(costing_kept(m))) }
+        t.rows.push(move line)
+        if over.is_positive() { days += s.days }
+        highest = highest.max(over)
+    }
+    let charged: Table = new_table("Charges", ["date", "interest", "extra interest", "fee", "used"])
+    for c in r.charges { charged.rows.push([words_cell(date_text(c.on)), stock_cell(c.interest, round), stock_cell(c.extra, round), stock_cell(c.fee, round), stock_cell(c.owed, round)]) }
+    let title: str = "Credit with a limit that changes, ${daily_time(x)}"
+    let w: Worked = start(title)
+    shape_put_count(mut w, "days above the limit", "the days on which more is used than the limit", days.to_u64())
+    shape_put(mut w, "most above the limit", "on one day", highest, round)
+    let last: decimal.Decimal = r.stretches[r.stretches.len() - 1].limit
+    shape_put(mut w, "free at the end", if r.owed.gt(last) { "nothing, because ${plain(r.owed)} is used and the limit is ${plain(last)}" } else { "${plain(last)} - ${plain(r.owed)}" }, sub(last, r.owed)?.max(zero), round)
+    shape_put(mut w, "interest", daily_all(r.charges.len()), r.interest, round)
+    shape_put(mut w, "extra interest", daily_all(r.charges.len()), r.extra, round)
+    shape_put(mut w, "fee", daily_all(r.charges.len()), r.fee, round)
+    shape_put(mut w, "cost", "${plain(r.interest)} + ${plain(r.extra)} + ${plain(r.fee)}", add(add(r.interest, r.extra)?, r.fee)?, round)
+    Statement { title, tables: [t, charged], worked: w }
+}
+
+// Early payments on any day -------------------------------------------------------------------------------------------
+
+/// A row of a plan with daily interest.
+priv struct DailyRow {
+    due: std.time.Date
+    opening: decimal.Decimal
+    early: decimal.Decimal
+    interest: decimal.Decimal
+    payment: decimal.Decimal
+    balance: decimal.Decimal
+}
+
+/// The plan, and how many of the early payments were used. They are in order, and not two on one day. When they wait, each
+/// one lowers the debt on the next due date, right after the payment.
+priv fn daily_plan(x: DailyRest, loan: decimal.Decimal, pays: decimal.Decimal, early: [Dated], waits: bool, round: Rounded) -> (Vec<DailyRow>, u64) fails { Trouble } {
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let rows: Vec<DailyRow> = []
+    let owed: decimal.Decimal = loan
+    let since: std.time.Date = x.from
+    let at: u64 = 0
+    while owed.is_positive() {
+        if rows.len() >= (LONGEST_YEARS * x.every.a_year()).to_u64() { fail Trouble.Input("the loan is not paid after $LONGEST_YEARS years") }
+        let due: std.time.Date = shifted(x.first_due, x.every, rows.len().to_i64(), x.day)?
+        let opening: decimal.Decimal = owed
+        let (exact, paid, later) = (zero, zero, zero)
+        let from: std.time.Date = since
+        while at < early.len() && is_before(early[at].on, due) {
+            let e: Dated = early[at]
+            at += 1
+            if waits && is_before(since, e.on) {
+                later = add(later, e.amount)?
+                continue
+            }
+            exact = add(exact, daily_cost(owed, x.percent, days_after(since, from, e.on, x.rule)?)?)?
+            from = e.on
+            if e.amount.gt(owed) && !waits { fail Trouble.Input(if owed.is_zero() { "the loan is already paid on ${date_text(e.on)}" } else { "only ${plain(owed)} is still owed on ${date_text(e.on)}, and ${plain(e.amount)} is paid early" }) }
+            let now: decimal.Decimal = e.amount.min(owed)
+            owed = sub(owed, now)?
+            paid = add(paid, now)?
+        }
+        exact = add(exact, daily_cost(owed, x.percent, days_after(since, from, due, x.rule)?)?)?
+        let interest: decimal.Decimal = stock_round(exact, round)?
+        let all: decimal.Decimal = add(owed, interest)?
+        if all.gt(pays) && !pays.gt(interest) { fail Trouble.NeverPaid { interest, payment: pays } }
+        let payment: decimal.Decimal = all.min(pays)
+        owed = sub(all, payment)?
+        if waits {
+            let now: decimal.Decimal = later.min(owed)
+            owed = sub(owed, now)?
+            paid = add(paid, now)?
+        }
+        rows.push(DailyRow { due, opening, early: paid, interest, payment, balance: owed })
+        since = due
+    }
+    (rows, at)
+}
+
+priv fn daily_interest(rows: [DailyRow]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for r in rows { sum = add(sum, r.interest)? }
+    sum
+}
+
+/// What do I save with daily interest when I pay something early?
+///
+/// With daily rests an early payment stops costing interest on its own day. With monthly rests it has to wait for the next
+/// due date. Both are worked out here, on the same days and with the same payment.
+pub fn daily_rest_loan(x: DailyRest, early: [Dated], round: Rounded) -> Statement fails { Trouble } {
+    shape_rate_check(x.percent)?
+    let loan: decimal.Decimal = shape_typed(x.loan, "the loan", round)?
+    let pays: decimal.Decimal = shape_typed(x.payment, "the payment", round)?
+    check_day(x.first_due, x.every, x.day)?
+    if !is_before(x.from, x.first_due) { fail Trouble.Input("the first payment on ${date_text(x.first_due)} must come after the payout on ${date_text(x.from)}") }
+    if early.len() > 1200 { fail Trouble.Input("there can be 1200 early payments at most") }
+    for e in early {
+        if is_before(e.on, x.from) { fail Trouble.Input("the early payment on ${date_text(e.on)} comes before the payout on ${date_text(x.from)}") }
+        if !e.amount.is_positive() { fail Trouble.Input("an early payment must be above 0") }
+    }
+    let sorted: Vec<Dated> = daily_by_day(daily_sorted(early, "the early payment", round)?)?
+    let (rows, used) = daily_plan(x, loan, pays, sorted, false, round)?
+    if used < sorted.len() { fail Trouble.Input("the loan is already paid on ${date_text(sorted[used].on)}") }
+    let interest: decimal.Decimal = daily_interest(rows)?
+    let without: decimal.Decimal = daily_interest(daily_plan(x, loan, pays, [], false, round)?.0)?
+    let waiting: decimal.Decimal = daily_interest(daily_plan(x, loan, pays, sorted, true, round)?.0)?
+    let t: Table = new_table("Plan", ["number", "due", "owed before", "early", "interest", "principal", "payment", "owed after"])
+    let (all_early, all_paid) = (decimal.Decimal.ZERO, decimal.Decimal.ZERO)
+    for i in 0..rows.len() {
+        let r: DailyRow = rows[i]
+        let line: Vec<Cell> = [number_cell(int((i + 1).to_i64())), words_cell(date_text(r.due))]
+        for m in [r.opening, r.early, r.interest, sub(r.payment, r.interest)?, r.payment, r.balance] { line.push(stock_cell(m, round)) }
+        t.rows.push(move line)
+        all_early = add(all_early, r.early)?
+        all_paid = add(all_paid, r.payment)?
+    }
+    let line: Vec<Cell> = [words_cell("total"), .Empty, .Empty]
+    for m in [all_early, interest, sub(all_paid, interest)?, all_paid] { line.push(stock_cell(m, round)) }
+    line.push(.Empty)
+    t.rows.push(move line)
+    t.total = true
+    let title: str = "Loan of ${plain(loan)} at ${plain(x.percent)}% a year with daily interest, ${x.rule.words()}, paid out on ${date_text(x.from)}, and ${plain(pays)} every ${x.every.words()} from ${date_text(x.first_due)} on"
+    let w: Worked = start(title)
+    shape_put_count(mut w, "payments", "until nothing is owed", rows.len())
+    shape_put(mut w, "interest without early payments", "the same loan and the same payment", without, round)
+    shape_put(mut w, "interest when they wait", "every early payment counts from the next due date on", waiting, round)
+    let _ = shape_put_less(mut w, "saved by paying early", without, interest, round)?
+    let _ = shape_put_less(mut w, "saved by daily interest", waiting, interest, round)?
+    shape_put(mut w, "interest", SHAPE_ADDED, interest, round)
+    Statement { title, tables: [t], worked: w }
+}

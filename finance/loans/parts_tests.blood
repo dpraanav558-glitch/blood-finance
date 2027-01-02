@@ -1,0 +1,64 @@
+namespace finance
+
+priv fn part_even(loan: str, percent: str, count: u32, every: Every) -> EvenLoan fails { Trouble } { EvenLoan { loan: d(loan)?, percent: d(percent)?, count, every } }
+
+test "parts of payments as Microsoft prints them" {
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    // The examples of IPMT, PPMT, CUMIPMT and CUMPRINC in the help of Excel.
+    assert interest_part(part_even("8000", "10", 36, .Month)?, 1, .End, zero, paise())?.value.to_str() == "66.67"
+    assert is_about(interest_part(part_even("8000", "10", 3, .Year)?, 3, .End, zero, unrounded())?.value, "292.4471299")?
+    assert is_about(principal_part(part_even("2000", "10", 24, .Month)?, 1, .End, zero, unrounded())?.value, "75.6231860")?
+    assert is_about(principal_part(part_even("200000", "8", 10, .Year)?, 10, .End, zero, unrounded())?.value, "27598.0534624")?
+    let house: EvenLoan = part_even("125000", "9", 360, .Month)?
+    assert is_about(interest_of_payments(house, 13, 24, .End, zero, unrounded())?.value, "11135.2321307")?
+    assert interest_of_payments(house, 1, 1, .End, zero, unrounded())?.value.to_str() == "937.5"
+    assert is_about(principal_of_payments(house, 13, 24, .End, zero, unrounded())?.value, "934.1071234")?
+    assert is_about(principal_of_payments(house, 1, 1, .End, zero, unrounded())?.value, "68.2782711")?
+}
+
+test "parts add up, with a last sum and at the beginning of a period" {
+    let x: EvenLoan = part_even("1000", "12", 6, .Month)?
+    for round in [paise(), whole_up(), unrounded()] {
+        for when in [When.End, When.Beginning] {
+            for last in [0i64, 300] {
+                let interest: decimal.Decimal = decimal.Decimal.ZERO
+                let principal: decimal.Decimal = decimal.Decimal.ZERO
+                for k in 1u32..=6 {
+                    interest = add(interest, interest_part(x, k, when, int(last), round)?.value)?
+                    principal = add(principal, principal_part(x, k, when, int(last), round)?.value)?
+                }
+                assert same(cut(interest, 10), cut(interest_of_payments(x, 1, 6, when, int(last), round)?.value, 10))
+                assert same(cut(principal, 10), cut(principal_of_payments(x, 1, 6, when, int(last), round)?.value, 10))
+                // What is left is the last sum, or what it is worth one period before it is due.
+                let left: decimal.Decimal = if when is .End { int(last) } else { stock_round(div(int(last), d("1.01")?)?, round)? }
+                assert same(cut(sub(int(1000), principal)?, 10), cut(left, 10))
+            }
+        }
+    }
+    assert interest_part(x, 1, .Beginning, int(0), paise())?.value.is_zero()
+    // The row of the plan: the last payment takes the rest.
+    assert principal_part(x, 6, .End, int(0), paise())?.value.to_str() == "170.82"
+    // At a rate without end the principal is tiny, and keeps its digits.
+    assert principal_part(part_even("37", "36", 240, .Quarter)?, 73, .End, int(0), unrounded())?.value.is_positive()
+}
+
+test "what has no part" {
+    let x: EvenLoan = part_even("1000", "12", 6, .Month)?
+    assert (try interest_part(x, 7, .End, int(0), paise())) is .Err(a) && a.words().contains("from 1 to 6")
+    assert (try interest_part(x, 0, .End, int(0), paise())) is .Err(_)
+    assert (try interest_of_payments(x, 3, 2, .End, int(0), paise())) is .Err(b) && b.words().contains("from 3 to 6")
+    assert (try interest_part(x, 1, .End, int(1001), paise())) is .Err(c) && c.words().contains("debt would grow")
+    assert (try interest_part(EvenLoan { percent: int(-1), ..x }, 1, .End, int(0), paise())) is .Err(_)
+}
+
+test "a flat rate and back" {
+    let x: EvenLoan = part_even("100000", "10", 24, .Month)?
+    let w: Worked = flat_rate(x, .Flat, .Some(12), paise())?
+    assert is_about(w.value, "18.1570126827")? && shape_line(w, "payment").to_str() == "5000.00" && shape_line(w, "to pay now").to_str() == "54800.00"
+    assert is_about(flat_rate(EvenLoan { percent: w.value, ..x }, .Reducing, .None, paise())?.value, "10.0000000000")?
+    // The rule of 78: after 3 of 12 payments 45 / 78 of the interest are given back.
+    assert shape_line(flat_rate(part_even("1200", "13", 12, .Month)?, .Flat, .Some(3), paise())?, "interest given back").to_str() == "90.00"
+    assert flat_rate(EvenLoan { percent: int(0), ..x }, .Flat, .None, paise())?.value.is_zero()
+    assert flat_rate(EvenLoan { count: 1, ..x }, .Flat, .None, paise())?.value.to_str() == "10"
+    assert (try flat_rate(x, .Flat, .Some(25), paise())) is .Err(_)
+}

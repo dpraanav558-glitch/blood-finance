@@ -1,0 +1,57 @@
+namespace finance
+
+priv fn change_holiday(added: bool, after: AfterHoliday) -> Statement fails { Trouble } { payment_holiday(shape_sample(), Holiday { made: 2, periods: 2, added, after }, paise())? }
+
+priv fn change_find(s: Statement, name: str) -> str { match s.worked.find(name) { .Some(x) => x.value.to_str(), .None => "" } }
+
+test "a payment holiday" {
+    let longer: Statement = change_holiday(true, .Longer)?
+    assert longer.worked.value.to_str() == "13.88" && change_find(longer, "payment after") == "176.01" && change_find(longer, "periods in all") == "8"
+    check_shape_ends(longer, "1000.00")
+    // With the interest paid, the two periods cost just their interest.
+    assert change_holiday(false, .Longer)?.worked.value.to_str() == "13.46"
+    assert change_find(change_holiday(true, .SameEnd)?, "periods in all") == "6"
+    assert change_find(change_holiday(true, .SamePayment)?, "periods in all") == "9"
+    assert (try payment_holiday(shape_sample(), Holiday { made: 4, periods: 2, added: true, after: .SameEnd }, paise())) is .Err(_)
+    assert (try payment_holiday(shape_sample(), Holiday { made: 6, periods: 2, added: true, after: .Longer }, paise())) is .Err(_)
+}
+
+test "interest that is waived or paused" {
+    let w: Statement = waive_interest(shape_sample(), InterestPause { first: 2, periods: 2, waived: true, goes_on: false }, paise())?
+    // Nothing is paid and nothing is charged, so the loan only ends two periods later.
+    assert w.worked.value.is_zero() && change_find(w, "interest of these periods") == "16.74" && change_find(w, "payments in all") == "6"
+    let p: Statement = waive_interest(shape_sample(), InterestPause { first: 2, periods: 2, waived: false, goes_on: false }, paise())?
+    assert p.worked.value.to_str() == "-16.74" && shape_cell(p, "set apart", "payment") == "16.74"
+    check_shape_ends(p, "1000.00")
+    assert waive_interest(shape_sample(), InterestPause { first: 5, periods: 2, waived: true, goes_on: true }, paise())?.worked.value.to_str() == "5.11"
+    assert (try waive_interest(shape_sample(), InterestPause { first: 6, periods: 2, waived: true, goes_on: true }, paise())) is .Err(_)
+}
+
+test "a payment that is moved" {
+    let next: Statement = move_payment(shape_sample(), 2, 1, .Next, int(5), paise())?
+    // One more month of interest on the payment that was missed: 172.55 at 1%.
+    assert change_find(next, "extra interest") == "1.73" && next.worked.value.to_str() == "6.73" && shape_cell(next, "3", "owed after") == "507.45"
+    let end: Statement = move_payment(shape_sample(), 6, 1, .End, int(0), paise())?
+    assert shape_cell(end, "7", "owed after") == "0.00" && end.worked.value.to_str() == "1.73"
+    check_shape_ends(move_payment(shape_sample(), 2, 3, .Spread, int(0), paise())?, "1000.00")
+    assert (try move_payment(shape_sample(), 6, 1, .Next, int(0), paise())) is .Err(_)
+    assert (try move_payment(shape_sample(), 5, 2, .Spread, int(0), paise())) is .Err(_)
+}
+
+test "a loan in a new shape" {
+    let free: NewShape = NewShape { count: 12, percent: .None, overdue: int(30), write_off: int(130) }
+    let s: Statement = restructure_loan(shape_sample(), free, unrounded())?
+    assert change_find(s, "owed in the new loan") == "900"
+    // At the same rate the bank loses just what it gives up.
+    assert is_about(shape_line(s.worked, "lost for the bank in today's money"), "130.0000000")?
+    assert change_find(restructure_loan(shape_sample(), NewShape { count: 10, percent: .Some(int(0)), overdue: int(0), write_off: int(0) }, paise())?, "new payment") == "100.00"
+    assert (try restructure_loan(shape_sample(), NewShape { write_off: int(1030), ..free }, paise())) is .Err(_)
+}
+
+test "unpaid interest is added" {
+    let u: UnpaidInterest = UnpaidInterest { periods: 3, each: false, pays: int(4), count: .Some(3) }
+    assert capitalise_interest(int(1000), int(12), u, .Month, paise())?.worked.value.to_str() == "1018.00"
+    let each: Statement = capitalise_interest(int(1000), int(12), UnpaidInterest { each: true, pays: int(0), ..u }, .Month, paise())?
+    assert each.worked.value.to_str() == "1030.30" && shape_cell(each, "6", "owed after") == "0.00"
+    assert (try capitalise_interest(int(1000), int(12), UnpaidInterest { pays: int(11), ..u }, .Month, paise())) is .Err(_)
+}

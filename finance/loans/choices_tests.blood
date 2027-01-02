@@ -1,0 +1,71 @@
+namespace finance
+
+priv fn choice_bank(percent: i64, fee: i64) -> OtherBank { OtherBank { percent: int(percent), count: .None, fee: int(fee), fee_percent: int(0), exit_percent: int(0), discount_percent: .None } }
+
+test "another bank" {
+    let s: Statement = switch_loan(shape_sample(), .None, choice_bank(9, 4), paise())?
+    assert s.worked.value.to_str() == "4.64" && change_find(s, "fees earned back after") == "3" && change_find(s, "saved in all") == "4.87"
+    // The same rate saves nothing, and then the fees never come back.
+    let same_rate: Statement = switch_loan(shape_sample(), .None, choice_bank(12, 4), paise())?
+    assert same_rate.worked.value.to_str() == "-4.00" && change_find(same_rate, "fees earned back after") == ""
+    assert change_find(switch_loan(shape_sample(), .None, choice_bank(12, 0), paise())?, "fees earned back after") == "0"
+    assert (try switch_loan(shape_sample(), .Some(int(10)), choice_bank(9, 4), paise())) is .Err(_)
+}
+
+test "more money on a loan" {
+    let t: TopUp = TopUp { extra: int(500), percent: int(12), count: 6, fee: int(0), other_percent: .Some(int(12)), other_count: .None }
+    let s: Statement = top_up_loan(shape_sample(), t, unrounded())?
+    // At the same rate and for the same time one loan is as good as two.
+    assert shape_line(s.worked, "saved against a second loan").abs().lt(one_at(12)) && is_about(s.worked.value, "258.822550")?
+    assert (try top_up_loan(shape_sample(), TopUp { other_percent: .None, other_count: .Some(5), ..t }, paise())) is .Err(_)
+}
+
+test "one loan for several" {
+    let a: OldLoan = OldLoan { name: "A", loan: int(600), percent: int(12), count: 6, payment: .None }
+    let b: OldLoan = OldLoan { name: "B", loan: int(400), percent: int(24), count: 6, payment: .Some(int(80)) }
+    let to: OneLoan = OneLoan { percent: int(12), count: 6, every: .Month, fee: int(10), fee_added: true }
+    let both: Vec<OldLoan> = [a, b]
+    let s: Statement = merge_loans(both, to, paise())?
+    assert change_find(s, "average rate in percent") == "16.8" && change_find(s, "owed together") == "1000.00" && change_find(s, "new payment") == "174.27"
+    // B: 400 at 2% a month with payments of 80 leaves interest of 28.17. A: 21.17. New: 1010 for 35.63, and the fee of 10.
+    assert same(s.worked.value, sub(sub(shape_line(s.worked, "interest of the old loans"), shape_line(s.worked, "interest of the new loan"))?, int(10))?)
+    both[1].name = "A"
+    assert (try merge_loans(both, to, paise())) is .Err(t) && t.words().contains("twice")
+}
+
+test "offers side by side" {
+    let offer: fn(str, i64, i64) -> LoanOffer = { name, percent, fee => LoanOffer { name: name.clone(), percent: int(percent), count: 12, fee: int(fee), fee_percent: int(0) } }
+    let cheap: LoanOffer = offer("No fee", 10, 0)
+    let fee: LoanOffer = offer("Fee", 9, 20)
+    let two: Vec<LoanOffer> = [fee, cheap]
+    let s: Statement = compare_loans(int(1000), two, true, .Month, unrounded())?
+    // Without fees the yearly cost is the rate.
+    assert is_about(s.worked.value, "10.0000000")? && s.worked.steps[s.worked.steps.len() - 1].note == "the offer No fee"
+    assert compare_loans(int(1000), two, false, .Month, paise())?.worked.value.to_str() == "54.99"
+    assert (try compare_loans(int(1000), [offer("X", 9, 1000), offer("Y", 9, 0)], true, .Month, paise())) is .Err(_)
+}
+
+test "how much can be borrowed" {
+    let x: LoanLimits = LoanLimits { income: int(1000), income_percent: int(30), other: int(100), own_percent: .None, security: .None, value_percent: .None }
+    let loan: decimal.Decimal = loan_i_can_afford(x, int(12), 6, .Month, paise())?.value
+    // The payment of this loan is not above 200, and that of one paisa more is.
+    assert loan.to_str() == "1159.09" && !shape_even(loan, int(12), .Month, 6)?.gt(int(200)) && shape_even(add(loan, d("0.01")?)?, int(12), .Month, 6)?.gt(int(200))
+    assert loan_i_can_afford(LoanLimits { own_percent: .Some(int(15)), ..x }, int(0), 6, .Month, paise())?.value.to_str() == "900.00"
+    assert loan_i_can_afford(LoanLimits { security: .Some(int(1000)), value_percent: .Some(int(80)), ..x }, int(12), 6, .Month, paise())?.value.to_str() == "800.00"
+    assert loan_i_can_afford(LoanLimits { other: int(400), ..x }, int(12), 6, .Month, paise())?.value.is_zero()
+}
+
+test "loans with a security" {
+    let x: SecuredTerms = SecuredTerms { security: int(5000), value_percent: int(75), pay: .End, loan: .None, change_percent: int(-6), call_percent: .Some(int(85)) }
+    let s: Statement = secured_loan(x, int(12), 4, .Month, paise())?
+    assert s.worked.value.to_str() == "3750.00" && change_find(s, "too little security from") == "2" && change_find(s, "interest") == "152.27"
+    assert shape_cell(s, "4", "security") == "3903.74" && shape_cell(s, "4", "payment") == "3902.27"
+    assert change_find(secured_loan(SecuredTerms { change_percent: int(0), pay: .Interest, call_percent: .Some(d("75.75")?), ..x }, int(12), 4, .Month, paise())?, "too little security from") == ""
+    assert (try secured_loan(SecuredTerms { loan: .Some(int(3751)), ..x }, int(12), 4, .Month, paise())) is .Err(_)
+    let pledge: fn(i64, i64) -> SecuredBy = { worth, percent => SecuredBy { name: "P$worth", worth: int(worth), percent: int(percent) } }
+    let short: Statement = security_shortfall(int(700), [pledge(600, 50), pledge(400, 75)], paise())?
+    assert short.worked.value.to_str() == "100.00" && shape_at(short, "Securities", "P400", "more of it") == "133.34" && shape_at(short, "Securities", "P600", "sell of it") == "200.00"
+    // Exactly enough is no shortfall, and selling something that counts in full changes nothing.
+    assert security_shortfall(int(300), [pledge(600, 50)], paise())?.worked.value.is_zero()
+    assert shape_at(security_shortfall(int(700), [pledge(600, 100)], paise())?, "Securities", "P600", "sell of it") == ""
+}

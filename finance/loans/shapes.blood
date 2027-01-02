@@ -58,6 +58,9 @@ priv fn shape_rate(percent: decimal.Decimal, every: Every) -> decimal.Decimal fa
 
 priv fn shape_rate_text(percent: decimal.Decimal, every: Every) -> str fails { Trouble } { rate_text(percent, shape_by(every), shape_rate(percent, every)?) }
 
+/// The rate under a fraction line.
+priv fn shape_under(rate: str) -> str { if rate.contains("/") { "($rate)" } else { rate.clone() } }
+
 /// What 1 of the next period is worth now.
 priv fn shape_back(percent: decimal.Decimal, every: Every) -> decimal.Decimal fails { Trouble } { div(decimal.Decimal.ONE, add(decimal.Decimal.ONE, shape_rate(percent, every)?)?)? }
 
@@ -73,7 +76,11 @@ priv fn shape_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
     if x.is_zero() { fail Trouble.Input("$what must be above 0") }
 }
 
-priv fn shape_rate_check(percent: decimal.Decimal) fails { Trouble } { costing_percent(percent, 1000, "the rate")? }
+/// A rate in percent a year. A rate that another function gave has 15 decimals, and can be used here.
+priv fn shape_rate_check(percent: decimal.Decimal) fails { Trouble } {
+    if percent.is_negative() || percent.gt(int(1000)) { fail Trouble.Input("a rate must be from 0 to 1000 percent here; 9 means 9%") }
+    if percent.normalize().scale() > 15 { fail Trouble.Input("a rate can have 15 decimals at most; round it first") }
+}
 
 priv fn shape_check(loan: decimal.Decimal, percent: decimal.Decimal) fails { Trouble } {
     shape_above_0(loan, "the loan")?
@@ -400,7 +407,7 @@ pub fn step_payments(x: EvenLoan, step: decimal.Decimal, by: StepBy, each: u32, 
         if !percent { steps = add(steps, mul(part, int(level.to_i64()))?)? }
     }
     let exact: decimal.Decimal = if percent { div(l.loan, worth)? } else { div(sub(l.loan, mul(more, steps)?)?, worth)? }
-    let top: decimal.Decimal = step_level(exact, more, rise, percent, levels - 1)?
+    let top: decimal.Decimal = shape_level(exact, more, rise, percent, levels - 1)?
     if !tidy(exact).is_positive() { fail Trouble.Input("with this step the first payment would be ${show(exact, 2)}; it must be above 0, so take a smaller step") }
     if !tidy(top).is_positive() { fail Trouble.Input("with this step the payments fall to ${show(top, 2)} on the last level; they must stay above 0") }
     let first: decimal.Decimal = stock_round(exact, round)?
@@ -410,12 +417,12 @@ pub fn step_payments(x: EvenLoan, step: decimal.Decimal, by: StepBy, each: u32, 
     let highest: decimal.Decimal = l.loan
     for t in 1..=l.count {
         if !p.owed.is_positive() { break }
-        shape_pay(mut p, stock_round(step_level(first, more, rise, percent, (t - 1) / each)?, round)?, t == l.count)?
+        shape_pay(mut p, stock_round(shape_level(first, more, rise, percent, (t - 1) / each)?, round)?, t == l.count)?
         highest = highest.max(p.owed)
     }
     shape_put_count(mut w, "levels", "${l.count} payments, $each on each level", levels.to_u64())
     let last: str = if percent { "${plain(first)} x (1 + ${typed(step)} / 100)^${levels - 1}" } else { "${plain(first)} + ${levels - 1} x ${typed(more)}" }
-    let _ = stock_put(mut w, "payment on the last level", last, step_level(first, more, rise, percent, levels - 1)?, round)?
+    let _ = stock_put(mut w, "payment on the last level", last, shape_level(first, more, rise, percent, levels - 1)?, round)?
     shape_put(mut w, "highest debt", "the most that is owed after a payment, or the loan", highest, round)
     if highest.gt(l.loan) { remark(mut w, "more than the loan: the first payments are less than the interest") }
     shape_put(mut w, "interest", SHAPE_ADDED, shape_sum(p, 0)?, round)
@@ -426,7 +433,7 @@ pub fn step_payments(x: EvenLoan, step: decimal.Decimal, by: StepBy, each: u32, 
 }
 
 /// The payment on a level; the first one has the number 0.
-priv fn step_level(first: decimal.Decimal, step: decimal.Decimal, rise: decimal.Decimal, percent: bool, level: u32) -> decimal.Decimal fails { Trouble } {
+priv fn shape_level(first: decimal.Decimal, step: decimal.Decimal, rise: decimal.Decimal, percent: bool, level: u32) -> decimal.Decimal fails { Trouble } {
     if percent { mul(first, raised(rise, level)?)? } else { add(first, mul(step, int(level.to_i64()))?)? }
 }
 

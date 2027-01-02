@@ -3,7 +3,6 @@
 namespace finance
 
 /// What another bank offers for the same debt.
-@derive(Copy)
 pub struct OtherBank {
     pub percent: decimal.Decimal
     pub count: Option<u32>
@@ -17,7 +16,6 @@ pub struct OtherBank {
 }
 
 /// More money on a loan that runs.
-@derive(Copy)
 pub struct TopUp {
     pub extra: decimal.Decimal
     pub percent: decimal.Decimal
@@ -57,7 +55,6 @@ pub struct LoanOffer {
 }
 
 /// What limits a loan.
-@derive(Copy)
 pub struct LoanLimits {
     /// The income of one period.
     pub income: decimal.Decimal
@@ -77,7 +74,6 @@ pub struct LoanLimits {
 pub enum SecuredPay { End, Interest, Equal }
 
 /// A loan against gold, shares, deposits or a house.
-@derive(Copy)
 pub struct SecuredTerms {
     pub security: decimal.Decimal
     pub value_percent: decimal.Decimal
@@ -98,10 +94,376 @@ pub struct SecuredBy {
     pub percent: decimal.Decimal
 }
 
-pub fn switch_loan(x: EvenLoan, payment: Option<decimal.Decimal>, to: OtherBank, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn top_up_loan(x: EvenLoan, t: TopUp, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn merge_loans(loans: [OldLoan], to: OneLoan, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn compare_loans(loan: decimal.Decimal, offers: [LoanOffer], yearly: bool, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn loan_i_can_afford(x: LoanLimits, percent: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn secured_loan(x: SecuredTerms, percent: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn security_shortfall(loan: decimal.Decimal, securities: [SecuredBy], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A payment that was typed, or the equal one. One that was typed must be above the first interest.
+priv fn choice_pays(x: EvenLoan, payment: Option<decimal.Decimal>, what: str, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let .Some(given) = payment else { return stock_round(shape_even(x.loan, x.percent, x.every, x.count)?, round)? }
+    let pays: decimal.Decimal = shape_paid(given, round)?
+    let interest: decimal.Decimal = shape_interest(x.loan, x.percent, x.every, round)?
+    if !pays.gt(interest) { fail Trouble.Input("the payment of $what is ${plain(pays)}, and the interest alone is ${plain(interest)}; it must be more") }
+    pays
+}
+
+/// The payment after `k` rows, or 0 when the loan is over.
+priv fn choice_at(p: ShapePlan, k: u64) -> decimal.Decimal { if k < p.rows.len() { p.rows[k].payment } else { decimal.Decimal.ZERO } }
+
+/// A percentage of an amount as a fee, rounded.
+priv fn choice_fee(loan: decimal.Decimal, percent: decimal.Decimal, what: str, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    costing_percent(percent, 100, what)?
+    stock_round(costing_hundred(loan, percent)?, round)?
+}
+
+/// Is it worth taking my loan to another bank?
+pub fn switch_loan(x: EvenLoan, payment: Option<decimal.Decimal>, to: OtherBank, round: Rounded) -> Statement fails { Trouble } {
+    let l: EvenLoan = shape_loan(x, round)?
+    let new: EvenLoan = shape_loan(EvenLoan { loan: l.loan, percent: to.percent, count: to.count ?? l.count, every: l.every }, round)?
+    let discount: decimal.Decimal = to.discount_percent ?? to.percent
+    shape_rate_check(discount)?
+    shape_amount(to.fee, "the fee")?
+    let fee: decimal.Decimal = stock_round(to.fee, round)?
+    let part: decimal.Decimal = choice_fee(l.loan, to.fee_percent, "the fee of the new bank", round)?
+    let exit: decimal.Decimal = choice_fee(l.loan, to.exit_percent, "what the old bank asks for", round)?
+    let fees: decimal.Decimal = add(add(fee, part)?, exit)?
+    let title: str = "Taking a loan of ${plain(l.loan)} from ${plain(l.percent)}% and ${count_of(l.count.to_u64(), "payment")} to ${plain(new.percent)}% and ${count_of(new.count.to_u64(), "payment")}, one every ${l.every.words()}"
+    let w: Worked = start(title)
+    let pays: decimal.Decimal = choice_pays(l, payment, "now", round)?
+    if payment is .Some(_) { shape_put(mut w, "payment now", "as it was given", pays, round) } else { let _ = shape_put_even(mut w, "payment now", l.loan, l.percent, l.every, l.count, round)? }
+    let new_pays: decimal.Decimal = shape_put_even(mut w, "new payment", l.loan, new.percent, l.every, new.count, round)?
+    let old_plan: ShapePlan = shape_normal(l, pays, round)?
+    let plan: ShapePlan = shape_normal(new, new_pays, round)?
+    shape_put(mut w, "fees", "${plain(fee)} + ${plain(part)} + ${plain(exit)}", fees, round)
+    remark(mut w, "a fixed fee, the fee of the new bank in percent, and what the old bank asks for")
+    let old_all: decimal.Decimal = shape_sum(old_plan, 2)?
+    let all: decimal.Decimal = add(shape_sum(plan, 2)?, fees)?
+    let _ = shape_put_less(mut w, "saved in all", old_all, all, round)?
+    remark(mut w, "all payments now, less all new payments and the fees")
+    let many: u64 = std.num.max(old_plan.rows.len(), plan.rows.len())
+    let so_far: decimal.Decimal = decimal.Decimal.ZERO
+    let earned: Option<u64> = if fees.is_zero() { .Some(0) } else { .None }
+    for k in 0..many {
+        so_far = add(so_far, sub(choice_at(old_plan, k), choice_at(plan, k))?)?
+        if earned is .None && so_far.ge(fees) { earned = .Some(k + 1) }
+    }
+    if earned is .Some(k) { shape_put_count(mut w, "fees earned back after", "the first number of payments that save as much as the fees", k) }
+    let back: decimal.Decimal = shape_back(discount, l.every)?
+    let worth: decimal.Decimal = decimal.Decimal.ZERO
+    for j in 0..many {
+        let k: u64 = many - 1 - j
+        worth = mul(add(worth, sub(choice_at(old_plan, k), choice_at(plan, k))?)?, back)?
+    }
+    let _ = stock_put(mut w, "saved in today's money", "${typed(tidy(worth))} - ${plain(fees)}", sub(worth, fees)?, round)?
+    remark(mut w, "what every saved amount is worth today at ${plain(discount)}% a year, less the fees")
+    let t: Table = new_table("Compare", ["what", "now", "new", "saved"])
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    t.rows.push(choice_line("payment", pays, new_pays, round)?)
+    let (a, b) = (int(old_plan.rows.len().to_i64()), int(plan.rows.len().to_i64()))
+    t.rows.push([words_cell("payments"), number_cell(a), number_cell(b), number_cell(sub(a, b)?)])
+    t.rows.push(choice_line("interest", shape_sum(old_plan, 0)?, shape_sum(plan, 0)?, round)?)
+    t.rows.push(choice_line("fees", zero, fees, round)?)
+    t.rows.push(choice_line("paid in all", old_all, all, round)?)
+    Statement { title, tables: [t, shape_table(plan, false, false)?], worked: w }
+}
+
+priv fn choice_line(name: str, now: decimal.Decimal, new: decimal.Decimal, round: Rounded) -> Vec<Cell> fails { Trouble } { [words_cell(name), stock_cell(now, round), stock_cell(new, round), stock_cell(sub(now, new)?, round)] }
+
+/// What do I pay when I borrow more on top of my loan?
+pub fn top_up_loan(x: EvenLoan, t: TopUp, round: Rounded) -> Statement fails { Trouble } {
+    let l: EvenLoan = shape_loan(x, round)?
+    let extra: decimal.Decimal = shape_typed(t.extra, "the extra money", round)?
+    let all: EvenLoan = shape_loan(EvenLoan { loan: l.loan, percent: t.percent, count: t.count, every: l.every }, round)?
+    all.loan = add(l.loan, extra)?
+    shape_amount(t.fee, "the fee")?
+    let fee: decimal.Decimal = stock_round(t.fee, round)?
+    let title: str = "Top-up of ${plain(extra)} on a loan of ${plain(l.loan)}, together at ${plain(t.percent)}% a year with ${count_of(t.count.to_u64(), "payment")}, one every ${l.every.words()}"
+    let w: Worked = start(title)
+    let pays: decimal.Decimal = shape_put_even(mut w, "payment now", l.loan, l.percent, l.every, l.count, round)?
+    let now: decimal.Decimal = shape_sum(shape_normal(l, pays, round)?, 0)?
+    shape_put(mut w, "interest now", "the old plan from now on", now, round)
+    shape_put(mut w, "owed with the top-up", "${plain(l.loan)} + ${plain(extra)}", all.loan, round)
+    let new_pays: decimal.Decimal = stock_round(shape_even(all.loan, all.percent, all.every, all.count)?, round)?
+    let plan: ShapePlan = shape_normal(all, new_pays, round)?
+    let interest: decimal.Decimal = shape_sum(plan, 0)?
+    shape_put(mut w, "interest of the new loan", SHAPE_ADDED, interest, round)
+    shape_put(mut w, "extra cost", "${plain(interest)} + ${plain(fee)} - ${plain(now)}", sub(add(interest, fee)?, now)?, round)
+    let _ = shape_put_less(mut w, "more each time", new_pays, pays, round)?
+    if t.other_percent is .Some(percent) {
+        let second: EvenLoan = shape_loan(EvenLoan { loan: extra, percent, count: t.other_count ?? t.count, every: l.every }, round)?
+        let second_pays: decimal.Decimal = stock_round(shape_even(extra, percent, l.every, second.count)?, round)?
+        let second_interest: decimal.Decimal = shape_sum(shape_normal(second, second_pays, round)?, 0)?
+        shape_put(mut w, "payment with a second loan", "${plain(pays)} + ${plain(second_pays)}", add(pays, second_pays)?, round)
+        remark(mut w, "as long as both loans run")
+        let both: decimal.Decimal = add(now, second_interest)?
+        shape_put(mut w, "interest with a second loan", "${plain(now)} + ${plain(second_interest)}", both, round)
+        shape_put(mut w, "saved against a second loan", "${plain(both)} - ${plain(interest)} - ${plain(fee)}", sub(sub(both, interest)?, fee)?, round)
+    } else if t.other_count is .Some(_) { fail Trouble.Input("the number of payments of a second loan is only used with its rate") }
+    let _ = shape_put_even(mut w, "new payment", all.loan, all.percent, all.every, all.count, round)?
+    shape_done(title, plan, w)?
+}
+
+/// Is one new loan better than my several ones?
+pub fn merge_loans(loans: [OldLoan], to: OneLoan, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(loans.len(), 100, "loans")?
+    shape_rate_check(to.percent)?
+    check_count(to.count, to.every)?
+    shape_amount(to.fee, "the fee")?
+    let fee: decimal.Decimal = stock_round(to.fee, round)?
+    let names: Vec<str> = []
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let (owed, weighted, pays, interest) = (zero, zero, zero, zero)
+    let t: Table = new_table("Loans", ["name", "owed", "percent", "payment", "payments", "interest"])
+    for o in loans {
+        names.push(o.name.clone())
+        let l: EvenLoan = shape_loan(EvenLoan { loan: o.loan, percent: o.percent, count: o.count, every: to.every }, round)?
+        let each: decimal.Decimal = choice_pays(l, o.payment, o.name, round)?
+        let plan: ShapePlan = shape_normal(l, each, round)?
+        let its: decimal.Decimal = shape_sum(plan, 0)?
+        t.rows.push([words_cell(o.name), stock_cell(l.loan, round), number_cell(l.percent.normalize()), stock_cell(each, round), number_cell(int(plan.rows.len().to_i64())), stock_cell(its, round)])
+        owed = add(owed, l.loan)?
+        weighted = add(weighted, mul(l.loan, l.percent)?)?
+        pays = add(pays, each)?
+        interest = add(interest, its)?
+    }
+    accounts_once(names, "loan")?
+    t.rows.push([words_cell("total"), stock_cell(owed, round), .Empty, stock_cell(pays, round), .Empty, stock_cell(interest, round)])
+    t.total = true
+    let title: str = "One loan at ${plain(to.percent)}% a year with ${count_of(to.count.to_u64(), "payment")} for ${count_of(loans.len(), "old loan")}, one payment every ${to.every.words()}"
+    let w: Worked = start(title)
+    shape_put(mut w, "owed together", "all loans added", owed, round)
+    costing_all(mut w, "average rate in percent", "${plain(weighted)} / ${plain(owed)}", div(weighted, owed)?)
+    remark(mut w, "each rate counts with what is owed on it")
+    shape_put(mut w, "payments now", "all payments added, as long as all loans run", pays, round)
+    let new: EvenLoan = EvenLoan { loan: if to.fee_added { add(owed, fee)? } else { owed }, percent: to.percent, count: to.count, every: to.every }
+    let new_pays: decimal.Decimal = shape_put_even(mut w, "new payment", new.loan, new.percent, new.every, new.count, round)?
+    if to.fee_added && !fee.is_zero() { remark(mut w, "the fee of ${plain(fee)} is borrowed too") }
+    let _ = shape_put_less(mut w, "less each time", pays, new_pays, round)?
+    shape_put(mut w, "interest of the old loans", "the interest of all old plans from now on", interest, round)
+    let plan: ShapePlan = shape_normal(new, new_pays, round)?
+    let cost: decimal.Decimal = shape_sum(plan, 0)?
+    shape_put(mut w, "interest of the new loan", SHAPE_ADDED, cost, round)
+    shape_put(mut w, "saved", "${plain(interest)} - ${plain(cost)} - ${plain(fee)}", sub(sub(interest, cost)?, fee)?, round)
+    Statement { title, tables: [t, shape_table(plan, false, false)?], worked: w }
+}
+
+/// The rate for one period at which the payments of a plan are worth `received` on the first day: equal ones, and a last
+/// one with the rest.
+priv fn choice_rate(p: ShapePlan, received: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if same(shape_sum(p, 2)?, received) { return decimal.Decimal.ZERO }
+    let n: u32 = p.rows.len().to_u32()
+    let last: decimal.Decimal = shape_last(p)
+    let pays: decimal.Decimal = p.rows[0].payment
+    let low: decimal.Decimal = decimal.Decimal.ZERO
+    let high: decimal.Decimal = div(pays.max(last), received)?
+    for _ in 0..120 {
+        let middle: decimal.Decimal = div(add(low, high)?, decimal.Decimal.TWO)?
+        if !middle.gt(low) || !middle.lt(high) { break }
+        let back: decimal.Decimal = div(decimal.Decimal.ONE, add(decimal.Decimal.ONE, middle)?)?
+        let worth: decimal.Decimal = mul(last, raised(back, n)?)?
+        if n > 1 { worth = add(worth, mul(pays, equal_payments(back, n - 1, .Beginning)?)?)? }
+        if worth.gt(received) { low = middle } else { high = middle }
+    }
+    div(add(low, high)?, decimal.Decimal.TWO)?
+}
+
+/// Which of these loans is the cheapest? By what they cost in all, or by the yearly cost with the fees, as `apr` has it.
+pub fn compare_loans(loan: decimal.Decimal, offers: [LoanOffer], yearly: bool, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    let owed: decimal.Decimal = shape_typed(loan, "the loan", round)?
+    if offers.len() < 2 || offers.len() > 50 { fail Trouble.Input("there must be from 2 to 50 offers") }
+    let names: Vec<str> = []
+    for o in offers { names.push(o.name.clone()) }
+    accounts_once(names, "offer")?
+    let title: str = "${offers.len()} offers for a loan of ${plain(owed)}, one payment every ${every.words()}"
+    let w: Worked = start(title)
+    let lines: Vec<Vec<Cell>> = []
+    let looked: Vec<decimal.Decimal> = []
+    let best: u64 = 0
+    for o in offers {
+        let l: EvenLoan = shape_loan(EvenLoan { loan: owed, percent: o.percent, count: o.count, every }, round)?
+        shape_amount(o.fee, "the fee of ${o.name}")?
+        let part: decimal.Decimal = choice_fee(owed, o.fee_percent, "the fee of ${o.name}", round)?
+        let fees: decimal.Decimal = add(stock_round(o.fee, round)?, part)?
+        if !fees.lt(owed) { fail Trouble.Input("the fees of ${o.name} are ${plain(fees)}, and the loan is ${plain(owed)}; nothing would be paid out") }
+        let pays: decimal.Decimal = stock_round(shape_even(owed, o.percent, every, o.count)?, round)?
+        let plan: ShapePlan = shape_normal(l, pays, round)?
+        let interest: decimal.Decimal = shape_sum(plan, 0)?
+        let cost: decimal.Decimal = add(interest, fees)?
+        let rate: decimal.Decimal = mul(choice_rate(plan, sub(owed, fees)?)?, int(shape_by(every)))?
+        let what: decimal.Decimal = if yearly { costing_kept(rate) } else { cost }
+        if yearly { costing_all(mut w, "yearly cost of ${o.name}", "the rate at which all payments are worth ${plain(sub(owed, fees)?)} on the first day, for a year", rate) } else { shape_put(mut w, "cost of ${o.name}", "${plain(interest)} + ${plain(fees)}", cost, round) }
+        if looked.len() > 0 && what.lt(looked[best]) { best = looked.len() }
+        looked.push(what)
+        lines.push([words_cell(o.name), stock_cell(pays, round), number_cell(int(plan.rows.len().to_i64())), stock_cell(interest, round), stock_cell(fees, round), stock_cell(cost, round), number_cell(costing_kept(rate))])
+    }
+    let t: Table = new_table("Offers", ["name", "payment", "payments", "interest", "fees", "cost", "yearly cost in percent", "more than the best"])
+    let at: u64 = 0
+    for line in move lines {
+        let more: decimal.Decimal = sub(looked[at], looked[best])?
+        line.push(if yearly { number_cell(more.normalize()) } else { stock_cell(more, round) })
+        t.rows.push(move line)
+        at += 1
+    }
+    if yearly { costing_all(mut w, "lowest yearly cost in percent", "the lowest of the ${offers.len()} offers", looked[best]) } else { shape_put(mut w, "lowest cost", "the lowest of the ${offers.len()} offers", looked[best], round) }
+    remark(mut w, "the offer ${offers[best].name}")
+    Statement { title, tables: [t], worked: w }
+}
+
+/// A rounding that only takes away, or only adds: for limits that must not be passed, and for amounts that must be enough.
+priv fn choice_cut(round: Rounded) -> Rounded { Rounded { places: round.places, how: .TowardZero } }
+priv fn choice_raised(round: Rounded) -> Rounded { Rounded { places: round.places, how: .AwayFromZero } }
+
+priv fn choice_part(percent: decimal.Decimal, what: str) fails { Trouble } {
+    costing_percent(percent, 100, what)?
+    if percent.is_zero() { fail Trouble.Input("$what must be above 0 percent") }
+}
+
+/// How much can I borrow with my income? Banks look at how much of the income goes into payments, and at the security.
+pub fn loan_i_can_afford(x: LoanLimits, percent: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Worked fails { Trouble } {
+    shape_above_0(x.income, "the income")?
+    shape_amount(x.other, "the payments for other loans")?
+    choice_part(x.income_percent, "the part of the income for all loans")?
+    shape_rate_check(percent)?
+    check_count(count, every)?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let w: Worked = start("Largest loan with an income of ${plain(x.income)} every ${every.words()}, at ${plain(percent)}% a year with ${count_of(count.to_u64(), "payment")}")
+    let most: decimal.Decimal = costing_hundred(x.income, x.income_percent)?
+    costing_all(mut w, "most for all loans", "${plain(x.income)} x ${plain(x.income_percent)} / 100", most)
+    let left: decimal.Decimal = sub(most, x.other)?
+    let pays: decimal.Decimal = left.max(zero)
+    let why: str = "what goes into all loans is the limit"
+    costing_all(mut w, "left for this one", if left.is_negative() { "nothing, because the other loans take ${plain(x.other)}" } else { "${plain(costing_kept(most))} - ${plain(x.other)}" }, pays)
+    if x.own_percent is .Some(own) {
+        choice_part(own, "the part of the income for this loan")?
+        let alone: decimal.Decimal = costing_hundred(x.income, own)?
+        costing_all(mut w, "most for this one alone", "${plain(x.income)} x ${plain(own)} / 100", alone)
+        if alone.lt(pays) {
+            pays = alone
+            why = "what goes into this loan alone is the limit"
+        }
+    }
+    costing_all(mut w, "payment", "the smallest of these", pays)
+    let loan: decimal.Decimal = mul(pays, equal_payments(shape_back(percent, every)?, count, .Beginning)?)?
+    let rate: str = shape_rate_text(percent, every)?
+    let each: str = plain(costing_kept(pays))
+    costing_all(mut w, "loan for this payment", if percent.is_zero() { "$each x $count" } else { "$each x (1 - 1 / (1 + $rate)^$count) / ${shape_under(rate)}" }, loan)
+    if x.security is .Some(security) {
+        let .Some(part) = x.value_percent else { fail Trouble.Input("a security needs the part of it that is lent, in percent") }
+        shape_above_0(security, "the security")?
+        choice_part(part, "the part of the security that is lent")?
+        let top: decimal.Decimal = costing_hundred(security, part)?
+        costing_all(mut w, "most on the security", "${plain(security)} x ${plain(part)} / 100", top)
+        if tidy(top).lt(tidy(loan)) {
+            loan = top
+            why = "the security is the limit"
+        }
+    } else if x.value_percent is .Some(_) { fail Trouble.Input("the part of the security that is lent needs the worth of the security") }
+    let _ = stock_put(mut w, "loan", plain(costing_kept(loan)), loan, choice_cut(round))?
+    remark(mut w, if pays.is_zero() { "nothing is left for a new loan" } else { why })
+    w
+}
+
+/// How much do I get for my gold, shares or house, and does the security stay enough?
+pub fn secured_loan(x: SecuredTerms, percent: decimal.Decimal, count: u32, every: Every, round: Rounded) -> Statement fails { Trouble } {
+    shape_rate_check(percent)?
+    check_count(count, every)?
+    choice_part(x.value_percent, "the part of the security that is lent")?
+    let security: decimal.Decimal = shape_typed(x.security, "the security", round)?
+    if !x.change_percent.gt(int(-100)) || x.change_percent.gt(int(100)) || x.change_percent.normalize().scale() > 10 { fail Trouble.Input("the change of the security in a period must be above -100 and 100 percent at most, with 10 decimals at most") }
+    if x.call_percent is .Some(call) && (!call.is_positive() || call.gt(int(1000)) || call.normalize().scale() > 10) { fail Trouble.Input("the loan to value for a call must be above 0 and 1000 percent at most, with 10 decimals at most") }
+    let title: str = "Loan against a security of ${plain(security)} at ${plain(percent)}% a year, ${count_of(count.to_u64(), every.words())}"
+    let w: Worked = start(title)
+    let most: decimal.Decimal = stock_put(mut w, "most that is possible", "${plain(security)} x ${plain(x.value_percent)} / 100", costing_hundred(security, x.value_percent)?, choice_cut(round))?
+    let loan: decimal.Decimal = if x.loan is .Some(wanted) { shape_typed(wanted, "the loan", round)? } else { most }
+    if loan.gt(most) { fail Trouble.Input("the loan of ${plain(loan)} is more than the ${plain(most)} that is possible with this security") }
+    if loan.is_zero() { fail Trouble.Input("the security is too small for a loan; round to more decimals") }
+    let p: ShapePlan = shape_plan(loan, percent, every, round)
+    if x.pay == SecuredPay.Equal { shape_pays(mut p, stock_round(shape_even(loan, percent, every, count)?, round)?, count)? } else {
+        for k in 1..count {
+            let interest: decimal.Decimal = shape_next(p)?
+            shape_row(mut p, interest, if x.pay == SecuredPay.End { decimal.Decimal.ZERO } else { interest })?
+        }
+        shape_pay(mut p, decimal.Decimal.ZERO, true)?
+    }
+    shape_put(mut w, "interest", SHAPE_ADDED, shape_sum(p, 0)?, round)
+    let t: Table = shape_table(p, false, false)?
+    t.columns.push("security")
+    t.columns.push("loan to value in percent")
+    let growth: decimal.Decimal = as_growth(x.change_percent)?
+    let worth: decimal.Decimal = security
+    let highest: decimal.Decimal = decimal.Decimal.ZERO
+    let high_at: u64 = 0
+    let called: Option<u64> = .None
+    let n: u64 = p.rows.len()
+    for k in 0..n {
+        worth = mul(worth, growth)?
+        if !worth.is_positive() { fail Trouble.Input("the security is worth nothing in period ${k + 1}") }
+        let part: decimal.Decimal = div(mul(add(p.rows[k].opening, p.rows[k].interest)?, decimal.Decimal.ONE_HUNDRED)?, worth)?
+        if k == 0 || tidy(part).gt(tidy(highest)) {
+            highest = part
+            high_at = k + 1
+        }
+        if x.call_percent is .Some(call) && called is .None && tidy(part).gt(call) { called = .Some(k + 1) }
+        t.rows[k].push(stock_cell(stock_round(worth, round)?, round))
+        t.rows[k].push(number_cell(costing_kept(part)))
+    }
+    t.rows[n].push(.Empty)
+    t.rows[n].push(.Empty)
+    let _ = stock_put(mut w, "security at the end", if x.change_percent.is_zero() { plain(security) } else { "${plain(security)} x (1 + ${typed(x.change_percent)} / 100)^$n" }, worth, round)?
+    costing_all(mut w, "highest loan to value in percent", "what is owed with its interest / the security x 100, in period $high_at", highest)
+    if called is .Some(k) {
+        shape_put_count(mut w, "too little security from", "the first period in which loan to value is above ${plain(x.call_percent ?? decimal.Decimal.ZERO)}%", k)
+        remark(mut w, "the lender can ask for more security or for money then")
+    }
+    shape_put(mut w, "loan", if x.loan is .Some(_) { "as it was given" } else { "the most that is possible" }, loan, round)
+    Statement { title, tables: [t], worked: w }
+}
+
+/// Is my security still worth enough, and how much is missing?
+///
+/// Selling a security brings money that pays the loan back, but the security does not count any more. So more than the
+/// gap has to be sold.
+pub fn security_shortfall(loan: decimal.Decimal, securities: [SecuredBy], round: Rounded) -> Statement fails { Trouble } {
+    let owed: decimal.Decimal = shape_typed(loan, "the loan", round)?
+    accounts_count(securities.len(), 100, "securities")?
+    let names: Vec<str> = []
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let (all, counted) = (zero, zero)
+    let worths: Vec<decimal.Decimal> = []
+    let counts: Vec<decimal.Decimal> = []
+    for s in securities {
+        names.push(s.name.clone())
+        shape_amount(s.worth, s.name)?
+        costing_percent(s.percent, 100, "the part of ${s.name} that counts")?
+        let worth: decimal.Decimal = stock_round(s.worth, round)?
+        let part: decimal.Decimal = stock_round(costing_hundred(worth, s.percent)?, round)?
+        all = add(all, worth)?
+        counted = add(counted, part)?
+        worths.push(worth)
+        counts.push(part)
+    }
+    accounts_once(names, "security")?
+    let gap: decimal.Decimal = sub(owed, counted)?
+    if gap.is_negative() { gap = round_to(zero, round)? }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let up: Rounded = choice_raised(round)
+    let t: Table = new_table("Securities", ["name", "worth", "percent", "counts", "more of it", "sell of it"])
+    for i in 0..securities.len() {
+        let percent: decimal.Decimal = securities[i].percent
+        let more: Cell = if percent.is_zero() { .Empty } else { stock_cell(stock_round(div(mul(gap, hundred)?, percent)?, up)?, round) }
+        let sell: Option<decimal.Decimal> = if gap.is_zero() { .Some(gap) } else if percent.lt(hundred) { .Some(stock_round(div(mul(gap, hundred)?, sub(hundred, percent)?)?, up)?) } else { .None }
+        let sold: Cell = match sell { .Some(s) => if s.gt(worths[i]) { .Empty } else { stock_cell(s, round) }, .None => .Empty }
+        t.rows.push([words_cell(securities[i].name), stock_cell(worths[i], round), number_cell(percent.normalize()), stock_cell(counts[i], round), more, sold])
+    }
+    t.rows.push([words_cell("total"), stock_cell(all, round), .Empty, stock_cell(counted, round), .Empty, .Empty])
+    t.total = true
+    let title: str = "Security for a loan of ${plain(owed)}"
+    let w: Worked = start(title)
+    shape_put(mut w, "counted", "the part of each security that counts, added", counted, round)
+    if gap.is_zero() {
+        let _ = shape_put_less(mut w, "to spare", counted, owed, round)?
+        costing_all(mut w, "can fall by percent", "(1 - ${plain(owed)} / ${plain(counted)}) x 100", mul(sub(decimal.Decimal.ONE, div(owed, counted)?)?, hundred)?)
+        remark(mut w, "so much can all securities lose together before something is missing")
+        shape_put(mut w, "shortfall", "nothing is missing", gap, round)
+    } else {
+        shape_put(mut w, "shortfall", "${plain(owed)} - ${plain(counted)}", gap, round)
+        remark(mut w, "pay back so much, bring more security, or sell some of it; the table says how much of each one alone is enough")
+    }
+    Statement { title, tables: [t], worked: w }
+}

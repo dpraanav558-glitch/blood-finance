@@ -17,7 +17,6 @@ pub struct EvenLoan {
 pub enum RateGiven { Flat, Reducing }
 
 /// A loan with equal payments, seen from the payments that are still to come. Nothing is rounded.
-@derive(Copy)
 priv struct PartLoan {
     pays: decimal.Decimal
     /// The rate for one period as a plain number, and what 1 of the next period is worth now.
@@ -106,7 +105,7 @@ priv fn part_put_owed(mut w: Worked, name: str, p: PartLoan, x: EvenLoan, k: u32
     if part_exact(round) && k > 0 && k < x.count && !p.i.is_zero() {
         let rate: str = shape_rate_text(x.percent, x.every)?
         let left: u32 = x.count - k
-        formula = "${plain(costing_kept(p.pays))} x (1 - 1 / (1 + $rate)^$left) / ${if rate.contains("/") { "($rate)" } else { rate.clone() }}"
+        formula = "${plain(costing_kept(p.pays))} x (1 - 1 / (1 + $rate)^$left) / ${shape_under(rate)}"
         if !last.is_zero() { formula.push(" + ${plain(last)} / (1 + $rate)^${if when is .End { left } else { left + 1 }}") }
     }
     if part_exact(round) { costing_all(mut w, name, formula, owed) } else { shape_put(mut w, name, formula, owed, round) }
@@ -127,7 +126,11 @@ priv fn part_one(x: EvenLoan, number: u32, when: When, last: decimal.Decimal, pr
     }
     if !principal { return w }
     if all {
-        costing_all(mut w, "principal", "${plain(costing_kept(p.pays))} - ${plain(costing_kept(p.interest))}", sub(p.before, p.after)?)
+        let principal_now: decimal.Decimal = sub(p.before, p.after)?
+        let pays: str = plain(costing_kept(p.pays))
+        // At a high rate the principal is a tiny rest of two long numbers, and another way keeps its digits.
+        let tiny: bool = last.is_zero() && !p.i.is_zero() && number > 1 && mul(principal_now, int(1000))?.lt(p.pays)
+        costing_all(mut w, "principal", if tiny { "$pays / (1 + ${shape_rate_text(x.percent, x.every)?})^${x.count - number + 1}" } else { "$pays - ${plain(costing_kept(p.interest))}" }, if tiny { mul(p.pays, raised(p.back, x.count - number + 1)?)? } else { principal_now })
         return w
     }
     if !same(p.paid, p.pays) {
