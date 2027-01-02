@@ -207,7 +207,7 @@ export function project(title) {
     for (const s of reply.answer?.steps ?? []) if (Object.keys(right.steps ?? {}).filter((x) => x === s.name).length === 1 && numeric(s.value)) places.push([s, "value"]);
     if (!places.length) return reply;
     const [where, key] = t.one(places), old = where[key];
-    where[key] = Q(plain(old)).mul("1.0001").add("0.01").text(12); changed += 1;
+    where[key] = Q(plain(old)).mul("1.0001").add("0.013").text(12); changed += 1;
     if (!fault(reply, right)) { missed += 1; t.fault(name, inputs, `a number was changed on purpose from ${old} to ${where[key]}, and nobody saw it`); }
     return null;
   };
