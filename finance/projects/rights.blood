@@ -5,7 +5,6 @@
 namespace finance
 
 /// A right that belongs to a project.
-@derive(Copy)
 pub struct ProjectRight {
     /// What the later amounts are worth today.
     pub worth: decimal.Decimal
@@ -32,6 +31,7 @@ priv fn right_priced(r: ProjectRight, kind: OptionKind, title: str, name: str) -
     for s in priced.steps {
         if s.name == "rounded" { continue }
         let line: Step = s.clone()
+        line.note = s.note.replace("the holder of an option gets no dividends", "what is lost while one waits is not in it").replace("the share", "the project")
         if s.name == "price" {
             line.name = name.clone()
             line.value = s.value.normalize()

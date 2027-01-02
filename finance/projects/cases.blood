@@ -2,7 +2,6 @@
 namespace finance
 
 /// A project that is the same every year: units are sold at a price, and the investment is written off in equal parts.
-@derive(Copy)
 pub struct EvenProject {
     pub investment: decimal.Decimal
     pub units: decimal.Decimal
@@ -109,7 +108,7 @@ pub fn project_scenarios(p: EvenProject, cases: [ProjectScenario], round: Rounde
     t.rows.push([words_cell(names[0]), .Empty, project_cell(base.cash, round)?, project_cell(base.worth, round)?])
     let all: Vec<decimal.Decimal> = [base.worth]
     for c in cases {
-        let q: EvenProject = EvenProject { units: c.units ?? p.units, price: c.price ?? p.price, variable: c.variable ?? p.variable, fixed: c.fixed ?? p.fixed, investment: c.investment ?? p.investment, end_value: c.end_value ?? p.end_value, ..p }
+        let q: EvenProject = EvenProject { units: c.units ?? p.units, price: c.price ?? p.price, variable: c.variable ?? p.variable, fixed: c.fixed ?? p.fixed, investment: c.investment ?? p.investment, end_value: c.end_value ?? p.end_value, ..p.clone() }
         try { even_check(q)? } catch { Trouble.Input(why) => fail Trouble.Input("${c.name}: $why"), _ => ? }
         let x: EvenWorth = even_worth(q)?
         all.push(x.worth)
@@ -222,7 +221,7 @@ priv fn even_get(p: EvenProject, name: str) -> decimal.Decimal {
 }
 
 priv fn even_with(p: EvenProject, name: str, x: decimal.Decimal) -> EvenProject {
-    let q: EvenProject = p
+    let q: EvenProject = p.clone()
     if name == "units" { q.units = x } else if name == "price" { q.price = x } else if name == "variable" { q.variable = x } else if name == "fixed" { q.fixed = x } else if name == "investment" { q.investment = x } else if name == "end_value" { q.end_value = x } else if name == "working" { q.working = x } else { q.percent = x }
     q
 }

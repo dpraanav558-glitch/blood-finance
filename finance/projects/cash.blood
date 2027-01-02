@@ -173,17 +173,25 @@ priv fn project_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
     if x.is_zero() { fail Trouble.Input("$what must be above 0") }
 }
 
+/// Is inflation in a rate?
+@derive(Copy, std.Eq)
+pub enum RateWith { Inflation, NoInflation }
+
+/// In which prices amounts are written.
+@derive(Copy, std.Eq)
+pub enum PricesOf { Today, EachYear }
+
 /// What is a project worth when prices rise?
 ///
 /// Amounts with the rise of prices belong to a rate with inflation, and amounts without it to a rate without. Irving
-/// Fisher's rule joins both rates. `real` says that `percent` is a rate without inflation. `in_money_of_the_year` says
-/// that the amounts have the rise of prices in them already.
-pub fn project_inflation(flows: [decimal.Decimal], percent: decimal.Decimal, real: bool, inflation: decimal.Decimal, flow_rise: decimal.Decimal, in_money_of_the_year: bool, round: Rounded) -> Statement fails { Trouble } {
+/// Fisher's rule joins both rates. `flow_rise` only counts for amounts in prices of today.
+pub fn project_inflation(flows: [decimal.Decimal], percent: decimal.Decimal, kind: RateWith, inflation: decimal.Decimal, flow_rise: decimal.Decimal, prices_of: PricesOf, round: Rounded) -> Statement fails { Trouble } {
     project_check(flows, PROJECT_LONGEST)?
     let _ = years_factor(percent)?
     let prices: decimal.Decimal = project_rise(inflation, "inflation")?
-    let up: decimal.Decimal = if in_money_of_the_year { decimal.Decimal.ONE } else { project_rise(flow_rise, "the rise of the amounts")? }
+    let up: decimal.Decimal = if prices_of == PricesOf.EachYear { decimal.Decimal.ONE } else { project_rise(flow_rise, "the rise of the amounts")? }
     let own: decimal.Decimal = as_growth(percent)?
+    let real: bool = kind == RateWith.NoInflation
     let growth: decimal.Decimal = if real { mul(own, prices)? } else { own }
     let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
     let w: Worked = start("A project with ${plain(inflation)}% inflation a year")
