@@ -1,0 +1,46 @@
+namespace finance
+
+test "rent or buy, by hand for two years" {
+    // No loan and no interest: the buyer has the home, and the renter has 1000 less the rent, which the buyer puts away.
+    let home: HomeDeal = HomeDeal { price: int(1000), own_money: int(1000), percent: int(0), loan_years: 10, growth_percent: int(10), buying_percent: int(5), selling_percent: int(0), upkeep_percent: int(0) }
+    let s: Statement = rent_or_buy(home, int(5), int(10), int(0), 2, paise())?
+    // Home 1210, put away 60 + 66; the renter keeps 1050.
+    assert has_step(s, "buyer has", "1336")? && has_step(s, "renter has", "1050")? && is_value(s, "286")? && has_step(s, "first year in which buying wins", "1")?
+    // With a loan of 600 over one year without interest, owning costs 50 a month in the first year.
+    home.own_money = int(400)
+    home.loan_years = 1
+    let l: Statement = rent_or_buy(home, int(5), int(0), int(0), 2, paise())?
+    assert has_step(l, "loan payment in a month", "50")? && has_cell(l, "Years", "1", "renter has", "990")? && has_cell(l, "Years", "1", "loan left", "0")? && is_value(l, "280")?
+    home.own_money = int(1001)
+    assert why_not(try rent_or_buy(home, int(5), int(0), int(0), 2, paise())).contains("more than the price")
+}
+
+test "a house that is affordable" {
+    // The 28/36 rule: 28% of 5000 are 1400, and 36% less 500 are 1300. Without interest 1300 x 120 are 156000.
+    let b: HomeBudget = HomeBudget { income: int(5000), housing_percent: int(28), all_percent: .Some(int(36)), debts: int(500), upkeep: int(0), own_money: int(44000) }
+    let w: Worked = house_i_can_afford(b, int(0), 10, int(0), int(100), whole())?
+    assert is_about(w.value, "200000")? && w.find("price with own money") is .None
+    // The bank lends 80%: the own money allows 220000, and with costs of 10% only 44000 / 0.3.
+    assert is_about(house_i_can_afford(b, int(0), 10, int(0), int(80), whole())?.value, "200000")?
+    assert is_about(house_i_can_afford(b, int(0), 10, int(10), int(80), Rounded { places: 0, how: .TowardZero })?.value, "146666")?
+    b.debts = int(3000)
+    assert is_about(house_i_can_afford(b, int(0), 10, int(0), int(100), whole())?.value, "44000")?
+}
+
+test "what a flat earns" {
+    let w: Worked = rental_yield(int(1000), int(10), int(20), int(10), int(100), int(600), int(5))?
+    // 120 a year, 108 with a gap, less 20 are 88 on 1100; less 30 of interest on 500 of own money.
+    assert is_about(w.value, "8")? && is_step(w, "gross yield in percent", "12")? && is_about((w.find("on own money in percent") ?? step_of("", "", int(0), "", "")).value, "11.6")?
+    assert why_not(try rental_yield(int(1000), int(10), int(20), int(0), int(100), int(1101), int(5))).contains("more than the price")
+}
+
+test "three ways to a car" {
+    let car: CarPlan = CarPlan { price: int(1200), years: 1, worth_at_end: int(600), return_percent: int(0), split: .Root }
+    let s: Statement = car_choice(car, CarLoan { down: int(0), percent: int(0), months: 12 }, CarLease { first: int(10), payment: int(50), end: int(5), when: .Beginning }, paise())?
+    // Without interest the loan costs as much as cash, and the first of equal ones is taken.
+    assert is_value(s, "600")? && has_cell(s, "Ways", "loan", "more than the cheapest", "0")? && has_cell(s, "Ways", "lease", "cost in today's money", "615")?
+    car.return_percent = int(20)
+    let later: Statement = car_choice(car, CarLoan { down: int(0), percent: int(0), months: 12 }, CarLease { first: int(10), payment: int(50), end: int(5), when: .Beginning }, paise())?
+    assert has_step(later, "cost with cash", "700")? && later.worked.value.lt(int(600))
+    assert why_not(try car_choice(car, CarLoan { down: int(0), percent: int(0), months: 13 }, CarLease { first: int(10), payment: int(50), end: int(5), when: .End }, paise())).contains("from 1 to 12")
+}

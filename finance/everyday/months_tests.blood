@@ -1,0 +1,61 @@
+namespace finance
+
+test "a reserve, and what is owned" {
+    let w: Worked = emergency_fund([int(900), int(600)], 6, int(500), int(2500), .Some(int(1000)), paise())?
+    assert is_about(w.value, "6000")? && is_step(w, "still missing", "3500")? && is_step(w, "lasts now in months", "2.5")? && is_step(w, "months of saving", "4")?
+    let none: Worked = emergency_fund([int(900)], 6, int(1000), int(0), .None, paise())?
+    assert none.value.is_zero() && none.find("lasts now in months") is .None
+    let s: Statement = net_worth(sheet_amounts("Flat 600; Car 200")?, sheet_amounts("Loan 1000")?, .Some(int(-300)))?
+    assert is_value(s, "-200")? && has_step(s, "change", "100")? && has_cell(s, "Owned", "Flat", "part in percent", "75")?
+    assert why_not(try net_worth(sheet_amounts("Flat 600; Flat 200")?, [], .None)).contains("there twice")
+}
+
+priv fn months_cost(name: str, group: str, amount: i64) -> HomeCost { HomeCost { name: name.clone(), group: group.clone(), amount: int(amount) } }
+
+test "a budget for a home" {
+    let plan: Vec<BudgetGroup> = [BudgetGroup { name: "needs", percent: int(50) }, BudgetGroup { name: "wants", percent: int(30) }, BudgetGroup { name: "savings", percent: int(20) }]
+    let s: Statement = home_budget(int(1001), plan, [months_cost("Rent", "needs", 600), months_cost("Trips", "wants", 100)], whole())?
+    // 500.5 and 800.8 are rounded to 501 and 801, so the parts are 501, 300 and 200.
+    assert has_cell(s, "Groups", "needs", "plan", "501")? && has_cell(s, "Groups", "wants", "plan", "300")? && has_cell(s, "Groups", "savings", "plan", "200")?
+    assert is_value(s, "301")? && has_step(s, "groups above the plan", "1")? && has_cell(s, "Groups", "needs", "less than the plan", "-99")?
+    assert why_not(try home_budget(int(1000), plan, [months_cost("Rent", "home", 600)], whole())).contains("no such group")
+    plan[2].percent = int(21)
+    assert why_not(try home_budget(int(1000), plan, [months_cost("Rent", "needs", 600)], whole())).contains("101 percent")
+}
+
+priv fn months_people(names: str) -> Vec<Sharer> {
+    let out: Vec<Sharer> = []
+    for n in names.split(" ") { out.push(Sharer { name: n.clone(), part: int(1) }) }
+    out
+}
+priv fn months_bill(by: str, amount: i64, among: str) -> SharedBill { SharedBill { by: by.clone(), amount: int(amount), among: if among == "" { [] } else { among.split(" ") } } }
+
+test "who pays whom" {
+    // 100 for three people: 33.34 + 33.33 + 33.33.
+    let s: Statement = share_costs(months_people("A B C"), [months_bill("B", 100, "")], 2)?
+    assert is_value(s, "2")? && has_cell(s, "People", "A", "own part", "33.34")? && has_cell(s, "People", "B", "gets back", "66.67")?
+    // Two pairs that are even among themselves need two payments. The largest debt first would take three.
+    let pairs: Statement = share_costs(months_people("A B C D"), [months_bill("A", 50, "B"), months_bill("C", 50, "D"), months_bill("A", 10, "B")], 2)?
+    assert is_value(pairs, "2")? && pairs.tables[1].rows.len() == 2
+    // +7 +5 -4 -3 -5: the 5 and the -5 belong together, so 3 payments do it.
+    let mixed: Statement = share_costs(months_people("A B C D E"), [months_bill("A", 4, "C"), months_bill("A", 3, "D"), months_bill("B", 5, "E")], 0)?
+    assert is_value(mixed, "3")?
+    // Everybody is even.
+    assert is_value(share_costs(months_people("A B"), [months_bill("A", 5, "A")], 2)?, "0")?
+    assert why_not(try share_costs(months_people("A B"), [months_bill("X", 5, "")], 2)).contains("not in the list")
+    assert why_not(try share_costs(months_people("A B"), [months_bill("A", 5, "B B")], 2)).contains("twice")
+}
+
+test "many people, and not proven" {
+    let names: str = "P1"
+    for i in 2..=14 { names.push(" P$i") }
+    let s: Statement = share_costs(months_people(names), [months_bill("P1", 1400, "")], 2)?
+    assert is_value(s, "13")? && (s.worked.steps[2].note.starts_with("not proven"))
+}
+
+test "a subscription over the years" {
+    let s: Statement = subscription_cost(int(10), .Month, 2, int(10), .Some(int(0)), .Root, .Some(int(130)), paise())?
+    // 120 in the first year, 11 a month in the second one: the 13th payment passes 130.
+    assert is_value(s, "252")? && has_step(s, "payments until buying is cheaper", "13")? && has_step(s, "if saved instead", "252")?
+    assert has_step(subscription_cost(int(10), .Month, 2, int(10), .None, .Root, .Some(int(252)), paise())?, "payments until buying is cheaper", "0")?
+}

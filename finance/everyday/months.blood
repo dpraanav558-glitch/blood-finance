@@ -78,7 +78,7 @@ priv fn months_amounts(xs: [NamedAmount]) -> Vec<decimal.Decimal> {
 
 /// What am I worth: what I own less what I owe?
 pub fn net_worth(owned: [NamedAmount], owed: [NamedAmount], before: Option<decimal.Decimal>) -> Statement fails { Trouble } {
-    let _ = costing_named(owned, 200, "thing that is owned")?
+    let _ = costing_named(owned, 200, "possession")?
     if owed.len() > 0 { let _ = costing_named(owed, 200, "debt")? }
     let w: Worked = start("What is owned less what is owed")
     let all: decimal.Decimal = accounts_put(mut w, "owned", months_amounts(owned))?
