@@ -88,11 +88,12 @@ jobs:
           blood check
 
   # The packages on every system, from the packed files and with the core that is in the repository. They need no Blood.
+  # Macs are scarce on GitHub, and a job that gets none is cancelled. So they test one version each, and not the branch next.
   javascript:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/next' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
         node: [18, lts/*, latest]
         exclude:
           - { os: macos-latest, node: 18 }
@@ -117,9 +118,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/next' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04", "macos-latest", "windows-latest"]') }}
         python: ["3.9", "3.14"]
-        # Macs are scarce on GitHub, and a job that gets none is cancelled. So the newest version is tested there, no others.
         exclude:
           - { os: macos-latest, python: "3.9" }
     runs-on: ${{ matrix.os }}
