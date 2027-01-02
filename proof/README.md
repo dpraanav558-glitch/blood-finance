@@ -16,6 +16,8 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Prices, yields and the risk of bonds and bills are right, and agree with published auctions | [`bonds.mjs`](bonds.mjs) discounts every payment on its own with 50 decimals | 13,133 cases, 32 of them published, 0 wrong |
 | Leases and their changes follow IFRS 16, and both tables end at 0 | [`leases.mjs`](leases.mjs) works with exact fractions, and starts with the examples of the standard | 4,431 cases, 0 wrong |
 | Late fees are right, and amounts have the decimals of their currency | [`late.mjs`](late.mjs) works with exact fractions and the list of ISO 4217 | 27,092 cases, 0 wrong |
+| The ratios, DuPont, shares in the middle of a year and the reading of a whole company are right | [`company.mjs`](company.mjs) works with exact fractions | not run yet |
+| Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | not run yet |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
@@ -40,6 +42,8 @@ node proof/plans.mjs
 node proof/bonds.mjs
 node proof/leases.mjs
 node proof/late.mjs
+node proof/company.mjs
+node proof/worth.mjs
 node proof/broken.mjs
 ```
 
@@ -56,6 +60,14 @@ A number behind a command, such as `node proof/rates.mjs 7`, gives you other ran
 **Leases** ([`leases.mjs`](leases.mjs)). Examples 13, 14A, 16 and 19 of IFRS 16 come first. The standard takes some differences between numbers that are rounded already, so one unit is allowed in those cells, and the script names them. Then random leases follow, with changes, and with changes of changed leases. All rows, the years and the printed table are compared.
 
 **Late fees and currencies** ([`late.mjs`](late.mjs)). Interest, charge and tax are three fractions, each rounded once, and the least charge does not count when no day is late. The numbers that Axis Bank prints come first. For amounts, the script has its own list of decimals for 67 currencies and groups the digits itself.
+
+## How the proofs of versions 0.3 and 0.4 work
+
+**Companies** ([`company.mjs`](company.mjs)). Every ratio is written a second time as one fraction, from its definition alone. Each gets more than 200 random cases, with small and large amounts, decimals and losses, and every refusal on its own. A whole company is read for both years: every number, every empty place, the order and the names, and the printed table. Returns above 1,000,000% are the one exception: the line that multiplies the parts of DuPont may show fewer decimals then, each of them right, or the result is refused for lack of digits.
+
+**Worth** ([`worth.mjs`](worth.mjs)). The years of a discounted cash flow are added as one fraction. A flow in the middle of its year is the flow at the end times the root of the yearly growth, so only this root is taken with 60 decimals. The value per share must be exact in all seven ways of rounding, and cases that end in exactly one half are built on purpose. Every cell of a sensitivity table is worked out on its own.
+
+Both scripts also type every printed formula into [`calculator.mjs`](calculator.mjs). It must give the printed number within one unit of the last place. A line with more than six places is an input of a later line, and there 1 in 10^11 of the number is enough. Formulas in words are counted by name and listed.
 
 ## Why "exactly one rate" is a proof and not a guess
 
@@ -126,6 +138,38 @@ These came with version 0.2:
 | `lease_change\|LEASE\|after\|payments\|change\|asset periods\|places` | the same after a change; four more arguments before `places` change it again |
 | `rounded_for\|code` | the decimals of a currency |
 | `amount\|number\|code` `rounded_amount\|number\|code` | an amount with its currency |
+
+Version 0.3 added one request for each function of the ratios, with the name of the function and its arguments in order, such as `gross_margin\|revenue\|cost`, and these:
+
+| Request | What it gives |
+|---|---|
+| `weighted_shares\|at start\|CHANGES\|first day\|last day` | the shares on average over a year |
+| `dupont\|profit\|revenue\|HELD assets\|HELD equity` | return on equity in three parts |
+| `dupont_five\|profit\|before tax\|operating profit\|revenue\|HELD assets\|HELD equity` | the same in five parts |
+| `read_company\|name\|YEAR before\|YEAR now\|days` | all readings of a company |
+| `explain_company\|name\|YEAR before\|YEAR now\|days\|reading` | the steps of one reading |
+
+These came with version 0.4:
+
+| Request | What it gives |
+|---|---|
+| `cost_of_equity\|risk free\|beta\|premium\|extra` | the cost of equity |
+| `unlevered_beta\|beta\|debt\|equity\|tax percent` `relevered_beta\|...` | a beta without the debt, and with it again |
+| `cost_of_capital\|equity\|cost of equity\|debt\|cost of debt\|tax percent` | the weighted cost of capital |
+| `free_cash_flow\|operating profit\|tax percent\|depreciation\|capital spending\|more working capital` | the free cash flow |
+| `dcf\|flows\|percent\|ENDING\|TIMING\|CLAIMS\|rounding` | the value of a company and of a share |
+| `implied_growth\|flows\|percent\|enterprise value\|TIMING` | the growth that a price expects |
+| `sensitivity\|flows\|rates\|ENDING\|endings\|TIMING\|CLAIMS\|rounding` | a table of values per share |
+| `dividend_value\|next dividend\|cost percent\|growth\|rounding` `dividend_stages\|dividends\|...` | the value of a share from its dividends |
+| `return_in_price\|price\|next dividend\|growth` | the return that a price promises |
+| `peers\|what\|name=worth=metric;...\|metric` | the worth by the multiples of others |
+| `break_even\|fixed\|price\|variable\|profit` | the units that cover the costs |
+| `safety_margin\|sales\|break-even sales` `operating_leverage\|units\|price\|variable\|fixed` | how far from a loss |
+
+- **HELD** is one amount, `2400`, as it stands at the end of the year, or `2000>2400`, the start and the end, for the average.
+- **YEAR** is 15 numbers with blanks between them: revenue, cost of sales, operating profit, depreciation, interest, profit, assets, current assets, inventory, receivables, cash, current liabilities, payables, debt, equity.
+- **CHANGES** are `800@2026-05-31 -250@2026-12-01`, or nothing.
+- **ENDING** is `growth 3`, `multiple 8 1200` or `nothing`. **TIMING** is `end` or `mid`. **CLAIMS** are debt, cash, what others get and the number of shares, with blanks.
 
 The words in capitals stand for several values:
 
