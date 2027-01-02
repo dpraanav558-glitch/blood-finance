@@ -1,0 +1,330 @@
+/// GST, India's goods and services tax: the tax on a price, the tax inside a price, and a bill with several lines.
+///
+/// A sale within one state pays half of the rate to the centre (CGST) and half to the state (SGST). A sale to another
+/// state pays all of it as one integrated tax (IGST). The rate is the caller's: which goods have which rate is not
+/// known here.
+namespace finance
+
+/// The rates since 22 September 2025, in percent, and 0 for goods without tax. Notification 9/2025-Integrated Tax
+/// (Rate), with 28% left out, which notification 19/2025 ended on 1 February 2026. Looked up 2 January 2027:
+/// https://courier.cbic.gov.in/ECCS/advisory/2025/NOTIFICATION%20NO.%209_2025-INTEGRATED%20TAX%20(RATE)%20-1759486719.pdf
+/// https://egazette.gov.in/WriteReadData/2025/268978.pdf
+priv fn gst_is_rate(percent: decimal.Decimal) -> bool {
+    for rate in ["0", "0.25", "1.5", "3", "5", "18", "40"] {
+        if plain(percent) == rate { return true }
+    }
+    false
+}
+
+/// A bill has this many lines at most.
+priv const GST_MOST_LINES: u64 = 200
+
+/// Where the buyer is, as the law counts it (the place of supply).
+@derive(Copy)
+pub enum Place {
+    /// In the state of the seller: CGST and SGST.
+    SameState
+    /// In another state: IGST.
+    OtherState
+}
+
+/// The tax on one amount.
+pub struct Gst {
+    /// The amount without tax.
+    pub value: decimal.Decimal
+    /// CGST, the part of the centre.
+    pub central: decimal.Decimal
+    /// SGST, the part of the state.
+    pub state: decimal.Decimal
+    /// IGST, on a sale to another state.
+    pub integrated: decimal.Decimal
+    pub tax: decimal.Decimal
+    /// `value + tax`.
+    pub total: decimal.Decimal
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Gst.text(x: Gst, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn Gst.json(x: Gst) -> str { x.worked.json() }
+
+/// One line of a bill, without tax.
+pub struct GstLine {
+    pub name: str
+    pub value: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// A bill with its taxes.
+pub struct GstBill {
+    /// The tax of each line, in the order of `given`.
+    pub lines: Vec<Gst>
+    /// The lines as the caller gave them.
+    pub given: Vec<GstLine>
+    pub place: Place
+    pub value: decimal.Decimal
+    pub central: decimal.Decimal
+    pub state: decimal.Decimal
+    pub integrated: decimal.Decimal
+    pub tax: decimal.Decimal
+    /// The grand total after its own rounding.
+    pub total: decimal.Decimal
+    /// The places of the table.
+    pub places: u8
+    pub worked: Worked
+}
+
+/// The bill as a table.
+pub fn GstBill.text(b: GstBill, style: Style) -> str {
+    let heads: Vec<str> = ["name", "value", "rate"]
+    if b.place is .SameState {
+        heads.push("CGST")
+        heads.push("SGST")
+    } else {
+        heads.push("IGST")
+    }
+    heads.push("with tax")
+    let cells: Vec<Vec<str>> = []
+    for i in 0..b.lines.len() {
+        let x: Gst = b.lines[i].clone()
+        let row: Vec<str> = [b.given[i].name.clone(), cell(x.value, style, b.places), "${plain(b.given[i].percent)}%"]
+        if b.place is .SameState {
+            row.push(cell(x.central, style, b.places))
+            row.push(cell(x.state, style, b.places))
+        } else {
+            row.push(cell(x.integrated, style, b.places))
+        }
+        row.push(cell(x.total, style, b.places))
+        cells.push(row)
+    }
+    // The last row has the rounded grand total.
+    let all: Vec<str> = ["all", cell(b.value, style, b.places), ""]
+    if b.place is .SameState {
+        all.push(cell(b.central, style, b.places))
+        all.push(cell(b.state, style, b.places))
+    } else {
+        all.push(cell(b.integrated, style, b.places))
+    }
+    all.push(cell(b.total, style, b.places))
+    cells.push(all)
+    table_text(heads, cells)
+}
+
+/// The workings as text.
+pub fn GstBill.steps_text(b: GstBill, style: Style) -> str { b.worked.text(style) }
+
+/// The bill and the workings as JSON, with every amount as a string.
+pub fn GstBill.json(b: GstBill) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"lines\":[")
+    for i in 0..b.lines.len() {
+        let x: Gst = b.lines[i].clone()
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, b.given[i].name)
+        out.push_str(",\"value\":\"${x.value.to_str()}\",\"percent\":\"${b.given[i].percent.to_str()}\",\"central\":\"${x.central.to_str()}\",\"state\":\"${x.state.to_str()}\",\"integrated\":\"${x.integrated.to_str()}\",\"total\":\"${x.total.to_str()}\"}")
+    }
+    out.push_str("],\"value\":\"${b.value.to_str()}\",\"central\":\"${b.central.to_str()}\",\"state\":\"${b.state.to_str()}\",\"integrated\":\"${b.integrated.to_str()}\",\"tax\":\"${b.tax.to_str()}\",\"total\":\"${b.total.to_str()}\",\"steps\":")
+    push_steps(mut out, b.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// The tax on `value`, which has no tax in it yet. Each tax is rounded with `round`.
+pub fn gst(value: decimal.Decimal, percent: decimal.Decimal, place: Place, round: Rounded) -> Gst fails { Trouble } {
+    gst_check(value, percent)?
+    let w: Worked = start("GST of ${plain(percent)}% on ${plain(value)}, ${gst_where(place)}")
+    let taxes: GstTaxes = gst_put_taxes(mut w, "", value, percent, place, round)?
+    let total: decimal.Decimal = add(value, taxes.tax)?
+    put(mut w, "total", "${plain(value)} + ${gst_money(taxes.tax, round)}", total, gst_money(total, round))
+    Gst { value, central: taxes.central, state: taxes.state, integrated: taxes.integrated, tax: taxes.tax, total, worked: w }
+}
+
+/// The tax that is already inside `total`, such as a price on a shelf. The value is what is left after the rounded taxes,
+/// so everything together is exactly the total. The value of `worked` is the tax.
+pub fn gst_inside(total: decimal.Decimal, percent: decimal.Decimal, place: Place, round: Rounded) -> Gst fails { Trouble } {
+    gst_check(total, percent)?
+    // The value without tax is a division. Its line needs more digits than the rounding, and there are only 28.
+    if total.trunc().normalize().to_str().len() + round.places.to_u64() > 20 { fail Trouble.TooLarge }
+    let over: decimal.Decimal = add(decimal.Decimal.ONE_HUNDRED, percent)?
+    let raw: decimal.Decimal = div(mul(total, decimal.Decimal.ONE_HUNDRED)?, over)?
+    // With one tax in two halves, each half is worked out from `total x percent / (2 x (100 + percent))`.
+    let halves: bool = place is .SameState
+    let parts: decimal.Decimal = if halves { mul(over, decimal.Decimal.TWO)? } else { over }
+    let tax_raw: decimal.Decimal = div(mul(total, percent)?, parts)?
+    let rounded: decimal.Decimal = settle(tax_raw, round)?
+    // The taxes are worked out from the value line, so it needs as many places as their lines print.
+    let places: u8 = std.num.max(12, std.num.min(gst_places(gst_tax_text(tax_raw, tidy(tax_raw), rounded, round)) + 2, 28))
+    let shown: str = show(raw, places)
+    let w: Worked = start("GST of ${plain(percent)}% inside ${plain(total)}, ${gst_where(place)}")
+    put(mut w, "value without tax", "${plain(total)} x 100 / (100 + ${plain(percent)})", tidy(raw), shown)
+    let central: decimal.Decimal = decimal.Decimal.ZERO
+    let state: decimal.Decimal = decimal.Decimal.ZERO
+    let integrated: decimal.Decimal = decimal.Decimal.ZERO
+    let tax: decimal.Decimal = decimal.Decimal.ZERO
+    if halves {
+        let formula: str = "$shown x ${plain(percent)} / 200"
+        central = gst_put_tax(mut w, "CGST", formula, tax_raw, tidy(tax_raw), rounded, round)
+        gst_rate_remark(mut w, percent)
+        state = gst_put_tax(mut w, "SGST", formula, tax_raw, tidy(tax_raw), rounded, round)
+        tax = add(central, state)?
+        put(mut w, "tax", "${gst_money(central, round)} + ${gst_money(state, round)}", tax, gst_money(tax, round))
+    } else {
+        integrated = gst_put_tax(mut w, "IGST", "$shown x ${plain(percent)} / 100", tax_raw, tidy(tax_raw), rounded, round)
+        gst_rate_remark(mut w, percent)
+        tax = integrated
+        put(mut w, "tax", gst_money(integrated, round), tax, gst_money(tax, round))
+    }
+    let value: decimal.Decimal = sub(total, tax)?
+    if value.is_negative() { fail Trouble.Input("the rounded tax is more than the total; round to more places") }
+    put(mut w, "value", "${plain(total)} - ${gst_money(tax, round)}", value, gst_money(value, round))
+    remark(mut w, "what is left after the tax, so that value and tax are exactly the total")
+    w.value = tax
+    Gst { value, central, state, integrated, tax, total, worked: w }
+}
+
+/// A bill: the tax of every line by itself, as in `gst`, then the sums. The grand total is rounded with `last`, usually
+/// to whole rupees.
+pub fn gst_bill(lines: [GstLine], place: Place, round: Rounded, last: Rounded) -> GstBill fails { Trouble } {
+    if lines.len() == 0 { fail Trouble.Input("a bill needs at least one line") }
+    if lines.len() > GST_MOST_LINES { fail Trouble.Input("a bill can have $GST_MOST_LINES lines at most") }
+    for line in lines {
+        if line.name.len() == 0 { fail Trouble.Input("every line of a bill needs a name") }
+        gst_check(line.value, line.percent)?
+    }
+    let w: Worked = start("GST bill of ${count_of(lines.len(), "line")}, ${gst_where(place)}")
+    let out: Vec<Gst> = []
+    let given: Vec<GstLine> = []
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    let central: decimal.Decimal = decimal.Decimal.ZERO
+    let state: decimal.Decimal = decimal.Decimal.ZERO
+    let integrated: decimal.Decimal = decimal.Decimal.ZERO
+    let values: str = ""
+    let centrals: str = ""
+    let states: str = ""
+    let integrateds: str = ""
+    for line in lines {
+        let one: Gst = gst(line.value, line.percent, place, round)?
+        let _ = gst_put_taxes(mut w, "${line.name} ", line.value, line.percent, place, round)?
+        value = add(value, one.value)?
+        central = add(central, one.central)?
+        state = add(state, one.state)?
+        integrated = add(integrated, one.integrated)?
+        let joint: str = if values.len() == 0 { "" } else { " + " }
+        values.push("$joint${plain(one.value)}")
+        centrals.push("$joint${gst_money(one.central, round)}")
+        states.push("$joint${gst_money(one.state, round)}")
+        integrateds.push("$joint${gst_money(one.integrated, round)}")
+        out.push(one)
+        given.push(line.clone())
+    }
+    let tax: decimal.Decimal = add(add(central, state)?, integrated)?
+    put(mut w, "value", values, value, plain(value))
+    if place is .SameState {
+        put(mut w, "CGST", centrals, central, gst_money(central, round))
+        put(mut w, "SGST", states, state, gst_money(state, round))
+        put(mut w, "tax", "${gst_money(central, round)} + ${gst_money(state, round)}", tax, gst_money(tax, round))
+    } else {
+        put(mut w, "IGST", integrateds, integrated, gst_money(integrated, round))
+        put(mut w, "tax", gst_money(integrated, round), tax, gst_money(tax, round))
+    }
+    let before: decimal.Decimal = add(value, tax)?
+    put(mut w, "before rounding", "${plain(value)} + ${gst_money(tax, round)}", before, gst_money(before, round))
+    let total: decimal.Decimal = round_to(before, last)?
+    let difference: decimal.Decimal = sub(total, before)?
+    let shown_total: str = money(total, last)
+    put(mut w, "rounding", "$shown_total - ${gst_money(before, round)}", difference, gst_money(difference, round))
+    remark(mut w, "the grand total is rounded ${last.words()}")
+    put(mut w, "total", "${gst_money(before, round)} + ${in_brackets(gst_money(difference, round))}", total, shown_total)
+    let places: u8 = std.num.clamp(std.num.max(round.places, last.places), 2, 15)
+    GstBill { lines: out, given, place, value, central, state, integrated, tax, total, places, worked: w }
+}
+
+// What all of them share --------------------------------------------------------------------------------------------
+
+/// Amounts with more than 18 digits before the point are refused: their paise would not be sure.
+priv fn gst_check(value: decimal.Decimal, percent: decimal.Decimal) fails { Trouble } {
+    if value.is_negative() { fail Trouble.Input("the amount must not be below 0") }
+    if percent.is_negative() || percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the rate must be from 0 to 100 percent") }
+    if value.trunc().normalize().to_str().len() > 18 { fail Trouble.TooLarge }
+}
+
+priv fn gst_where(place: Place) -> str { if place is .SameState { "sold within the state" } else { "sold to another state" } }
+
+/// An amount with the places of the rounding, or with all its places when it has more.
+priv fn gst_money(x: decimal.Decimal, round: Rounded) -> str {
+    match (try round_to(x, round)).ok() {
+        .Some(r) => if same(r, x) { money(r, round) } else { plain(x) },
+        .None => plain(x),
+    }
+}
+
+/// The remark about the rate, under the first line of the tax. Dates are written as 2025-09-22, because a year alone
+/// would be grouped like an amount.
+priv fn gst_rate_remark(mut w: Worked, percent: decimal.Decimal) {
+    if percent.is_zero() { remark(mut w, "no tax at this rate") }
+    else if gst_is_rate(percent) { remark(mut w, "a rate since 2025-09-22, CBIC rate notification of 2025-09-17") }
+    else if plain(percent) == "28" { remark(mut w, "28% ended on 2026-02-01, CBIC rate notification of 2025-12-31") }
+    else { remark(mut w, "this is not one of the rates since 2025-09-22") }
+}
+
+/// A tax as its line prints it. `judged` is the exact tax without the noise of its last digits.
+priv fn gst_tax_text(exact: decimal.Decimal, judged: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> str {
+    if same(judged, rounded) { money(rounded, round) } else { never_0(exact, telling_places(judged, rounded, round)) }
+}
+
+/// How many places a printed number has.
+priv fn gst_places(text: str) -> u8 {
+    let parts: Vec<str> = text.split(".")
+    if parts.len() < 2 { return 0 }
+    std.num.min(parts[1].len(), 28).to_u8()
+}
+
+/// The line of one tax, and the line that rounds it when something is rounded away. Gives back the rounded tax.
+priv fn gst_put_tax(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, judged: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> decimal.Decimal {
+    let shown: str = gst_tax_text(exact, judged, rounded, round)
+    if same(judged, rounded) {
+        put(mut w, name, formula, rounded, shown)
+        remark(mut w, "nothing to round")
+    } else {
+        put(mut w, name, formula, judged, shown)
+        put_rounded(mut w, rounded, round)
+    }
+    rounded
+}
+
+@derive(Copy)
+priv struct GstTaxes {
+    central: decimal.Decimal
+    state: decimal.Decimal
+    integrated: decimal.Decimal
+    tax: decimal.Decimal
+}
+
+/// The lines of the taxes on an amount without tax, and their sum. `before` stands in front of each name, and the line
+/// `tax` is only there for a single amount.
+priv fn gst_put_taxes(mut w: Worked, before: str, value: decimal.Decimal, percent: decimal.Decimal, place: Place, round: Rounded) -> GstTaxes fails { Trouble } {
+    let product: decimal.Decimal = mul(value, percent)?
+    let central: decimal.Decimal = decimal.Decimal.ZERO
+    let state: decimal.Decimal = decimal.Decimal.ZERO
+    let integrated: decimal.Decimal = decimal.Decimal.ZERO
+    if place is .SameState {
+        let half: decimal.Decimal = div(product, int(200))?
+        let formula: str = "${plain(value)} x ${plain(percent)} / 200"
+        central = gst_put_tax(mut w, "${before}CGST", formula, half, half, round_to(half, round)?, round)
+        gst_rate_remark(mut w, percent)
+        state = gst_put_tax(mut w, "${before}SGST", formula, half, half, round_to(half, round)?, round)
+    } else {
+        let all: decimal.Decimal = div(product, int(100))?
+        integrated = gst_put_tax(mut w, "${before}IGST", "${plain(value)} x ${plain(percent)} / 100", all, all, round_to(all, round)?, round)
+        gst_rate_remark(mut w, percent)
+    }
+    let tax: decimal.Decimal = add(add(central, state)?, integrated)?
+    if before.len() == 0 {
+        let sum: str = if place is .SameState { "${gst_money(central, round)} + ${gst_money(state, round)}" } else { gst_money(integrated, round) }
+        put(mut w, "tax", sum, tax, gst_money(tax, round))
+    }
+    GstTaxes { central, state, integrated, tax }
+}
