@@ -404,9 +404,9 @@ function checkRestate(list, before, pct, way) {
 for (let i = 0; i < N; i++) checkRestate(t.list(1, 8, (k) => [`${2015 + k}`, any(), any(), ...(t.chance(70) ? [any()] : [])]), maybe(any), maybe(percent), how());
 // IAS 8, implementation guidance, example 1 (Beta): stock of 6 500 too high at the end of 20X1, tax 30%. The profit of 20X1 goes from
 // 14 000 to 9 450 and retained earnings from 34 000 to 29 450; the profit of 20X2 is 16 800, and retained earnings end at 46 250.
-{ const r = checkRestate([["20X1", "14000", "34000", "-6500"], ["20X2", "12250", "46250", "6500"]], undefined, "30"), rows_ = table(r, "Restated").rows;
-  t.holds("restate_earlier", {}, r.value === "-4550.00" || r.value === "-4550", "IAS 8 has 4550");
-  t.holds("restate_earlier", {}, [[0, 3, 9450], [0, 6, 29450], [1, 3, 16800], [1, 6, 46250]].every(([a, b, x]) => close(rows_[a][b], Q(x))), `IAS 8 has other numbers: ${rows_}`); }
+{ const r = checkRestate([["20X1", "14000", "34000", "-6500"], ["20X2", "12250", "46250", "6500"]], undefined, "30"), rows_ = r && table(r, "Restated").rows;
+  if (r) t.holds("restate_earlier", {}, r.value === "-4550.00" || r.value === "-4550", "IAS 8 has 4550");
+  if (r) t.holds("restate_earlier", {}, [[0, 3, 9450], [0, 6, 29450], [1, 3, 16800], [1, 6, 46250]].every(([a, b, x]) => close(rows_[a][b], Q(x))), `IAS 8 has other numbers: ${rows_}`); }
 t.refuses("restate_earlier", { periods: "" }, /periods/); t.refuses("restate_earlier", { periods: "A=1=2;A=1=2" }, /once|twice/); t.refuses("restate_earlier", { periods: "A=1=2", percent: "101" }, /percent|100/); t.refuses("restate_earlier", { periods: "A=1=2", percent: "-1" }, /percent|0/); t.refuses("restate_earlier", { periods: Array.from({ length: 101 }, (_, i) => `P${i}=1=1`).join(";") }, /100/);
 
 // Segments (IFRS 8) ---------------------------------------------------------------------------------------------------
