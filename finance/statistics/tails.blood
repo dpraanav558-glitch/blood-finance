@@ -1,0 +1,371 @@
+/// The parts under the curves of statistics: gamma, beta, chi-square, F and Student t, and the way back from a part to
+/// its number.
+///
+/// All parts here are plain numbers from 0 to 1. They are right to 15 digits that count or more, as long as a part is not
+/// below 10^-12. Smaller ones are right to 24 places. Nothing here is a working; `distributions.blood` and
+/// `testing.blood` make those.
+///
+/// The ways are the usual ones of numerical mathematics: Stirling's series for the gamma function, a series or a
+/// continued fraction (whichever is fast) for the parts, and Newton's steps between two bounds for the way back.
+namespace finance
+
+/// What lies on each side of a number. Each side keeps its own digits, so a small one is not 1 less a large one.
+@derive(Copy)
+pub struct Tails {
+    pub below: decimal.Decimal
+    pub above: decimal.Decimal
+    /// The height of the curve at the number, times the number. It is how fast `below` grows.
+    pub slope: decimal.Decimal
+}
+
+/// More steps than this are never needed inside the limits. It only makes sure that everything ends.
+priv const TAIL_MOST_STEPS: u32 = 100_000
+/// A number beyond this is too far out to be asked about.
+priv const TAIL_FARTHEST: i64 = 1_000_000_000_000
+/// The largest degrees of freedom and the largest shape.
+priv const TAIL_LARGEST: i64 = 1_000_000
+
+priv fn tail_one() -> decimal.Decimal { decimal.Decimal.ONE }
+priv fn tail_half() -> decimal.Decimal { curve_number("0.5") }
+
+/// What is a part but the last digits made it leave 0 to 1.
+priv fn tail_part(x: decimal.Decimal) -> decimal.Decimal {
+    if x.is_negative() { decimal.Decimal.ZERO } else if x.gt(tail_one()) { tail_one() } else { x }
+}
+
+priv fn tail_from_below(x: decimal.Decimal, slope: decimal.Decimal) -> Tails fails { Trouble } {
+    let below: decimal.Decimal = tail_part(x)
+    Tails { below, above: sub(tail_one(), below)?, slope }
+}
+
+priv fn tail_from_above(x: decimal.Decimal, slope: decimal.Decimal) -> Tails fails { Trouble } {
+    let above: decimal.Decimal = tail_part(x)
+    Tails { below: sub(tail_one(), above)?, above, slope }
+}
+
+// The gamma function ------------------------------------------------------------------------------------------------
+
+/// The natural logarithm of the gamma function. For a whole number n it is ln((n - 1)!).
+///
+/// Below 32 the number is raised step by step, with G(x) = G(x + 1) / x. From there on Stirling's series with 10 terms is
+/// right to 28 places. The answer is right to about 24 places, and for a very large one to 22 digits.
+pub fn ln_gamma(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.lt(one_at(3)) || x.gt(int(10 * TAIL_LARGEST)) { fail Trouble.Input("the gamma function is worked out from 0.001 to ${10 * TAIL_LARGEST}") }
+    let taken: decimal.Decimal = decimal.Decimal.ZERO
+    let product: decimal.Decimal = tail_one()
+    let y: decimal.Decimal = x
+    while y.lt(int(32)) {
+        product = mul(product, y)?
+        // Before it has too many digits before the point its logarithm is taken.
+        if product.gt(int(1_000_000_000)) {
+            taken = add(taken, ln(product)?)?
+            product = tail_one()
+        }
+        y = add(y, tail_one())?
+    }
+    taken = add(taken, ln(product)?)?
+    // B(2k) / (2k (2k - 1)) for k = 1 to 10, from the last to the first.
+    let series: decimal.Decimal = decimal.Decimal.ZERO
+    let once: decimal.Decimal = div(tail_one(), y)?
+    let square: decimal.Decimal = mul(once, once)?
+    for c in [(-174611i64, 125400i64), (43867i64, 244188i64), (-3617i64, 122400i64), (1i64, 156i64), (-691i64, 360360i64), (1i64, 1188i64), (-1i64, 1680i64), (1i64, 1260i64), (-1i64, 360i64), (1i64, 12i64)] {
+        series = add(mul(series, square)?, div(int(c.0), int(c.1))?)?
+    }
+    // ln(2 pi) / 2
+    let fixed_part: decimal.Decimal = add(curve_number("0.9189385332046727417803297364"), mul(series, once)?)?
+    let main: decimal.Decimal = sub(mul(sub(y, tail_half())?, ln(y)?)?, y)?
+    sub(add(main, fixed_part)?, taken)?
+}
+
+/// The gamma function itself: 1 for 1, and 24 for 5.
+pub fn gamma(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } { exp(ln_gamma(x)?)? }
+
+/// ln B(a, b) = ln G(a) + ln G(b) - ln G(a + b).
+priv fn tail_ln_beta(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    sub(add(ln_gamma(a)?, ln_gamma(b)?)?, ln_gamma(add(a, b)?)?)?
+}
+
+// Gamma and chi-square ----------------------------------------------------------------------------------------------
+
+/// The logarithm of x^a e^(-x) / G(a), for x above 0.
+priv fn tail_gamma_power(shape: decimal.Decimal, x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    sub(sub(mul(shape, ln(x)?)?, x)?, ln_gamma(shape)?)?
+}
+
+/// The parts of the gamma distribution with scale 1 (the incomplete gamma function): `below` is P(shape, x).
+///
+/// Up to x = shape + 1 the part below is the series x^a e^-x / G(a + 1) (1 + x / (a + 1) + x^2 / ((a + 1)(a + 2)) + ...).
+/// Beyond it the part above is a continued fraction, worked out from the front (Lentz).
+pub fn gamma_tails(shape: decimal.Decimal, x: decimal.Decimal) -> Tails fails { Trouble } {
+    if shape.lt(one_at(3)) || shape.gt(int(2 * TAIL_LARGEST)) { fail Trouble.Input("the shape must be from 0.001 to ${2 * TAIL_LARGEST}") }
+    if !x.is_positive() { return Tails { below: decimal.Decimal.ZERO, above: tail_one(), slope: decimal.Decimal.ZERO } }
+    let slope: decimal.Decimal = exp(tail_gamma_power(shape, x)?)?
+    let steps: u32 = 0
+    if x.lt(add(shape, tail_one())?) {
+        let term: decimal.Decimal = tail_one()
+        let total: decimal.Decimal = tail_one()
+        let under: decimal.Decimal = shape
+        while term.gt(one_at(26)) {
+            under = add(under, tail_one())?
+            term = div(mul(term, x)?, under)?
+            total = add(total, term)?
+            steps += 1
+            if steps > TAIL_MOST_STEPS { fail Trouble.TooLarge }
+        }
+        return tail_from_below(div(mul(slope, total)?, shape)?, slope)?
+    }
+    if slope.is_zero() { return tail_from_above(decimal.Decimal.ZERO, slope)? }
+    let b: decimal.Decimal = sub(add(x, tail_one())?, shape)?
+    let d: decimal.Decimal = div(tail_one(), b)?
+    let h: decimal.Decimal = d
+    // The first numerator is above everything, as if the fraction began with 1 / 0.
+    let c: Option<decimal.Decimal> = .None
+    loop {
+        steps += 1
+        if steps > TAIL_MOST_STEPS { fail Trouble.TooLarge }
+        let i: decimal.Decimal = int(steps.to_i64())
+        let top: decimal.Decimal = mul(i, sub(shape, i)?)?
+        b = add(b, decimal.Decimal.TWO)?
+        d = div(tail_one(), tail_not_0(add(mul(top, d)?, b)?))?
+        let next: decimal.Decimal = match c { .Some(before) => tail_not_0(add(b, div(top, before)?)?), .None => b }
+        c = .Some(next)
+        let change: decimal.Decimal = mul(d, next)?
+        h = mul(h, change)?
+        if sub(change, tail_one())?.abs().lt(one_at(21)) { break }
+    }
+    tail_from_above(mul(slope, h)?, slope)?
+}
+
+/// A fraction that is 0 on the way is moved by almost nothing, so that it can be divided by (Lentz).
+priv fn tail_not_0(x: decimal.Decimal) -> decimal.Decimal { if x.abs().lt(one_at(24)) { one_at(24) } else { x } }
+
+/// The parts of the chi-square distribution.
+pub fn chi_square_tails(x: decimal.Decimal, degrees: decimal.Decimal) -> Tails fails { Trouble } {
+    check_degrees(degrees)?
+    gamma_tails(mul(degrees, tail_half())?, mul(x, tail_half())?)?
+}
+
+priv fn check_degrees(degrees: decimal.Decimal) fails { Trouble } {
+    if degrees.lt(tail_one()) || degrees.gt(int(TAIL_LARGEST)) { fail Trouble.Input("the degrees of freedom must be from 1 to $TAIL_LARGEST") }
+}
+
+// Beta, F and Student t ---------------------------------------------------------------------------------------------
+
+/// The logarithm of x^a y^b / B(a, b), with x = p / (p + q) and y = q / (p + q).
+priv fn tail_beta_power(a: decimal.Decimal, b: decimal.Decimal, p: decimal.Decimal, q: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let whole: decimal.Decimal = ln(add(p, q)?)?
+    sub(add(mul(a, sub(ln(p)?, whole)?)?, mul(b, sub(ln(q)?, whole)?)?)?, tail_ln_beta(a, b)?)?
+}
+
+/// The parts of the beta distribution (the incomplete beta function) at x = p / (p + q). With q beside p nothing has to be
+/// taken from 1, so an x close to 1 loses no digits. `below` is I(x; a, b).
+pub fn beta_tails(a: decimal.Decimal, b: decimal.Decimal, p: decimal.Decimal, q: decimal.Decimal) -> Tails fails { Trouble } {
+    for s in [a, b] { if s.lt(one_at(3)) || s.gt(int(2 * TAIL_LARGEST)) { fail Trouble.Input("both shapes must be from 0.001 to ${2 * TAIL_LARGEST}") } }
+    if p.is_negative() || q.is_negative() || (p.is_zero() && q.is_zero()) { fail Trouble.Input("both parts of the beta function must not be below 0, and not both 0") }
+    if p.is_zero() { return Tails { below: decimal.Decimal.ZERO, above: tail_one(), slope: decimal.Decimal.ZERO } }
+    if q.is_zero() { return Tails { below: tail_one(), above: decimal.Decimal.ZERO, slope: decimal.Decimal.ZERO } }
+    let all: decimal.Decimal = add(p, q)?
+    let x: decimal.Decimal = div(p, all)?
+    let slope: decimal.Decimal = exp(tail_beta_power(a, b, p, q)?)?
+    // The fraction is fast on this side of the middle. On the other side the two parts change places.
+    let middle: decimal.Decimal = div(add(a, tail_one())?, add(add(a, b)?, decimal.Decimal.TWO)?)?
+    if x.lt(middle) { return tail_from_below(div(mul(slope, tail_beta_fraction(a, b, x)?)?, a)?, slope)? }
+    tail_from_above(div(mul(slope, tail_beta_fraction(b, a, div(q, all)?)?)?, b)?, slope)?
+}
+
+/// The continued fraction of the incomplete beta function, from the front (Lentz).
+priv fn tail_beta_fraction(a: decimal.Decimal, b: decimal.Decimal, x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let one: decimal.Decimal = tail_one()
+    let both: decimal.Decimal = add(a, b)?
+    let c: decimal.Decimal = one
+    let d: decimal.Decimal = div(one, tail_not_0(sub(one, div(mul(both, x)?, add(a, one)?)?)?))?
+    let h: decimal.Decimal = d
+    for k in 1..=TAIL_MOST_STEPS {
+        let m: decimal.Decimal = int(k.to_i64())
+        let at: decimal.Decimal = add(a, int(2 * k.to_i64()))?
+        let even: decimal.Decimal = div(mul(mul(m, sub(b, m)?)?, x)?, mul(sub(at, one)?, at)?)?
+        d = div(one, tail_not_0(add(one, mul(even, d)?)?))?
+        c = tail_not_0(add(one, div(even, c)?)?)
+        h = mul(h, mul(d, c)?)?
+        let odd: decimal.Decimal = div(mul(mul(add(a, m)?, add(both, m)?)?, x)?, mul(at, add(at, one)?)?)?.neg()
+        d = div(one, tail_not_0(add(one, mul(odd, d)?)?))?
+        c = tail_not_0(add(one, div(odd, c)?)?)
+        let change: decimal.Decimal = mul(d, c)?
+        h = mul(h, change)?
+        if sub(change, one)?.abs().lt(one_at(22)) { return h }
+    }
+    fail Trouble.TooLarge
+}
+
+/// The parts of the F distribution. `degrees_1` belongs to the number above the line.
+pub fn f_tails(f: decimal.Decimal, degrees_1: decimal.Decimal, degrees_2: decimal.Decimal) -> Tails fails { Trouble } {
+    check_degrees(degrees_1)?
+    check_degrees(degrees_2)?
+    if !f.is_positive() { return Tails { below: decimal.Decimal.ZERO, above: tail_one(), slope: decimal.Decimal.ZERO } }
+    beta_tails(mul(degrees_1, tail_half())?, mul(degrees_2, tail_half())?, mul(degrees_1, f)?, degrees_2)?
+}
+
+/// The height of the Student t distribution at `t`:
+/// (1 + t^2 / degrees)^(-(degrees + 1) / 2) / (degrees^(1/2) B(1/2, degrees / 2)).
+pub fn t_density(t: decimal.Decimal, degrees: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    check_degrees(degrees)?
+    let half: decimal.Decimal = mul(degrees, tail_half())?
+    let fixed_part: decimal.Decimal = add(mul(ln(degrees)?, tail_half())?, tail_ln_beta(tail_half(), half)?)?
+    let grown: decimal.Decimal = ln(add(tail_one(), div(mul(t, t)?, degrees)?)?)?
+    exp(add(fixed_part, mul(grown, add(half, tail_half())?)?)?.neg())?
+}
+
+/// The parts of the Student t distribution. The square of t has the F distribution with 1 and `degrees`.
+pub fn t_tails(t: decimal.Decimal, degrees: decimal.Decimal) -> Tails fails { Trouble } {
+    check_degrees(degrees)?
+    let a: decimal.Decimal = t.abs()
+    let half: decimal.Decimal = tail_half()
+    // Half of what lies inside -a to a, and the part beyond a on one side.
+    let inside: decimal.Decimal = decimal.Decimal.ZERO
+    let beyond: decimal.Decimal = half
+    let slope: decimal.Decimal = decimal.Decimal.ZERO
+    if a.lt(one_at(9)) {
+        // The square would have too few digits. So near to 0 the curve is flat.
+        slope = mul(a, t_density(a, degrees)?)?
+        inside = slope
+        beyond = sub(half, inside)?
+    } else {
+        let both: Tails = beta_tails(half, mul(degrees, half)?, mul(a, a)?, degrees)?
+        inside = mul(both.below, half)?
+        beyond = mul(both.above, half)?
+        slope = both.slope
+    }
+    let larger: decimal.Decimal = add(half, inside)?
+    if t.is_negative() { Tails { below: beyond, above: larger, slope } } else { Tails { below: larger, above: beyond, slope } }
+}
+
+// The way back ------------------------------------------------------------------------------------------------------
+
+/// A curve whose numbers are all above 0.
+@derive(Copy)
+priv enum TailCurve {
+    Gamma { shape: decimal.Decimal }
+    Ratio { degrees_1: decimal.Decimal, degrees_2: decimal.Decimal }
+}
+
+priv fn tail_at(curve: TailCurve, x: decimal.Decimal) -> Tails fails { Trouble } {
+    match curve {
+        .Gamma(shape) => gamma_tails(shape, x)?,
+        .Ratio { degrees_1, degrees_2 } => f_tails(x, degrees_1, degrees_2)?,
+    }
+}
+
+/// The number that has the part `below` below it and `above` above it. Both are given, so that the smaller one has all its
+/// digits. It is found with Newton's steps on the logarithms of the smaller part and of the number. A step that leaves the
+/// bounds is replaced by the middle of them.
+priv fn tail_value(curve: TailCurve, below: decimal.Decimal, above: decimal.Decimal, first: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let lower: bool = below.lt(above)
+    let wanted: decimal.Decimal = if lower { below } else { above }
+    let goal: decimal.Decimal = ln(wanted)?
+    let x: decimal.Decimal = first
+    let low: decimal.Decimal = decimal.Decimal.ZERO
+    let high: Option<decimal.Decimal> = .None
+    for _ in 0..400 {
+        let here: Tails = tail_at(curve, x)?
+        let part: decimal.Decimal = if lower { here.below } else { here.above }
+        if same(part, wanted) { return x }
+        // Is the number too large? The part below grows with it, and the part above shrinks.
+        if part.gt(wanted) == lower { high = .Some(x) } else { low = x }
+        let next: decimal.Decimal = x
+        let close: bool = false
+        let inside: bool = false
+        if part.gt(one_at(26)) && here.slope.gt(one_at(26)) {
+            let step: decimal.Decimal = div(mul(sub(goal, ln(part)?)?, part)?, here.slope)?
+            if !lower { step = step.neg() }
+            close = step.abs().lt(one_at(12))
+            next = mul(x, exp(std.num.max(int(-12), std.num.min(int(12), step)))?)?
+            inside = next.gt(low) && (match high { .Some(top) => next.lt(top), .None => true })
+        }
+        // So close to the end a step is right to all digits, and the bounds are only noise.
+        if close { return next }
+        if !inside {
+            next = match high {
+                .None => mul(x, int(16))?,
+                .Some(top) => if low.is_zero() { div(top, int(16))? } else { div(add(low, top)?, decimal.Decimal.TWO)? },
+            }
+        }
+        if next.lt(one_at(24)) { fail Trouble.Input("the number is so close to 0 that it has no digits here") }
+        if same(next, x) { return x }
+        x = next
+    }
+    fail Trouble.TooLarge
+}
+
+priv fn check_tail_part(part: decimal.Decimal) fails { Trouble } {
+    if part.lt(one_at(12)) || part.gt(sub(tail_one(), one_at(12))?) { fail Trouble.Input("a part must be at least 10^-12 away from 0 and from 1") }
+}
+
+/// The number of the gamma distribution with scale 1 that has this part below it.
+pub fn gamma_value(part: decimal.Decimal, shape: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    check_tail_part(part)?
+    tail_value(.Gamma(shape), part, sub(tail_one(), part)?, shape)?
+}
+
+/// The number of the chi-square distribution that has this part below it.
+pub fn chi_square_value(part: decimal.Decimal, degrees: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    check_degrees(degrees)?
+    mul(gamma_value(part, mul(degrees, tail_half())?)?, decimal.Decimal.TWO)?
+}
+
+/// The number of the F distribution that has this part below it.
+pub fn f_value(part: decimal.Decimal, degrees_1: decimal.Decimal, degrees_2: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    check_tail_part(part)?
+    check_degrees(degrees_1)?
+    check_degrees(degrees_2)?
+    tail_value(.Ratio { degrees_1, degrees_2 }, part, sub(tail_one(), part)?, tail_one())?
+}
+
+/// The number of the Student t distribution that has this part below it. Below 0.5 it is below 0.
+pub fn t_value(part: decimal.Decimal, degrees: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    check_tail_part(part)?
+    check_degrees(degrees)?
+    let rest: decimal.Decimal = sub(tail_one(), part)?
+    if same(part, rest) { return decimal.Decimal.ZERO }
+    let outside: decimal.Decimal = mul(std.num.min(part, rest), decimal.Decimal.TWO)?
+    let square: decimal.Decimal = tail_value(.Ratio { degrees_1: tail_one(), degrees_2: degrees }, sub(tail_one(), outside)?, outside, tail_one())?
+    let size: decimal.Decimal = root(square, 2)?
+    if part.lt(rest) { size.neg() } else { size }
+}
+
+/// The number of standard deviations that has this part of the normal distribution below it, with about 24 digits. It is
+/// found with Newton's steps on the logarithm of the smaller part, which keeps its digits far out too.
+pub fn normal_value(part: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !part.is_positive() || !part.lt(tail_one()) { fail Trouble.Input("the part must be above 0 and below 1; 0.975 means 97.5%") }
+    let rest: decimal.Decimal = sub(tail_one(), part)?
+    if same(part, rest) { return decimal.Decimal.ZERO }
+    let goal: decimal.Decimal = ln(std.num.min(part, rest))?
+    // The first guess is right to 3 places (Hastings; Abramowitz and Stegun 26.2.23).
+    let t: decimal.Decimal = root(mul(goal, int(-2))?, 2)?
+    let top: decimal.Decimal = add(curve_number("2.515517"), mul(t, add(curve_number("0.802853"), mul(t, curve_number("0.010328"))?)?)?)?
+    let under: decimal.Decimal = add(tail_one(), mul(t, add(curve_number("1.432788"), mul(t, add(curve_number("0.189269"), mul(t, curve_number("0.001308"))?)?)?)?)?)?
+    let a: decimal.Decimal = sub(t, div(top, under)?)?
+    for _ in 0..50 {
+        let half_square: decimal.Decimal = mul(mul(a, a)?, tail_half())?
+        // The logarithm of the part beyond a, and the height of the curve divided by that part.
+        let log: decimal.Decimal = decimal.Decimal.ZERO
+        let steep: decimal.Decimal = decimal.Decimal.ZERO
+        if a.gt(int(3)) {
+            let more: decimal.Decimal = div(int(1100), mul(a, a)?)?
+            let k: i64 = 12 + (more.to_i64_trunc() catch { std.Overflow {} => 0 })
+            steep = a
+            while k > 0 {
+                steep = add(a, div(int(k), steep)?)?
+                k -= 1
+            }
+            log = sub(sub(ln(curve_peak())?, half_square)?, ln(steep)?)?
+        } else {
+            let beyond: decimal.Decimal = normal(a.neg())?
+            log = ln(beyond)?
+            steep = div(mul(curve_peak(), exp(half_square.neg())?)?, beyond)?
+        }
+        let step: decimal.Decimal = div(sub(log, goal)?, steep)?
+        a = add(a, step)?
+        if step.abs().lt(one_at(13)) { break }
+    }
+    if part.lt(rest) { a.neg() } else { a }
+}

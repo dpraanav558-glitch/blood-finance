@@ -3,7 +3,7 @@ namespace tool
 
 /// A curve: the choice, and the two inputs that it needs.
 priv fn of_curve() -> Input { pick("of", "what is asked", "below: the chance in percent of a number below x|above: the chance in percent of a number above x|density: the height of the curve at x, which is a plain number and no chance|value: the number that has the chance `chance` below it (the inverse)") }
-priv fn x_in() -> Input { num("x", "the number that is asked about; needed for below, above and density, and not used for value").opt() }
+priv fn x_in() -> Input { num("x", "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0").opt() }
 priv fn chance_below() -> Input { pct("chance", "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999").opt() }
 
 priv fn curve_in(move shape: Vec<Input>) -> Vec<Input> {
@@ -52,11 +52,11 @@ priv fn Args.counted(a: Args) -> finance.CountOf fails { finance.Trouble } {
 priv fn until_in() -> Input { pick("counts", "what is counted; books differ", "failures: the failures before the last success that is needed|trials: all trials up to it, with the successes") }
 priv fn Args.until(a: Args) -> finance.Until fails { finance.Trouble } { match a.word("counts", "failures trials")? { 0 => .Failures, _ => .Trials } }
 
-priv fn success_in() -> Input { pct("chance", "the chance of a success in each trial, in percent; the same in all trials, which do not touch each other") }
+priv fn success_in() -> Input { pct("chance", "the chance of a success in each trial, in percent; the same in all trials, which do not touch each other; 0, or from 0.000001 to 100, and above 0 where a success is waited for") }
 priv fn again_in() -> Input { yes_in("again", "may the same thing be taken more than once?").or("no") }
 
-priv const A_CHANCE: str = "the chance in percent, with 15 decimals; for density the height of the curve, for value the number. The working also has the lines mean and variance of the distribution, or says that there are none"
-priv const A_COUNT_CHANCE: str = "the chance in percent, with 15 decimals. The working also has the lines mean and variance of the distribution"
+priv const A_CHANCE: str = "the chance in percent, for density the height of the curve, for value the number; each with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution, or says that there are none"
+priv const A_COUNT_CHANCE: str = "the chance in percent, with 15 decimals, or with 15 digits that count when it is small. The working also has the lines mean and variance of the distribution"
 
 fn chance_funs() -> Vec<Fun> {
     [
@@ -67,7 +67,7 @@ fn chance_funs() -> Vec<Fun> {
                 plain_out(.Some(x.to_str()), "N(${x.to_str()}) = ${a.num("part")?.to_str()}\n", "{\"value\":${quoted(x.to_str())}}")
             } }).known_as("normsinv"),
         fun("lognormal", "How likely is a number whose logarithm is normal, such as a price?", A_CHANCE,
-            curve_in([num("mean_log", "the average of the natural logarithm of the number, and not of the number itself; from -30 to 30"), num("deviation_log", "the standard deviation of the natural logarithm; above 0, and 5 at most")]),
+            curve_in([num("mean_log", "the average of the natural logarithm of the number, and not of the number itself; from -30 to 30"), num("deviation_log", "the standard deviation of the natural logarithm; from 0.000001 to 5")]),
             "mean_log=0|deviation_log=0.25|of=below|x=1.5", "0",
             { a => try { worked(finance.lognormal(a.num("mean_log")?, a.num("deviation_log")?, a.curve()?)?, a) } }),
         fun("student_t", "How likely is a number of the Student t distribution?", A_CHANCE,
@@ -87,31 +87,31 @@ fn chance_funs() -> Vec<Fun> {
             "trials=10|chance=20|of=exactly|count=3", "0",
             { a => try { worked(finance.binomial(a.count("trials")?, a.pct("chance")?, a.counted()?)?, a) } }),
         fun("poisson", "How likely are so many events, when only their average number is known?", A_COUNT_CHANCE,
-            counts_in("the number of events", [num("mean", "how many events there are on average in the same time; above 0, and 1000000 at most")]),
+            counts_in("the number of events; 1000000 at most", [num("mean", "how many events there are on average in the same time; from 0.000001 to 100000")]),
             "mean=2.5|of=at-most|count=4", "0",
             { a => try { worked(finance.poisson(a.num("mean")?, a.counted()?)?, a) } }),
         fun("negative_binomial", "How long does it take until there are so many successes?", A_COUNT_CHANCE,
-            counts_in("the number of failures or of trials, as `counts` says; trials are never fewer than successes", [count_in("successes", "how many successes are needed, from 1 to 1000000"), success_in(), until_in()]),
+            counts_in("the number of failures or of trials, as `counts` says; 1000000 at most; trials are never fewer than successes", [count_in("successes", "how many successes are needed, from 1 to 100000"), success_in(), until_in()]),
             "successes=3|chance=40|counts=failures|of=exactly|count=4", "0",
             { a => try { worked(finance.negative_binomial(a.count("successes")?, a.pct("chance")?, a.until()?, a.counted()?)?, a) } }),
         fun("geometric", "How long does it take until the first success?", A_COUNT_CHANCE,
-            counts_in("the number of failures or of trials, as `counts` says; there is at least 1 trial", [success_in(), until_in()]),
+            counts_in("the number of failures or of trials, as `counts` says; 1000000 at most; there is at least 1 trial", [success_in(), until_in()]),
             "chance=20|counts=trials|of=at-most|count=3", "48.8",
             { a => try { worked(finance.geometric(a.pct("chance")?, a.until()?, a.counted()?)?, a) } }),
         fun("exponential", "How likely is such a wait until the next event?", A_CHANCE,
-            curve_in([num("mean", "the average wait, which is 1 divided by the number of events for each unit of time; above 0")]),
+            curve_in([num("mean", "the average wait, which is 1 divided by the number of events for each unit of time; from 0.000001 to 1000000000000")]),
             "mean=10|of=below|x=5", "0",
             { a => try { worked(finance.exponential(a.num("mean")?, a.curve()?)?, a) } }),
         fun("gamma_distribution", "How likely is a number of the gamma distribution, such as the wait for several events?", A_CHANCE,
-            curve_in([num("shape", "the shape, often k or alpha: from 0.01 to 1000000"), num("scale", "the scale, often theta or beta; above 0. The average is shape x scale. Where a book gives a rate, the scale is 1 / rate")]),
+            curve_in([num("shape", "the shape, often k or alpha: from 0.01 to 1000000"), num("scale", "the scale, often theta or beta; from 0.000001 to 1000000000000. The average is shape x scale. Where a book gives a rate, the scale is 1 / rate")]),
             "shape=3|scale=2|of=below|x=5", "0",
             { a => try { worked(finance.gamma_distribution(a.num("shape")?, a.num("scale")?, a.curve()?)?, a) } }),
         fun("pareto", "How likely is a very large number, such as a large loss or income (Pareto)?", A_CHANCE,
-            curve_in([num("shape", "how fast large numbers become rare, often alpha: from 0.01 to 1000"), num("least", "the smallest number that there can be; above 0")]),
+            curve_in([num("shape", "how fast large numbers become rare, often alpha: from 0.01 to 1000"), num("least", "the smallest number that there can be; from 0.000001 to 1000000000000")]),
             "shape=2|least=1000|of=above|x=5000", "4",
             { a => try { worked(finance.pareto(a.num("shape")?, a.num("least")?, a.curve()?)?, a) } }),
         fun("weibull", "How likely does something last for less than this time (Weibull)?", A_CHANCE,
-            curve_in([num("shape", "the shape, often k or beta: from 0.05 to 1000; below 1 failures become rarer with age, above 1 more frequent"), num("scale", "the scale, often lambda or eta: the time by which 63.2% have failed; above 0")]),
+            curve_in([num("shape", "the shape, often k or beta: from 0.05 to 1000; below 1 failures become rarer with age, above 1 more frequent"), num("scale", "the scale, often lambda or eta: the time by which 63.2% have failed; from 0.000001 to 1000000000000")]),
             "shape=1.5|scale=10|of=below|x=5", "0",
             { a => try { worked(finance.weibull(a.num("shape")?, a.num("scale")?, a.curve()?)?, a) } }),
         fun("expected_value", "What do I get on average, and how far can it be off?", "the expected value. The working also has the lines variance and standard deviation (of all outcomes, each square weighed with its chance)",

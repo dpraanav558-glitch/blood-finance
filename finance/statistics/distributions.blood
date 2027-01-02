@@ -1,4 +1,12 @@
 /// Distributions: how likely is which number?
+///
+/// Every function answers the same questions with one choice: for measured numbers the chance below, the chance above, the
+/// height of the curve, and the number that has a chance below it; for counted numbers the chance of exactly so many, at
+/// most, at least, or between two counts. Chances are in percent, in and out. Only `normal` and `normal_inverse` have parts
+/// from 0 to 1.
+///
+/// A formula stands in the working where a person can type it. For the curves of Student t, chi-square, F and gamma there is
+/// none, and the line says in words what was worked out, in `tails.blood`.
 namespace finance
 
 /// What is asked of a distribution of measured numbers, such as the Student t. Chances are in percent.
@@ -33,18 +41,693 @@ pub enum Until {
     Trials
 }
 
-priv fn not_yet() -> Trouble { Trouble.Input("not built yet") }
+/// The most trials, and the largest count.
+priv const CHANCE_MOST: u32 = 1_000_000
+/// So many chances are listed one by one.
+priv const CHANCE_LISTED: u32 = 12
+/// Sums of more chances than this are taken from the curves.
+priv const CHANCE_SUMMED: u32 = 100
 
-pub fn normal_inverse(part: decimal.Decimal) -> decimal.Decimal fails { Trouble } { fail not_yet() }
-pub fn lognormal(mean_log: decimal.Decimal, deviation_log: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn student_t(degrees: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn chi_square(degrees: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn f_distribution(degrees_1: decimal.Decimal, degrees_2: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn exponential(mean: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn gamma_distribution(shape: decimal.Decimal, scale: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn pareto(shape: decimal.Decimal, least: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn weibull(shape: decimal.Decimal, scale: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn binomial(trials: u32, percent: decimal.Decimal, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn poisson(mean: decimal.Decimal, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn negative_binomial(successes: u32, percent: decimal.Decimal, until: Until, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
-pub fn geometric(percent: decimal.Decimal, until: Until, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
+// Numbers as they are kept and printed ------------------------------------------------------------------------------
+
+/// A result with 15 decimals, or with 15 digits that count when it is small.
+priv fn chance_kept(x: decimal.Decimal) -> decimal.Decimal { cut(x, places_for(x, 15)).normalize() }
+
+/// How many places a printed result has: 6, or 6 digits that count, and more when it would look like 100% otherwise.
+priv fn chance_places(percent: decimal.Decimal) -> u8 {
+    let rest: decimal.Decimal = decimal.Decimal.ONE_HUNDRED.saturating_sub(percent)
+    // A part has 28 places, and the last ones are not sure.
+    std.num.min(if !rest.is_positive() || rest.gt(one_at(3)) { places_for(percent, 6) } else { places_for(rest, 3) }, 25)
+}
+
+priv fn chance_text(percent: decimal.Decimal) -> str { "${show(percent, chance_places(percent))}%" }
+
+priv fn chance_whole(x: decimal.Decimal) -> u8 {
+    let whole: decimal.Decimal = x.abs().trunc().normalize()
+    if whole.is_zero() { 0 } else { whole.to_str().len().to_u8() }
+}
+
+/// A number that is no chance: 6 places, or 6 digits that count, and never more than 20 digits in all.
+priv fn chance_number(x: decimal.Decimal) -> str { show(x, std.num.min(places_for(x, 6), 20 - std.num.min(chance_whole(x), 20))) }
+
+/// A number that a later line needs, so that a result with `whole` digits before the point comes out.
+priv fn chance_carried(x: decimal.Decimal, whole: u8) -> str { show(x, std.num.min(std.num.max(places_for(x, 13), whole + 9), 24)) }
+
+/// `20 / 100`
+priv fn chance_part_text(percent: decimal.Decimal) -> str { "${plain(percent)} / 100" }
+
+priv fn chance_part(percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } { div(percent, decimal.Decimal.ONE_HUNDRED)? }
+
+priv fn chance_percent(part: decimal.Decimal) -> decimal.Decimal fails { Trouble } { chance_kept(mul(part, decimal.Decimal.ONE_HUNDRED)?) }
+
+// Checks -----------------------------------------------------------------------------------------------------------
+
+priv fn check_curve_x(of: ChanceOf) fails { Trouble } {
+    match of {
+        .Density(x) => check_far(x)?,
+        .Below(x) => check_far(x)?,
+        .Above(x) => check_far(x)?,
+        .Value(percent) => {
+            if percent.lt(one_at(10)) || percent.gt(sub(int(100), one_at(10))?) { fail Trouble.Input("the chance below the number must be from 0.0000000001% to 99.9999999999%") }
+        }
+    }
+}
+
+priv fn check_far(x: decimal.Decimal) fails { Trouble } {
+    if x.abs().gt(int(TAIL_FARTHEST)) { fail Trouble.Input("a number beyond $TAIL_FARTHEST is too far out") }
+}
+
+priv fn check_size(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.lt(one_at(6)) || x.gt(int(1_000_000_000_000)) { fail Trouble.Input("the $what must be from 0.000001 to 1000000000000") }
+}
+
+priv fn check_shape(x: decimal.Decimal, least: str, most: i64) fails { Trouble } {
+    if x.lt(curve_number(least)) || x.gt(int(most)) { fail Trouble.Input("the shape must be from $least to $most") }
+}
+
+// The lines that all curves share -----------------------------------------------------------------------------------
+
+/// What the title says of the question.
+priv fn curve_asked(of: ChanceOf) -> str {
+    match of {
+        .Density(x) => "Height at ${plain(x)}",
+        .Below(x) => "Chance below ${plain(x)}",
+        .Above(x) => "Chance above ${plain(x)}",
+        .Value(percent) => "Number with ${plain(percent)}% below it",
+    }
+}
+
+priv fn put_chance(mut w: Worked, formula: str, part: decimal.Decimal) fails { Trouble } {
+    let percent: decimal.Decimal = chance_percent(part)?
+    put(mut w, "chance", formula, percent, chance_text(percent))
+}
+
+priv fn put_density(mut w: Worked, formula: str, height: decimal.Decimal) {
+    let kept_height: decimal.Decimal = chance_kept(height)
+    put(mut w, "density", formula, kept_height, chance_number(kept_height))
+    remark(mut w, "the height of the curve, which is no chance")
+}
+
+priv fn put_curve_value(mut w: Worked, formula: str, x: decimal.Decimal) fails { Trouble } {
+    check_curve_value(x)?
+    let kept_x: decimal.Decimal = chance_kept(x)
+    put(mut w, "value", formula, kept_x, chance_number(kept_x))
+}
+
+priv fn check_curve_value(x: decimal.Decimal) fails { Trouble } {
+    if chance_whole(x) > 20 { fail Trouble.Input("the number has more than 20 digits before the point, which is too large here") }
+}
+
+/// A line of the distribution itself. It does not change the result. When it does not fit into 28 digits, a note says so.
+priv fn put_moment(mut w: Worked, name: str, formula: str, value: Result<decimal.Decimal, Trouble>) {
+    match value {
+        .Ok(x) => {
+            if chance_whole(x) <= 20 {
+                let kept_x: decimal.Decimal = chance_kept(x)
+                w.steps.push(step_of(name, formula, kept_x, chance_number(kept_x), ""))
+                return
+            }
+        }
+        .Err(_) => {}
+    }
+    remark(mut w, "the $name has too many digits to be shown")
+}
+
+/// Below the smallest number that there can be: no chance below, all of it above. Gives back whether that was so.
+priv fn put_outside(mut w: Worked, of: ChanceOf, least: decimal.Decimal) -> bool fails { Trouble } {
+    let words: str = "no number is below ${plain(least)}"
+    match of {
+        .Below(x) => { if !x.gt(least) { put_chance(mut w, words, decimal.Decimal.ZERO)?; return true } }
+        .Above(x) => { if !x.gt(least) { put_chance(mut w, words, decimal.Decimal.ONE)?; return true } }
+        .Density(x) => { if x.lt(least) { put_density(mut w, words, decimal.Decimal.ZERO); return true } }
+        .Value(_) => {}
+    }
+    false
+}
+
+priv fn no_height() -> Trouble { Trouble.Input("at 0 this curve has no height, because it rises without end there") }
+
+/// The answer for a curve without a formula. `curve` is its name with its numbers.
+priv fn put_words(mut w: Worked, of: ChanceOf, curve: str, helper: str, tails: (decimal.Decimal) -> Result<Tails, Trouble>, height: (decimal.Decimal) -> Result<decimal.Decimal, Trouble>, value: (decimal.Decimal) -> Result<decimal.Decimal, Trouble>) fails { Trouble } {
+    match of {
+        .Below(x) => put_chance(mut w, "the part of the $curve below ${plain(x)}", tails(x)?.below)?,
+        .Above(x) => put_chance(mut w, "the part of the $curve above ${plain(x)}", tails(x)?.above)?,
+        .Density(x) => {
+            put_density(mut w, "the height of the $curve at ${plain(x)}", height(x)?)
+            return
+        }
+        .Value(percent) => put_curve_value(mut w, "the number with ${plain(percent)}% of the $curve below it", value(chance_part(percent)?)?)?,
+    }
+    remark(mut w, if of is .Value(_) { "found step by step with $helper, because there is no formula" } else { "worked out with $helper, because there is no formula to type" })
+}
+
+// Normal and lognormal ----------------------------------------------------------------------------------------------
+
+/// Below which number of standard deviations does this part of the normal distribution lie? The opposite of `normal`, and as
+/// there the part is from 0 to 1. The answer has 15 decimals.
+pub fn normal_inverse(part: decimal.Decimal) -> decimal.Decimal fails { Trouble } { kept(normal_value(part)?) }
+
+/// A number whose natural logarithm is normal. `mean_log` and `deviation_log` belong to the logarithm.
+pub fn lognormal(mean_log: decimal.Decimal, deviation_log: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    if mean_log.abs().gt(int(30)) { fail Trouble.Input("the average of the logarithm must be from -30 to 30; it is the average of ln(x) and not of x") }
+    if deviation_log.lt(one_at(6)) || deviation_log.gt(int(5)) { fail Trouble.Input("the standard deviation of the logarithm must be from 0.000001 to 5") }
+    check_curve_x(of)?
+    let m: str = in_brackets(plain(mean_log))
+    let s: str = plain(deviation_log)
+    let w: Worked = start("${curve_asked(of)}, lognormal; the logarithm has the average ${plain(mean_log)} and the standard deviation $s")
+    if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
+        if of is .Value(percent) {
+            let z: decimal.Decimal = normal_value(chance_part(percent)?)?
+            let value: decimal.Decimal = exp(add(mean_log, mul(z, deviation_log)?)?)?
+            check_curve_value(value)?
+            let printed: str = chance_carried(z, chance_whole(value))
+            put(mut w, "z", "the number of standard deviations with ${plain(percent)}% of the normal distribution below it", z, printed)
+            put_curve_value(mut w, "e^($m + ${in_brackets(printed)} x $s)", value)?
+        } else {
+            let x: decimal.Decimal = match of { .Below(a) => a, .Above(a) => a, .Density(a) => a, .Value(a) => a }
+            if x.is_zero() {
+                put_density(mut w, "the curve begins at 0 with the height 0", decimal.Decimal.ZERO)
+            } else {
+                let z: decimal.Decimal = div(sub(ln(x)?, mean_log)?, deviation_log)?
+                let printed: str = chance_carried(z, 0)
+                put(mut w, "z", "(ln(${plain(x)}) - $m) / $s", z, printed)
+                remark(mut w, "how many standard deviations the logarithm is above its average")
+                match of {
+                    .Below(_) => put_chance(mut w, "N($printed) x 100", normal(z)?)?,
+                    .Above(_) => put_chance(mut w, "N(${option_negated(printed)}) x 100", normal(z.neg())?)?,
+                    _ => {
+                        let far: bool = z.abs().gt(int(11))
+                        let bell: decimal.Decimal = if far { decimal.Decimal.ZERO } else { div(curve_peak(), exp(div(mul(z, z)?, decimal.Decimal.TWO)?)?)? }
+                        put_density(mut w, "e^(-($printed)^2 / 2) / (${plain(x)} x $s x 6.283185307179586477^(1/2))", div(div(bell, x)?, deviation_log)?)
+                    }
+                }
+            }
+        }
+    }
+    let half: decimal.Decimal = div(mul(deviation_log, deviation_log)?, decimal.Decimal.TWO)?
+    put_moment(mut w, "mean", "e^($m + $s^2 / 2)", try { exp(add(mean_log, half)?)? })
+    // (e^(s^2) - 1) e^(2m + s^2)
+    put_moment(mut w, "variance", "(e^($s^2) - 1) x e^(2 x $m + $s^2)", try { mul(sub(exp(mul(half, decimal.Decimal.TWO)?)?, decimal.Decimal.ONE)?, exp(mul(add(mean_log, half)?, decimal.Decimal.TWO)?)?)? })
+    w
+}
+
+// Student t, chi-square and F ---------------------------------------------------------------------------------------
+
+/// The Student t distribution: what an average does whose standard deviation is taken from the sample itself.
+pub fn student_t(degrees: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    check_degrees(degrees)?
+    check_curve_x(of)?
+    let w: Worked = start("${curve_asked(of)}, Student t with ${degrees_words(degrees)}")
+    put_words(mut w, of, "Student t curve", "the incomplete beta function", { x => try { t_tails(x, degrees)? } }, { x => try { t_density(x, degrees)? } }, { p => try { t_value(p, degrees)? } })?
+    if degrees.gt(decimal.Decimal.ONE) {
+        put_moment(mut w, "mean", "the curve is the same on both sides of 0", .Ok(decimal.Decimal.ZERO))
+    } else {
+        remark(mut w, "with 1 degree of freedom there is no mean")
+    }
+    if degrees.gt(decimal.Decimal.TWO) {
+        put_moment(mut w, "variance", "${plain(degrees)} / (${plain(degrees)} - 2)", try { div(degrees, sub(degrees, decimal.Decimal.TWO)?)? })
+    } else {
+        remark(mut w, "there is a variance only with more than 2 degrees of freedom")
+    }
+    w
+}
+
+priv fn degrees_words(degrees: decimal.Decimal) -> str { if same(degrees, decimal.Decimal.ONE) { "1 degree of freedom" } else { "${plain(degrees)} degrees of freedom" } }
+
+/// The chi-square distribution: a sum of squares of normal numbers.
+pub fn chi_square(degrees: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    check_degrees(degrees)?
+    check_curve_x(of)?
+    let w: Worked = start("${curve_asked(of)}, chi-square with ${degrees_words(degrees)}")
+    if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
+        let shape: decimal.Decimal = mul(degrees, tail_half())?
+        let two: decimal.Decimal = decimal.Decimal.TWO
+        put_words(mut w, of, "chi-square curve", "the incomplete gamma function", { x => try { chi_square_tails(x, degrees)? } }, { x => try { div(gamma_height(shape, div(x, two)?)?, two)? } }, { p => try { chi_square_value(p, degrees)? } })?
+    }
+    put_moment(mut w, "mean", "the degrees of freedom", .Ok(degrees))
+    put_moment(mut w, "variance", "2 x ${plain(degrees)}", try { mul(degrees, decimal.Decimal.TWO)? })
+    w
+}
+
+/// The height of the gamma distribution with scale 1: x^(shape - 1) e^(-x) / G(shape).
+priv fn gamma_height(shape: decimal.Decimal, x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.is_zero() {
+        if shape.lt(decimal.Decimal.ONE) { fail no_height() }
+        return if same(shape, decimal.Decimal.ONE) { decimal.Decimal.ONE } else { decimal.Decimal.ZERO }
+    }
+    exp(sub(tail_gamma_power(shape, x)?, ln(x)?)?)?
+}
+
+/// The F distribution: how the spreads of two samples compare when they come from the same whole.
+pub fn f_distribution(degrees_1: decimal.Decimal, degrees_2: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    check_degrees(degrees_1)?
+    check_degrees(degrees_2)?
+    check_curve_x(of)?
+    let w: Worked = start("${curve_asked(of)}, F with ${plain(degrees_1)} and ${degrees_words(degrees_2)}")
+    if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
+        put_words(mut w, of, "F curve", "the incomplete beta function", { x => try { f_tails(x, degrees_1, degrees_2)? } }, { x => try { f_height(x, degrees_1, degrees_2)? } }, { p => try { f_value(p, degrees_1, degrees_2)? } })?
+    }
+    let a: str = plain(degrees_1)
+    let b: str = plain(degrees_2)
+    let two: decimal.Decimal = decimal.Decimal.TWO
+    if degrees_2.gt(two) {
+        put_moment(mut w, "mean", "$b / ($b - 2)", try { div(degrees_2, sub(degrees_2, two)?)? })
+    } else {
+        remark(mut w, "there is a mean only when the second degrees of freedom are above 2")
+    }
+    if degrees_2.gt(int(4)) {
+        put_moment(mut w, "variance", "2 x $b^2 x ($a + $b - 2) / ($a x ($b - 2)^2 x ($b - 4))", try {
+            let less: decimal.Decimal = sub(degrees_2, two)?
+            let ratio: decimal.Decimal = div(degrees_2, less)?
+            div(div(mul(mul(two, mul(ratio, ratio)?)?, sub(add(degrees_1, degrees_2)?, two)?)?, degrees_1)?, sub(degrees_2, int(4))?)?
+        })
+    } else {
+        remark(mut w, "there is a variance only when they are above 4")
+    }
+    w
+}
+
+priv fn f_height(x: decimal.Decimal, degrees_1: decimal.Decimal, degrees_2: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.is_zero() {
+        if degrees_1.lt(decimal.Decimal.TWO) { fail no_height() }
+        return if same(degrees_1, decimal.Decimal.TWO) { decimal.Decimal.ONE } else { decimal.Decimal.ZERO }
+    }
+    exp(sub(tail_beta_power(mul(degrees_1, tail_half())?, mul(degrees_2, tail_half())?, mul(degrees_1, x)?, degrees_2)?, ln(x)?)?)?
+}
+
+// Waiting and lasting -----------------------------------------------------------------------------------------------
+
+/// e^(-x), which is 0 when x is too large.
+priv fn fading(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } { exp(x.neg())? }
+
+/// The exponential distribution: the wait until the next event, when events come by chance and `mean` apart on average.
+pub fn exponential(mean: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    check_size(mean, "average wait")?
+    check_curve_x(of)?
+    let m: str = plain(mean)
+    let w: Worked = start("${curve_asked(of)}, exponential with the average $m")
+    if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
+        match of {
+            .Below(x) => put_chance(mut w, "(1 - e^(-(${plain(x)} / $m))) x 100", sub(decimal.Decimal.ONE, fading(div(x, mean)?)?)?)?,
+            .Above(x) => put_chance(mut w, "e^(-(${plain(x)} / $m)) x 100", fading(div(x, mean)?)?)?,
+            .Density(x) => put_density(mut w, "e^(-(${plain(x)} / $m)) / $m", div(fading(div(x, mean)?)?, mean)?),
+            .Value(percent) => put_curve_value(mut w, "-$m x ln(1 - ${chance_part_text(percent)})", mul(mean, ln(sub(decimal.Decimal.ONE, chance_part(percent)?)?)?)?.neg())?,
+        }
+    }
+    put_moment(mut w, "mean", "the average wait", .Ok(mean))
+    put_moment(mut w, "variance", "$m^2", try { mul(mean, mean)? })
+    w
+}
+
+/// The gamma distribution with the average shape x scale. With a whole shape it is the wait for so many events that are
+/// `scale` apart on average.
+pub fn gamma_distribution(shape: decimal.Decimal, scale: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    check_shape(shape, "0.01", TAIL_LARGEST)?
+    check_size(scale, "scale")?
+    check_curve_x(of)?
+    let w: Worked = start("${curve_asked(of)}, gamma with the shape ${plain(shape)} and the scale ${plain(scale)}")
+    if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
+        put_words(mut w, of, "gamma curve", "the incomplete gamma function", { x => try { gamma_tails(shape, div(x, scale)?)? } }, { x => try { div(gamma_height(shape, div(x, scale)?)?, scale)? } }, { p => try { mul(gamma_value(p, shape)?, scale)? } })?
+    }
+    put_moment(mut w, "mean", "${plain(shape)} x ${plain(scale)}", try { mul(shape, scale)? })
+    put_moment(mut w, "variance", "${plain(shape)} x ${plain(scale)}^2", try { mul(shape, mul(scale, scale)?)? })
+    w
+}
+
+/// x^y for x above 0: e^(y ln x).
+priv fn chance_raised(x: decimal.Decimal, y: decimal.Decimal) -> decimal.Decimal fails { Trouble } { exp(mul(y, ln(x)?)?)? }
+
+/// The Pareto distribution: `least` is the smallest number, and the chance of more than x is (least / x)^shape.
+pub fn pareto(shape: decimal.Decimal, least: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    check_shape(shape, "0.01", 1000)?
+    check_size(least, "smallest number")?
+    check_curve_x(of)?
+    let a: str = plain(shape)
+    let m: str = plain(least)
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let w: Worked = start("${curve_asked(of)}, Pareto with the shape $a and the smallest number $m")
+    if !put_outside(mut w, of, least)? {
+        // ln(x / least), from two logarithms: a small quotient has few digits.
+        match of {
+            .Below(x) => put_chance(mut w, "(1 - ($m / ${plain(x)})^$a) x 100", sub(one, pareto_above(x, shape, least)?)?)?,
+            .Above(x) => put_chance(mut w, "($m / ${plain(x)})^$a x 100", pareto_above(x, shape, least)?)?,
+            .Density(x) => put_density(mut w, "$a / ${plain(x)} x ($m / ${plain(x)})^$a", mul(div(shape, x)?, pareto_above(x, shape, least)?)?),
+            .Value(percent) => put_curve_value(mut w, "$m / (1 - ${chance_part_text(percent)})^(1 / $a)", exp(sub(ln(least)?, div(ln(sub(one, chance_part(percent)?)?)?, shape)?)?)?)?,
+        }
+    }
+    if shape.gt(one) {
+        put_moment(mut w, "mean", "$a x $m / ($a - 1)", try { div(mul(shape, least)?, sub(shape, one)?)? })
+    } else {
+        remark(mut w, "there is a mean only with a shape above 1")
+    }
+    if shape.gt(decimal.Decimal.TWO) {
+        put_moment(mut w, "variance", "$a x $m^2 / (($a - 1)^2 x ($a - 2))", try {
+            let less: decimal.Decimal = div(least, sub(shape, one)?)?
+            div(mul(shape, mul(less, less)?)?, sub(shape, decimal.Decimal.TWO)?)?
+        })
+    } else {
+        remark(mut w, "there is a variance only with a shape above 2")
+    }
+    w
+}
+
+priv fn pareto_above(x: decimal.Decimal, shape: decimal.Decimal, least: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if same(x, least) { return decimal.Decimal.ONE }
+    exp(mul(shape, sub(ln(least)?, ln(x)?)?)?)?
+}
+
+/// The Weibull distribution: how long something lasts. With a shape of 1 it is the exponential distribution.
+pub fn weibull(shape: decimal.Decimal, scale: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } {
+    check_shape(shape, "0.05", 1000)?
+    check_size(scale, "scale")?
+    check_curve_x(of)?
+    let k: str = plain(shape)
+    let s: str = plain(scale)
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let w: Worked = start("${curve_asked(of)}, Weibull with the shape $k and the scale $s")
+    if !put_outside(mut w, of, decimal.Decimal.ZERO)? {
+        if of is .Value(percent) {
+            let down: decimal.Decimal = ln(sub(one, chance_part(percent)?)?)?.neg()
+            put_curve_value(mut w, "$s x (-ln(1 - ${chance_part_text(percent)}))^(1 / $k)", mul(scale, chance_raised(down, div(one, shape)?)?)?)?
+        } else {
+            let x: decimal.Decimal = match of { .Below(a) => a, .Above(a) => a, .Density(a) => a, .Value(a) => a }
+            if x.is_zero() {
+                if shape.lt(one) { fail no_height() }
+                put_density(mut w, "$k / $s x (0 / $s)^($k - 1)", if same(shape, one) { div(one, scale)? } else { decimal.Decimal.ZERO })
+            } else {
+                let power_ln: decimal.Decimal = mul(shape, sub(ln(x)?, ln(scale)?)?)?
+                // Far beyond the scale nothing is left, and the power would not fit.
+                let far: bool = power_ln.gt(int(5))
+                let grown: decimal.Decimal = if far { int(100) } else { exp(power_ln)? }
+                let above: decimal.Decimal = fading(grown)?
+                let power_text: str = "(${plain(x)} / $s)^$k"
+                if !far {
+                    let printed: str = chance_carried(grown, 0)
+                    put(mut w, "power", power_text, grown, printed)
+                    power_text = printed
+                }
+                match of {
+                    .Below(_) => put_chance(mut w, "(1 - e^(-($power_text))) x 100", sub(one, above)?)?,
+                    .Above(_) => put_chance(mut w, "e^(-($power_text)) x 100", above)?,
+                    _ => put_density(mut w, "$k / ${plain(x)} x $power_text x e^(-($power_text))", if far { decimal.Decimal.ZERO } else { mul(mul(div(shape, x)?, grown)?, above)? }),
+                }
+            }
+        }
+    }
+    // G(1 + 1 / shape)
+    put_moment(mut w, "mean", "$s x G(1 + 1 / $k)", try { mul(scale, gamma(add(one, div(one, shape)?)?)?)? })
+    remark(mut w, "G is the gamma function; for a whole number n, G(n) is (n - 1)!")
+    put_moment(mut w, "variance", "$s^2 x (G(1 + 2 / $k) - G(1 + 1 / $k)^2)", try {
+        let g: decimal.Decimal = gamma(add(one, div(one, shape)?)?)?
+        mul(mul(scale, scale)?, sub(gamma(add(one, div(decimal.Decimal.TWO, shape)?)?)?, mul(g, g)?)?)?
+    })
+    w
+}
+
+// Counted numbers ---------------------------------------------------------------------------------------------------
+
+/// A distribution of counted numbers from 0 on. The negative binomial counts failures here.
+@derive(Copy)
+priv enum CountCurve {
+    Binomial { trials: u32, percent: decimal.Decimal }
+    Poisson { mean: decimal.Decimal }
+    Failures { successes: u32, percent: decimal.Decimal }
+}
+
+priv fn count_int(n: u32) -> decimal.Decimal { int(n.to_i64()) }
+
+/// The chance of exactly `k`, from 0 to 1, by logarithms.
+priv fn count_exactly(c: CountCurve, k: u32) -> decimal.Decimal fails { Trouble } {
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    match c {
+        .Binomial { trials, percent } => {
+            let p: decimal.Decimal = chance_part(percent)?
+            if p.is_zero() { return if k == 0 { one } else { decimal.Decimal.ZERO } }
+            if same(p, one) { return if k == trials { one } else { decimal.Decimal.ZERO } }
+            exp(add(ln_ways(trials, k)?, add(mul(count_int(k), ln(p)?)?, mul(count_int(trials - k), ln(sub(one, p)?)?)?)?)?)?
+        }
+        .Poisson(mean) => exp(sub(sub(mul(count_int(k), ln(mean)?)?, mean)?, ln_gamma(count_int(k + 1))?)?)?,
+        .Failures { successes, percent } => {
+            let p: decimal.Decimal = chance_part(percent)?
+            if same(p, one) { return if k == 0 { one } else { decimal.Decimal.ZERO } }
+            exp(add(ln_ways(k + successes - 1, k)?, add(mul(count_int(successes), ln(p)?)?, mul(count_int(k), ln(sub(one, p)?)?)?)?)?)?
+        }
+    }
+}
+
+/// ln(n! / (k! (n - k)!))
+priv fn ln_ways(n: u32, k: u32) -> decimal.Decimal fails { Trouble } {
+    if k == 0 || k == n { return decimal.Decimal.ZERO }
+    sub(sub(ln_gamma(count_int(n + 1))?, ln_gamma(count_int(k + 1))?)?, ln_gamma(count_int(n - k + 1))?)?
+}
+
+/// The chances of `k` or fewer, and of more than `k`. They come from the incomplete beta and gamma functions, so that no
+/// long sum is needed and a small part keeps its digits.
+priv fn count_tails(c: CountCurve, k: u32) -> Tails fails { Trouble } {
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    match c {
+        .Binomial { trials, percent } => {
+            if k >= trials || percent.is_zero() { return Tails { below: one, above: zero, slope: zero } }
+            let t: Tails = beta_tails(count_int(k + 1), count_int(trials - k), percent, sub(int(100), percent)?)?
+            Tails { below: t.above, above: t.below, slope: zero }
+        }
+        .Poisson(mean) => {
+            let t: Tails = gamma_tails(count_int(k + 1), mean)?
+            Tails { below: t.above, above: t.below, slope: zero }
+        }
+        .Failures { successes, percent } => beta_tails(count_int(successes), count_int(k + 1), percent, sub(int(100), percent)?)?,
+    }
+}
+
+/// The chance of `least` to `most`: a sum when there are few of them, and otherwise the difference of two parts.
+priv fn count_between(c: CountCurve, least: u32, most: u32) -> decimal.Decimal fails { Trouble } {
+    if most - least < CHANCE_SUMMED {
+        let total: decimal.Decimal = decimal.Decimal.ZERO
+        for k in least..=most { total = add(total, count_exactly(c, k)?)? }
+        return tail_part(total)
+    }
+    let under: Tails = if least == 0 { Tails { below: decimal.Decimal.ZERO, above: decimal.Decimal.ONE, slope: decimal.Decimal.ZERO } } else { count_tails(c, least - 1)? }
+    let over: Tails = count_tails(c, most)?
+    // The smaller parts have more digits.
+    tail_part(if under.above.lt(over.below) { sub(under.above, over.above)? } else { sub(over.below, under.below)? })
+}
+
+/// n! / (k! (n - k)!), exact, or nothing when it has more than 24 digits.
+priv fn ways_exact(n: u32, k: u32) -> Option<decimal.Decimal> {
+    let few: u32 = std.num.min(k, n - k)
+    let most: decimal.Decimal = curve_number("1000000000000000000000000")
+    let total: decimal.Decimal = decimal.Decimal.ONE
+    for i in 1..=few {
+        // After each step it is a number of ways itself, so the division leaves nothing.
+        total = (try { div(mul(total, count_int(n - few + i))?, count_int(i))? }).ok() ?? int(0)
+        if total.is_zero() || total.gt(most) { return .None }
+    }
+    .Some(total)
+}
+
+/// n!, when it has 24 digits at most.
+priv fn factorial_exact(n: u32) -> Option<decimal.Decimal> {
+    if n > 23 { return .None }
+    let total: decimal.Decimal = decimal.Decimal.ONE
+    for i in 1..=n { total = (try mul(total, count_int(i))).ok() ?? int(0) }
+    .Some(total)
+}
+
+/// The formula of one chance in percent, and the note that explains a number in it.
+priv struct CountFormula {
+    text: str
+    note: str
+}
+
+priv fn count_formula(c: CountCurve, k: u32) -> CountFormula {
+    match c {
+        .Binomial { trials, percent } => {
+            let p: str = chance_part_text(percent)
+            let (many, note) = ways_text(trials, k, "ways to have $k of ${trials}")
+            CountFormula { text: "$many x ($p)^$k x (1 - $p)^${trials - k} x 100", note }
+        }
+        .Poisson(mean) => {
+            let under: str = "$k!"
+            let note: str = "worked out with logarithms"
+            if factorial_exact(k) is .Some(f) {
+                under = plain(f)
+                note = if k > 2 { "$under is $k!, all numbers from 1 to $k multiplied" } else { "" }
+            }
+            CountFormula { text: "e^(-${plain(mean)}) x ${plain(mean)}^$k / $under x 100", note }
+        }
+        .Failures { successes, percent } => {
+            let p: str = chance_part_text(percent)
+            let (many, note) = ways_text(k + successes - 1, k, "ways to place ${count_of(k.to_u64(), "failure")} before the last success")
+            CountFormula { text: "$many x ($p)^$successes x (1 - $p)^$k x 100", note }
+        }
+    }
+}
+
+priv fn ways_text(n: u32, k: u32, what: str) -> (str, str) {
+    let written: str = "$n! / ($k! x ${n - k}!)"
+    match ways_exact(n, k) {
+        .Some(x) => (plain(x), if k == 0 || k == n { "" } else { "${plain(x)} is the number of $what: $written" }),
+        .None => (written, "worked out with logarithms"),
+    }
+}
+
+/// The lines of the answer for counted numbers. `words` are what is counted, and `shift` is what lies between the count of
+/// the curve and the count that the caller uses: the successes, when trials are counted.
+priv fn put_counted(mut w: Worked, c: CountCurve, of: CountOf, shift: u32, top: Option<u32>, helper: str) fails { Trouble } {
+    let (least, most) = match of {
+        .Exactly(k) => (k, k),
+        .AtMost(k) => (shift, k),
+        .AtLeast(k) => (k, CHANCE_MOST),
+        .Between { least, most } => (least, most),
+    }
+    let low: u32 = least - shift
+    let high: u32 = most - shift
+    let open: bool = of is .AtLeast(_)
+    if of is .Exactly(_) {
+        let f: CountFormula = count_formula(c, low)
+        put_chance(mut w, f.text, count_exactly(c, low)?)?
+        if f.note != "" { remark(mut w, f.note) }
+        return
+    }
+    let part: decimal.Decimal = if open {
+        if low == 0 { decimal.Decimal.ONE } else { count_tails(c, low - 1)?.above }
+    } else if low == 0 { count_tails(c, high)?.below } else { count_between(c, low, high)? }
+    let places: u8 = std.num.min(std.num.max(chance_places(chance_percent(part)?) + 3, 12), 26)
+    // The last count that is listed. When only the ends are few, the rest is what they leave of 100%.
+    let end: u32 = if open { match top { .Some(n) => n, .None => CHANCE_MOST } } else { high }
+    let direct: bool = end - low < CHANCE_LISTED
+    let rest: bool = !direct && open && low <= CHANCE_LISTED && low > 0
+    if !direct && !rest {
+        let words: str = if open { if low == 0 { "every count there is" } else { "all chances from $least on added" } } else { "all chances from $least to $most added" }
+        put_chance(mut w, words, part)?
+        remark(mut w, "worked out with $helper, which gives the sum at once")
+        return
+    }
+    let from: u32 = if direct { low } else { 0 }
+    let to: u32 = if direct { end } else { low - 1 }
+    let sum: str = ""
+    let noted: bool = false
+    for k in from..=to {
+        let f: CountFormula = count_formula(c, k)
+        let one: decimal.Decimal = mul(count_exactly(c, k)?, decimal.Decimal.ONE_HUNDRED)?
+        let text: str = show(one, std.num.max(places, std.num.min(places_for(one, 12), 26)))
+        put(mut w, "chance of ${k + shift}", f.text, one.normalize(), "$text%")
+        // One such note is enough.
+        if f.note != "" && !noted {
+            remark(mut w, f.note)
+            noted = true
+        }
+        if sum.len() > 0 { sum.push(" + ") }
+        sum.push(text)
+    }
+    put_chance(mut w, if rest { "100 - ($sum)" } else { sum }, part)?
+    if rest { remark(mut w, "all that is left when the counts below $least are taken away") }
+}
+
+priv fn check_counts(of: CountOf, most: u32, what: str) fails { Trouble } {
+    let largest: u32 = match of { .Exactly(k) => k, .AtMost(k) => k, .AtLeast(k) => k, .Between { least, most } => { if most < least { fail Trouble.Input("the second count must not be below the first") }; most } }
+    if largest > most { fail Trouble.Input(what.clone()) }
+}
+
+priv fn count_asked(of: CountOf, what: str) -> str {
+    match of {
+        .Exactly(k) => "Chance of exactly ${count_of(k.to_u64(), what)}",
+        .AtMost(k) => "Chance of at most ${count_of(k.to_u64(), what)}",
+        .AtLeast(k) => "Chance of at least ${count_of(k.to_u64(), what)}",
+        .Between { least, most } => "Chance of $least to $most ${what}s",
+    }
+}
+
+priv fn check_success(percent: decimal.Decimal, least: decimal.Decimal) fails { Trouble } {
+    if percent.lt(least) || percent.gt(int(100)) { fail Trouble.Input(if least.is_zero() { "the chance of a success must be from 0% to 100%" } else { "the chance of a success must be from ${plain(least)}% to 100%" }) }
+    if !percent.is_zero() && percent.lt(one_at(6)) { fail Trouble.Input("the chance of a success must be 0%, or at least 0.000001%") }
+}
+
+/// The binomial distribution: successes in a fixed number of trials that do not touch each other.
+pub fn binomial(trials: u32, percent: decimal.Decimal, of: CountOf) -> Worked fails { Trouble } {
+    if trials == 0 || trials > CHANCE_MOST { fail Trouble.Input("there must be from 1 to $CHANCE_MOST trials") }
+    check_success(percent, decimal.Decimal.ZERO)?
+    check_counts(of, trials, "there cannot be more successes than trials")?
+    let w: Worked = start("${count_asked(of, "success").replace("successs", "successes")} in ${count_of(trials.to_u64(), "trial")}, each with a chance of ${plain(percent)}%")
+    put_counted(mut w, .Binomial { trials, percent }, of, 0, .Some(trials), "the incomplete beta function")?
+    let p: str = chance_part_text(percent)
+    let mean: decimal.Decimal = mul(count_int(trials), chance_part(percent)?)?
+    put_moment(mut w, "mean", "$trials x $p", .Ok(mean))
+    put_moment(mut w, "variance", "$trials x $p x (1 - $p)", try { mul(mean, sub(decimal.Decimal.ONE, chance_part(percent)?)?)? })
+    w
+}
+
+/// The Poisson distribution: events that come by chance, when only their average number is known.
+pub fn poisson(mean: decimal.Decimal, of: CountOf) -> Worked fails { Trouble } {
+    if mean.lt(one_at(6)) || mean.gt(int(100_000)) { fail Trouble.Input("the average number of events must be from 0.000001 to 100000") }
+    check_counts(of, CHANCE_MOST, "a count can be $CHANCE_MOST at most")?
+    let w: Worked = start("${count_asked(of, "event")} when there are ${plain(mean)} on average")
+    put_counted(mut w, .Poisson(mean), of, 0, .None, "the incomplete gamma function")?
+    put_moment(mut w, "mean", "the average number of events", .Ok(mean))
+    put_moment(mut w, "variance", "the same as the mean", .Ok(mean))
+    w
+}
+
+/// The negative binomial distribution: how long it takes until there are so many successes.
+pub fn negative_binomial(successes: u32, percent: decimal.Decimal, until: Until, of: CountOf) -> Worked fails { Trouble } {
+    if successes == 0 || successes > 100_000 { fail Trouble.Input("there must be from 1 to 100000 successes") }
+    check_success(percent, one_at(6))?
+    check_counts(of, CHANCE_MOST, "a count can be $CHANCE_MOST at most")?
+    let trials: bool = until is .Trials
+    if trials { check_enough(of, successes)? }
+    let many: str = if successes == 1 { "the first success" } else { "success number $successes" }
+    let w: Worked = start("${count_asked(of, if trials { "trial" } else { "failure" })} until $many, each trial with a chance of ${plain(percent)}%")
+    put_counted(mut w, .Failures { successes, percent }, of, if trials { successes } else { 0 }, .None, "the incomplete beta function")?
+    put_until_moments(mut w, successes, percent, trials)
+    w
+}
+
+priv fn check_enough(of: CountOf, successes: u32) fails { Trouble } {
+    let least: u32 = match of { .Exactly(k) => k, .AtMost(k) => k, .AtLeast(k) => k, .Between { least, .. } => least }
+    if least < successes { fail Trouble.Input("there are never fewer trials than successes; to count only the failures choose failures") }
+}
+
+priv fn put_until_moments(mut w: Worked, successes: u32, percent: decimal.Decimal, trials: bool) {
+    let p: str = chance_part_text(percent)
+    let n: decimal.Decimal = count_int(successes)
+    if trials {
+        put_moment(mut w, "mean", "$successes / ($p)", try { div(n, chance_part(percent)?)? })
+    } else {
+        put_moment(mut w, "mean", "$successes x (1 - $p) / ($p)", try { div(mul(n, sub(decimal.Decimal.ONE, chance_part(percent)?)?)?, chance_part(percent)?)? })
+    }
+    put_moment(mut w, "variance", "$successes x (1 - $p) / ($p)^2", try { div(div(mul(n, sub(decimal.Decimal.ONE, chance_part(percent)?)?)?, chance_part(percent)?)?, chance_part(percent)?)? })
+}
+
+/// The geometric distribution: how long it takes until the first success.
+pub fn geometric(percent: decimal.Decimal, until: Until, of: CountOf) -> Worked fails { Trouble } {
+    check_success(percent, one_at(6))?
+    check_counts(of, CHANCE_MOST, "a count can be $CHANCE_MOST at most")?
+    let trials: bool = until is .Trials
+    if trials { check_enough(of, 1)? }
+    let w: Worked = start("${count_asked(of, if trials { "trial" } else { "failure" })} until the first success, each trial with a chance of ${plain(percent)}%")
+    let p: str = chance_part_text(percent)
+    // The chance that the first k trials all fail.
+    let shift: u32 = if trials { 1 } else { 0 }
+    match of {
+        .Exactly(k) => {
+            put_chance(mut w, "(1 - $p)^${k - shift} x $p x 100", mul(all_fail(percent, k - shift)?, chance_part(percent)?)?)?
+            remark(mut w, "first ${count_of((k - shift).to_u64(), "failure")}, then a success")
+        }
+        .AtMost(k) => put_chance(mut w, "(1 - (1 - $p)^${k + 1 - shift}) x 100", sub(decimal.Decimal.ONE, all_fail(percent, k + 1 - shift)?)?)?,
+        .AtLeast(k) => {
+            put_chance(mut w, "(1 - $p)^${k - shift} x 100", all_fail(percent, k - shift)?)?
+            remark(mut w, "the chance that the first ${count_of((k - shift).to_u64(), "trial")} fail")
+        }
+        .Between { least, most } => put_chance(mut w, "((1 - $p)^${least - shift} - (1 - $p)^${most + 1 - shift}) x 100", sub(all_fail(percent, least - shift)?, all_fail(percent, most + 1 - shift)?)?)?,
+    }
+    put_until_moments(mut w, 1, percent, trials)
+    w
+}
+
+priv fn all_fail(percent: decimal.Decimal, times: u32) -> decimal.Decimal fails { Trouble } {
+    let q: decimal.Decimal = sub(decimal.Decimal.ONE, chance_part(percent)?)?
+    if times == 0 { return decimal.Decimal.ONE }
+    if q.is_zero() { return decimal.Decimal.ZERO }
+    chance_raised(q, count_int(times))?
+}
