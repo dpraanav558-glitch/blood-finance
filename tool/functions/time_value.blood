@@ -26,7 +26,7 @@ priv fn pays_when() -> Input { pick("when", "where in its period a payment is ma
 priv fn rise_in() -> Input { pct("rise_percent", "by how much each payment is larger than the one before it, in percent; below 0 when they get smaller") }
 priv fn due_columns() -> Vec<Input> { [count_in("period", "after how many whole periods, 0 for today, 5200 at most"), num("amount", "the amount, not below 0")] }
 
-priv const ALSO_LATER: str = "the working also says what the payments are worth at the end of the last period"
+priv const ALSO_LATER: str = "the working also says what the payments are worth at the end of the last period, unless that has more than 19 digits before the point"
 
 fn time_value_funs() -> Vec<Fun> {
     [
