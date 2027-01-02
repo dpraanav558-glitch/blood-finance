@@ -27,9 +27,10 @@ priv struct Fitted {
     /// The sum of squares of y, and the part of it that the equation does not explain.
     all: decimal.Decimal
     left: decimal.Decimal
-    /// The variance of the constant and of each slope for a mean square of 1.
+    /// The variance of the constant for a mean square of 1. For a slope it is its part / its length^2.
     constant_part: decimal.Decimal
     slope_parts: Vec<decimal.Decimal>
+    lengths: Vec<decimal.Decimal>
 }
 
 /// Least squares. `causes` has one list for each cause.
@@ -82,11 +83,11 @@ priv fn line_fit(causes: [Vec<decimal.Decimal>], y: [decimal.Decimal], what: str
     for j in 0..k {
         let a: decimal.Decimal = div(scatters[j].mean, lengths[j])?
         for i in 0..k { constant_part = add(constant_part, mul(mul(a, inverse[j][i])?, div(scatters[i].mean, lengths[i])?)?)? }
-        slope_parts.push(div(inverse[j][j], scatters[j].squares)?)
+        slope_parts.push(inverse[j][j])
     }
     Fitted {
         constant: stat_clean(constant, size)?, slopes, points: n, rest: n - k - 1, all: goal.squares,
-        left: if left.gt(mul(goal.squares, one_at(20))?) { left } else { decimal.Decimal.ZERO }, constant_part, slope_parts,
+        left: if left.gt(mul(goal.squares, one_at(20))?) { left } else { decimal.Decimal.ZERO }, constant_part, slope_parts, lengths,
     }
 }
 
@@ -129,6 +130,13 @@ priv fn line_r2(f: Fitted) -> decimal.Decimal fails { Trouble } {
 /// The mean square of what is left over.
 priv fn line_square(f: Fitted) -> decimal.Decimal fails { Trouble } { div(f.left, int(f.rest.to_i64()))? }
 
+/// The standard error of the constant (0), or of slope 1, 2, ...
+priv fn line_error(f: Fitted, which: u64) -> decimal.Decimal fails { Trouble } {
+    let error: decimal.Decimal = root(line_square(f)?, 2)?
+    if which == 0 { return mul(error, root(f.constant_part, 2)?)? }
+    div(mul(error, root(f.slope_parts[which - 1], 2)?)?, f.lengths[which - 1])?
+}
+
 /// y at the values of the causes.
 priv fn line_at(f: Fitted, causes: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
     let sum: decimal.Decimal = f.constant
@@ -158,14 +166,15 @@ priv struct LineSums {
     squares_x: str
 }
 
-/// Adds the lines up to the slope, the intercept and R2. `names` are those of x and y.
-priv fn line_put(mut w: Worked, x: [decimal.Decimal], y: [decimal.Decimal], names: [str]) -> LineSums fails { Trouble } {
+/// Adds the lines up to the slope, the intercept and R2. `names` are those of x and y, and `least` is how many digits
+/// the numbers need at least.
+priv fn line_put(mut w: Worked, x: [decimal.Decimal], y: [decimal.Decimal], names: [str], least: u8) -> LineSums fails { Trouble } {
     let fit: Fitted = line_fit([x.to_vec()], y, names[0])?
     let a: Scatter = stat_scatter(x)?
     let b: Scatter = stat_scatter(y)?
     let cross: decimal.Decimal = cross_of(x, a, y, b)?
     let slope: decimal.Decimal = fit.slopes[0]
-    let digits: u8 = std.num.min(26u8, std.num.max(18u8, stat_digits([slope, fit.constant, b.mean, mul(slope, a.mean)?]) + 2))
+    let digits: u8 = std.num.min(26u8, std.num.max(std.num.max(18u8, least), stat_digits([slope, fit.constant, b.mean, mul(slope, a.mean)?]) + 2))
     let together_text: str = stat_put_cross(mut w, x, y, a, b, cross, ["average of ${names[0]}", "average of ${names[1]}"], digits)?
     let mean_x: str = in_brackets(mean_text(Scatter { widest: std.num.max(a.widest, b.widest), ..a }, std.num.min(28u8, digits + 2)))
     let mean_y: str = mean_text(Scatter { widest: std.num.max(a.widest, b.widest), ..b }, std.num.min(28u8, digits + 2))
@@ -197,13 +206,12 @@ pub fn regression(x: [decimal.Decimal], y: [decimal.Decimal]) -> Worked fails { 
     line_check(x, y, 2)?
     let n: u64 = x.len()
     let w: Worked = start("Straight line through $n points")
-    let l: LineSums = line_put(mut w, x, y, ["x", "y"])?
+    let l: LineSums = line_put(mut w, x, y, ["x", "y"], 0)?
     let slope: decimal.Decimal = l.fit.slopes[0]
     if n > 2 {
         let s: str = line_put_error(mut w, l)?
-        let square: decimal.Decimal = line_square(l.fit)?
-        let of_slope: decimal.Decimal = root(mul(square, l.fit.slope_parts[0])?, 2)?
-        let of_constant: decimal.Decimal = root(mul(square, l.fit.constant_part)?, 2)?
+        let of_slope: decimal.Decimal = line_error(l.fit, 1)?
+        let of_constant: decimal.Decimal = line_error(l.fit, 0)?
         let slope_error: str = used(of_slope, l.digits)
         let constant_error: str = used(of_constant, l.digits)
         put(mut w, "standard error of the slope", "$s / ${l.squares_x}^(1/2)", of_slope, slope_error)
@@ -283,7 +291,7 @@ pub fn multiple_regression(y: [decimal.Decimal], causes: [Vec<decimal.Decimal>])
     let t: Table = new_table("Causes", ["cause", "coefficient", "standard error", "t", "p"])
     for j in 0..k + 1 {
         let b: decimal.Decimal = if j == 0 { f.constant } else { f.slopes[j - 1] }
-        let error: decimal.Decimal = root(mul(square, if j == 0 { f.constant_part } else { f.slope_parts[j - 1] })?, 2)?
+        let error: decimal.Decimal = line_error(f, j)?
         let name: str = if j == 0 { "constant" } else { "cause $j" }
         if exact { t.rows.push([words_cell(name), line_cell(b), line_cell(error), .Empty, .Empty]); continue }
         let ratio: decimal.Decimal = div(b, error)?
@@ -397,19 +405,19 @@ pub fn prediction_range(x: [decimal.Decimal], y: [decimal.Decimal], at: decimal.
     if !confidence.is_positive() || !confidence.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the confidence must be above 0% and below 100%") }
     let n: u64 = x.len()
     let w: Worked = start("Range of y at x = ${plain(at)}, ${plain(confidence)}% sure, from $n points")
-    let l: LineSums = line_put(mut w, x, y, ["x", "y"])?
+    let l: LineSums = line_put(mut w, x, y, ["x", "y"], 0)?
     let forecast: decimal.Decimal = line_at(l.fit, [at])?
     let middle: str = used(forecast, l.digits)
     let s: str = line_put_error(mut w, l)?
     put(mut w, "forecast", "${l.constant} + ${in_brackets(l.slope)} x ${in_brackets(plain(at))}", forecast, middle)
     let t: decimal.Decimal = line_t_for(confidence, l.fit.rest)?
-    let t_text: str = sharp(t, 18)
+    let t_text: str = sharp(t, std.num.max(18u8, l.digits))
     put(mut w, "t", "Student's t with ${l.fit.rest} degrees of freedom that leaves ${plain(div(sub(decimal.Decimal.ONE_HUNDRED, confidence)?, decimal.Decimal.TWO)?)}% on each side", t, t_text)
     let gap: decimal.Decimal = sub(at, l.x.mean)?
-    let part: decimal.Decimal = add(div(decimal.Decimal.ONE, int(n.to_i64()))?, mul(mul(gap, gap)?, l.fit.slope_parts[0])?)?
+    let part: decimal.Decimal = add(div(decimal.Decimal.ONE, int(n.to_i64()))?, div(mul(gap, gap)?, l.x.squares)?)?
     let single: bool = range_for is .Single
     if single { part = add(part, decimal.Decimal.ONE)? }
-    let error: decimal.Decimal = root(mul(line_square(l.fit)?, part)?, 2)?
+    let error: decimal.Decimal = mul(root(line_square(l.fit)?, 2)?, root(part, 2)?)?
     let error_text: str = used(error, l.digits)
     put(mut w, "error", "$s x (${if single { "1 + " } else { "" }}1 / $n + (${plain(at)} - ${l.mean_x})^2 / ${l.squares_x})^(1/2)", error, error_text)
     let wide: decimal.Decimal = mul(t, error)?
@@ -428,7 +436,14 @@ pub fn curve_fit(x: [decimal.Decimal], y: [decimal.Decimal], curve: Curve, at: O
     let w: Worked = start("Curve $shape through ${x.len()} points")
     let u: Vec<decimal.Decimal> = line_logs(x, log_x, "x")?
     let v: Vec<decimal.Decimal> = line_logs(y, log_y, "y")?
-    let l: LineSums = line_put(mut w, u, v, [if log_x { "ln(x)" } else { "x" }, if log_y { "ln(y)" } else { "y" }])?
+    // A large number at the end needs more digits of its logarithm.
+    let least: u8 = 0
+    if log_y {
+        let first: Fitted = line_fit([u.clone()], v, "x")?
+        least = digits_for(exp(first.constant)?) + 2
+        if at is .Some(p) { if !log_x || p.is_positive() { least = std.num.max(least, digits_for(exp(line_at(first, line_logs([p], log_x, "x")?)?)?) + 2) } }
+    }
+    let l: LineSums = line_put(mut w, u, v, [if log_x { "ln(x)" } else { "x" }, if log_y { "ln(y)" } else { "y" }], least)?
     let b: decimal.Decimal = l.fit.slopes[0]
     let b_text: str = in_brackets(l.slope)
     if log_y {
@@ -445,6 +460,7 @@ pub fn curve_fit(x: [decimal.Decimal], y: [decimal.Decimal], curve: Curve, at: O
         put_ratio(mut w, "y at ${plain(p)}", if log_y { "e^($inside)" } else { inside }, if log_y { exp(line)? } else { line })
     }
     put(mut w, "b", "the slope", b, l.slope)
+    w.value = kept(b)
     w
 }
 

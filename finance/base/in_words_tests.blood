@@ -1,0 +1,17 @@
+namespace finance
+
+priv fn said(amount: str, system: WordSystem, with_and: bool) -> str fails { Trouble } {
+    amount_in_words(number(amount)?, system, MoneyNames { large: "rupee/rupees", small: "paisa/paise", places: 2 }, with_and)?
+}
+
+test "amounts in words" {
+    assert said("123456.78", .Indian, false)? == "One lakh twenty-three thousand four hundred fifty-six rupees and seventy-eight paise"
+    assert said("123456", .International, false)? == "One hundred twenty-three thousand four hundred fifty-six rupees"
+    assert said("10000000", .Indian, false)? == "One crore rupees" && said("10000000", .International, false)? == "Ten million rupees"
+    assert said("1000000000000", .Indian, false)? == "One lakh crore rupees" && said("1000000000000", .International, false)? == "One trillion rupees"
+    assert said("1", .Indian, false)? == "One rupee" && said("0", .Indian, false)? == "Zero rupees" && said("0.01", .Indian, false)? == "One paisa"
+    assert said("-2005", .Indian, true)? == "Minus two thousand and five rupees" && said("105.50", .International, true)? == "One hundred and five rupees and fifty paise"
+    assert stat_no(try said("1.005", .Indian, false), "more than 2 decimals") && stat_no(try said("1000000000000000000", .Indian, false), "must be below")
+    assert stat_no(try amount_in_words(d("1.5")?, .Indian, MoneyNames { large: "rupees", small: "", places: 2 }, false), "small unit is needed")
+    assert amount_in_words(d("1.005")?, .International, MoneyNames { large: "dinar/dinars", small: "fils", places: 3 }, false)? == "One dinar and five fils"
+}

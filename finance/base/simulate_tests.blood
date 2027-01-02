@@ -1,0 +1,28 @@
+namespace finance
+
+test "a model with random numbers" {
+    let inputs: Vec<Unknown> = [Unknown { name: "a", drawn: .Uniform { low: int(0), high: int(10) } }, Unknown { name: "b", drawn: .Fixed(int(5)) }]
+    let s: Statement = simulate("a - b", inputs, 2000, 3, int(2), 10)?
+    // The average of a is 5, give or take 4 standard errors of 2.887 / 2000^(1/2).
+    assert s.worked.value.abs().lt(d("0.26")?) && s.number("Results", "chance below 0", "value") is .Some(c) && c.gt(int(44)) && c.lt(int(56))
+    // The first result by hand: the first draw of seed 3, times 10, less 5.
+    let u: decimal.Decimal = random_numbers(1, 3, .Uniform { low: int(0), high: int(10) })?[0]
+    assert s.worked.find("run 1") is .Some(r) && same(r.value, sub(u, int(5))?)
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for row in s.tables[1].rows { if row[3] is .Number { value, .. } { sum = add(sum, value)? } }
+    assert same(sum, int(2000))
+    assert s.json() == simulate("a - b", inputs, 2000, 3, int(2), 10)?.json()
+    // Nothing that is uncertain: one group, no spread.
+    let f: Statement = simulate("b x 2", inputs, 5, 3, int(10), 4)?
+    assert f.worked.value.to_str() == "10" && f.tables[1].rows.len() == 1 && f.number("Results", "chance below the limit", "value") is .Some(z) && z.is_zero()
+    assert stat_no(try simulate("a - c", inputs, 10, 1, int(0), 5), "no input for it") && stat_no(try simulate("a / (b - 5)", inputs, 10, 1, int(0), 5), "run 1")
+    assert stat_no(try simulate("a", inputs, 100_001, 1, int(0), 5), "100000 runs")
+    assert stat_no(try simulate("a", [Unknown { name: "a", drawn: .Triangular { low: int(3), likely: int(2), high: int(5) } }], 10, 1, int(0), 5), "a: ")
+}
+
+test "new samples from own numbers" {
+    let w: Worked = bootstrap(list("12 15 9 20 14 11")?, .Mean, 1000, 7, int(95))?
+    assert stat_line(w, "from your numbers") == "13.5" && stat_line(w, "low") == "11" && stat_line(w, "high") == "16.333333"
+    assert stat_line(bootstrap(list("5 5 5")?, .Median, 10, 7, int(95))?, "standard error") == "0"
+    assert stat_no(try bootstrap(Vec.filled(1000, int(1)), .Mean, 100_000, 7, int(95)), "draws")
+}

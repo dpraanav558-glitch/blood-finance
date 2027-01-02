@@ -19,7 +19,7 @@ fn forecast_funs() -> Vec<Fun> {
             { a => try { worked(finance.regression(a.numbers("x")?, a.numbers("y")?)?, a) } }).known_as("slope linest"),
         fun("multiple_regression", "How do several causes together explain a number (multiple regression)?", "R2, the part of the movement of y that all causes together explain. The equation is y = constant + b1 x cause 1 + b2 x cause 2 + ..., by least squares. The table \"Causes\" has the rows constant, cause 1, cause 2, ... with coefficient, standard error, t and p (two-sided, with n - k - 1 degrees of freedom for k causes). The table \"Fit\" has the rows R2, adjusted R2 (1 - (1 - R2)(n - 1) / (n - k - 1)), standard error (of the equation), F, p of F and observations, in the column value. Cells that have no meaning, such as t when every point fits exactly, are empty",
             [list_in("y", "the numbers that are explained"), text_in("causes", "a row for each y, in the same order, with the value of every cause: blanks between the numbers and ; between the rows, such as 1 2;2 1;3 4. 1 to 10 causes, 1000 rows at most, and at least 2 rows more than causes")],
-            "y=3 5 8 9 13 14|causes=1 1;2 1;3 2;4 2;5 4;6 3", "0.992592592592593",
+            "y=3 5 8 9 13 14|causes=1 1;2 1;3 2;4 2;5 4;6 3", "0.996347402597403",
             { a => try { stated(finance.multiple_regression(a.numbers("y")?, a.table("causes")?)?, a) } }),
         fun("anova", "Do groups really differ, or how good is the fit of a line (analysis of variance)?", "F: the mean square between groups (or of the line) divided by the mean square within groups (or of the rest). The table \"ANOVA\" has the rows \"between groups\", \"within groups\" and \"total\", or \"line\", \"rest\" and \"total\", with sum of squares, degrees of freedom, mean square, F and p (the chance that an F is at least this large when there is no difference). The working also has \"R2\", the first sum of squares divided by the total",
             [text_in("rows", "for groups: a row for each group with its numbers, such as 6 8 4;8 12 9;13 9 11. For a line: a row for each point, the explained number first and then its causes, such as 3 1 1;5 2 1;8 3 2"),
@@ -55,7 +55,7 @@ fn forecast_funs() -> Vec<Fun> {
                 num("gamma", "how much the newest value counts for its season, from 0 to 1; needed for additive and multiplicative").opt(),
                 count_in("season", "how many periods a round of seasons has, from 2 to 366; needed for additive and multiplicative. At least two full rounds of values are needed").opt(),
                 num("first", "only for simple: the forecast for period 1, when there was one").opt(), ahead_in()],
-            "values=50 52 47 51 49|kind=simple|alpha=0.3", "49.7294",
+            "values=50 52 47 51 49|kind=simple|alpha=0.3", "49.6748",
             { a => try {
                 let i: u64 = a.word("kind", "simple trend additive multiplicative")?
                 for name in ["beta", "gamma", "season", "first"] {
@@ -76,15 +76,15 @@ fn forecast_funs() -> Vec<Fun> {
             { a => try { stated_without(finance.seasonal_index(a.numbers("values")?, a.count("season")?, a.season_rule()?)?, a) } }),
         fun("seasonal_forecast", "How do numbers with seasons go on?", "the forecast for the last period that is asked for. Each value is divided by the index of its season (see seasonal_index) and multiplied with 100; the straight trend by least squares runs through these numbers and the periods 1, 2, 3, ...; and its value for a later period is multiplied with the index of that season / 100. The table \"Forecast\" has the columns period, season, trend, index and forecast",
             [list_in("values", "the numbers of the past, all above 0, the oldest one first, one for each period without a gap"), season_in(), season_rule_in(), ahead_in()],
-            "values=10 20 30 40 12 22 33 45|season=4|rule=simple", "15.1",
+            "values=10 20 30 40 12 22 33 45|season=4|rule=simple", "12.154861944777911",
             { a => try { stated(finance.seasonal_forecast(a.numbers("values")?, a.count("season")?, a.season_rule()?, a.count("ahead")?)?, a) } }),
         fun("autoregression", "What comes next when each number depends on the ones before it (autoregression, AR)?", "the forecast for the last period that is asked for. The equation is y(t) = constant + b1 x y(t-1) + b2 x y(t-2) + ..., by least squares over all periods that have enough periods before them. Later forecasts are made from earlier ones. The table \"Equation\" has the rows constant, lag 1, lag 2, ... with the column coefficient, and the table \"Forecast\" has period and forecast",
             [past_in(), count_in("lags", "how many periods back the equation looks, from 1 to 10; at least 2 x lags + 1 values are needed").or("1"), ahead_in()],
-            "values=10 12 13 15 16 18|ahead=1", "19.2",
+            "values=10 12 13 15 16 18|ahead=1", "19.473684210526316",
             { a => try { stated(finance.autoregression(a.numbers("values")?, a.count("lags")?, a.count("ahead")?)?, a) } }),
         fun("forecast_errors", "How wrong were my forecasts (RMSE, MAE, MAPE)?", "the RMSE. An error is always actual - forecast. The table \"Errors\" has the columns measure and value with these rows: ME (average of the errors), MAE (average of their sizes), MSE (average of their squares, divided by n), RMSE (the root of MSE), MPE and MAPE (the average of error / actual, and of its size, in percent), U1 (RMSE divided by the sum of the root of the average squared actual and the root of the average squared forecast), U2 (the root of the sum of ((forecast - actual) / actual before)^2 over the root of the sum of ((actual - actual before) / actual before)^2, both from period 2 on; 1 is as good as saying that nothing changes) and tracking signal (the sum of the errors divided by MAE). A measure that would divide by 0 has an empty value",
             [list_in("actual", "what really came, in order"), list_in("forecast", "what was forecast for the same periods")],
-            "actual=100 110 120 130|forecast=98 112 119 135", "2.915475947422651",
+            "actual=100 110 120 130|forecast=98 112 119 135", "2.91547594742265",
             { a => try { stated(finance.forecast_errors(a.numbers("actual")?, a.numbers("forecast")?)?, a) } }).known_as("rmse"),
     ]
 }
