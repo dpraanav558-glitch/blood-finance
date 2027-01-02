@@ -29,7 +29,7 @@ jobs:
           strip blood-finance
           file blood-finance
           sh tool/try.sh ./blood-finance
-          tar -czf blood-finance-linux-x64.tar.gz blood-finance LICENSE
+          tar -czf blood-finance-linux-x64.tar.gz blood-finance LICENSE NOTICE
       - uses: actions/upload-artifact@v4
         with: { name: linux-x64, path: "blood-finance-*.tar.gz", if-no-files-found: error }
 
@@ -45,7 +45,7 @@ jobs:
             blood build tool.main --release --target macos-$one -o blood-finance
             file blood-finance
             sh tool/try.sh ./blood-finance
-            tar -czf blood-finance-macos-$one.tar.gz blood-finance LICENSE
+            tar -czf blood-finance-macos-$one.tar.gz blood-finance LICENSE NOTICE
           done
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: "blood-finance-*.tar.gz", if-no-files-found: error }
@@ -84,7 +84,7 @@ jobs:
           strip blood-finance
           file blood-finance
           sh tool/try.sh ./blood-finance
-          tar -czf blood-finance-linux-arm64.tar.gz blood-finance LICENSE
+          tar -czf blood-finance-linux-arm64.tar.gz blood-finance LICENSE NOTICE
       - uses: actions/upload-artifact@v4
         with: { name: linux-arm64, path: "blood-finance-*.tar.gz", if-no-files-found: error }
 
@@ -114,7 +114,7 @@ jobs:
       - shell: bash
         run: sh tool/try.sh ./blood-finance.exe
       - shell: pwsh
-        run: Compress-Archive blood-finance.exe, LICENSE blood-finance-windows-x64.zip
+        run: Compress-Archive blood-finance.exe, LICENSE, NOTICE blood-finance-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with: { name: windows-x64, path: blood-finance-windows-x64.zip, if-no-files-found: error }
 

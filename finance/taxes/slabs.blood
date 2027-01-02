@@ -1,0 +1,83 @@
+/// A tax by slabs, for any country and any year: the slabs are yours.
+namespace finance
+
+priv const TAX_MOST_SLABS: u64 = 20
+
+/// One slab of a tax: the rate on the part above `above`, up to the next slab.
+@derive(Copy)
+pub struct Slab {
+    pub above: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// The part of an income that lies in one slab, and the tax on it.
+pub struct SlabPart {
+    low: decimal.Decimal
+    /// Where the slab ends, or `.None` for the last one.
+    high: Option<decimal.Decimal>
+    percent: decimal.Decimal
+    /// The income up to the end of the slab.
+    top: decimal.Decimal
+    tax: decimal.Decimal
+}
+
+/// The slabs that an income reaches. The first one is always there.
+pub fn slab_parts(income: decimal.Decimal, slabs: [Slab]) -> Vec<SlabPart> fails { Trouble } {
+    let out: Vec<SlabPart> = []
+    for i in 0..slabs.len() {
+        if i > 0 && !income.gt(slabs[i].above) { break }
+        let high: Option<decimal.Decimal> = if i + 1 < slabs.len() { .Some(slabs[i + 1].above) } else { .None }
+        let top: decimal.Decimal = match high { .Some(h) => std.num.min(income, h), .None => income }
+        let tax: decimal.Decimal = div(mul(sub(top, slabs[i].above)?, slabs[i].percent)?, int(100))?
+        out.push(SlabPart { low: slabs[i].above, high, percent: slabs[i].percent, top, tax })
+    }
+    out
+}
+
+pub fn slab_formula(p: SlabPart) -> str { "(${plain(p.top)} - ${plain(p.low)}) x ${plain(p.percent)} / 100" }
+
+pub fn slab_total(parts: [SlabPart]) -> decimal.Decimal fails { Trouble } {
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for p in parts { total = add(total, p.tax)? }
+    total
+}
+
+/// Numbers with `+` between them. Those that are 0 are left out, and nothing at all is 0.
+pub fn plus_text(xs: [decimal.Decimal]) -> str {
+    let out: str = ""
+    for x in xs {
+        if x.is_zero() { continue }
+        if out.len() > 0 { out.push(" + ") }
+        out.push(carried(x))
+    }
+    if out.len() == 0 { out.push("0") }
+    out
+}
+
+/// Tax by slabs, step by step. It works for any year or country: the slabs are yours.
+///
+/// The slabs are in rising order, and the first one starts at 0.
+pub fn slab_tax(income: decimal.Decimal, slabs: [Slab]) -> Worked fails { Trouble } {
+    if income.is_negative() { fail Trouble.Input("the income must not be below 0") }
+    if slabs.len() == 0 || slabs.len() > TAX_MOST_SLABS { fail Trouble.Input("there must be from 1 to $TAX_MOST_SLABS slabs") }
+    if !slabs[0].above.is_zero() { fail Trouble.Input("the first slab must start at 0") }
+    for i in 0..slabs.len() {
+        if i > 0 && !slabs[i].above.gt(slabs[i - 1].above) { fail Trouble.Input("each slab must start above the one before it") }
+        if slabs[i].percent.is_negative() || slabs[i].percent.gt(int(100)) { fail Trouble.Input("a rate of a slab must be from 0% to 100%") }
+    }
+    let parts: Vec<SlabPart> = slab_parts(income, slabs)?
+    let w: Worked = start("Tax by slabs on an income of ${plain(income)}")
+    let taxes: Vec<decimal.Decimal> = []
+    for p in parts {
+        // The last slab that is reached can have an end above the income. Its name still says where it ends.
+        let name: str = match p.high {
+            .Some(h) => "from ${plain(p.low)} to ${plain(h)}",
+            .None => "above ${plain(p.low)}",
+        }
+        put(mut w, name, slab_formula(p), p.tax, carried(p.tax))
+        taxes.push(p.tax)
+    }
+    let total: decimal.Decimal = slab_total(parts)?
+    put(mut w, "tax", plus_text(taxes), total, carried(total))
+    w
+}

@@ -69,8 +69,8 @@ For a price that has the tax in it already, such as a price on a shelf, use `gst
 Employee and employer each pay 12% of the wage. Mandatory payments stop at the wage limit, which is Rs. 25,000 a month since 17 September 2026 (before: Rs. 15,000). Of the employer's part, 8.33% of the wage goes to the pension fund. The rest goes into the member's own account.
 
 ```blood
-let limit: decimal.Decimal = finance.epf_limit(std.time.date(2027, 1, 1)?)?
-finance.epf_month(n("40,000")?, limit, .UpToLimit, true)?.text(.Indian)
+let limit: decimal.Decimal = india.epf_limit(std.time.date(2027, 1, 1)?)?
+india.epf_month(n("40,000")?, limit, .UpToLimit, true)?.text(.Indian)
 ```
 
 ```
@@ -97,7 +97,7 @@ One month of provident fund on a wage of 40,000, wage limit 25,000
 Here Rs. 1,50,000 is paid in on 1 April of every year, at 7.1% a year:
 
 ```blood
-let plan: finance.FundPlan = finance.ppf_plan(n("1,50,000")?, 15, n("7.1")?)?
+let plan: india.FundPlan = india.ppf_plan(n("1,50,000")?, 15, n("7.1")?)?
 plan.text(.Indian)
 plan.steps_text(.Indian)
 ```

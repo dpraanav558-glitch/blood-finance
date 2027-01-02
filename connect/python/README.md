@@ -169,4 +169,4 @@ else can write to.
 ## Good to know
 
 This is a calculator and not advice. Check what matters before you rely on it.
-MIT licence. Made by Pranav Dhabale.
+Apache 2.0 licence. Made by Pranav Dhabale.

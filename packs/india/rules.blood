@@ -1,0 +1,12 @@
+/// The rules of India on a day, from the files in `rules/`.
+namespace india
+
+/// Every file of rules that this pack has: which law, from when to when, and when its official pages were last read.
+pub fn rule_files() -> Vec<finance.RuleFile> fails { finance.Trouble } { finance.read_rule_files(RULES_INDEX)? }
+
+/// The rules of a law on a day: `india.rules("income-tax", "India", day)`. `place` is `India` or a state.
+pub fn rules(law: str, place: str, on: std.time.Date) -> finance.RuleBook fails { finance.Trouble } {
+    let about: finance.RuleFile = finance.rule_file_on(rule_files()?, law, place, on)?
+    let .Some(text) = rules_text(about.file) else { fail finance.Trouble.Input("the file ${about.file} is not in this pack") }
+    finance.read_rules(about, text)?
+}

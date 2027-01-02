@@ -1,27 +1,27 @@
 /// The requests of 0.7 about income tax and gains in India.
 namespace proof
 
-priv fn tax_regime(text: str) -> finance.Regime fails { finance.Trouble } {
+priv fn tax_regime(text: str) -> india.Regime fails { finance.Trouble } {
     if text == "new" { return .New }
     if text == "old" { return .Old }
     fail unknown(text, "new, old")
 }
 
-priv fn tax_age(text: str) -> finance.Age fails { finance.Trouble } {
+priv fn tax_age(text: str) -> india.Age fails { finance.Trouble } {
     if text == "under60" { return .Under60 }
     if text == "from60" { return .From60 }
     if text == "from80" { return .From80 }
     fail unknown(text, "under60, from60, from80")
 }
 
-priv fn tax_person(age: str, resident: str) -> finance.Taxpayer fails { finance.Trouble } {
+priv fn tax_person(age: str, resident: str) -> india.Taxpayer fails { finance.Trouble } {
     if resident != "yes" && resident != "no" { fail unknown(resident, "yes, no") }
-    finance.Taxpayer { age: tax_age(age)?, resident: resident == "yes" }
+    india.Taxpayer { age: tax_age(age)?, resident: resident == "yes" }
 }
 
 /// Five words from `at`: normal, dividends, short-term gains, long-term gains, other gains.
-priv fn tax_incomes_of(a: [str], at: u64) -> finance.Incomes fails { finance.Trouble } {
-    finance.Incomes { normal: n(a, at)?, dividends: n(a, at + 1)?, short_gains: n(a, at + 2)?, long_gains: n(a, at + 3)?, other_gains: n(a, at + 4)? }
+priv fn tax_incomes_of(a: [str], at: u64) -> india.Incomes fails { finance.Trouble } {
+    india.Incomes { normal: n(a, at)?, dividends: n(a, at + 1)?, short_gains: n(a, at + 2)?, long_gains: n(a, at + 3)?, other_gains: n(a, at + 4)? }
 }
 
 /// `0=0;400000=5;800000=10`
@@ -36,7 +36,7 @@ priv fn tax_slabs_from(text: str) -> Vec<finance.Slab> fails { finance.Trouble }
 }
 
 /// Every field of a tax as a string.
-priv fn tax_fields(x: finance.IncomeTax, style: finance.Style) -> str {
+priv fn tax_fields(x: india.IncomeTax, style: finance.Style) -> str {
     "{\"income\":\"${x.income.to_str()}\",\"on_normal\":\"${x.on_normal.to_str()}\",\"on_gains\":\"${x.on_gains.to_str()}\",\"rebate\":\"${x.rebate.to_str()}\",\"surcharge\":\"${x.surcharge.to_str()}\",\"relief\":\"${x.relief.to_str()}\",\"cess\":\"${x.cess.to_str()}\",\"tax\":\"${x.tax.to_str()}\",\"json\":${x.json()},\"text\":${std.json.encode(x.text(style))}}"
 }
 
@@ -44,16 +44,16 @@ priv fn tax_fields(x: finance.IncomeTax, style: finance.Style) -> str {
 priv fn income_tax_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
     if kind == "slab_tax" { return .Some(worked(finance.slab_tax(n(a, 0)?, tax_slabs_from(w(a, 1))?)?, style)) }
     if kind == "income_tax" {
-        let x: finance.IncomeTax = finance.income_tax(u(a, 0)?, tax_person(w(a, 1), w(a, 2))?, tax_incomes_of(a, 3)?, tax_regime(w(a, 8))?)?
+        let x: india.IncomeTax = india.income_tax(u(a, 0)?, tax_person(w(a, 1), w(a, 2))?, tax_incomes_of(a, 3)?, tax_regime(w(a, 8))?)?
         return .Some(tax_fields(x, style))
     }
-    if kind == "salary_after_standard" { return .Some(worked(finance.salary_after_standard(u(a, 0)?, n(a, 1)?, tax_regime(w(a, 2))?)?, style)) }
+    if kind == "salary_after_standard" { return .Some(worked(india.salary_after_standard(u(a, 0)?, n(a, 1)?, tax_regime(w(a, 2))?)?, style)) }
     if kind == "both_regimes" {
-        let r: finance.Regimes = finance.both_regimes(u(a, 0)?, tax_person(w(a, 1), w(a, 2))?, tax_incomes_of(a, 3)?, tax_incomes_of(a, 8)?)?
+        let r: india.Regimes = india.both_regimes(u(a, 0)?, tax_person(w(a, 1), w(a, 2))?, tax_incomes_of(a, 3)?, tax_incomes_of(a, 8)?)?
         let better: str = if r.saved.is_zero() { "same" } else if r.better is .Old { "old" } else { "new" }
         return .Some("{\"new\":${tax_fields(r.new, style)},\"old\":${tax_fields(r.old, style)},\"better\":\"$better\",\"saved\":\"${r.saved.to_str()}\",\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))}}")
     }
-    if kind == "land_tax" { return .Some(worked(finance.land_tax(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?, n(a, 5)?)?, style)) }
-    if kind == "share_cost_2018" { return .Some(worked(finance.share_cost_2018(n(a, 0)?, n(a, 1)?, n(a, 2)?)?, style)) }
+    if kind == "land_tax" { return .Some(worked(india.land_tax(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?, n(a, 5)?)?, style)) }
+    if kind == "share_cost_2018" { return .Some(worked(india.share_cost_2018(n(a, 0)?, n(a, 1)?, n(a, 2)?)?, style)) }
     .None
 }

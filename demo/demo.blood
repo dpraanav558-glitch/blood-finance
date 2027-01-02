@@ -85,11 +85,11 @@ priv fn work_out(words: [str]) -> str fails { finance.Trouble } {
         let x: finance.Gst = if inside { finance.gst_inside(number(words, 1)?, number(words, 2)?, place, finance.paise())? } else { finance.gst(number(words, 1)?, number(words, 2)?, place, finance.paise())? }
         return "{\"value\":\"${x.value.to_str()}\",\"tax\":\"${x.tax.to_str()}\",\"total\":\"${x.total.to_str()}\",\"worked\":${x.json()}}"
     }
-    if kind == "ppf" { return finance.ppf_plan(number(words, 1)?, whole(words, 2)?, number(words, 3)?)?.json() }
+    if kind == "ppf" { return india.ppf_plan(number(words, 1)?, whole(words, 2)?, number(words, 3)?)?.json() }
     if kind == "epf" {
-        let limit: decimal.Decimal = finance.epf_limit(day(words, 2)?)?
-        let paid_on: finance.PaidOn = if word(words, 3)? == "full" { .FullWage } else { .UpToLimit }
-        return finance.epf_month(number(words, 1)?, limit, paid_on, word(words, 4)? == "yes")?.json()
+        let limit: decimal.Decimal = india.epf_limit(day(words, 2)?)?
+        let paid_on: india.PaidOn = if word(words, 3)? == "full" { .FullWage } else { .UpToLimit }
+        return india.epf_month(number(words, 1)?, limit, paid_on, word(words, 4)? == "yes")?.json()
     }
     if kind == "number" { return "{\"value\":\"${number(words, 1)?.to_str()}\"}" }
     let loan: decimal.Decimal = number(words, 1)?
@@ -219,9 +219,9 @@ priv fn customer(words: [str]) -> str fails { finance.Trouble } {
     "{\"readings\":[${std.text.join(out, ",")}]}"
 }
 
-priv fn only_normal(normal: decimal.Decimal) -> finance.Incomes {
+priv fn only_normal(normal: decimal.Decimal) -> india.Incomes {
     let nothing: decimal.Decimal = decimal.Decimal.ZERO
-    finance.Incomes { normal, dividends: nothing, short_gains: nothing, long_gains: nothing, other_gains: nothing }
+    india.Incomes { normal, dividends: nothing, short_gains: nothing, long_gains: nothing, other_gains: nothing }
 }
 
 priv fn tax(words: [str]) -> str fails { finance.Trouble } {
@@ -229,13 +229,13 @@ priv fn tax(words: [str]) -> str fails { finance.Trouble } {
     let other: decimal.Decimal = number(words, 2)?
     let less: decimal.Decimal = number(words, 3)?
     if other.is_negative() || less.is_negative() { fail finance.Trouble.Input("an amount must not be below 0") }
-    let age: finance.Age = match word(words, 4)? { "from60" => .From60, "from80" => .From80, _ => .Under60 }
+    let age: india.Age = match word(words, 4)? { "from60" => .From60, "from80" => .From80, _ => .Under60 }
     let nothing: decimal.Decimal = decimal.Decimal.ZERO
-    let after_new: finance.Worked = finance.salary_after_standard(2026, salary, .New)?
-    let after_old: finance.Worked = finance.salary_after_standard(2026, salary, .Old)?
+    let after_new: finance.Worked = india.salary_after_standard(2026, salary, .New)?
+    let after_old: finance.Worked = india.salary_after_standard(2026, salary, .Old)?
     let new: decimal.Decimal = after_new.value.saturating_add(other)
     let old: decimal.Decimal = std.num.max(after_old.value.saturating_add(other).saturating_sub(less), nothing)
-    let x: finance.Regimes = finance.both_regimes(2026, finance.Taxpayer { age, resident: true }, only_normal(new), only_normal(old))?
+    let x: india.Regimes = india.both_regimes(2026, india.Taxpayer { age, resident: true }, only_normal(new), only_normal(old))?
     let better: str = if x.saved.is_zero() { "same" } else if x.better is .New { "new" } else { "old" }
     let out: Vec<str> = [
         reading("tax in the new regime", .Ok(x.new.worked.clone())),

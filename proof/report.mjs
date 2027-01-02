@@ -128,7 +128,7 @@ const slip = (name, value, instead) => {
     return [{ how: value[1] === 0 && instead[1] === 0 ? "digit" : "point", name, a: value, b: instead }];
   return swapped(value, instead) ? [{ how: "swap", name, a: value, b: instead }] : [];
 };
-/** The ideas of finance/totals.blood. `weighted`: is a part shown as it stands in the report, or times its weight? */
+/** The ideas of finance/base/totals.blood. `weighted`: is a part shown as it stands in the report, or times its weight? */
 function causes(parts, total, difference, weighted) {
   const ideas = [];
   for (const part of parts) {

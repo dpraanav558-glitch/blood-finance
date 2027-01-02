@@ -4,7 +4,7 @@ namespace tool
 priv fn opening_in() -> Input { num("opening", "the balance at the start of the year, 1 April") }
 priv fn fund_rate_in() -> Input { pct("percent", "the interest rate of the fund in percent a year") }
 
-priv fn fund_out(y: finance.FundYear, a: Args) -> Out {
+priv fn fund_out(y: india.FundYear, a: Args) -> Out {
     tabled(.Some(y.closing.to_str()), y.text(a.style), y.steps_text(a.style), y.json())
 }
 
@@ -14,7 +14,7 @@ fn provident_funs() -> Vec<Fun> {
             [date_in("on", "the day")], "on=2026-10-01", "25000",
             { a => try {
                 let on: std.time.Date = a.date("on")?
-                let limit: decimal.Decimal = finance.epf_limit(on)?
+                let limit: decimal.Decimal = india.epf_limit(on)?
                 plain_out(.Some(limit.to_str()), "The wage limit on ${std.time.format_date(on)} is ${finance.grouped(limit, a.style)}\n", "{\"value\":${quoted(limit.to_str())}}")
             } }),
         fun("epf_month", "What goes into my provident fund (EPF) in one month?", "what goes into the member's own account",
@@ -23,26 +23,26 @@ fn provident_funs() -> Vec<Fun> {
                 yes_in("pension_member", "is the person a member of the pension scheme?")],
             "wage=40000|limit=25000|paid_on=up_to_limit|pension_member=yes", "3917",
             { a => try {
-                let paid_on: finance.PaidOn = match a.word("paid_on", "up_to_limit full_wage")? { 0 => .UpToLimit, _ => .FullWage }
-                let m: finance.EpfMonth = finance.epf_month(a.num("wage")?, a.num("limit")?, paid_on, a.yes("pension_member")?)?
+                let paid_on: india.PaidOn = match a.word("paid_on", "up_to_limit full_wage")? { 0 => .UpToLimit, _ => .FullWage }
+                let m: india.EpfMonth = india.epf_month(a.num("wage")?, a.num("limit")?, paid_on, a.yes("pension_member")?)?
                 plain_out(.Some(m.fund.to_str()), m.text(a.style), m.json())
             } }),
         fun("epf_year", "What is in my provident fund (EPF) after a year?", "the balance at the end of the year",
             [opening_in(), list_in("paid", "the 12 amounts that go into the account, April to March"), fund_rate_in()],
             "opening=500000|paid=5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000 5000|percent=8.25", "603519",
-            { a => try { fund_out(finance.epf_year(a.num("opening")?, a.numbers("paid")?, a.pct("percent")?)?, a) } }),
+            { a => try { fund_out(india.epf_year(a.num("opening")?, a.numbers("paid")?, a.pct("percent")?)?, a) } }),
         fun("ppf_year", "What is in my public provident fund (PPF) after a financial year?", "the balance at the end of the year",
             [opening_in(), count_in("first_year", "the year of the 1 April on which the year begins"), fund_rate_in(), dated_in("deposits", "the deposits with their days").opt()],
             "opening=100000|first_year=2026|percent=7.1|deposits=2026-04-04=50000 2026-10-10=20000", "181242",
             { a => try {
                 let deposits: Vec<finance.Dated> = if a.has("deposits") { a.dated("deposits")? } else { [] }
-                fund_out(finance.ppf_year(a.num("opening")?, deposits, a.count("first_year")?, a.pct("percent")?)?, a)
+                fund_out(india.ppf_year(a.num("opening")?, deposits, a.count("first_year")?, a.pct("percent")?)?, a)
             } }),
         fun("ppf_plan", "What does the same PPF deposit every year grow to?", "the balance at the end",
             [num("yearly", "the deposit on 1 April of every year"), count_in("years", "the number of years"), fund_rate_in()],
             "yearly=150000|years=15|percent=7.1", "4068208",
             { a => try {
-                let p: finance.FundPlan = finance.ppf_plan(a.num("yearly")?, a.count("years")?, a.pct("percent")?)?
+                let p: india.FundPlan = india.ppf_plan(a.num("yearly")?, a.count("years")?, a.pct("percent")?)?
                 tabled(.Some(p.value.to_str()), p.text(a.style), p.steps_text(a.style), p.json())
             } }),
     ]

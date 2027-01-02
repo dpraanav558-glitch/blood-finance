@@ -269,4 +269,4 @@ Is something missing that you need? [Tell me](https://github.com/dpraanav558-gli
 
 I'm [Pranav Dhabale](https://pranavdhabale.vercel.app), a research analyst in Mumbai. I like knowing where a number came from. I decide what the library has to do and which rules it follows. AI coding agents write most of the code.
 
-Found a mistake, or missing something? [Open an issue](https://github.com/dpraanav558-glitch/blood-finance/issues). [MIT licence](LICENSE).
+Found a mistake, or missing something? [Open an issue](https://github.com/dpraanav558-glitch/blood-finance/issues). [Apache 2.0 licence](LICENSE).

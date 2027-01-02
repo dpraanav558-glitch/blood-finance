@@ -1,0 +1,97 @@
+namespace india
+
+priv fn epf_why(r: Result<EpfMonth, finance.Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}
+
+priv fn fund_why(r: Result<FundYear, finance.Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}
+
+priv fn ppf_why(r: Result<FundPlan, finance.Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}
+
+priv fn ppf_of(opening: i64, text: str, first_year: u32) -> FundYear fails { finance.Trouble } {
+    let flows: Vec<finance.Dated> = []
+    if text.len() > 0 { flows = try { dated(text)? } catch { std.Malformed { .. } => fail finance.Trouble.Input("this is not a date"), t => fail t } }
+    ppf_year(finance.int(opening), flows, first_year, d("7.1")?)?
+}
+
+test "the wage limit" {
+    assert finance.same(epf_limit(day("2026-09-17")?)?, finance.int(25000))
+    assert finance.same(epf_limit(day("2027-01-02")?)?, finance.int(25000))
+    assert finance.same(epf_limit(day("2026-09-16")?)?, finance.int(15000))
+    assert finance.same(epf_limit(day("2014-09-01")?)?, finance.int(15000))
+    assert reason(try epf_limit(day("2014-08-31")?)) == "the wage limit is known here from 1 September 2014 on"
+}
+
+test "one month" {
+    // 12% of 25000 is 3000. 8.33% is 2082.50, which goes up to 2083.
+    let x: EpfMonth = epf_month(finance.int(40000), finance.int(25000), .UpToLimit, true)?
+    assert finance.same(x.employee, finance.int(3000)) && finance.same(x.pension, finance.int(2083)) && finance.same(x.employer, finance.int(917)) && finance.same(x.fund, finance.int(3917))
+    assert finance.same(x.worked.value, finance.int(3917)) && x.worked.find("counted wage") is .Some(_)
+    // On the full wage: 4800 each, and the pension still stops at the limit.
+    let full: EpfMonth = epf_month(finance.int(40000), finance.int(25000), .FullWage, true)?
+    assert finance.same(full.employee, finance.int(4800)) && finance.same(full.pension, finance.int(2083)) && finance.same(full.employer, finance.int(2717))
+    let outside: EpfMonth = epf_month(finance.int(40000), finance.int(25000), .UpToLimit, false)?
+    assert outside.pension.is_zero() && finance.same(outside.employer, finance.int(3000)) && finance.same(outside.fund, finance.int(6000))
+    let low: EpfMonth = epf_month(finance.int(15000), finance.int(25000), .UpToLimit, true)?
+    // 1800 and 1249.50.
+    assert finance.same(low.employee, finance.int(1800)) && finance.same(low.pension, finance.int(1250)) && finance.same(low.employer, finance.int(550))
+    let _ = std.json.format_pretty(x.json())?
+    assert epf_why(try epf_month(finance.int(0), finance.int(25000), .UpToLimit, true)) == "the wage must be above 0"
+    assert epf_why(try epf_month(finance.int(100), finance.int(0), .UpToLimit, true)) == "the wage limit must be above 0"
+}
+
+test "a year of the employees' fund" {
+    // 12 x 100000 and 3600 x (0 + 1 + ... + 11) make 1437600, and that x 8.25 / 1200 is 9883.50.
+    let y: FundYear = epf_year(finance.int(100000), Vec.filled(12, finance.int(3600)), d("8.25")?)?
+    assert finance.same(y.interest, finance.int(9884)) && finance.same(y.closing, finance.int(153084)) && finance.same(y.worked.value, finance.int(153084))
+    assert finance.same(shown_in(y.worked, "sum of the monthly balances")?, finance.int(1437600))
+    assert finance.same(y.months[0].counted, finance.int(100000)) && finance.same(y.months[0].balance, finance.int(103600)) && y.months[11].name == "March"
+    assert y.text(.Plain).contains("153084.00")
+    let _ = std.json.format_pretty(y.json())?
+    assert fund_why(try epf_year(finance.int(0), Vec.filled(11, finance.int(1)), finance.int(8))) == "a year needs 12 amounts, April to March"
+    assert fund_why(try epf_year(finance.int(-1), Vec.filled(12, finance.int(1)), finance.int(8))) == "an amount must not be below 0"
+    assert fund_why(try epf_year(finance.int(0), Vec.filled(12, finance.int(-1)), finance.int(8))) == "an amount paid in must not be below 0"
+}
+
+test "a year of the public fund, and the 5th of the month" {
+    let early: FundYear = ppf_of(500000, "2026-04-05 150000", 2026)?
+    assert finance.same(early.interest, finance.int(46150)) && finance.same(early.closing, finance.int(696150))
+    // A day later, April earns on 500000 only: 7650000 x 7.1 / 1200 = 45262.50.
+    let late: FundYear = ppf_of(500000, "2026-04-06 150000", 2026)?
+    assert finance.same(late.interest, finance.int(45263)) && finance.same(late.months[0].counted, finance.int(500000)) && finance.same(late.months[1].counted, finance.int(650000))
+    let march: FundYear = ppf_of(0, "2027-03-05 500", 2026)?
+    assert march.months[0].name == "Apr 2026" && march.months[11].name == "Mar 2027"
+    assert finance.same(march.months[11].counted, finance.int(500))
+    let idle: FundYear = ppf_of(1000, "", 2026)?
+    assert finance.same(idle.interest, finance.int(71)) && idle.steps_text(.Plain).contains("stay alive")
+}
+
+test "what the public fund refuses" {
+    assert fund_why(try ppf_of(0, "2026-03-31 1000", 2026)) == "the deposit of 2026-03-31 is not in the year from 2026-04-01 to 2027-03-31"
+    assert fund_why(try ppf_of(0, "2027-04-01 1000", 2026)) == "the deposit of 2027-04-01 is not in the year from 2026-04-01 to 2027-03-31"
+    assert fund_why(try ppf_of(0, "2026-04-01 1020", 2026)) == "a deposit must be a multiple of 50"
+    assert fund_why(try ppf_of(0, "2026-04-01 450", 2026)) == "the deposits of a year must be 500 at least"
+    assert fund_why(try ppf_of(0, "2026-04-01 100000 2026-05-01 50050", 2026)) == "the deposits of a year can be 150000 at most"
+    assert fund_why(try ppf_of(0, "", 2026)) == "with nothing in the account and no deposit there is nothing to work out"
+    assert fund_why(try ppf_of(0, "2019-04-01 1000", 2019)) == "the year must be from 2020 to 2100; the limits here are those of the scheme of 2019"
+    assert ppf_why(try ppf_plan(finance.int(450), 15, finance.int(7))) == "the deposit of a year must be from 500 to 150000"
+    assert ppf_why(try ppf_plan(finance.int(525), 15, finance.int(7))) == "a deposit must be a multiple of 50"
+    assert ppf_why(try ppf_plan(finance.int(500), 51, finance.int(7))) == "there must be from 1 to 50 years"
+}
+
+test "many years" {
+    // 1000 at 10% for 3 years: 1100, then 2310, then 3641.
+    let p: FundPlan = ppf_plan(finance.int(1000), 3, finance.int(10))?
+    assert finance.same(p.value, finance.int(3641)) && finance.same(p.paid, finance.int(3000)) && finance.same(p.gain, finance.int(641)) && p.rows.len() == 3
+    assert p.text(.Plain).contains("3641.00") && p.steps_text(.Plain).contains("closed freely")
+    // 500 x 7.1 / 100 = 35.50, which goes up.
+    let half: FundPlan = ppf_plan(finance.int(500), 1, d("7.1")?)?
+    assert finance.same(half.value, finance.int(536)) && half.worked.find("rounded") is .Some(_)
+    assert ppf_plan(finance.int(500), 15, d("7.1")?)?.steps_text(.Plain).contains("closed freely")
+    assert !ppf_plan(finance.int(500), 16, d("7.1")?)?.steps_text(.Plain).contains("closed freely")
+    let _ = std.json.format_pretty(p.json())?
+}

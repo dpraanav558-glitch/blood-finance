@@ -223,12 +223,12 @@ priv fn finished_plan(
 }
 
 /// Simple interest for counted days, rounded once.
-priv fn interest_between(amount: decimal.Decimal, percent: decimal.Decimal, c: Counted, round: Rounded) -> decimal.Decimal fails { Trouble } {
+pub fn interest_between(amount: decimal.Decimal, percent: decimal.Decimal, c: Counted, round: Rounded) -> decimal.Decimal fails { Trouble } {
     div_to(mul(mul(amount, percent)?, int(c.top))?, int(100 * c.bottom), round)?
 }
 
 /// `100000 x 9 / 100 x 24 / 365`.
-priv fn interest_formula(amount: str, percent: decimal.Decimal, c: Counted) -> str {
+pub fn interest_formula(amount: str, percent: decimal.Decimal, c: Counted) -> str {
     if c.bottom == 365 * 366 { return "$amount x ${plain(percent)} / 100 x (${c.fraction()})" }
     "$amount x ${plain(percent)} / 100 x ${c.fraction()}"
 }

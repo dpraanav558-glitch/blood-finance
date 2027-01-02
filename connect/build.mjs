@@ -223,7 +223,7 @@ const files = [
 
 // The package also needs the core and the licence beside it. They are copies, and not committed.
 copyFileSync(core, at("connect", "npm", "finance.wasm"));
-copyFileSync(at("LICENSE"), at("connect", "npm", "LICENSE"));
+for (const file of ["LICENSE", "NOTICE"]) copyFileSync(at(file), at("connect", "npm", file));
 
 if (check) {
   // Git on Windows may change line ends, so they do not count here.

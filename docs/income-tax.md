@@ -21,7 +21,7 @@ You give the incomes after all deductions, in five parts: income at normal rates
 Only one deduction is worked out for you: the standard deduction for salary and pension.
 
 ```blood
-finance.salary_after_standard(2026, n("15,00,000")?, .New)?.text(.Indian)
+india.salary_after_standard(2026, n("15,00,000")?, .New)?.text(.Indian)
 ```
 
 ```
@@ -35,7 +35,7 @@ Salary of 15,00,000 after the standard deduction, tax year 2026-27, new regime
 In the old regime it is 50,000, so 14,50,000 is left. Take off your other deductions yourself. This example has none.
 
 ```blood
-let both: finance.Regimes = finance.both_regimes(2026, person, new, old)?
+let both: india.Regimes = india.both_regimes(2026, person, new, old)?
 both.new.text(.Indian)
 both.old.text(.Indian)
 both.text(.Indian)
@@ -111,7 +111,7 @@ With more deductions the old regime can come out lower. Try your own numbers.
 In the new regime a resident with up to 12 lakh, and no gains, pays nothing. Just above it, the tax is not more than what is above 12 lakh (the cess comes on top):
 
 ```blood
-finance.income_tax(2026, person, above, .New)?.text(.Indian)
+india.income_tax(2026, person, above, .New)?.text(.Indian)
 ```
 
 ```
@@ -147,7 +147,7 @@ The old regime has no such relief above 5 lakh. There, 10 rupees more than 5 lak
 A salary of 9 lakh after deductions, a gain of 1 lakh on shares held for a short time, and one of 3 lakh on shares held for more than 12 months:
 
 ```blood
-finance.income_tax(2026, person, shares, .New)?.text(.Indian)
+india.income_tax(2026, person, shares, .New)?.text(.Indian)
 ```
 
 ```
@@ -201,7 +201,7 @@ Near a limit there is a smaller effect too. Marginal relief compares with the ta
 A resident who sells land or a house bought before 23 July 2024 can pay 12.5% on the gain, or 20% on a gain where the price paid is raised by the cost inflation index, whichever is less. The index is a number that the tax department publishes for each year; look it up in its list on incometaxindia.gov.in and give both numbers. The ones here are made up.
 
 ```blood
-finance.land_tax(n("90,00,000")?, n("1,00,000")?, n("30,00,000")?, n("5,00,000")?, n("200")?, n("380")?)?.text(.Indian)
+india.land_tax(n("90,00,000")?, n("1,00,000")?, n("30,00,000")?, n("5,00,000")?, n("200")?, n("380")?)?.text(.Indian)
 ```
 
 ```
@@ -224,7 +224,7 @@ The cost of improvements is not raised by the index here. Surcharge and cess are
 For a share bought before 1 February 2018 the cost can be more than what was paid. **The page that tells this rule is about the Act of 1961.** No official page of the Act of 2025 was read for it, so check that it still holds.
 
 ```blood
-finance.share_cost_2018(n("100")?, n("400")?, n("900")?)?.text(.Indian)
+india.share_cost_2018(n("100")?, n("400")?, n("900")?)?.text(.Indian)
 ```
 
 ```

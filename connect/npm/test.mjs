@@ -38,13 +38,13 @@ const run = (words, options = {}) => spawnSync(NODE, [cli, ...words], { cwd: app
 
 await check("the package holds what it should, and no dependency comes with it", () => {
   assert.deepEqual(packed.files.map((f) => f.path).sort(), [
-    "LICENSE", "README.md", "cli.js", "core.js", "finance.wasm", "index.d.ts", "index.js", "names.js", "package.json",
+    "LICENSE", "NOTICE", "README.md", "cli.js", "core.js", "finance.wasm", "index.d.ts", "index.js", "names.js", "package.json",
   ]);
   assert.deepEqual(readdirSync(join(app, "node_modules")).filter((n) => !n.startsWith(".")), ["blood-finance"]);
   const manifest = JSON.parse(readFileSync(join(home, "package.json"), "utf8"));
   assert.equal(manifest.dependencies, undefined);
   assert.equal(manifest.version, "1.1.0");
-  assert.equal(manifest.license, "MIT");
+  assert.equal(manifest.license, "Apache-2.0");
   assert.match(readFileSync(cli, "utf8"), /^#!\/usr\/bin\/env node\n/);
   console.log(`      packed ${packed.size} bytes, unpacked ${packed.unpackedSize}`);
 });

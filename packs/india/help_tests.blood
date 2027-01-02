@@ -1,0 +1,45 @@
+// Small helpers for the tests.
+
+namespace india
+
+priv fn d(text: str) -> decimal.Decimal fails { finance.Trouble } { finance.number(text)? }
+
+priv fn list(text: str) -> Vec<decimal.Decimal> fails { finance.Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for word in text.split(" ") { out.push(finance.number(word)?) }
+    out
+}
+
+/// Is `x` this finance.number, when it is rounded to the places that are written there?
+priv fn is_about(x: decimal.Decimal, text: str) -> bool fails { finance.Trouble } {
+    let wanted: decimal.Decimal = finance.number(text)?
+    let places: u8 = wanted.scale()
+    if finance.same(finance.cut(x, places), wanted) { return true }
+    // The table may finance.cut a finance.number off where this library rounds it.
+    x.saturating_sub(wanted).abs().lt(decimal.Decimal.from_i64_scale(1, places) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO })
+}
+
+/// The reason in words when there is no result, or "" when there is one.
+priv fn reason(r: Result<decimal.Decimal, finance.Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}
+
+priv fn day(text: str) -> std.time.Date fails { std.Malformed } { std.time.parse_date(text)? }
+
+/// Amounts on dates: `2024-01-01 -1000 2024-07-01 600`.
+priv fn dated(text: str) -> Vec<finance.Dated> fails { finance.Trouble, std.Malformed } {
+    let words: Vec<str> = text.split(" ")
+    let out: Vec<finance.Dated> = []
+    let i: u64 = 0
+    while i + 1 < words.len() {
+        out.push(finance.Dated { on: std.time.parse_date(words[i])?, amount: finance.number(words[i + 1])? })
+        i += 2
+    }
+    out
+}
+
+/// The finance.number that a step prints.
+priv fn shown_in(w: finance.Worked, name: str) -> decimal.Decimal fails { finance.Trouble } {
+    let .Some(s) = w.find(name) else { fail finance.Trouble.Input("there is no step $name") }
+    finance.number(s.shown)?
+}

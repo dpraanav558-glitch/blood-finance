@@ -143,3 +143,6 @@ priv fn days_in_leap_years(from: std.time.Date, to: std.time.Date) -> i64 {
 priv fn new_year(year: i32) -> i64 {
     try { std.time.days_from_civil(std.time.date(year, 1, 1)?) } catch { std.Malformed { .. } => 0 }
 }
+
+/// `2026-06-01`.
+pub fn date_text(d: std.time.Date) -> str { std.time.format_date(d) }

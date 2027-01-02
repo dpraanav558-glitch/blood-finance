@@ -1,18 +1,18 @@
 namespace example
 
 priv fn income_tax(mut out: str) fails { finance.Trouble } {
-    let person: finance.Taxpayer = finance.Taxpayer { age: .Under60, resident: true }
+    let person: india.Taxpayer = india.Taxpayer { age: .Under60, resident: true }
     let zero: decimal.Decimal = decimal.Decimal.ZERO
 
     // 1. A salary of 15 lakh. Only the standard deduction is taken off here; other deductions you work out yourself.
     let pay: decimal.Decimal = n("15,00,000")?
-    let after_new: finance.Worked = finance.salary_after_standard(2026, pay, .New)?
-    let after_old: finance.Worked = finance.salary_after_standard(2026, pay, .Old)?
+    let after_new: finance.Worked = india.salary_after_standard(2026, pay, .New)?
+    let after_old: finance.Worked = india.salary_after_standard(2026, pay, .Old)?
     out.push(after_new.text(.Indian))
     out.push("\n")
-    let new: finance.Incomes = finance.Incomes { normal: after_new.value, dividends: zero, short_gains: zero, long_gains: zero, other_gains: zero }
-    let old: finance.Incomes = finance.Incomes { normal: after_old.value, dividends: zero, short_gains: zero, long_gains: zero, other_gains: zero }
-    let both: finance.Regimes = finance.both_regimes(2026, person, new, old)?
+    let new: india.Incomes = india.Incomes { normal: after_new.value, dividends: zero, short_gains: zero, long_gains: zero, other_gains: zero }
+    let old: india.Incomes = india.Incomes { normal: after_old.value, dividends: zero, short_gains: zero, long_gains: zero, other_gains: zero }
+    let both: india.Regimes = india.both_regimes(2026, person, new, old)?
     out.push(both.new.text(.Indian))
     out.push("\n")
     out.push(both.old.text(.Indian))
@@ -21,28 +21,28 @@ priv fn income_tax(mut out: str) fails { finance.Trouble } {
     out.push("\n")
 
     // 2. Just above 12 lakh: the tax is not more than what is above 12 lakh.
-    let above: finance.Incomes = finance.Incomes { normal: n("12,10,000")?, dividends: zero, short_gains: zero, long_gains: zero, other_gains: zero }
-    out.push(finance.income_tax(2026, person, above, .New)?.text(.Indian))
+    let above: india.Incomes = india.Incomes { normal: n("12,10,000")?, dividends: zero, short_gains: zero, long_gains: zero, other_gains: zero }
+    out.push(india.income_tax(2026, person, above, .New)?.text(.Indian))
     out.push("\n")
 
     // 3. A salary and shares sold with a gain, some held for a short time and some for a long one.
-    let shares: finance.Incomes = finance.Incomes { normal: n("9,00,000")?, dividends: zero, short_gains: n("1,00,000")?, long_gains: n("3,00,000")?, other_gains: zero }
-    out.push(finance.income_tax(2026, person, shares, .New)?.text(.Indian))
+    let shares: india.Incomes = india.Incomes { normal: n("9,00,000")?, dividends: zero, short_gains: n("1,00,000")?, long_gains: n("3,00,000")?, other_gains: zero }
+    out.push(india.income_tax(2026, person, shares, .New)?.text(.Indian))
     out.push("\n")
 
     // 4. A house bought long ago: which of the two ways is less? The index numbers here are made up.
-    out.push(finance.land_tax(n("90,00,000")?, n("1,00,000")?, n("30,00,000")?, n("5,00,000")?, n("200")?, n("380")?)?.text(.Indian))
+    out.push(india.land_tax(n("90,00,000")?, n("1,00,000")?, n("30,00,000")?, n("5,00,000")?, n("200")?, n("380")?)?.text(.Indian))
     out.push("\n")
 
     // 5. Just above 2 crore with large gains: 10 rupees more salary costs lakhs. This is how the law is written.
     for salary in ["2,00,00,000", "2,00,00,010"] {
-        let rich: finance.Incomes = finance.Incomes { normal: n(salary)?, dividends: zero, short_gains: zero, long_gains: n("1,00,00,000")?, other_gains: zero }
-        let x: finance.IncomeTax = finance.income_tax(2026, person, rich, .New)?
+        let rich: india.Incomes = india.Incomes { normal: n(salary)?, dividends: zero, short_gains: zero, long_gains: n("1,00,00,000")?, other_gains: zero }
+        let x: india.IncomeTax = india.income_tax(2026, person, rich, .New)?
         out.push("salary ${salary}: tax ${finance.grouped(x.tax, .Indian)}\n")
     }
     out.push("\n")
 
     // 6. A share bought before February 2018.
-    out.push(finance.share_cost_2018(n("100")?, n("400")?, n("900")?)?.text(.Indian))
+    out.push(india.share_cost_2018(n("100")?, n("400")?, n("900")?)?.text(.Indian))
     out.push("\n")
 }

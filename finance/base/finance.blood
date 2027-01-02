@@ -151,22 +151,24 @@ pub fn Worked.find(w: Worked, name: str) -> Option<Step> {
 
 // Building the workings ---------------------------------------------------------------------------------------------
 
-priv fn start(title: str) -> Worked {
+/// An empty working. The value is set by the lines that follow.
+pub fn start(title: str) -> Worked {
     Worked { title: title.clone(), value: decimal.Decimal.ZERO, steps: [], sources: [] }
 }
 
 /// Adds a line and makes its value the result so far.
-priv fn put(mut w: Worked, name: str, formula: str, value: decimal.Decimal, shown: str) {
+pub fn put(mut w: Worked, name: str, formula: str, value: decimal.Decimal, shown: str) {
     w.value = value
     w.steps.push(Step { name: name.clone(), formula: formula.clone(), shown: shown.clone(), value, note: "" })
 }
 
-priv fn step_of(name: str, formula: str, value: decimal.Decimal, shown: str, note: str) -> Step {
+/// One line, for a list of steps that is no result by itself.
+pub fn step_of(name: str, formula: str, value: decimal.Decimal, shown: str, note: str) -> Step {
     Step { name: name.clone(), formula: formula.clone(), shown: shown.clone(), value, note: note.clone() }
 }
 
 /// Puts a remark under the last line.
-priv fn remark(mut w: Worked, note: str) {
+pub fn remark(mut w: Worked, note: str) {
     let n: u64 = w.steps.len()
     if n == 0 { return }
     let old: str = w.steps[n - 1].note.clone()
@@ -174,7 +176,7 @@ priv fn remark(mut w: Worked, note: str) {
 }
 
 /// Adds the line with the rounded result.
-priv fn put_rounded(mut w: Worked, rounded: decimal.Decimal, round: Rounded) {
+pub fn put_rounded(mut w: Worked, rounded: decimal.Decimal, round: Rounded) {
     let words: str = round.words()
     // Up and away from 0 are the same only above 0. The number before the rounding decides, because -0.4 becomes 0.
     if w.value.is_negative() { words = words.replace("half up", "half away from 0").replace("always up", "always away from 0").replace("half down", "half towards 0") }
@@ -182,11 +184,11 @@ priv fn put_rounded(mut w: Worked, rounded: decimal.Decimal, round: Rounded) {
 }
 
 /// Money as it is printed: with all its places when they are few, and without zeros at the end when they are many.
-priv fn money(x: decimal.Decimal, round: Rounded) -> str { if round.places > 4 { plain(x) } else { x.to_str() } }
+pub fn money(x: decimal.Decimal, round: Rounded) -> str { if round.places > 4 { plain(x) } else { x.to_str() } }
 
 /// How many places a result needs before it is rounded, so that a reader sees why it was rounded this way. Two more than
 /// after it are enough most of the time. But 45564.15499995 must not stand there as 45564.155 with 45564.15 below it.
-priv fn telling_places(exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> u8 {
+pub fn telling_places(exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> u8 {
     let places: u8 = if round.places > 13 { 15 } else { round.places + 2 }
     while places < 28 {
         let again: decimal.Decimal = (try round_to(cut(exact, places), round)).ok().unwrap_or(exact)
@@ -213,7 +215,7 @@ priv fn all_of(n: u64) -> str { if n == 1 { "the only one" } else { "all $n toge
 priv fn times_of(n: u32) -> str { if n == 1 { "once a year" } else { "$n times a year" } }
 
 /// `1 day`, `2 days`.
-priv fn count_of(n: u64, word: str) -> str { if n == 1 { "1 $word" } else { "$n ${word}s" } }
+pub fn count_of(n: u64, word: str) -> str { if n == 1 { "1 $word" } else { "$n ${word}s" } }
 
 // Printing ----------------------------------------------------------------------------------------------------------
 
@@ -283,7 +285,8 @@ priv fn quote(mut out: std.bytes.Bytes, text: str) {
     std.json.push_str_with(mut out, text, .{})
 }
 
-priv fn push_steps(mut out: std.bytes.Bytes, steps: [Step]) {
+/// The steps as JSON.
+pub fn push_steps(mut out: std.bytes.Bytes, steps: [Step]) {
     out.push_str("[")
     for i in 0..steps.len() {
         if i > 0 { out.push_str(",") }
@@ -303,4 +306,4 @@ priv fn push_steps(mut out: std.bytes.Bytes, steps: [Step]) {
 }
 
 /// Everything that is written here is text already, so nothing is ever replaced.
-priv fn finished(out: std.bytes.Bytes) -> str { std.text.from_utf8_lossy(out) }
+pub fn finished(out: std.bytes.Bytes) -> str { std.text.from_utf8_lossy(out) }

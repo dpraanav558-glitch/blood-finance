@@ -17,17 +17,17 @@ priv fn other_incomes(before: str, of_which: str) -> Vec<Input> {
     ]
 }
 
-priv fn Args.regime(a: Args) -> finance.Regime fails { finance.Trouble } {
+priv fn Args.regime(a: Args) -> india.Regime fails { finance.Trouble } {
     match a.word("regime", "new old")? { 0 => .New, _ => .Old }
 }
 
-priv fn Args.taxpayer(a: Args) -> finance.Taxpayer fails { finance.Trouble } {
-    let age: finance.Age = match a.word("age", "under60 from60 from80")? { 0 => .Under60, 1 => .From60, _ => .From80 }
-    finance.Taxpayer { age, resident: a.yes("resident")? }
+priv fn Args.taxpayer(a: Args) -> india.Taxpayer fails { finance.Trouble } {
+    let age: india.Age = match a.word("age", "under60 from60 from80")? { 0 => .Under60, 1 => .From60, _ => .From80 }
+    india.Taxpayer { age, resident: a.yes("resident")? }
 }
 
-priv fn Args.incomes(a: Args, before: str) -> finance.Incomes fails { finance.Trouble } {
-    finance.Incomes {
+priv fn Args.incomes(a: Args, before: str) -> india.Incomes fails { finance.Trouble } {
+    india.Incomes {
         normal: a.num("${before}normal")?,
         dividends: a.num("${before}dividends")?,
         short_gains: a.num("${before}short_gains")?,
@@ -48,18 +48,18 @@ fn tax_funs() -> Vec<Fun> {
         fun("income_tax", "How much income tax do I pay in India?", "the tax to pay",
             move one, "year=2026|normal=1500000|regime=new", "109200",
             { a => try {
-                let x: finance.IncomeTax = finance.income_tax(a.count("year")?, a.taxpayer()?, a.incomes("")?, a.regime()?)?
+                let x: india.IncomeTax = india.income_tax(a.count("year")?, a.taxpayer()?, a.incomes("")?, a.regime()?)?
                 plain_out(.Some(x.tax.to_str()), x.text(a.style), x.json())
             } }),
         fun("both_regimes", "Which is cheaper for me, the new or the old tax regime?", "what is saved with the cheaper one",
             move both, "year=2026|normal=1500000|old_normal=1200000", "70200",
             { a => try {
-                let x: finance.Regimes = finance.both_regimes(a.count("year")?, a.taxpayer()?, a.incomes("")?, a.incomes("old_")?)?
+                let x: india.Regimes = india.both_regimes(a.count("year")?, a.taxpayer()?, a.incomes("")?, a.incomes("old_")?)?
                 plain_out(.Some(x.saved.to_str()), x.text(a.style), x.json())
             } }),
         fun("salary_after_standard", "What is left of a salary after the standard deduction?", "the salary after the deduction",
             [year_in_tax(), num("salary", "the salary or pension of the year"), regime_in()], "year=2026|salary=1500000|regime=new", "1425000",
-            { a => try { worked(finance.salary_after_standard(a.count("year")?, a.num("salary")?, a.regime()?)?, a) } }),
+            { a => try { worked(india.salary_after_standard(a.count("year")?, a.num("salary")?, a.regime()?)?, a) } }),
         fun("slab_tax", "What is the tax by slabs, for slabs that I give?", "the tax",
             [num("income", "the income"), rows_in("slabs", "the slabs from the lowest up; the first one starts at 0", [num("above", "the rate counts on the part above this"), pct("percent", "the rate in percent")])],
             "income=1500000|slabs=0=0;400000=5;800000=10;1200000=15", "105000",
@@ -71,10 +71,10 @@ fn tax_funs() -> Vec<Fun> {
         fun("land_tax", "What is the tax on selling land or a house bought before 23 July 2024?", "the smaller tax of the two ways, without surcharge and cess",
             [num("sold_for", "what it was sold for"), num("cost_of_sale", "what the sale cost"), num("bought_for", "what it was bought for"), num("index_then", "the cost inflation index of the year of purchase"), num("index_now", "the cost inflation index of the year of sale"), num("improvements", "what was spent on improvements").or("0")],
             "sold_for=10000000|cost_of_sale=100000|bought_for=3000000|index_then=200|index_now=376", "852000",
-            { a => try { worked(finance.land_tax(a.num("sold_for")?, a.num("cost_of_sale")?, a.num("bought_for")?, a.num("improvements")?, a.num("index_then")?, a.num("index_now")?)?, a) } }),
+            { a => try { worked(india.land_tax(a.num("sold_for")?, a.num("cost_of_sale")?, a.num("bought_for")?, a.num("improvements")?, a.num("index_then")?, a.num("index_now")?)?, a) } }),
         fun("share_cost_2018", "What is the cost of a share bought before 1 February 2018, for the tax on its sale?", "the cost that counts",
             [num("bought_for", "what was paid"), num("price_2018", "the highest price of 31 January 2018"), num("sold_for", "what it was sold for")],
             "bought_for=100|price_2018=250|sold_for=400", "250",
-            { a => try { worked(finance.share_cost_2018(a.num("bought_for")?, a.num("price_2018")?, a.num("sold_for")?)?, a) } }),
+            { a => try { worked(india.share_cost_2018(a.num("bought_for")?, a.num("price_2018")?, a.num("sold_for")?)?, a) } }),
     ]
 }

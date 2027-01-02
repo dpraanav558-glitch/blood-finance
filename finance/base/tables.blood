@@ -1,0 +1,33 @@
+/// Tables as text.
+namespace finance
+
+/// Money in a table, always with these places.
+pub fn cell(x: decimal.Decimal, style: Style, places: u8) -> str { group_text(fixed(x, places), style) }
+
+/// Columns of text, all to the right. The line above the last row is empty.
+pub fn table_text(heads: [str], cells: [Vec<str>]) -> str {
+    let widths: Vec<u64> = []
+    for c in 0..heads.len() {
+        let widest: u64 = heads[c].len()
+        for line in cells { widest = std.num.max(widest, line[c].len()) }
+        widths.push(widest)
+    }
+    let out: str = ""
+    push_line(mut out, heads, widths)
+    for i in 0..cells.len() {
+        if i + 1 == cells.len() { out.push("\n") }
+        push_line(mut out, cells[i], widths)
+    }
+    out
+}
+
+priv fn push_line(mut out: str, line: [str], widths: [u64]) {
+    // Empty cells at the end would only leave blanks there.
+    let used: u64 = line.len()
+    while used > 0 && line[used - 1].len() == 0 { used -= 1 }
+    for c in 0..used {
+        if c > 0 { out.push("  ") }
+        push_right(mut out, line[c], widths[c])
+    }
+    out.push("\n")
+}

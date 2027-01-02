@@ -1,0 +1,216 @@
+/// Rules of a law as data: the rates and limits of a country, a state and a year, each with its official page.
+///
+/// The library knows no country. A country pack brings its rules as files, and docs/country-rules.md says how such a file
+/// looks. One file holds one law for one year. A change of a rate is then a change in a file, not in the code.
+namespace finance
+
+/// One law for one time, as the index of a pack lists it.
+pub struct RuleFile {
+    /// Where the rules stand, such as `income-tax/2026-27.csv`.
+    pub file: str
+    /// The short name that the code asks for, such as `income-tax`.
+    pub law: str
+    /// The full name of the law.
+    pub title: str
+    /// The country or the state.
+    pub place: str
+    pub from: std.time.Date
+    /// The last day, or nothing when no end is known.
+    pub to: Option<std.time.Date>
+    /// When the official pages were last read.
+    pub read_on: std.time.Date
+}
+
+/// One rate, limit or list of slabs.
+pub struct Rule {
+    pub name: str
+    /// For whom it holds: every one of these must be true. Empty when it holds for everybody.
+    pub who: Vec<str>
+    /// As it stands in the file.
+    pub value: str
+    /// `percent`, `slabs`, a currency such as `INR`, `years`, and so on.
+    pub unit: str
+    /// The law, when it is another one than that of the file.
+    pub law: str
+    pub section: str
+    /// The section in the law before, for people who know that one.
+    pub old_section: str
+    pub page: str
+    pub note: str
+}
+
+/// All rules of one file.
+pub struct RuleBook {
+    pub about: RuleFile
+    pub rules: Vec<Rule>
+}
+
+/// Reads the index of a pack: a table with the columns file, law, title, place, from, to, read_on.
+pub fn read_rule_files(index: str) -> Vec<RuleFile> fails { Trouble } {
+    let out: Vec<RuleFile> = []
+    for row in rule_rows(index, ["file", "law", "title", "place", "from", "to", "read_on"])? {
+        let from: std.time.Date = rule_day(row[4], row[0])?
+        let to: Option<std.time.Date> = if row[5] == "" { .None } else { .Some(rule_day(row[5], row[0])?) }
+        if to is .Some(t) && is_before(t, from) { fail Trouble.Input("${row[0]} ends before it starts") }
+        for before in out {
+            if before.law == row[1] && before.place == row[3] && rule_days_meet(before.from, before.to, from, to) {
+                fail Trouble.Input("${before.file} and ${row[0]} hold for the same days")
+            }
+        }
+        out.push(RuleFile { file: row[0].clone(), law: row[1].clone(), title: row[2].clone(), place: row[3].clone(), from, to, read_on: rule_day(row[6], row[0])? })
+    }
+    out
+}
+
+/// The file with the rules of `law` in `place` on a day.
+pub fn rule_file_on(files: [RuleFile], law: str, place: str, on: std.time.Date) -> RuleFile fails { Trouble } {
+    let known: Vec<str> = []
+    for f in files {
+        if f.law != law || f.place != place { continue }
+        if rule_days_meet(f.from, f.to, on, .Some(on)) { return f.clone() }
+        known.push("from ${date_text(f.from)}${if f.to is .Some(t) { " to ${date_text(t)}" } else { "" }}")
+    }
+    if known.len() == 0 { fail Trouble.Input("no rules are stored for $law in $place") }
+    fail Trouble.Input("no rules are stored for $law in $place on ${date_text(on)}; there are some ${std.text.join(known, ", ")}")
+}
+
+/// Reads the rules of one file: a table with the columns rule, who, value, unit, law, section, old_section, page, note.
+///
+/// Every rule needs an official page. Two rules with one name must be for different people.
+pub fn read_rules(about: RuleFile, text: str) -> RuleBook fails { Trouble } {
+    let rules: Vec<Rule> = []
+    for row in rule_rows(text, ["rule", "who", "value", "unit", "law", "section", "old_section", "page", "note"])? {
+        let who: Vec<str> = []
+        for one in row[1].split(";") { if one.trim() != "" { who.push(one.trim().clone()) } }
+        if row[0] == "" || row[2] == "" { fail Trouble.Input("${about.file} has a rule without a name or a value") }
+        if !row[7].starts_with("https://") { fail Trouble.Input("${about.file}: \"${row[0]}\" has no official page") }
+        for before in rules {
+            if before.name == row[0] && rule_all_in(before.who, who) && rule_all_in(who, before.who) { fail Trouble.Input("${about.file} has \"${row[0]}\" twice for the same people") }
+        }
+        let rule: Rule = Rule { name: row[0].clone(), who, value: row[2].clone(), unit: row[3].clone(), law: row[4].clone(), section: row[5].clone(), old_section: row[6].clone(), page: row[7].clone(), note: row[8].clone() }
+        // A mistake in the file shows when it is read, and not when the first person needs the rule.
+        if rule.unit == "slabs" { let _: Vec<Slab> = rule.slabs()? } else if rule.unit != "text" { let _: decimal.Decimal = rule.number()? }
+        rules.push(rule)
+    }
+    RuleBook { about: about.clone(), rules }
+}
+
+/// The rule with this name for somebody of whom all `facts` are true, such as `["old regime", "age from 60"]`.
+///
+/// A rule fits when each of its conditions is among the facts. The one with the most conditions wins. When two have the
+/// same number, the file does not say which one holds, and that is a failure.
+pub fn RuleBook.rule(b: RuleBook, name: str, facts: [str]) -> Rule fails { Trouble } {
+    let best: Option<u64> = .None
+    let equal: bool = false
+    for i in 0..b.rules.len() {
+        if b.rules[i].name != name || !rule_all_in(b.rules[i].who, facts) { continue }
+        let .Some(k) = best else { best = .Some(i); continue }
+        let more: u64 = b.rules[i].who.len()
+        let most: u64 = b.rules[k].who.len()
+        if more > most { best = .Some(i); equal = false } else if more == most { equal = true }
+    }
+    let .Some(k) = best else { fail Trouble.Input("${b.about.file} has no rule \"$name\" for ${if facts.len() == 0 { "everybody" } else { rule_words(facts) }}") }
+    if equal { fail Trouble.Input("${b.about.file} has two rules \"$name\" that fit ${rule_words(facts)}") }
+    b.rules[k].clone()
+}
+
+/// The number of a rule. A percentage is in percent: `30` is 30%.
+pub fn Rule.number(r: Rule) -> decimal.Decimal fails { Trouble } {
+    try { number(r.value)? } catch { _ => fail Trouble.Input("the rule \"${r.name}\" has no number, but \"${r.value}\"") }
+}
+
+/// The slabs of a rule. `0:0 400000:5` is nothing up to 4,00,000 and 5% above it.
+pub fn Rule.slabs(r: Rule) -> Vec<Slab> fails { Trouble } {
+    let out: Vec<Slab> = []
+    for word in r.value.split(" ") {
+        if word == "" { continue }
+        let parts: Vec<str> = word.split(":")
+        if parts.len() != 2 { fail Trouble.Input("a slab of \"${r.name}\" must look like 400000:5, not $word") }
+        let slab: Slab = Slab { above: number(parts[0])?, percent: number(parts[1])? }
+        if out.len() == 0 && !slab.above.is_zero() { fail Trouble.Input("the first slab of \"${r.name}\" must start at 0") }
+        if out.len() > 0 && !slab.above.gt(out[out.len() - 1].above) { fail Trouble.Input("the slabs of \"${r.name}\" must rise") }
+        out.push(slab)
+    }
+    if out.len() == 0 { fail Trouble.Input("the rule \"${r.name}\" has no slabs") }
+    out
+}
+
+/// Where a rule stands: the law, the section, the old section and the page.
+pub fn RuleBook.origin(b: RuleBook, r: Rule) -> str {
+    let out: str = if r.law == "" { b.about.title.clone() } else { r.law.clone() }
+    if r.section != "" { out.push(", ${r.section}") }
+    if r.old_section != "" { out.push(" (before: ${r.old_section})") }
+    out.push(": ${r.page}")
+    out
+}
+
+// Reading a table ---------------------------------------------------------------------------------------------------
+
+priv fn rule_day(text: str, file: str) -> std.time.Date fails { Trouble } {
+    try { std.time.parse_date(text)? } catch { std.Malformed { .. } => fail Trouble.Input("$file has the day \"$text\"; it must look like 2026-04-01") }
+}
+
+priv fn rule_days_meet(from: std.time.Date, to: Option<std.time.Date>, other_from: std.time.Date, other_to: Option<std.time.Date>) -> bool {
+    if to is .Some(t) && is_before(t, other_from) { return false }
+    if other_to is .Some(t) && is_before(t, from) { return false }
+    true
+}
+
+priv fn rule_words(words: [str]) -> str {
+    let out: str = ""
+    for i in 0..words.len() {
+        if i > 0 { out.push(", ") }
+        out.push(words[i])
+    }
+    out
+}
+
+/// Is each of `some` among `all`?
+priv fn rule_all_in(some: [str], all: [str]) -> bool {
+    for one in some {
+        let found: bool = false
+        for other in all { if one == other { found = true } }
+        if !found { return false }
+    }
+    true
+}
+
+/// The rows below the heading. The columns must be exactly these.
+priv fn rule_rows(text: str, columns: [str]) -> Vec<Vec<str>> fails { Trouble } {
+    let rows: Vec<Vec<str>> = []
+    for line in text.split("\n") {
+        let cells: Vec<str> = rule_cells(if line.ends_with("\r") { line[0..line.len() - 1] } else { line })?
+        if cells.len() == 1 && cells[0] == "" { continue }
+        if cells.len() != columns.len() { fail Trouble.Input("a line of the rules has ${cells.len()} cells and not ${columns.len()}: $line") }
+        rows.push(cells)
+    }
+    if rows.len() == 0 { fail Trouble.Input("the rules are empty") }
+    for i in 0..columns.len() {
+        if rows[0][i] != columns[i] { fail Trouble.Input("the columns of the rules must be ${rule_words(columns)}") }
+    }
+    let below: Vec<Vec<str>> = []
+    for i in 1..rows.len() { below.push(rows[i].clone()) }
+    below
+}
+
+/// The cells of a line with commas. A cell in quotes can have commas in it, and `""` in it is one quote.
+priv fn rule_cells(line: str) -> Vec<str> fails { Trouble } {
+    let out: Vec<str> = []
+    let cell_text: str = ""
+    let quoted_cell: bool = false
+    let parts: Vec<str> = line.split("\"")
+    // Between quotes every second part is inside. An empty part outside, between two inside ones, is a written quote.
+    for i in 0..parts.len() {
+        quoted_cell = i % 2 == 1
+        if quoted_cell { cell_text.push(parts[i]); continue }
+        if i > 0 && i + 1 < parts.len() && parts[i] == "" { cell_text.push("\""); continue }
+        let pieces: Vec<str> = parts[i].split(",")
+        for k in 0..pieces.len() {
+            if k > 0 { out.push(cell_text.trim().clone()); cell_text = "" }
+            cell_text.push(pieces[k])
+        }
+    }
+    if parts.len() % 2 == 0 { fail Trouble.Input("a line of the rules has a quote that is not closed: $line") }
+    out.push(cell_text.trim().clone())
+    out
+}

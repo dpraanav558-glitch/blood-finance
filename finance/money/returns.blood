@@ -393,7 +393,7 @@ priv fn percent_places(percent: decimal.Decimal) -> u8 {
 }
 
 /// A rate with eight places, or with more when it would look like -100% otherwise.
-priv fn percent_text(percent: decimal.Decimal) -> str {
+pub fn percent_text(percent: decimal.Decimal) -> str {
     // A rate that ends at the ninth place is exact only with that place.
     if same(percent, cut(percent, 9)) { return "${plain(percent)}%" }
     let short: str = show(percent, percent_places(percent))

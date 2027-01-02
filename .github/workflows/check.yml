@@ -2,7 +2,7 @@ name: check
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -21,6 +21,8 @@ jobs:
       - name: The linker for the browser build
         run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
       - run: blood pkg fetch
+      - name: The rules of India are in its pack
+        run: node packs/india/make.mjs --check
       - run: blood check
       - run: blood lint
       - run: blood test --release
@@ -35,10 +37,10 @@ jobs:
       - name: All proofs, and once more with faults on purpose
         run: |
           blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
-          printf '%s\n' published steps rates loans days sums plans bonds leases late company worth saving risk startups options india tax report broken | xargs -P 4 -I {} sh -c 'node proof/{}.mjs > {}.txt || touch red'
-          for s in published steps rates loans days sums plans bonds leases late company worth saving risk startups options india tax report broken; do echo "== $s"; tail -4 $s.txt; done
+          cat proof/names.txt | xargs -P 4 -I {} sh -c 'node proof/{}.mjs > {}.txt || touch red'
+          for s in $(cat proof/names.txt); do echo "== $s"; tail -4 $s.txt; done
           test ! -e red
-          printf '%s\n' published steps rates loans days sums plans bonds leases late company worth saving risk startups options india tax report broken | xargs -P 4 -I {} sh -c 'if node proof/{}.mjs --spoil > {}-spoil.txt; then touch blind; fi'
+          cat proof/names.txt | xargs -P 4 -I {} sh -c 'if node proof/{}.mjs --spoil > {}-spoil.txt; then touch blind; fi'
           tail -n 2 ./*-spoil.txt
           test ! -e blind
       - name: The browser build
@@ -71,6 +73,11 @@ jobs:
       - run: |
           blood new trial && cd trial
           blood pkg add "github:${{ github.repository }}@${{ github.sha }}" --path finance --name finance
+          blood check
+      - name: With a country pack
+        run: |
+          blood new trial2 && cd trial2
+          blood pkg add "github:${{ github.repository }}@${{ github.sha }}" --path packs/india --name india
           blood check
 
   # The packages on every system, from the packed files and with the core that is in the repository. They need no Blood.
@@ -172,7 +179,7 @@ jobs:
       - run: |
           blood pkg fetch
           blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
-          for s in steps rates loans days sums plans bonds leases late company worth saving risk startups options india tax report broken; do
+          for s in $(grep -v published proof/names.txt); do
             node proof/again.mjs "$s" $((GITHUB_RUN_NUMBER * 20)) $((GITHUB_RUN_NUMBER * 20 + 19)) || touch red
           done
           test ! -e red

@@ -1,15 +1,15 @@
-namespace finance
+namespace india
 
-priv fn gain_land(sold: str, costs: str, bought: str, better: str, then: str, now: str) -> Worked fails { Trouble } {
+priv fn gain_land(sold: str, costs: str, bought: str, better: str, then: str, now: str) -> finance.Worked fails { finance.Trouble } {
     land_tax(d(sold)?, d(costs)?, d(bought)?, d(better)?, d(then)?, d(now)?)?
 }
 
 test "land: the smaller of the two taxes" {
     // 54,00,000 at 12.5% is 6,75,000. With the index 27,00,000 at 20% is 5,40,000.
-    let x: Worked = gain_land("9000000", "100000", "3000000", "500000", "200", "380")?
-    assert same(x.value, int(540000)) && x.find("tax without the index") is .Some(_)
+    let x: finance.Worked = gain_land("9000000", "100000", "3000000", "500000", "200", "380")?
+    assert finance.same(x.value, finance.int(540000)) && x.find("tax without the index") is .Some(_)
     // The index did not rise: 12.5% without it is less.
-    assert same(gain_land("9000000", "100000", "3000000", "500000", "200", "200")?.value, int(675000))
+    assert finance.same(gain_land("9000000", "100000", "3000000", "500000", "200", "200")?.value, finance.int(675000))
     // A loss with the index: no tax, and no loss is set off.
     assert gain_land("1000000", "0", "900000", "0", "100", "200")?.value.is_zero()
     assert gain_land("500000", "0", "900000", "0", "100", "200")?.value.is_zero()
@@ -26,10 +26,10 @@ test "land: what is refused" {
 
 test "the cost of a share bought before February 2018" {
     // Bought for 100, at 400 on 31 January 2018, sold for 900: the cost is 400.
-    assert same(share_cost_2018(int(100), int(400), int(900))?.value, int(400))
+    assert finance.same(share_cost_2018(finance.int(100), finance.int(400), finance.int(900))?.value, finance.int(400))
     // Sold for 300, below the price of 2018: the cost is 300, so there is no gain and no loss.
-    assert same(share_cost_2018(int(100), int(400), int(300))?.value, int(300))
+    assert finance.same(share_cost_2018(finance.int(100), finance.int(400), finance.int(300))?.value, finance.int(300))
     // The price paid counts when it is the highest.
-    assert same(share_cost_2018(int(500), int(400), int(900))?.value, int(500))
-    assert (try share_cost_2018(int(-1), int(1), int(1))).ok() is .None
+    assert finance.same(share_cost_2018(finance.int(500), finance.int(400), finance.int(900))?.value, finance.int(500))
+    assert (try share_cost_2018(finance.int(-1), finance.int(1), finance.int(1))).ok() is .None
 }

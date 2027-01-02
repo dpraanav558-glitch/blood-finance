@@ -1,21 +1,26 @@
 /// Arithmetic with one kind of failure, powers and roots, and numbers as text.
 namespace finance
 
-priv fn int(n: i64) -> decimal.Decimal { decimal.Decimal.from_i64(n) }
+/// A whole number as a `Decimal`.
+pub fn int(n: i64) -> decimal.Decimal { decimal.Decimal.from_i64(n) }
 
-priv fn add(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+/// `a + b`, or `.TooLarge`.
+pub fn add(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     try { a.checked_add(b)? } catch { std.Overflow {} => fail Trouble.TooLarge }
 }
 
-priv fn sub(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+/// `a - b`, or `.TooLarge`.
+pub fn sub(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     try { a.checked_sub(b)? } catch { std.Overflow {} => fail Trouble.TooLarge }
 }
 
-priv fn mul(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+/// `a x b`, or `.TooLarge`.
+pub fn mul(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     try { a.checked_mul(b)? } catch { std.Overflow {} => fail Trouble.TooLarge }
 }
 
-priv fn div(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+/// `a / b`, or `.DividedByZero`.
+pub fn div(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     try { a.checked_div(b)? } catch {
         std.Overflow {} => fail Trouble.TooLarge,
         std.DivByZero {} => fail Trouble.DividedByZero,
@@ -32,7 +37,7 @@ priv fn div_to(a: decimal.Decimal, b: decimal.Decimal, round: Rounded) -> decima
 }
 
 /// `x` with exactly the places that the caller wants.
-priv fn round_to(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+pub fn round_to(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
     try { x.rescale(round.places, round.how)? } catch {
         std.Overflow {} => fail Trouble.TooLarge,
         decimal.InvalidScale { .. } => fail Trouble.Input("a number can have 28 places at most"),
@@ -41,7 +46,7 @@ priv fn round_to(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { 
 
 /// Rounds a result that has been through divisions and powers. Its last digits are noise: 12080 can arrive as
 /// 12080.0000000000000000000001, and "always up" must not make 12081 of that. So the noise goes first.
-priv fn settle(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+pub fn settle(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
     let whole: u64 = x.abs().trunc().normalize().to_str().len()
     let places: u64 = round.places.to_u64()
     // 21 digits are safe from noise after any loan or rate that people use. Very large results need more of them.
@@ -51,19 +56,21 @@ priv fn settle(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Tr
 }
 
 /// A result without the noise of its last digits, for the line above the rounding: 105.165 and not 105.16499999999999.
-priv fn tidy(x: decimal.Decimal) -> decimal.Decimal {
+pub fn tidy(x: decimal.Decimal) -> decimal.Decimal {
     let whole: u64 = x.abs().trunc().normalize().to_str().len()
     if whole <= 21 { cut(x, (21 - whole).to_u8()).normalize() } else { x }
 }
 
 /// `x` with this many places at most.
-priv fn cut(x: decimal.Decimal, places: u8) -> decimal.Decimal {
+pub fn cut(x: decimal.Decimal, places: u8) -> decimal.Decimal {
     try { x.round_dp(places, .HalfAwayFromZero)? } catch { std.Overflow {} => x }
 }
 
-priv fn same(a: decimal.Decimal, b: decimal.Decimal) -> bool { a.cmp(b) is .Equal }
+/// Are they equal as numbers? `2` and `2.00` are.
+pub fn same(a: decimal.Decimal, b: decimal.Decimal) -> bool { a.cmp(b) is .Equal }
 
-priv fn sum_of(xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+/// All of them together.
+pub fn sum_of(xs: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
     try { decimal.Decimal.sum(xs)? } catch { std.Overflow {} => fail Trouble.TooLarge }
 }
 
@@ -134,7 +141,7 @@ priv fn as_growth(percent: decimal.Decimal) -> decimal.Decimal fails { Trouble }
 // Numbers as text ---------------------------------------------------------------------------------------------------
 
 /// `x` with this many places at most, and without zeros at the end.
-priv fn show(x: decimal.Decimal, places: u8) -> str { cut(x, places).normalize().to_str() }
+pub fn show(x: decimal.Decimal, places: u8) -> str { cut(x, places).normalize().to_str() }
 
 /// How many places show this many digits that count. A small number begins with zeros, and those do not count.
 priv fn places_for(x: decimal.Decimal, digits: u8) -> u8 {
@@ -148,7 +155,7 @@ priv fn places_for(x: decimal.Decimal, digits: u8) -> u8 {
 priv fn telling(x: decimal.Decimal) -> str { show(x, places_for(x, 16)) }
 
 /// `x` with this many places, or with more when it would look like 0 otherwise.
-priv fn never_0(x: decimal.Decimal, places: u8) -> str { if cut(x, places).is_zero() { telling(x) } else { show(x, places) } }
+pub fn never_0(x: decimal.Decimal, places: u8) -> str { if cut(x, places).is_zero() { telling(x) } else { show(x, places) } }
 
 /// As `never_0`, for a return in percent. A loss of almost everything is not shown as a loss of everything.
 priv fn never_all(x: decimal.Decimal, places: u8) -> str {
@@ -158,17 +165,17 @@ priv fn never_all(x: decimal.Decimal, places: u8) -> str {
 }
 
 /// A number that a later line uses again: twelve decimals, or sixteen digits that count when it is below 1.
-priv fn carried(x: decimal.Decimal) -> str { if x.abs().lt(decimal.Decimal.ONE) { telling(x) } else { show(x, 12) } }
+pub fn carried(x: decimal.Decimal) -> str { if x.abs().lt(decimal.Decimal.ONE) { telling(x) } else { show(x, 12) } }
 
 /// A ratio or a percentage as a value: fifteen places are kept, and the digits after them are noise. A number that would
 /// become 0 that way keeps all its digits.
-priv fn kept(x: decimal.Decimal) -> decimal.Decimal {
+pub fn kept(x: decimal.Decimal) -> decimal.Decimal {
     let short: decimal.Decimal = cut(x, 15)
     if short.is_zero() { x.normalize() } else { short.normalize() }
 }
 
 /// `x` with all its digits.
-priv fn plain(x: decimal.Decimal) -> str { x.normalize().to_str() }
+pub fn plain(x: decimal.Decimal) -> str { x.normalize().to_str() }
 
 /// A number in the middle of a formula: below 0 it stands in brackets.
 priv fn in_brackets(number: str) -> str { if number.starts_with("-") { "($number)" } else { number.clone() } }

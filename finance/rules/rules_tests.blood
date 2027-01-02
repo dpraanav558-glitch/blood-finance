@@ -1,0 +1,61 @@
+namespace finance
+
+priv const TEST_INDEX: str = "file,law,title,place,from,to,read_on\ntax/1.csv,tax,\"Tax Act, 2020\",Nowhere,2026-04-01,2027-03-31,2027-01-02\ntax/2.csv,tax,\"Tax Act, 2020\",Nowhere,2027-04-01,,2027-01-02\n"
+priv const TEST_RULES: str = "rule,who,value,unit,law,section,old_section,page,note\nslabs,,0:0 400000:5 800000:10,slabs,,section 202,section 115BAC,https://law.example/202,\nfree amount,old regime,250000,INR,,,,https://law.example/free,\nfree amount,old regime; age from 60,300000,INR,,,,https://law.example/free,\"from the birthday, they say \"\"60\"\"\"\ncess,,4,percent,Money Act,section 3,,https://law.example/3,\n"
+
+priv fn test_book() -> RuleBook fails { Trouble, std.Malformed } {
+    read_rules(rule_file_on(read_rule_files(TEST_INDEX)?, "tax", "Nowhere", day("2026-06-01")?)?, TEST_RULES)?
+}
+
+priv fn rules_reason(r: Result<RuleBook, Trouble>) -> str { match r { .Ok(_) => "", .Err(t) => t.words() } }
+
+test "a day finds its file, and a day without one says what there is" {
+    let files: Vec<RuleFile> = read_rule_files(TEST_INDEX)?
+    assert rule_file_on(files, "tax", "Nowhere", day("2027-03-31")?)?.file == "tax/1.csv"
+    assert rule_file_on(files, "tax", "Nowhere", day("2040-01-01")?)?.file == "tax/2.csv"
+    assert files[0].title == "Tax Act, 2020"
+    let none: str = match try rule_file_on(files, "tax", "Nowhere", day("2026-03-31")?) { .Ok(_) => "", .Err(t) => t.words() }
+    assert none == "no rules are stored for tax in Nowhere on 2026-03-31; there are some from 2026-04-01 to 2027-03-31, from 2027-04-01"
+}
+
+test "two files for the same days are refused" {
+    let twice: str = match try read_rule_files("${TEST_INDEX}tax/3.csv,tax,Tax Act,Nowhere,2026-06-01,2026-06-30,2027-01-02\n") { .Ok(_) => "", .Err(t) => t.words() }
+    assert twice == "tax/1.csv and tax/3.csv hold for the same days"
+}
+
+test "the rule with the most conditions wins" {
+    let b: RuleBook = test_book()?
+    assert same(b.rule("free amount", ["old regime"])?.number()?, int(250000))
+    let old: Rule = b.rule("free amount", ["age from 60", "resident", "old regime"])?
+    assert same(old.number()?, int(300000)) && old.note == "from the birthday, they say \"60\""
+    let none: str = match try b.rule("free amount", []) { .Ok(_) => "", .Err(t) => t.words() }
+    assert none == "tax/1.csv has no rule \"free amount\" for everybody"
+}
+
+test "slabs come out of the file and go into the tax" {
+    let b: RuleBook = test_book()?
+    let r: Rule = b.rule("slabs", [])?
+    assert same(slab_tax(int(1000000), r.slabs()?)?.value, int(40000))
+    assert b.origin(b.rule("cess", [])?) == "Money Act, section 3: https://law.example/3"
+    assert b.origin(r) == "Tax Act, 2020, section 202 (before: section 115BAC): https://law.example/202"
+}
+
+test "a file with a mistake is refused when it is read" {
+    let about: RuleFile = read_rule_files(TEST_INDEX)?[0].clone()
+    let head: str = "rule,who,value,unit,law,section,old_section,page,note\n"
+    assert rules_reason(try read_rules(about, "${head}cess,,4,percent,,,,,\n")) == "tax/1.csv: \"cess\" has no official page"
+    assert rules_reason(try read_rules(about, "${head}cess,,four,percent,,,,https://a.example,\n")) == "the rule \"cess\" has no number, but \"four\""
+    assert rules_reason(try read_rules(about, "${head}s,,0:0 5:1 4:2,slabs,,,,https://a.example,\n")) == "the slabs of \"s\" must rise"
+    assert rules_reason(try read_rules(about, "${head}s,a;b,1,percent,,,,https://a.example,\ns,b; a,2,percent,,,,https://a.example,\n")) == "tax/1.csv has \"s\" twice for the same people"
+    assert rules_reason(try read_rules(about, "${head}s,,1,percent\n")) == "a line of the rules has 4 cells and not 9: s,,1,percent"
+    assert rules_reason(try read_rules(about, "rule,who\n")).starts_with("a line of the rules has 2 cells")
+    assert rules_reason(try read_rules(about, "${head}s,\"a,1,percent,,,,https://a.example,\n")).contains("quote that is not closed")
+}
+
+test "two rules that fit equally well are refused" {
+    let about: RuleFile = read_rule_files(TEST_INDEX)?[0].clone()
+    let b: RuleBook = read_rules(about, "rule,who,value,unit,law,section,old_section,page,note\nx,a,1,percent,,,,https://a.example,\nx,b,2,percent,,,,https://a.example,\n")?
+    let both: str = match try b.rule("x", ["a", "b"]) { .Ok(_) => "", .Err(t) => t.words() }
+    assert both == "tax/1.csv has two rules \"x\" that fit a, b"
+    assert same(b.rule("x", ["b"])?.number()?, int(2))
+}

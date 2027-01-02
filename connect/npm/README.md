@@ -184,4 +184,4 @@ Both can use the package as it is. Deno asks for the right to read the file: `--
 - Only Chrome was tried as a browser.
 - The tests ran here on Linux. The file `connect/ci-js.yml.txt` runs them on Mac and Windows as well.
 
-It is a calculator and not advice. Check what matters before you rely on it. MIT licence.
+It is a calculator and not advice. Check what matters before you rely on it. Apache 2.0 licence.

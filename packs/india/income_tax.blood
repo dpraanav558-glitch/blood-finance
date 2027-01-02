@@ -1,0 +1,613 @@
+/// Income tax of an individual in India, for the tax year 2026-27 (1 April 2026 to 31 March 2027).
+///
+/// The incomes go in after all deductions. Nothing here works a deduction out, and nothing sets a loss off.
+///
+/// No rate and no limit stands in this code. They come from `rules/income-tax/`, one file for each year, and each of them
+/// has its official page there.
+namespace india
+
+/// The largest total income: 10,000 crore.
+priv const TAX_MOST_INCOME: i64 = 100000000000
+
+/// The two ways of taxing an individual. `.New` is the normal one (section 202(1)). `.Old` is chosen by the taxpayer.
+@derive(Copy)
+pub enum Regime {
+    New
+    Old
+}
+
+/// The age on any day of the tax year.
+@derive(Copy)
+pub enum Age {
+    /// Below 60.
+    Under60
+    /// 60 or more, and below 80.
+    From60
+    /// 80 or more.
+    From80
+}
+
+/// Who pays. A resident is a person who lives in India as the tax law counts it.
+@derive(Copy)
+pub struct Taxpayer {
+    pub age: Age
+    pub resident: bool
+}
+
+/// The incomes of a year, each after all deductions and after losses were set off.
+pub struct Incomes {
+    /// Salary, rent, interest, business and everything else at normal rates. Without dividends.
+    pub normal: decimal.Decimal
+    /// Also at normal rates, but the surcharge on them is at most 15%.
+    pub dividends: decimal.Decimal
+    /// Gains from shares and equity funds held 12 months or less (section 196).
+    pub short_gains: decimal.Decimal
+    /// Gains from shares and equity funds held more than 12 months (section 198).
+    pub long_gains: decimal.Decimal
+    /// All other long-term gains, such as on land or gold (section 197).
+    pub other_gains: decimal.Decimal
+}
+
+/// The tax of a year, part by part. Only `tax` and `income` are rounded.
+pub struct IncomeTax {
+    /// The total income, rounded to the nearest 10.
+    pub income: decimal.Decimal
+    /// Tax by the slabs on the income at normal rates.
+    pub on_normal: decimal.Decimal
+    /// Tax on the three kinds of gains.
+    pub on_gains: decimal.Decimal
+    pub rebate: decimal.Decimal
+    pub surcharge: decimal.Decimal
+    /// Marginal relief: what is taken off the surcharge and tax just above a limit.
+    pub relief: decimal.Decimal
+    pub cess: decimal.Decimal
+    /// What is to be paid, rounded to the nearest 10.
+    pub tax: decimal.Decimal
+    pub worked: finance.Worked
+}
+
+/// The workings as text.
+pub fn IncomeTax.text(x: IncomeTax, style: finance.Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn IncomeTax.json(x: IncomeTax) -> str { x.worked.json() }
+
+/// The two regimes side by side.
+pub struct Regimes {
+    pub new: IncomeTax
+    pub old: IncomeTax
+    /// The regime with the lower tax. When both are equal it is `.New`, and `saved` is 0.
+    pub better: Regime
+    /// The higher tax less the lower one.
+    pub saved: decimal.Decimal
+    pub worked: finance.Worked
+}
+
+/// The comparison as text. The workings of each tax are in `new` and `old`.
+pub fn Regimes.text(x: Regimes, style: finance.Style) -> str { x.worked.text(style) }
+
+/// The comparison as JSON.
+pub fn Regimes.json(x: Regimes) -> str { x.worked.json() }
+
+// The law of a year -------------------------------------------------------------------------------------------------
+
+/// What the law of one year says for one person in one regime.
+priv struct TaxLaw {
+    book: finance.RuleBook
+    /// `2026-27`.
+    year: str
+    slabs: Vec<finance.Slab>
+    /// Where the first slab with a tax begins.
+    free: decimal.Decimal
+    /// Rates on gains, in percent.
+    short: decimal.Decimal
+    long: decimal.Decimal
+    other: decimal.Decimal
+    long_free: decimal.Decimal
+    /// Both 0 for somebody who gets no rebate.
+    rebate_up_to: decimal.Decimal
+    rebate_most: decimal.Decimal
+    /// One rate for the whole tax, and not by slabs.
+    surcharge: Vec<finance.Slab>
+    gains_most: decimal.Decimal
+    cess: decimal.Decimal
+}
+
+priv fn tax_facts(person: Taxpayer, regime: Regime) -> Vec<str> {
+    let facts: Vec<str> = [tax_regime_words(regime)]
+    if person.resident { facts.push("resident") }
+    match person.age { .Under60 => {}, .From60 => facts.push("age from 60"), .From80 => facts.push("age from 80") }
+    facts
+}
+
+priv fn tax_book(year: u32) -> finance.RuleBook fails { finance.Trouble } {
+    let known: Vec<str> = []
+    for f in rule_files()? {
+        if f.law != "income-tax" { continue }
+        if f.from.year == year.to_i32() { return rules(f.law, f.place, f.from)? }
+        known.push(tax_year_of(f))
+    }
+    fail finance.Trouble.Input("the tax year from April $year is not known here; known: ${std.text.join(known, ", ")}")
+}
+
+/// `2026-27`, as in the name of the file.
+priv fn tax_year_of(f: finance.RuleFile) -> str { f.file[11..18].clone() }
+
+priv fn tax_law(year: u32, person: Taxpayer, regime: Regime) -> TaxLaw fails { finance.Trouble } {
+    let b: finance.RuleBook = tax_book(year)?
+    let facts: Vec<str> = tax_facts(person, regime)
+    let slabs: Vec<finance.Slab> = b.rule("slabs", facts)?.slabs()?
+    let free: decimal.Decimal = decimal.Decimal.ZERO
+    for s in slabs {
+        if s.percent.is_zero() { continue }
+        free = s.above
+        break
+    }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    TaxLaw {
+        year: tax_year_of(b.about),
+        slabs,
+        free,
+        short: b.rule("short-term gains on shares", facts)?.number()?,
+        long: b.rule("long-term gains on shares", facts)?.number()?,
+        other: b.rule("other long-term gains", facts)?.number()?,
+        long_free: b.rule("free long-term gains on shares", facts)?.number()?,
+        rebate_up_to: if person.resident { b.rule("rebate up to an income of", facts)?.number()? } else { zero },
+        rebate_most: if person.resident { b.rule("most rebate", facts)?.number()? } else { zero },
+        surcharge: b.rule("surcharge", facts)?.slabs()?,
+        gains_most: b.rule("most surcharge on gains and dividends", facts)?.number()?,
+        cess: b.rule("cess", facts)?.number()?,
+        book: b,
+    }
+}
+
+/// Section 516: paise are ignored first, then a last digit of 5 or more goes up to the next 10, and a smaller one goes down.
+priv fn tax_to_ten(x: decimal.Decimal) -> decimal.Decimal fails { finance.Trouble } {
+    let rupees: decimal.Decimal = x.trunc()
+    let last: decimal.Decimal = rupees.checked_rem(finance.int(10)) catch { std.DivByZero {} => fail finance.Trouble.DividedByZero }
+    if last.lt(finance.int(5)) { return finance.sub(rupees, last)?.normalize() }
+    finance.add(rupees, finance.sub(finance.int(10), last)?)?.normalize()
+}
+
+/// The number before the rounding to 10, with enough places that it rounds the same way when it is typed in again.
+priv fn tax_before_ten(x: decimal.Decimal, rounded: decimal.Decimal) -> str fails { finance.Trouble } {
+    let places: u8 = 12
+    while places < 27 && !finance.same(tax_to_ten(finance.cut(x, places))?, rounded) { places += 1 }
+    finance.show(x, places)
+}
+
+/// The five incomes in one list: normal, dividends, short, long, other.
+priv fn tax_list(x: Incomes) -> Vec<decimal.Decimal> { [x.normal, x.dividends, x.short_gains, x.long_gains, x.other_gains] }
+
+priv fn tax_incomes(x: [decimal.Decimal]) -> Incomes {
+    Incomes { normal: x[0], dividends: x[1], short_gains: x[2], long_gains: x[3], other_gains: x[4] }
+}
+
+/// The incomes with `amount` added to them (it is below 0 when the total was rounded down). It goes into `normal`. When
+/// `normal` cannot take it, it goes into the largest part.
+priv fn tax_adjusted(incomes: Incomes, amount: decimal.Decimal) -> Incomes fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = tax_list(incomes)
+    let left: decimal.Decimal = amount
+    while !left.is_zero() {
+        let at: u64 = 0
+        if !x[0].is_positive() || finance.add(x[0], left)?.is_negative() {
+            for i in 1..x.len() {
+                if x[i].gt(x[at]) { at = i }
+            }
+        }
+        let take: decimal.Decimal = std.num.max(left, x[at].neg())
+        x[at] = finance.add(x[at], take)?
+        left = finance.sub(left, take)?
+    }
+    tax_incomes(x)
+}
+
+/// `amount` less of the incomes: first less normal, then dividends, other gains, short-term and long-term gains.
+priv fn tax_less(incomes: Incomes, amount: decimal.Decimal) -> Incomes fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = tax_list(incomes)
+    let left: decimal.Decimal = amount
+    let order: [u64] = [0, 1, 4, 2, 3]
+    for at in order {
+        let take: decimal.Decimal = std.num.min(left, x[at])
+        x[at] = finance.sub(x[at], take)?
+        left = finance.sub(left, take)?
+    }
+    tax_incomes(x)
+}
+
+/// Everything up to the surcharge, without words.
+priv struct TaxCore {
+    /// Income at normal rates, dividends included.
+    ordinary: decimal.Decimal
+    /// The free amount that the income at normal rates does not use, for a resident.
+    unused: decimal.Decimal
+    /// What of it is taken off each kind of gain.
+    short_used: decimal.Decimal
+    long_used: decimal.Decimal
+    other_used: decimal.Decimal
+    parts: Vec<finance.SlabPart>
+    on_normal: decimal.Decimal
+    on_short: decimal.Decimal
+    on_long: decimal.Decimal
+    on_other: decimal.Decimal
+    on_gains: decimal.Decimal
+    rebate: decimal.Decimal
+    /// The surcharge rate on the tax on normal income, and the one on the tax on gains and dividends.
+    high: decimal.Decimal
+    low: decimal.Decimal
+    /// The part of `on_normal` that belongs to the dividends.
+    on_dividends: decimal.Decimal
+    surcharge: decimal.Decimal
+}
+
+/// The surcharge rates of a total income `total` of which `rest` is neither a gain nor a dividend: the one for the tax on
+/// normal income, and the one for the tax on gains and dividends. A rate above the most for gains needs `rest` above its
+/// limit, and not only `total`.
+priv fn tax_surcharge_rates(law: TaxLaw, total: decimal.Decimal, rest: decimal.Decimal) -> (decimal.Decimal, decimal.Decimal) {
+    let high: decimal.Decimal = decimal.Decimal.ZERO
+    for s in law.surcharge {
+        let measured: decimal.Decimal = if s.percent.gt(law.gains_most) { rest } else { total }
+        if measured.gt(s.above) { high = s.percent }
+    }
+    (high, std.num.min(high, law.gains_most))
+}
+
+priv fn tax_at(amount: decimal.Decimal, percent: decimal.Decimal) -> decimal.Decimal fails { finance.Trouble } { finance.div(finance.mul(amount, percent)?, finance.int(100))?.normalize() }
+
+/// The long-term gains of shares that are taxed: what is above the free part after the unused free amount.
+priv fn tax_long_left(law: TaxLaw, gain: decimal.Decimal, used: decimal.Decimal) -> decimal.Decimal fails { finance.Trouble } {
+    std.num.max(finance.sub(finance.sub(gain, used)?, law.long_free)?, decimal.Decimal.ZERO)
+}
+
+/// Steps 3 to 7 of the law for a total income that has been rounded already.
+priv fn tax_core(law: TaxLaw, person: Taxpayer, incomes: Incomes, total: decimal.Decimal, regime: Regime) -> TaxCore fails { finance.Trouble } {
+    let ordinary: decimal.Decimal = finance.add(incomes.normal, incomes.dividends)?
+    let free: decimal.Decimal = law.free
+    let unused: decimal.Decimal = if person.resident && ordinary.lt(free) { finance.sub(free, ordinary)? } else { decimal.Decimal.ZERO }
+    let short_used: decimal.Decimal = std.num.min(unused, incomes.short_gains)
+    let other_used: decimal.Decimal = std.num.min(finance.sub(unused, short_used)?, incomes.other_gains)
+    let long_used: decimal.Decimal = std.num.min(finance.sub(finance.sub(unused, short_used)?, other_used)?, incomes.long_gains)
+    let parts: Vec<finance.SlabPart> = finance.slab_parts(ordinary, law.slabs)?
+    let on_normal: decimal.Decimal = finance.slab_total(parts)?
+    let on_short: decimal.Decimal = tax_at(finance.sub(incomes.short_gains, short_used)?, law.short)?
+    let on_long: decimal.Decimal = tax_at(tax_long_left(law, incomes.long_gains, long_used)?, law.long)?
+    let on_other: decimal.Decimal = tax_at(finance.sub(incomes.other_gains, other_used)?, law.other)?
+    let on_gains: decimal.Decimal = finance.add(finance.add(on_short, on_long)?, on_other)?
+
+    let rebate: decimal.Decimal = decimal.Decimal.ZERO
+    if person.resident {
+        if regime is .Old {
+            // Section 198(7): the rebate is allowed from the tax less the tax on these gains.
+            if !total.gt(law.rebate_up_to) { rebate = std.num.min(law.rebate_most, finance.add(finance.add(on_normal, on_short)?, on_other)?) }
+        } else if !total.gt(law.rebate_up_to) {
+            rebate = std.num.min(law.rebate_most, on_normal)
+        } else {
+            let above: decimal.Decimal = finance.sub(total, law.rebate_up_to)?
+            let both: decimal.Decimal = finance.add(on_normal, on_gains)?
+            if both.gt(above) { rebate = std.num.min(on_normal, finance.sub(both, above)?) }
+        }
+    }
+
+    let gains: decimal.Decimal = finance.add(finance.add(finance.add(incomes.dividends, incomes.short_gains)?, incomes.long_gains)?, incomes.other_gains)?
+    let (high, low) = tax_surcharge_rates(law, total, finance.sub(total, gains)?)
+    let on_dividends: decimal.Decimal = decimal.Decimal.ZERO
+    let surcharge: decimal.Decimal = decimal.Decimal.ZERO
+    if finance.same(high, low) {
+        surcharge = finance.div(finance.mul(finance.sub(finance.add(on_normal, on_gains)?, rebate)?, high)?, finance.int(100))?
+    } else {
+        // Above 2 crore there is no rebate, and the income at normal rates is above 2 crore too.
+        if !incomes.dividends.is_zero() { on_dividends = finance.div(finance.mul(on_normal, incomes.dividends)?, ordinary)? }
+        let first: decimal.Decimal = finance.div(finance.mul(finance.sub(on_normal, on_dividends)?, high)?, finance.int(100))?
+        let second: decimal.Decimal = finance.div(finance.mul(finance.add(on_dividends, on_gains)?, low)?, finance.int(100))?
+        surcharge = finance.add(first, second)?
+    }
+    TaxCore { ordinary, unused, short_used, long_used, other_used, parts, on_normal, on_short, on_long, on_other, on_gains, rebate, high, low, on_dividends, surcharge }
+}
+
+/// The highest limit of the surcharge that the total income is above.
+priv fn tax_limit_below(law: TaxLaw, total: decimal.Decimal) -> Option<decimal.Decimal> {
+    let out: Option<decimal.Decimal> = .None
+    for s in law.surcharge {
+        if s.above.is_positive() && total.gt(s.above) { out = .Some(s.above) }
+    }
+    out
+}
+
+// The words ---------------------------------------------------------------------------------------------------------
+
+/// An amount in the name of a line, grouped the Indian way.
+priv fn tax_named(x: decimal.Decimal) -> str { finance.grouped(x.normalize(), .Indian) }
+
+priv fn tax_regime_words(regime: Regime) -> str { match regime { .New => "new regime", .Old => "old regime" } }
+
+priv fn tax_person_words(person: Taxpayer) -> str {
+    let age: str = match person.age { .Under60 => "below 60", .From60 => "from 60 to 79", .From80 => "80 or more" }
+    let home: str = if person.resident { "resident" } else { "not resident" }
+    "$home, $age"
+}
+
+/// `(900000 - 100000) x 20 / 100`: a gain less what the unused free amount takes, times its rate.
+priv fn tax_gain_formula(gain: decimal.Decimal, used: decimal.Decimal, rate: str) -> str {
+    if used.is_zero() { return "${finance.plain(gain)} x $rate / 100" }
+    "(${finance.plain(gain)} - ${finance.plain(used)}) x $rate / 100"
+}
+
+priv fn tax_long_formula(law: TaxLaw, gain: decimal.Decimal, used: decimal.Decimal) -> str fails { finance.Trouble } {
+    if tax_long_left(law, gain, used)?.is_zero() { return "0 x ${finance.plain(law.long)} / 100" }
+    if used.is_zero() { return "(${finance.plain(gain)} - ${finance.plain(law.long_free)}) x ${finance.plain(law.long)} / 100" }
+    "(${finance.plain(gain)} - ${finance.plain(used)} - ${finance.plain(law.long_free)}) x ${finance.plain(law.long)} / 100"
+}
+
+/// The three lines of tax on gains, for the gains that there are.
+priv fn tax_put_gains(mut w: finance.Worked, law: TaxLaw, person: Taxpayer, incomes: Incomes, core: TaxCore) fails { finance.Trouble } {
+    let off: str = if core.unused.is_zero() { "" } else { "; the free amount that was not used is taken off first" }
+    if incomes.short_gains.is_positive() {
+        finance.put(mut w, "tax on short-term gains", tax_gain_formula(incomes.short_gains, core.short_used, finance.plain(law.short)), core.on_short, finance.carried(core.on_short))
+        finance.remark(mut w, "shares and equity funds held 12 months or less, section 196$off")
+    }
+    if incomes.other_gains.is_positive() {
+        finance.put(mut w, "tax on other long-term gains", tax_gain_formula(incomes.other_gains, core.other_used, finance.plain(law.other)), core.on_other, finance.carried(core.on_other))
+        finance.remark(mut w, "section 197$off")
+    }
+    if incomes.long_gains.is_positive() {
+        finance.put(mut w, "tax on long-term gains", tax_long_formula(law, incomes.long_gains, core.long_used)?, core.on_long, finance.carried(core.on_long))
+        finance.remark(mut w, "shares and equity funds held more than 12 months, section 198: the first ${finance.plain(law.long_free)} are free$off")
+    }
+    if !person.resident && core.ordinary.lt(law.free) && finance.add(finance.add(incomes.short_gains, incomes.long_gains)?, incomes.other_gains)?.is_positive() {
+        finance.remark(mut w, "only a resident can take the unused free amount off gains")
+    }
+}
+
+priv fn tax_put_rebate(mut w: finance.Worked, law: TaxLaw, person: Taxpayer, total: decimal.Decimal, core: TaxCore, regime: Regime) fails { finance.Trouble } {
+    let value: decimal.Decimal = core.rebate
+    let formula: str = finance.carried(value)
+    let why: str = ""
+    let up_to: str = finance.plain(law.rebate_up_to)
+    if !person.resident {
+        why = "there is a rebate for residents only, section 156"
+    } else if !total.gt(law.rebate_up_to) {
+        let most: str = finance.plain(law.rebate_most)
+        why = "section 156: up to a total income of $up_to, the tax is taken off, but not more than $most"
+        if regime is .Old && core.on_long.is_positive() { why.push("; not the tax on long-term gains of shares (section 198(7))") }
+        if regime is .New && core.on_gains.is_positive() { why.push("; not the tax on gains") }
+    } else if regime is .Old {
+        why = "section 156: none above a total income of $up_to, and there is no relief just above it"
+    } else {
+        let above: decimal.Decimal = finance.sub(total, law.rebate_up_to)?
+        let both: decimal.Decimal = finance.add(core.on_normal, core.on_gains)?
+        if value.is_zero() {
+            why = if both.gt(above) {
+                "section 156: none, because there is no tax at normal rates to take off"
+            } else {
+                "section 156: none, because the tax of ${finance.carried(both)} is not more than the ${finance.plain(above)} of income above $up_to"
+            }
+        } else {
+            if finance.same(value, finance.sub(both, above)?) { formula = "${finance.plus_text([core.on_normal, core.on_gains])} - (${finance.plain(total)} - $up_to)" }
+            why = "section 156, marginal relief: just above $up_to the tax is not more than the ${finance.plain(above)} of income above it"
+            if core.on_gains.is_positive() { why.push(", as far as the tax at normal rates goes") }
+        }
+    }
+    finance.put(mut w, "rebate", formula, value, finance.carried(value))
+    finance.remark(mut w, why)
+}
+
+priv fn tax_put_surcharge(mut w: finance.Worked, law: TaxLaw, total: decimal.Decimal, incomes: Incomes, core: TaxCore) {
+    if core.high.is_zero() {
+        finance.put(mut w, "surcharge", "0", decimal.Decimal.ZERO, "0")
+        finance.remark(mut w, "none: the total income is not above ${finance.plain(law.surcharge[1].above)}")
+        return
+    }
+    if finance.same(core.high, core.low) {
+        let sum: str = finance.plus_text([core.on_normal, core.on_short, core.on_other, core.on_long])
+        finance.put(mut w, "surcharge", "($sum) x ${finance.plain(core.high)} / 100", core.surcharge, finance.carried(core.surcharge))
+        finance.remark(mut w, "a tax on the tax: ${finance.plain(core.high)}% for a total income of ${finance.plain(total)}")
+        return
+    }
+    let normal_part: str = finance.carried(core.on_normal)
+    let gain_part: str = finance.plus_text([core.on_dividends, core.on_short, core.on_other, core.on_long])
+    if incomes.dividends.is_positive() {
+        finance.put(mut w, "tax on dividends", "${finance.carried(core.on_normal)} x ${finance.plain(incomes.dividends)} / ${finance.plain(core.ordinary)}", core.on_dividends, finance.carried(core.on_dividends))
+        finance.remark(mut w, "their share of the tax at normal rates")
+        normal_part = "(${finance.carried(core.on_normal)} - ${finance.carried(core.on_dividends)})"
+    }
+    finance.put(mut w, "surcharge", "$normal_part x ${finance.plain(core.high)} / 100 + ($gain_part) x ${finance.plain(core.low)} / 100", core.surcharge, finance.carried(core.surcharge))
+    finance.remark(mut w, "a tax on the tax: ${finance.plain(core.high)}% on the tax on normal income, and at most ${finance.plain(core.low)}% on the tax on gains and dividends")
+}
+
+/// Adds the lines of marginal relief and gives the relief.
+priv fn tax_put_relief(mut w: finance.Worked, law: TaxLaw, person: Taxpayer, incomes: Incomes, total: decimal.Decimal, core: TaxCore, regime: Regime) -> decimal.Decimal fails { finance.Trouble } {
+    if tax_limit_below(law, total) is .Some(limit) {
+        let over: decimal.Decimal = finance.sub(total, limit)?
+        let less: Incomes = tax_less(incomes, over)?
+        let then: TaxCore = tax_core(law, person, less, limit, regime)?
+        let pieces: str = ""
+        for p in then.parts {
+            if p.tax.is_zero() { continue }
+            if pieces.len() > 0 { pieces.push(" + ") }
+            pieces.push(finance.slab_formula(p))
+        }
+        for part in [
+            (less.short_gains, then.on_short, tax_gain_formula(less.short_gains, then.short_used, finance.plain(law.short))),
+            (less.other_gains, then.on_other, tax_gain_formula(less.other_gains, then.other_used, finance.plain(law.other))),
+            (less.long_gains, then.on_long, tax_long_formula(law, less.long_gains, then.long_used)?),
+        ] {
+            let (gain, on_it, formula) = part
+            if gain.is_zero() || on_it.is_zero() { continue }
+            if pieces.len() > 0 { pieces.push(" + ") }
+            pieces.push(formula)
+        }
+        if pieces.len() == 0 { pieces.push("0") }
+        let tax_then: decimal.Decimal = finance.sub(finance.add(then.on_normal, then.on_gains)?, then.rebate)?
+        finance.put(mut w, "tax at the limit", pieces, tax_then, finance.carried(tax_then))
+        finance.remark(mut w, "on a total income of exactly ${finance.plain(limit)}: the same incomes with ${finance.plain(over)} less, taken first off the income at normal rates")
+        let surcharge_then: str = if then.high.is_zero() {
+            "0"
+        } else if finance.same(then.high, then.low) {
+            "${finance.carried(tax_then)} x ${finance.plain(then.high)} / 100"
+        } else {
+            let share: str = if then.on_dividends.is_zero() { "" } else { " - ${finance.carried(then.on_dividends)}" }
+            "(${finance.carried(then.on_normal)}$share) x ${finance.plain(then.high)} / 100 + (${finance.plus_text([then.on_dividends, then.on_gains])}) x ${finance.plain(then.low)} / 100"
+        }
+        finance.put(mut w, "surcharge at the limit", surcharge_then, then.surcharge, finance.carried(then.surcharge))
+        let have: decimal.Decimal = finance.add(finance.sub(finance.add(core.on_normal, core.on_gains)?, core.rebate)?, core.surcharge)?
+        let most: decimal.Decimal = finance.add(finance.add(tax_then, then.surcharge)?, over)?
+        let relief: decimal.Decimal = std.num.max(finance.sub(have, most)?, decimal.Decimal.ZERO)
+        let have_text: str = finance.plus_text([core.on_normal, core.on_gains, core.surcharge])
+        let most_text: str = "${finance.plus_text([tax_then, then.surcharge])} + (${finance.plain(total)} - ${finance.plain(limit)})"
+        let formula: str = if relief.is_zero() { "0" } else { "$have_text - ($most_text)" }
+        finance.put(mut w, "marginal relief", formula, relief, finance.carried(relief))
+        let verdict: str = if relief.is_zero() { "is not more than" } else { "is more than" }
+        finance.remark(mut w, "tax and surcharge of ${finance.carried(have)} $verdict the ${finance.carried(most)} that are allowed: those at ${finance.plain(limit)}, plus the ${finance.plain(over)} above it")
+        return relief
+    }
+    finance.put(mut w, "marginal relief", "0", decimal.Decimal.ZERO, "0")
+    finance.remark(mut w, "none: there is no surcharge")
+    decimal.Decimal.ZERO
+}
+
+/// Says where each rule stands that was used.
+priv fn tax_cite(mut w: finance.Worked, law: TaxLaw, person: Taxpayer, regime: Regime, incomes: Incomes) fails { finance.Trouble } {
+    let facts: Vec<str> = tax_facts(person, regime)
+    let used: Vec<str> = ["slabs", "surcharge"]
+    if incomes.short_gains.is_positive() { used.push("short-term gains on shares") }
+    if incomes.other_gains.is_positive() { used.push("other long-term gains") }
+    if incomes.long_gains.is_positive() { used.push("long-term gains on shares") }
+    if person.resident { used.push("most rebate") }
+    used.push("cess")
+    used.push("income rounded to")
+    for name in used {
+        let what: str = match name { "surcharge" => "surcharge and its relief", "most rebate" => "rebate", "income rounded to" => "rounding", _ => name.clone() }
+        w.cite(what, law.book.origin(law.book.rule(name, facts)?))
+    }
+}
+
+/// The income tax of an individual for a tax year, step by step. `year` 2026 means the tax year 2026-27.
+///
+/// The incomes are after all deductions. What is not used of the free amount is taken off the gains of a resident, in
+/// this order: short-term gains, other long-term gains, long-term gains of shares. The law gives no order between them,
+/// and this one is best for the taxpayer. This is not tax advice.
+pub fn income_tax(year: u32, person: Taxpayer, incomes: Incomes, regime: Regime) -> IncomeTax fails { finance.Trouble } {
+    let law: TaxLaw = tax_law(year, person, regime)?
+    let given: Vec<decimal.Decimal> = tax_list(incomes)
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    for x in given {
+        if x.is_negative() { fail finance.Trouble.Input("a loss has to be set off before this") }
+        if x.gt(finance.int(TAX_MOST_INCOME)) { fail finance.Trouble.Input("the total income must not be above 10,000 crore") }
+        sum = finance.add(sum, x)?
+    }
+    if sum.gt(finance.int(TAX_MOST_INCOME)) { fail finance.Trouble.Input("the total income must not be above 10,000 crore") }
+    let total: decimal.Decimal = tax_to_ten(sum)?
+    let moved: decimal.Decimal = finance.sub(total, sum)?
+    let x: Incomes = tax_adjusted(incomes, moved)?
+    let core: TaxCore = tax_core(law, person, x, total, regime)?
+    let gains: decimal.Decimal = finance.add(finance.add(x.short_gains, x.long_gains)?, x.other_gains)?
+
+    let w: finance.Worked = finance.start("Income tax for the tax year ${law.year}, ${tax_regime_words(regime)}, ${tax_person_words(person)}")
+    let all: str = ""
+    for part in given {
+        if part.is_zero() { continue }
+        if all.len() > 0 { all.push(" + ") }
+        all.push(finance.plain(part))
+    }
+    if all.len() == 0 { all.push("0") }
+    finance.put(mut w, "total income", all, sum, finance.plain(sum))
+    finance.put(mut w, "rounded", "to the nearest 10, paise ignored first", total, finance.plain(total))
+    let moved_to: str = if finance.same(x.normal, finance.add(incomes.normal, moved)?) { "the income at normal rates" } else { "the largest part of the income" }
+    finance.remark(mut w, if moved.is_zero() { "section 516" } else { "section 516; the difference of ${finance.plain(moved)} is counted in $moved_to" })
+    if gains.is_positive() {
+        let taken: str = ""
+        for g in [x.short_gains, x.long_gains, x.other_gains] {
+            if !g.is_zero() { taken.push(" - ${finance.plain(g)}") }
+        }
+        finance.put(mut w, "income at normal rates", "${finance.plain(total)}$taken", core.ordinary, finance.plain(core.ordinary))
+        finance.remark(mut w, "all that is not a gain, dividends included")
+        if core.unused.is_positive() {
+            finance.put(mut w, "free amount not used", "${finance.plain(law.free)} - ${finance.plain(core.ordinary)}", core.unused, finance.plain(core.unused))
+            finance.remark(mut w, "a resident takes it off the gains: short-term first, then other long-term, then long-term gains of shares; the law gives no order between them, and this one is best for the taxpayer")
+        }
+    }
+
+    let taxes: Vec<decimal.Decimal> = []
+    for p in core.parts {
+        let reach: str = match p.high {
+            .Some(h) => "from ${tax_named(p.low)} to ${tax_named(h)}",
+            .None => "above ${tax_named(p.low)}",
+        }
+        finance.put(mut w, "${finance.plain(p.percent)}% $reach", finance.slab_formula(p), p.tax, finance.carried(p.tax))
+        taxes.push(p.tax)
+    }
+    finance.put(mut w, "tax at normal rates", finance.plus_text(taxes), core.on_normal, finance.carried(core.on_normal))
+    finance.remark(mut w, if regime is .New { "the slabs of section 202(1)" } else { "the slabs of the old regime" })
+    tax_put_gains(mut w, law, person, x, core)?
+    tax_put_rebate(mut w, law, person, total, core, regime)?
+    tax_put_surcharge(mut w, law, total, x, core)
+    let relief: decimal.Decimal = tax_put_relief(mut w, law, person, x, total, core, regime)?
+
+    let before: decimal.Decimal = finance.sub(finance.add(finance.sub(finance.add(core.on_normal, core.on_gains)?, core.rebate)?, core.surcharge)?, relief)?
+    let cess: decimal.Decimal = tax_at(before, law.cess)?
+    let parts_text: str = finance.plus_text([core.on_normal, core.on_short, core.on_other, core.on_long])
+    if !core.rebate.is_zero() { parts_text.push(" - ${finance.carried(core.rebate)}") }
+    if !core.surcharge.is_zero() { parts_text.push(" + ${finance.carried(core.surcharge)}") }
+    if !relief.is_zero() { parts_text.push(" - ${finance.carried(relief)}") }
+    let base: str = if parts_text.contains(" ") { "($parts_text)" } else { parts_text.clone() }
+    finance.put(mut w, "cess", "$base x ${finance.plain(law.cess)} / 100", cess, finance.carried(cess))
+    finance.remark(mut w, "health and education cess")
+
+    let exact: decimal.Decimal = finance.tidy(finance.add(before, cess)?)
+    let tax: decimal.Decimal = tax_to_ten(exact)?
+    let sum_text: str = if cess.is_zero() { parts_text.clone() } else { "$parts_text + ${finance.carried(cess)}" }
+    finance.put(mut w, "tax", sum_text, exact, tax_before_ten(exact, tax)?)
+    finance.put(mut w, "rounded", "to the nearest 10, paise ignored first", tax, finance.plain(tax))
+    finance.remark(mut w, "section 516")
+    if total.is_positive() {
+        let share: decimal.Decimal = finance.div(finance.mul(tax, finance.int(100))?, total)?
+        finance.put(mut w, "percent of the income", "${finance.plain(tax)} / ${finance.plain(total)} x 100", finance.kept(share), "${finance.never_0(share, 6)}%")
+        w.value = tax
+    }
+    tax_cite(mut w, law, person, regime, x)?
+    IncomeTax {
+        income: total,
+        on_normal: core.on_normal,
+        on_gains: core.on_gains,
+        rebate: core.rebate,
+        surcharge: core.surcharge,
+        relief,
+        cess,
+        tax,
+        worked: w,
+    }
+}
+
+/// What is left of a salary or a pension after the standard deduction of a tax year, which is never more than the salary. No other deduction is taken off.
+pub fn salary_after_standard(year: u32, salary: decimal.Decimal, regime: Regime) -> finance.Worked fails { finance.Trouble } {
+    let b: finance.RuleBook = tax_book(year)?
+    if salary.is_negative() { fail finance.Trouble.Input("the salary must not be below 0") }
+    let rule: finance.Rule = b.rule("standard deduction", [tax_regime_words(regime)])?
+    let most: decimal.Decimal = rule.number()?
+    let off: decimal.Decimal = std.num.min(most, salary)
+    let left: decimal.Decimal = finance.sub(salary, off)?
+    let w: finance.Worked = finance.start("Salary of ${finance.plain(salary)} after the standard deduction, tax year ${tax_year_of(b.about)}, ${tax_regime_words(regime)}")
+    finance.put(mut w, "standard deduction", finance.plain(off), off, finance.plain(off))
+    finance.remark(mut w, "${rule.section}: ${finance.plain(most)}, or the salary when that is less")
+    finance.put(mut w, "salary after the deduction", "${finance.plain(salary)} - ${finance.plain(off)}", left, finance.plain(left))
+    w.cite("standard deduction", b.origin(rule))
+    w
+}
+
+/// The tax in both regimes. The two lists of incomes differ, because fewer deductions count in the new regime.
+pub fn both_regimes(year: u32, person: Taxpayer, new: Incomes, old: Incomes) -> Regimes fails { finance.Trouble } {
+    let first: IncomeTax = income_tax(year, person, new, .New)?
+    let second: IncomeTax = income_tax(year, person, old, .Old)?
+    let better: Regime = if second.tax.lt(first.tax) { .Old } else { .New }
+    let high: decimal.Decimal = std.num.max(first.tax, second.tax)
+    let low: decimal.Decimal = std.num.min(first.tax, second.tax)
+    let saved: decimal.Decimal = finance.sub(high, low)?.normalize()
+    let w: finance.Worked = finance.start("Both regimes for the tax year ${tax_year_of(tax_book(year)?.about)}, ${tax_person_words(person)}")
+    finance.put(mut w, "new regime", finance.plain(first.tax), first.tax, finance.plain(first.tax))
+    finance.remark(mut w, "on a total income of ${finance.plain(first.income)}")
+    finance.put(mut w, "old regime", finance.plain(second.tax), second.tax, finance.plain(second.tax))
+    finance.remark(mut w, "on a total income of ${finance.plain(second.income)}")
+    finance.put(mut w, "saved", "${finance.plain(high)} - ${finance.plain(low)}", saved, finance.plain(saved))
+    finance.remark(mut w, if saved.is_zero() { "both regimes ask the same tax" } else { "the ${tax_regime_words(better)} is lower" })
+    Regimes { new: first, old: second, better, saved, worked: w }
+}

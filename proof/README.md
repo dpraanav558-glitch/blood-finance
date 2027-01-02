@@ -172,7 +172,7 @@ python check/reports.py --real FOLDER...     # the real ones, from the network
 
 ## Why "exactly one rate" is a proof and not a guess
 
-Trying rates until one fits finds some rate, or none. The search in [`rates.blood`](../finance/rates.blood) works in another way:
+Trying rates until one fits finds some rate, or none. The search in [`rates.blood`](../finance/base/rates.blood) works in another way:
 
 1. **Discounting** turns the amounts into a sum of powers. A rate of return is a place where this sum is 0.
 2. **Between two turning points** the sum only rises or only falls, so there is one rate at most. The signs at both ends say whether there is one.

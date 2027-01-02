@@ -150,7 +150,7 @@ export function openapi(version, functions) {
       description:
         "Finance that shows its work. The numbers that you send leave your computer. Nothing is stored or logged by " +
         "this service. Numbers travel as text. It is a calculator and not advice.",
-      license: { name: "MIT", identifier: "MIT" },
+      license: { name: "Apache 2.0", identifier: "Apache-2.0" },
     },
     servers: [{ url: PUBLIC }],
     security: [],
