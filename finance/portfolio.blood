@@ -1,0 +1,306 @@
+/// Several holdings together: what they bring, how much they move, and how to set their weights right again.
+namespace finance
+
+/// One part of a portfolio. The expected return and the volatility are in percent a year.
+pub struct Holding {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub volatility: decimal.Decimal
+}
+
+/// All holdings together.
+pub struct Portfolio {
+    /// In percent, in the order of the holdings.
+    pub weights: Vec<decimal.Decimal>
+    /// The expected return in percent a year.
+    pub percent: decimal.Decimal
+    pub volatility: decimal.Decimal
+    /// How much lower the volatility is than the weighted average of the volatilities.
+    pub spread_gain: decimal.Decimal
+    /// Its value is the volatility.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Portfolio.text(x: Portfolio, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn Portfolio.json(x: Portfolio) -> str { x.worked.json() }
+
+/// What to buy or sell of one holding.
+pub struct Trade {
+    pub name: str
+    pub now: decimal.Decimal
+    pub wanted: decimal.Decimal
+    /// Above 0: buy. Below 0: sell.
+    pub trade: decimal.Decimal
+}
+
+/// The trades that give every holding its target weight.
+pub struct Rebalancing {
+    pub trades: Vec<Trade>
+    pub worked: Worked
+}
+
+priv const MOST_HOLDINGS: u64 = 30
+priv const MOST_AMOUNTS: u64 = 1000
+priv const MOST_TARGETS: u64 = 100
+
+/// A volatility that is not 0 and still this small has a square with too few digits left.
+priv fn check_volatility(v: decimal.Decimal) fails { Trouble } {
+    if v.is_negative() { fail Trouble.Input("a volatility must not be below 0") }
+    if !v.is_zero() && v.lt(one_at(8)) { fail Trouble.TooLarge }
+}
+
+priv fn check_correlation(c: decimal.Decimal) fails { Trouble } {
+    if c.abs().gt(decimal.Decimal.ONE) { fail Trouble.Input("a correlation must be from -1 to 1") }
+}
+
+priv fn check_amounts(amounts: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    for a in amounts { if a.is_negative() { fail Trouble.Input("an amount must not be below 0") } }
+    let total: decimal.Decimal = sum_of(amounts)?
+    if !total.is_positive() { fail Trouble.Input("the amounts must add up to more than 0") }
+    total
+}
+
+priv fn check_table(n: u64, correlations: [Vec<decimal.Decimal>]) fails { Trouble } {
+    if correlations.len() != n { fail Trouble.Input("there must be one row of correlations for each holding") }
+    for row in correlations { if row.len() != n { fail Trouble.Input("each row of correlations needs one number for each holding") } }
+    for i in 0..n {
+        if !same(correlations[i][i], decimal.Decimal.ONE) { fail Trouble.Input("the correlation of a holding with itself must be 1") }
+        for j in 0..n {
+            check_correlation(correlations[i][j])?
+            if !same(correlations[i][j], correlations[j][i]) { fail Trouble.Input("the correlations must be the same on both sides of the diagonal") }
+        }
+    }
+}
+
+/// A variance that the last digits have moved off 0 is 0 again. One that is clearly below 0 cannot be.
+priv fn no_noise(variance: decimal.Decimal, most: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let noise: decimal.Decimal = mul(most, one_at(18))?
+    if variance.lt(noise.neg()) { fail Trouble.Input("these correlations cannot all be true together") }
+    if variance.abs().le(noise) { decimal.Decimal.ZERO } else { variance }
+}
+
+/// The sum of each weight (in parts of 1) times its number.
+priv fn weighted(parts: [decimal.Decimal], numbers: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..parts.len() { total = add(total, mul(parts[i], numbers[i])?)? }
+    total
+}
+
+priv fn weighted_formula(weights: [str], numbers: [decimal.Decimal]) -> str {
+    let out: str = ""
+    for i in 0..weights.len() {
+        if i > 0 { out.push(" + ") }
+        out.push("${weights[i]} x ${in_brackets(plain(numbers[i]))} / 100")
+    }
+    out
+}
+
+/// What a portfolio is expected to bring and how much it moves. `correlations` has a row for each holding.
+pub fn portfolio(holdings: [Holding], correlations: [Vec<decimal.Decimal>]) -> Portfolio fails { Trouble } {
+    let n: u64 = holdings.len()
+    if n == 0 || n > MOST_HOLDINGS { fail Trouble.Input("a portfolio needs 1 to $MOST_HOLDINGS holdings") }
+    let amounts: Vec<decimal.Decimal> = []
+    let returns: Vec<decimal.Decimal> = []
+    let risks: Vec<decimal.Decimal> = []
+    for h in holdings {
+        check_volatility(h.volatility)?
+        amounts.push(h.amount)
+        returns.push(h.percent)
+        risks.push(h.volatility)
+    }
+    let total: decimal.Decimal = check_amounts(amounts)?
+    check_table(n, correlations)?
+    let parts: Vec<decimal.Decimal> = []
+    for a in amounts { parts.push(div(a, total)?) }
+    let variance: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        for j in 0..n {
+            let pair: decimal.Decimal = mul(mul(parts[i], risks[i])?, mul(parts[j], risks[j])?)?
+            variance = add(variance, mul(pair, correlations[i][j])?)?
+        }
+    }
+    let apart: decimal.Decimal = weighted(parts, risks)?
+    variance = no_noise(variance, mul(apart, apart)?)?
+    let percent: decimal.Decimal = weighted(parts, returns)?
+    let volatility: decimal.Decimal = tidy(root(variance, 2)?)
+    let gain: decimal.Decimal = sub(apart, volatility)?
+    if gain.abs().lt(one_at(15)) { gain = decimal.Decimal.ZERO }
+    // The weights are multiplied with the returns and the volatilities, so the largest of those counts.
+    let largest: decimal.Decimal = decimal.Decimal.ZERO
+    for h in holdings { largest = std.num.max(largest, std.num.max(h.percent.abs(), h.volatility)) }
+    let digits: u8 = digits_for(largest)
+    let w: Worked = start("Portfolio of ${count_of(n, "holding")}")
+    let sum: str = plain(amounts[0])
+    for i in 1..n { sum.push(" + ${plain(amounts[i])}") }
+    put(mut w, "all holdings", sum, total, plain(total))
+    let weights: Vec<decimal.Decimal> = []
+    let printed: Vec<str> = []
+    for i in 0..n {
+        let weight: decimal.Decimal = div(mul(amounts[i], decimal.Decimal.ONE_HUNDRED)?, total)?
+        put(mut w, "weight of ${holdings[i].name}", "${plain(amounts[i])} / ${plain(total)} x 100", weight, "${used(weight, digits)}%")
+        weights.push(kept(weight))
+        printed.push(used(weight, digits))
+    }
+    put_percent(mut w, "expected return", weighted_formula(printed, returns), percent)
+    put(mut w, "variance", "every pair of holdings, with its correlation", variance, used(variance, digits))
+    put(mut w, "volatility", "${used(variance, digits)}^(1/2)", volatility, "${used(volatility, digits)}%")
+    put(mut w, "without spreading", weighted_formula(printed, risks), apart, "${used(apart, digits)}%")
+    remark(mut w, "the volatility if all holdings moved as one")
+    put_percent(mut w, "saved by spreading", "${used(apart, digits)} - ${used(volatility, digits)}", gain)
+    w.value = kept(volatility)
+    Portfolio { weights, percent: kept(percent), volatility: kept(volatility), spread_gain: kept(gain), worked: w }
+}
+
+/// The share of the first of two holdings, in percent, at which the two together move least. Nothing is sold short.
+pub fn least_risk(volatility_a: decimal.Decimal, volatility_b: decimal.Decimal, correlation: decimal.Decimal) -> Worked fails { Trouble } {
+    check_volatility(volatility_a)?
+    check_volatility(volatility_b)?
+    check_correlation(correlation)?
+    let square_a: decimal.Decimal = mul(volatility_a, volatility_a)?
+    let square_b: decimal.Decimal = mul(volatility_b, volatility_b)?
+    let both: decimal.Decimal = mul(mul(correlation, volatility_a)?, volatility_b)?
+    let top: decimal.Decimal = sub(square_b, both)?
+    let bottom: decimal.Decimal = sub(add(square_a, square_b)?, add(both, both)?)?
+    if !bottom.is_positive() { fail Trouble.Input("both move alike, so the share makes no difference") }
+    let found: decimal.Decimal = div(mul(top, decimal.Decimal.ONE_HUNDRED)?, bottom)?
+    let share: decimal.Decimal = std.num.max(decimal.Decimal.ZERO, std.num.min(decimal.Decimal.ONE_HUNDRED, found))
+    let first: decimal.Decimal = div(share, decimal.Decimal.ONE_HUNDRED)?
+    let second: decimal.Decimal = sub(decimal.Decimal.ONE, first)?
+    let a: decimal.Decimal = mul(first, volatility_a)?
+    let b: decimal.Decimal = mul(second, volatility_b)?
+    let cross: decimal.Decimal = mul(mul(a, b)?, add(correlation, correlation)?)?
+    let apart: decimal.Decimal = add(a, b)?
+    let variance: decimal.Decimal = no_noise(add(add(mul(a, a)?, mul(b, b)?)?, cross)?, mul(apart, apart)?)?
+    let volatility: decimal.Decimal = tidy(root(variance, 2)?)
+    let digits: u8 = digits_for(std.num.max(volatility_a, volatility_b))
+    let sa: str = plain(volatility_a)
+    let sb: str = plain(volatility_b)
+    let c: str = in_brackets(plain(correlation))
+    let w: Worked = start("Lowest risk of two holdings: volatility $sa% and $sb%, correlation ${plain(correlation)}")
+    put(mut w, "top", "$sb^2 - $c x $sa x $sb", top, plain(top))
+    put(mut w, "bottom", "$sa^2 + $sb^2 - 2 x $c x $sa x $sb", bottom, plain(bottom))
+    let s: str = used(share, digits)
+    let outside: bool = !same(share, found)
+    put(mut w, "share of the first", if outside { plain(share) } else { "${plain(top)} / ${plain(bottom)} x 100" }, share, "$s%")
+    if outside { remark(mut w, "${plain(top)} / ${plain(bottom)} x 100 is outside 0 to 100, and nothing is sold short, so one holding takes all") }
+    let rest: str = "(100 - $s)"
+    let formula: str = "(($s x $sa)^2 + ($rest x $sb)^2 + 2 x $s x $rest x $c x $sa x $sb)^(1/2) / 100"
+    put_percent(mut w, "volatility then", formula, volatility)
+    w.value = kept(share)
+    w
+}
+
+/// With how many holdings of equal size a portfolio can be compared. One large holding brings it close to 1.
+pub fn concentration(amounts: [decimal.Decimal]) -> Worked fails { Trouble } {
+    let n: u64 = amounts.len()
+    if n == 0 || n > MOST_AMOUNTS { fail Trouble.Input("there must be 1 to $MOST_AMOUNTS amounts") }
+    let total: decimal.Decimal = check_amounts(amounts)?
+    let squares: decimal.Decimal = decimal.Decimal.ZERO
+    for a in amounts { squares = add(squares, mul(a, a)?)? }
+    if squares.lt(one_at(16)) { fail Trouble.TooLarge }
+    let w: Worked = start("Concentration of ${count_of(n, "holding")}")
+    put(mut w, "all holdings", added(amounts), total, plain(total))
+    let printed: str = plain(held_for_sure(squares))
+    put(mut w, "sum of squares", sum_text(n, { i => "${plain(amounts[i])}^2" }, "all $n squares added"), squares, printed)
+    // One division, and no product of two large numbers before it is needed.
+    put_ratio(mut w, "equal holdings", "${plain(total)}^2 / $printed", div(mul(total, total)?, squares)?)
+    w
+}
+
+/// The buys and sells that bring each holding back to its target weight in percent. `new_money` is paid in, or taken
+/// out when it is below 0. All trades together are exactly that amount.
+pub fn rebalance(
+    names: [str],
+    amounts: [decimal.Decimal],
+    targets: [decimal.Decimal],
+    new_money: decimal.Decimal,
+    round: Rounded,
+) -> Rebalancing fails { Trouble } {
+    let n: u64 = names.len()
+    if n == 0 || n > MOST_TARGETS { fail Trouble.Input("there must be 1 to $MOST_TARGETS holdings") }
+    if amounts.len() != n || targets.len() != n { fail Trouble.Input("each holding needs a name, an amount and a target") }
+    for a in amounts { if a.is_negative() { fail Trouble.Input("an amount must not be below 0") } }
+    for t in targets { if t.is_negative() { fail Trouble.Input("a target must not be below 0") } }
+    if !same(sum_of(targets)?, decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the targets must add up to exactly 100") }
+    let held: decimal.Decimal = sum_of(amounts)?
+    let total: decimal.Decimal = add(held, new_money)?
+    if !total.is_positive() { fail Trouble.Input("nothing would be left, because the new total must be above 0") }
+    let wanted: Vec<decimal.Decimal> = []
+    let largest: u64 = 0
+    for i in 0..n {
+        wanted.push(settle(div(mul(total, targets[i])?, decimal.Decimal.ONE_HUNDRED)?, round)?)
+        if targets[i].gt(targets[largest]) { largest = i }
+    }
+    let left: decimal.Decimal = sub(total, sum_of(wanted)?)?
+    // Only when something is left: a sum with 0.00 would print places that the rounding does not have.
+    if !left.is_zero() { wanted[largest] = add(wanted[largest], left)? }
+    if wanted[largest].is_negative() { fail Trouble.Input("there is too little money to share it out with this rounding") }
+
+    let w: Worked = start("Rebalancing of ${count_of(n, "holding")} with ${plain(new_money)} of new money")
+    let sum: str = plain(amounts[0])
+    for i in 1..n { sum.push(" + ${plain(amounts[i])}") }
+    put(mut w, "all holdings", sum, held, plain(held))
+    if !new_money.is_zero() { put(mut w, "with the new money", "${plain(held)} + ${in_brackets(plain(new_money))}", total, plain(total)) }
+    let trades: Vec<Trade> = []
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    let all_text: str = ""
+    for i in 0..n {
+        let formula: str = "${plain(total)} x ${plain(targets[i])} / 100"
+        let adjusted: bool = i == largest && !left.is_zero()
+        if adjusted {
+            formula = plain(total)
+            for k in 0..n { if k != i { formula.push(" - ${money(wanted[k], round)}") } }
+        }
+        put(mut w, names[i], formula, wanted[i], money(wanted[i], round))
+        remark(mut w, if adjusted { "what the others leave, so that the trades add up" } else { round.words() })
+        let trade: decimal.Decimal = sub(wanted[i], amounts[i])?
+        trades.push(Trade { name: names[i].clone(), now: amounts[i], wanted: wanted[i], trade })
+        all = add(all, trade)?
+        if i > 0 { all_text.push(" + ") }
+        all_text.push(in_brackets(money(trade, round)))
+    }
+    put(mut w, "all trades", all_text, all, plain(all))
+    Rebalancing { trades, worked: w }
+}
+
+/// A table: what each holding is worth now, what it should be worth, and what to trade.
+pub fn Rebalancing.text(r: Rebalancing, style: Style) -> str {
+    let cells: Vec<Vec<str>> = []
+    let now: decimal.Decimal = decimal.Decimal.ZERO
+    let wanted: decimal.Decimal = decimal.Decimal.ZERO
+    let trade: decimal.Decimal = decimal.Decimal.ZERO
+    for t in r.trades {
+        cells.push([t.name.clone(), group_text(t.now.to_str(), style), group_text(t.wanted.to_str(), style), group_text(t.trade.to_str(), style)])
+        now = now.saturating_add(t.now)
+        wanted = wanted.saturating_add(t.wanted)
+        trade = trade.saturating_add(t.trade)
+    }
+    cells.push(["all", group_text(now.to_str(), style), group_text(wanted.to_str(), style), group_text(trade.to_str(), style)])
+    table_text(["name", "now", "wanted", "trade"], cells)
+}
+
+/// The trades and the steps as JSON. Numbers are strings.
+pub fn Rebalancing.json(r: Rebalancing) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    out.push_str("{\"trades\":[")
+    for i in 0..r.trades.len() {
+        if i > 0 { out.push_str(",") }
+        out.push_str("{\"name\":")
+        quote(mut out, r.trades[i].name)
+        out.push_str(",\"now\":")
+        quote(mut out, r.trades[i].now.to_str())
+        out.push_str(",\"wanted\":")
+        quote(mut out, r.trades[i].wanted.to_str())
+        out.push_str(",\"trade\":")
+        quote(mut out, r.trades[i].trade.to_str())
+        out.push_str("}")
+    }
+    out.push_str("],\"steps\":")
+    push_steps(mut out, r.worked.steps)
+    out.push_str("}")
+    finished(out)
+}

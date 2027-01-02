@@ -1,0 +1,168 @@
+namespace finance
+
+priv fn portfolio_holding(name: str, amount: i64, percent: i64, volatility: i64) -> Holding {
+    Holding { name: name.clone(), amount: int(amount), percent: int(percent), volatility: int(volatility) }
+}
+
+priv fn portfolio_table(rows: [str]) -> Vec<Vec<decimal.Decimal>> fails { Trouble } {
+    let out: Vec<Vec<decimal.Decimal>> = []
+    for row in rows { out.push(list(row)?) }
+    out
+}
+
+priv fn portfolio_two() -> Vec<Holding> { [portfolio_holding("A", 600, 12, 18), portfolio_holding("B", 400, 7, 5)] }
+
+test "two holdings by hand" {
+    // 60 x 12% + 40 x 7% = 10%. Variance 10.8^2 + 2^2 + 2 x 10.8 x 2 x 0.2 = 129.28. Without spreading 10.8 + 2 = 12.8.
+    let p: Portfolio = portfolio(portfolio_two(), portfolio_table(["1 0.2", "0.2 1"])?)?
+    assert p.weights[0].to_str() == "60" && p.weights[1].to_str() == "40" && p.percent.to_str() == "10"
+    assert risk_value(p.worked, "variance").normalize().to_str() == "129.28"
+    assert is_about(p.volatility, "11.370136")? && is_about(p.spread_gain, "1.429864")?
+    assert same(p.worked.value, p.volatility)
+    assert p.text(.Plain).contains("weight of A") && p.text(.Plain).contains("600 / 1000 x 100")
+    let _ = std.json.format_pretty(p.json())?
+}
+
+test "one holding, and holdings that move as one or against each other" {
+    let one: Portfolio = portfolio([portfolio_holding("A", 5, 12, 18)], portfolio_table(["1"])?)?
+    assert one.volatility.to_str() == "18" && one.spread_gain.is_zero()
+    let alike: Portfolio = portfolio(portfolio_two(), portfolio_table(["1 1", "1 1"])?)?
+    assert alike.volatility.to_str() == "12.8" && alike.spread_gain.is_zero()
+    // 600 x 5 against 400 x 7.5: nothing moves.
+    let hedged: Portfolio = portfolio([portfolio_holding("A", 600, 1, 10), portfolio_holding("B", 400, 1, 15)], portfolio_table(["1 -1", "-1 1"])?)?
+    assert hedged.volatility.is_zero() && hedged.spread_gain.to_str() == "12"
+}
+
+test "what a portfolio refuses" {
+    let two: Vec<Holding> = portfolio_two()
+    let good: Vec<Vec<decimal.Decimal>> = portfolio_table(["1 0", "0 1"])?
+    assert why_not(try portfolio([], [])).contains("1 to 30")
+    assert why_not(try portfolio([portfolio_holding("A", -1, 1, 1)], portfolio_table(["1"])?)).contains("amount")
+    assert why_not(try portfolio([portfolio_holding("A", 0, 1, 1)], portfolio_table(["1"])?)).contains("more than 0")
+    assert why_not(try portfolio([portfolio_holding("A", 1, 1, -1)], portfolio_table(["1"])?)).contains("volatility")
+    assert why_not(try portfolio(two, portfolio_table(["1 0"])?)).contains("one row")
+    assert why_not(try portfolio(two, portfolio_table(["1", "0 1"])?)).contains("each row")
+    assert why_not(try portfolio(two, portfolio_table(["0.9 0", "0 1"])?)).contains("itself")
+    assert why_not(try portfolio(two, portfolio_table(["1 0.1", "0.2 1"])?)).contains("both sides")
+    assert why_not(try portfolio(two, portfolio_table(["1 2", "2 1"])?)).contains("from -1 to 1")
+    // Three that all move against each other cannot be.
+    let three: Vec<Holding> = [portfolio_holding("A", 1, 1, 10), portfolio_holding("B", 1, 1, 10), portfolio_holding("C", 1, 1, 10)]
+    assert why_not(try portfolio(three, portfolio_table(["1 -1 -1", "-1 1 -1", "-1 -1 1"])?)).contains("cannot all be true")
+    let _ = portfolio(two, good)?
+}
+
+test "thirty holdings are quick" {
+    let many: Vec<Holding> = []
+    let table: Vec<Vec<decimal.Decimal>> = []
+    for i in 0..30 {
+        many.push(portfolio_holding("h$i", 100 + i.to_i64(), 8, 20))
+        let row: Vec<decimal.Decimal> = Vec.filled(30, d("0.3")?)
+        row[i] = int(1)
+        table.push(row)
+    }
+    let p: Portfolio = portfolio(many, table)?
+    assert p.volatility.lt(int(20)) && p.spread_gain.is_positive() && p.percent.to_str() == "8"
+}
+
+test "the share with the lowest risk" {
+    // (100 - 0) / (400 + 100) = 20%. Then ((0.2 x 20)^2 + (0.8 x 10)^2)^(1/2) = 80^(1/2).
+    let w: Worked = least_risk(int(20), int(10), int(0))?
+    assert w.value.to_str() == "20" && is_about(risk_value(w, "volatility then"), "8.944272")?
+    let hedge: Worked = least_risk(int(20), int(10), int(-1))?
+    assert is_about(hedge.value, "33.333333")? && risk_value(hedge, "volatility then").is_zero()
+    let out: Worked = least_risk(int(18), int(7), d("0.9")?)?
+    assert out.value.is_zero() && risk_value(out, "volatility then").to_str() == "7" && out.text(.Plain).contains("outside 0 to 100")
+    assert why_not(try least_risk(int(10), int(10), int(1))).contains("move alike")
+    assert why_not(try least_risk(int(-1), int(10), int(0))).contains("volatility")
+    assert why_not(try least_risk(int(1), int(10), int(2))).contains("from -1 to 1")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "concentration by hand" {
+    assert concentration(list("50 50")?)?.value.to_str() == "2"
+    // 100^2 / (90^2 + 10^2) = 10000 / 8200.
+    let w: Worked = concentration(list("90 10")?)?
+    assert is_about(w.value, "1.219512")? && w.text(.Plain).contains("90^2 + 10^2")
+    assert why_not(try concentration([])).contains("1 to 1000")
+    assert why_not(try concentration(list("0 0")?)).contains("more than 0")
+    assert why_not(try concentration(list("-1 2")?)).contains("amount")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "rebalancing by hand" {
+    // 700 + 300 + 100 = 1100, and 60% of it is 660.
+    let r: Rebalancing = rebalance(["shares", "bonds"], list("700 300")?, list("60 40")?, int(100), paise())?
+    assert r.trades[0].wanted.to_str() == "660.00" && r.trades[0].trade.to_str() == "-40.00" && r.trades[1].trade.to_str() == "140.00"
+    assert r.text(.Plain).contains("wanted") && risk_step(r.worked, "with the new money") == "1100"
+    assert std.json.format_pretty(r.json())?.contains("\"trades\"")
+    // 33, 33 and 33 leave 1 over, which the largest target gets.
+    let odd: Rebalancing = rebalance(["a", "b", "c"], list("100 0 0")?, list("33.33 33.33 33.34")?, int(0), whole())?
+    assert odd.trades[2].wanted.to_str() == "34" && odd.worked.text(.Plain).contains("100 - 33 - 33")
+    assert odd.worked.find("with the new money").is_none()
+}
+
+test "all trades together are exactly the new money" {
+    for money in ["0", "-250.5", "1000", "0.005", "7.77"] {
+        let new: decimal.Decimal = d(money)?
+        for round in [paise(), whole(), whole_up(), unrounded()] {
+            let r: Rebalancing = rebalance(["a", "b", "c"], list("123.456 900 77.1")?, list("10 55.5 34.5")?, new, round)?
+            let total: decimal.Decimal = decimal.Decimal.ZERO
+            for t in r.trades { total = add(total, t.trade)? }
+            assert same(total, new)
+        }
+    }
+}
+
+test "what rebalancing refuses" {
+    let two: Vec<str> = ["a", "b"]
+    assert why_not(try rebalance([], [], [], int(0), paise())).contains("1 to 100")
+    assert why_not(try rebalance(two, list("1")?, list("50 50")?, int(0), paise())).contains("each holding")
+    assert why_not(try rebalance(two, list("-1 1")?, list("50 50")?, int(0), paise())).contains("amount")
+    assert why_not(try rebalance(two, list("1 1")?, list("-50 150")?, int(0), paise())).contains("target")
+    assert why_not(try rebalance(two, list("1 1")?, list("50 49")?, int(0), paise())).contains("exactly 100")
+    assert why_not(try rebalance(two, list("1 1")?, list("50 50")?, int(-2), paise())).contains("new total")
+}
+
+// Each call may give a result or a reason. A crash would end the test.
+test "odd input to risk and portfolios gives a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = odd_numbers()?
+    odd.push(int(-99))
+    odd.push(d("0.0000001")?)
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..150 {
+        let n: u64 = (seed * 150 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 13]
+        let b: decimal.Decimal = odd[n / 13 % 13]
+        let c: decimal.Decimal = odd[n / 169 % 13]
+        let few: Vec<decimal.Decimal> = [a, b, c]
+        let other: Vec<decimal.Decimal> = [c, a, b]
+        let small: Vec<decimal.Decimal> = [int((n % 7).to_i64()), b]
+        let a_year: u32 = ([0u32, 1, 12, 366, std.u32.MAX])[n / 7 % 5]
+        let split: RateSplit = if n % 2 == 0 { .Root } else { .Divided }
+        let spread: Spread = if n % 3 == 0 { .Population } else { .Sample }
+        let one: Holding = Holding { name: "x", amount: a, percent: b, volatility: c }
+        let table: Vec<Vec<decimal.Decimal>> = [[int(1), c], [c, int(1)]]
+        let answers: Vec<bool> = [
+            (try returns_of(few)) is .Ok(_),
+            (try average_return(few)) is .Ok(_),
+            (try yearly_return(few, a_year)) is .Ok(_),
+            (try volatility(few, a_year, spread)) is .Ok(_),
+            (try downside_risk(few, c, a_year)) is .Ok(_),
+            (try sharpe(few, c, a_year, split, spread)) is .Ok(_),
+            (try sortino(few, c, a_year, split)) is .Ok(_),
+            (try correlation(few, other)) is .Ok(_),
+            (try tracking_error(few, small, a_year, spread)) is .Ok(_),
+            (try tracking_error(small, small, a_year, spread)) is .Ok(_),
+            (try time_weighted([Stretch { start: a, end: b }, Stretch { start: c, end: a }])) is .Ok(_),
+            (try market_risk(few, other, b, a_year, split)) is .Ok(_),
+            (try drawdown(few)) is .Ok(_),
+            (try portfolio([one, Holding { name: "y", amount: b, percent: c, volatility: a }], table)) is .Ok(_),
+            (try least_risk(a, b, c)) is .Ok(_),
+            (try concentration(few)) is .Ok(_),
+            (try rebalance(["x", "y"], [a, b], [c, int(100).saturating_sub(c)], a, paise())) is .Ok(_),
+        ]
+        for fine in answers { if fine { results += 1 } else { reasons += 1 } }
+    }
+    assert results > 0 && reasons > 0
+}
