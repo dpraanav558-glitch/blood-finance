@@ -1,0 +1,58 @@
+/// What stays for others: the balance of a family, money when somebody dies, an estate, and gifts.
+namespace finance
+
+/// Money that comes in or goes out once a year for some years.
+pub struct LifeFlow {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub from_year: u32
+    pub to_year: u32
+    pub rise_percent: decimal.Decimal
+}
+
+/// What a family needs each year when somebody is missing.
+@derive(Copy)
+pub struct FamilyNeed {
+    pub a_year: decimal.Decimal
+    pub other_income: decimal.Decimal
+    pub years: u32
+    pub percent: decimal.Decimal
+    pub inflation: decimal.Decimal
+}
+
+pub struct Estate {
+    pub owned: Vec<NamedAmount>
+    pub owed: Vec<NamedAmount>
+    pub gifts: Vec<NamedAmount>
+}
+
+/// A person with a share such as 1/3 or 0.25.
+pub struct HeirShare {
+    pub name: str
+    pub share: str
+}
+
+@derive(Copy)
+pub struct GiftPlan {
+    pub amount: decimal.Decimal
+    pub gift: decimal.Decimal
+    pub gift_rise: decimal.Decimal
+    pub years: u32
+    pub percent: decimal.Decimal
+}
+
+@derive(Copy)
+pub struct GiftTaxes {
+    pub end_percent: decimal.Decimal
+    pub end_free: decimal.Decimal
+    pub gift_percent: decimal.Decimal
+    pub gift_free: decimal.Decimal
+}
+
+pub fn family_balance(owned: decimal.Decimal, owed: decimal.Decimal, percent: decimal.Decimal, incomes: [LifeFlow], spending: [LifeFlow], when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cash_at_death(now: [NamedAmount], there: [NamedAmount], need: FamilyNeed, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn share_estate(estate: Estate, shares: [HeirShare], scale: bool, places: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn gifts_over_time(plan: GiftPlan, taxes: GiftTaxes, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

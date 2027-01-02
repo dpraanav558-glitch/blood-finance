@@ -1,0 +1,58 @@
+/// A home and a car: rent or buy, what is affordable, what a flat earns, and how to pay for a car.
+namespace finance
+
+/// A home that is bought with a loan.
+@derive(Copy)
+pub struct HomeDeal {
+    pub price: decimal.Decimal
+    pub own_money: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub loan_years: u32
+    pub growth_percent: decimal.Decimal
+    pub buying_percent: decimal.Decimal
+    pub selling_percent: decimal.Decimal
+    pub upkeep_percent: decimal.Decimal
+}
+
+/// The money of a month from which a home is paid.
+@derive(Copy)
+pub struct HomeBudget {
+    pub income: decimal.Decimal
+    pub housing_percent: decimal.Decimal
+    pub all_percent: Option<decimal.Decimal>
+    pub debts: decimal.Decimal
+    pub upkeep: decimal.Decimal
+    pub own_money: decimal.Decimal
+}
+
+@derive(Copy)
+pub struct CarPlan {
+    pub price: decimal.Decimal
+    pub years: u32
+    pub worth_at_end: decimal.Decimal
+    pub return_percent: decimal.Decimal
+    pub split: RateSplit
+}
+
+@derive(Copy)
+pub struct CarLoan {
+    pub down: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub months: u32
+}
+
+@derive(Copy)
+pub struct CarLease {
+    pub first: decimal.Decimal
+    pub payment: decimal.Decimal
+    pub end: decimal.Decimal
+    pub when: When
+}
+
+pub fn rent_or_buy(home: HomeDeal, rent: decimal.Decimal, rent_rise: decimal.Decimal, return_percent: decimal.Decimal, years: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn house_i_can_afford(budget: HomeBudget, percent: decimal.Decimal, years: u32, buying_percent: decimal.Decimal, loan_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn rental_yield(price: decimal.Decimal, rent: decimal.Decimal, costs: decimal.Decimal, empty_percent: decimal.Decimal, buying_costs: decimal.Decimal, loan: decimal.Decimal, percent: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn car_choice(car: CarPlan, loan: CarLoan, lease: CarLease, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

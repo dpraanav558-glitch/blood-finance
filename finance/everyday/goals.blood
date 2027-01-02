@@ -1,0 +1,44 @@
+/// Goals of a family: education, several goals at once, and money set aside by goals.
+namespace finance
+
+/// The studies of a child.
+@derive(Copy)
+pub struct StudyPlan {
+    /// One year, in the money of today.
+    pub cost: decimal.Decimal
+    pub years_until: u32
+    pub years: u32
+    pub inflation: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub split: RateSplit
+    pub have: decimal.Decimal
+}
+
+/// Something that costs money later. The amount is in the money of today.
+pub struct LifeGoal {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub years: u32
+}
+
+@derive(Copy)
+pub struct GoalTerms {
+    pub inflation: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub split: RateSplit
+    pub have: decimal.Decimal
+    pub save: Option<decimal.Decimal>
+}
+
+/// A place for money that is needed in at most `up_to` years.
+pub struct GoalBucket {
+    pub name: str
+    pub up_to: u32
+    pub percent: decimal.Decimal
+}
+
+pub fn education_plan(study: StudyPlan, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn goals_plan(goals: [LifeGoal], terms: GoalTerms, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn goal_buckets(have: decimal.Decimal, goals: [LifeGoal], buckets: [GoalBucket], inflation: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

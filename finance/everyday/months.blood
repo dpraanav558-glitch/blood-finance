@@ -1,0 +1,37 @@
+/// The money of a month: a reserve, what a family owns, its budget, shared costs and subscriptions.
+namespace finance
+
+/// A group of a budget, with its part of the income.
+pub struct BudgetGroup {
+    pub name: str
+    pub percent: decimal.Decimal
+}
+
+pub struct HomeCost {
+    pub name: str
+    pub group: str
+    pub amount: decimal.Decimal
+}
+
+/// Somebody who takes part in shared costs, and with how many parts.
+pub struct Sharer {
+    pub name: str
+    pub part: decimal.Decimal
+}
+
+/// A cost that one person paid. `among` has the names of those it was for, or nobody for all.
+pub struct SharedBill {
+    pub by: str
+    pub amount: decimal.Decimal
+    pub among: Vec<str>
+}
+
+pub fn emergency_fund(costs: [decimal.Decimal], months: u32, income: decimal.Decimal, have: decimal.Decimal, save: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn net_worth(owned: [NamedAmount], owed: [NamedAmount], before: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn home_budget(income: decimal.Decimal, plan: [BudgetGroup], spending: [HomeCost], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn share_costs(people: [Sharer], costs: [SharedBill], places: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn subscription_cost(price: decimal.Decimal, every: Every, years: u32, rise_percent: decimal.Decimal, return_percent: Option<decimal.Decimal>, split: RateSplit, buy: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

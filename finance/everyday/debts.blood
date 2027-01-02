@@ -1,0 +1,43 @@
+/// Credit cards, several debts, and things that are paid in instalments.
+namespace finance
+
+/// What a bill of a credit card asks for. The balance has everything in it.
+@derive(Copy)
+pub struct CardBill {
+    pub balance: decimal.Decimal
+    pub interest: decimal.Decimal
+    pub fees: decimal.Decimal
+    pub overdue: decimal.Decimal
+}
+
+/// What the percentage of the lowest payment is taken from.
+@derive(Copy, std.Eq)
+pub enum CardPart { Rest, All }
+
+/// What is paid on a card each month.
+@derive(Copy)
+pub enum CardPays {
+    Fixed { payment: decimal.Decimal }
+    /// The lowest payment: a percentage, and at least `least`.
+    Least { percent: decimal.Decimal, least: decimal.Decimal, interest_on_top: bool }
+}
+
+/// A debt with its own payment for a month.
+pub struct OwnDebt {
+    pub name: str
+    pub balance: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub payment: decimal.Decimal
+}
+
+/// Which debt gets the money that is left.
+@derive(Copy, std.Eq)
+pub enum DebtOrder { Rate, Smallest, Own }
+
+pub fn card_minimum(bill: CardBill, percent: decimal.Decimal, of: CardPart, least: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn card_payoff(balance: decimal.Decimal, percent: decimal.Decimal, pays: CardPays, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn debt_order(debts: [OwnDebt], extra: decimal.Decimal, by: DebtOrder, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn pay_later(price: decimal.Decimal, payment: decimal.Decimal, count: u32, fee: decimal.Decimal, down: decimal.Decimal, every: Every, when: When) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

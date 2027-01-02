@@ -1,0 +1,38 @@
+/// Deposits in a bank: for a fixed time, paid in month by month, broken early, and one after the other.
+namespace finance
+
+/// How interest counts inside a period after which it is added.
+@derive(Copy, std.Eq)
+pub enum WithinAdded { Simple, Compound }
+
+/// How a bank works out the interest of a deposit.
+@derive(Copy)
+pub struct DepositRules {
+    pub added: Every
+    pub within: WithinAdded
+    /// Fewer whole months than this get simple interest only.
+    pub simple_below: u32
+}
+
+@derive(Copy)
+pub struct DepositTime {
+    pub months: u32
+    pub days: u32
+}
+
+/// The rates of a deposit that is broken early.
+@derive(Copy)
+pub struct BrokenRates {
+    pub agreed: decimal.Decimal
+    /// The rate for the time that it really ran.
+    pub ran: decimal.Decimal
+    pub penalty: decimal.Decimal
+}
+
+pub fn fixed_deposit(amount: decimal.Decimal, percent: decimal.Decimal, time: DepositTime, rules: DepositRules, paid_out: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn recurring_deposit(payment: decimal.Decimal, percent: decimal.Decimal, months: u32, added: Every, within: WithinAdded, when: When, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn early_withdrawal(amount: decimal.Decimal, rates: BrokenRates, time: DepositTime, rules: DepositRules, paid_before: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn deposit_ladder(amount: decimal.Decimal, steps: u32, step_months: u32, percents: [decimal.Decimal], added: Every, within: WithinAdded, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

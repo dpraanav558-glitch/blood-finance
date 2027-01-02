@@ -1,0 +1,69 @@
+/// Retirement: how much is needed, whether it lasts, how it is taken out, and when a pension should begin.
+namespace finance
+
+/// A life after work. All money is in the money of today, for one period.
+@derive(Copy)
+pub struct RetiredLife {
+    pub spending: decimal.Decimal
+    pub income: decimal.Decimal
+    pub left: decimal.Decimal
+    pub years_until: u32
+    pub years: u32
+    pub inflation: decimal.Decimal
+    pub percent: decimal.Decimal
+    pub split: RateSplit
+}
+
+/// Saving until an age, and spending from then on.
+@derive(Copy)
+pub struct LifePlan {
+    pub age: u32
+    pub retire_age: u32
+    pub end_age: u32
+    pub have: decimal.Decimal
+    pub save: decimal.Decimal
+    pub save_rise: decimal.Decimal
+    pub spending: decimal.Decimal
+    pub inflation: decimal.Decimal
+    pub percent_before: decimal.Decimal
+    pub percent_after: decimal.Decimal
+    pub split: RateSplit
+}
+
+/// Money that comes in during retirement, such as a pension.
+pub struct LaterIncome {
+    pub name: str
+    pub amount: decimal.Decimal
+    pub from_age: u32
+    pub to_age: Option<u32>
+    /// With prices, from today on.
+    pub rises: bool
+}
+
+/// How the withdrawals of a retirement go on after the first year.
+@derive(Copy)
+pub enum SpendingRule {
+    Fixed
+    Percent
+    Guard { guard: decimal.Decimal, change: decimal.Decimal }
+}
+
+/// A pension now, or a higher one later. Both for a month, in the money of today.
+@derive(Copy)
+pub struct PensionChoice {
+    pub first: decimal.Decimal
+    pub age: u32
+    pub second: decimal.Decimal
+    pub later_age: u32
+    pub end_age: u32
+}
+
+pub fn retirement_need(life: RetiredLife, every: Every, when: When, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn retirement_plan(life: LifePlan, incomes: [LaterIncome], every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn growing_withdrawal(amount: decimal.Decimal, percent: decimal.Decimal, rise_percent: decimal.Decimal, years: u32, left: decimal.Decimal, split: RateSplit, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn spending_rule(amount: decimal.Decimal, start_percent: decimal.Decimal, rule: SpendingRule, returns: [decimal.Decimal], years: Option<u32>, inflation: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn pension_start(choice: PensionChoice, percent: decimal.Decimal, rise_percent: decimal.Decimal, split: RateSplit, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
