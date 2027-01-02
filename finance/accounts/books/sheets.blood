@@ -1,0 +1,248 @@
+/// What all books share: amounts that are checked and added up exactly, tables with debits and credits that must end
+/// equal, and shares that add up.
+namespace finance
+
+/// More rows, accounts or names than these are refused.
+priv const BOOK_MOST_ROWS: u64 = 5000
+priv const BOOK_MOST_ACCOUNTS: u64 = 500
+/// More numbers than these are not written one by one in a formula.
+priv const BOOK_MOST_WRITTEN: u64 = 12
+
+priv fn book_zero() -> decimal.Decimal { decimal.Decimal.ZERO }
+
+/// A number in a table: with two places, or with all it has when they are more.
+priv fn book_cell(x: decimal.Decimal) -> Cell {
+    let short: decimal.Decimal = x.normalize()
+    .Number { value: short, places: if short.scale() <= 2 { .Some(2) } else { .None } }
+}
+
+/// The same, and nothing for 0.
+priv fn book_cell_or_empty(x: decimal.Decimal) -> Cell { if x.is_zero() { .Empty } else { book_cell(x) } }
+
+/// An amount that is small enough, and has few enough places, that sums of it are exact.
+priv fn book_check(x: decimal.Decimal, what: str) fails { Trouble } {
+    if x.abs().gt(int(1_000_000_000_000_000)) { fail Trouble.Input("$what must not be larger than 1000000000000000") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("$what can have 10 decimals at most") }
+}
+
+priv fn book_not_negative(x: decimal.Decimal, what: str) fails { Trouble } {
+    book_check(x, what)?
+    if x.is_negative() { fail Trouble.Input("$what must not be below 0") }
+}
+
+priv fn book_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    book_check(x, what)?
+    if !x.is_positive() { fail Trouble.Input("$what must be above 0") }
+}
+
+priv fn book_percent(x: decimal.Decimal, what: str, most: i64) fails { Trouble } {
+    if x.is_negative() || x.gt(int(most)) { fail Trouble.Input("$what must be from 0 to $most; 8.5 means 8.5%") }
+}
+
+priv fn book_count(n: u64, least: u64, most: u64, what: str) fails { Trouble } {
+    if n < least || n > most { fail Trouble.Input(if least == 0 { "there can be $most $what at most" } else { "there must be from $least to $most $what" }) }
+}
+
+/// Is a name there twice, or empty?
+priv fn book_names_once(names: [str], what: str) fails { Trouble } {
+    let seen: Map<str, bool> = Map.new()
+    for n in names {
+        if n == "" { fail Trouble.Input("a name of $what is empty") }
+        if seen.contains(n) { fail Trouble.Input("$what $n is there twice") }
+        seen.insert(n.clone(), true)
+    }
+}
+
+/// An exact sum, or `.TooLarge`.
+priv fn book_add(mut total: decimal.Decimal, x: decimal.Decimal) fails { Trouble } { total = whole_sum(total, x)? }
+
+/// The debit less the credit of a row.
+priv fn book_net(debit: decimal.Decimal, credit: decimal.Decimal, what: str) -> decimal.Decimal fails { Trouble } {
+    book_not_negative(debit, "the debit of $what")?
+    book_not_negative(credit, "the credit of $what")?
+    whole_sum(debit, credit.neg())?
+}
+
+/// `5 + 3 - 2`, or words when there are many.
+priv fn book_sum_text(xs: [decimal.Decimal]) -> str {
+    if xs.len() == 0 { return "nothing" }
+    if xs.len() > BOOK_MOST_WRITTEN { return "all ${xs.len()} together" }
+    let out: str = plain(xs[0])
+    for i in 1..xs.len() { out.push(if xs[i].is_negative() { " - ${plain(xs[i].abs())}" } else { " + ${plain(xs[i])}" }) }
+    out
+}
+
+/// Money as a result: with the places of the rounding, unless it has more or they are many.
+priv fn book_money(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let short: decimal.Decimal = x.normalize()
+    if round.places > 4 || short.scale() > round.places { short } else { round_to(short, round)? }
+}
+
+/// A line whose value is a sum, with all its digits.
+priv fn book_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal) { put(mut w, name, formula, x.normalize(), plain(x)) }
+
+/// A line whose value is money that was rounded.
+priv fn book_put_money(mut w: Worked, name: str, formula: str, x: decimal.Decimal, round: Rounded) fails { Trouble } {
+    let value: decimal.Decimal = book_money(x, round)?
+    put(mut w, name, formula, value, money(value, round))
+}
+
+/// A line beside the result: the value stays what it was.
+priv fn book_beside(mut w: Worked, name: str, formula: str, x: decimal.Decimal) { put_beside(mut w, name, formula, x.normalize(), plain(x)) }
+
+/// A share or a percentage of an amount, rounded, with its line.
+priv fn book_part(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let rounded: decimal.Decimal = settle(exact, round)?
+    put(mut w, name, formula, tidy(exact), never_0(tidy(exact), telling_places(exact, rounded, round)))
+    if !same(tidy(exact), rounded) { remark(mut w, "rounded: ${money(rounded, round)}") }
+    rounded
+}
+
+/// `amount` in the ratio of the weights. Each part is rounded, and the last one with a weight takes what is left.
+priv fn book_shares(amount: decimal.Decimal, weights: [decimal.Decimal], round: Rounded, what: str) -> Vec<decimal.Decimal> fails { Trouble } {
+    let all: decimal.Decimal = book_zero()
+    let last: u64 = 0
+    for i in 0..weights.len() {
+        book_not_negative(weights[i], "a share")?
+        book_add(mut all, weights[i])?
+        if !weights[i].is_zero() { last = i }
+    }
+    if all.is_zero() { fail Trouble.Input("$what: at least one share must be above 0") }
+    let out: Vec<decimal.Decimal> = []
+    let left: decimal.Decimal = amount
+    for i in 0..weights.len() {
+        let part: decimal.Decimal = book_zero()
+        if i == last { part = left } else if !weights[i].is_zero() && !amount.is_zero() { part = settle(div(mul(amount, weights[i])?, all)?, round)? }
+        out.push(part)
+        left = whole_sum(left, part.neg())?
+    }
+    out
+}
+
+/// A table with debits and credits, which must be equal at the end. Words stand before the two columns.
+priv struct BookSheet {
+    table: Table
+    debit: decimal.Decimal
+    credit: decimal.Decimal
+}
+
+/// The name of the table, and the heads of the columns with words.
+priv fn book_sheet(name: str, heads: [str]) -> BookSheet {
+    let t: Table = new_table(name, heads)
+    t.columns.push("debit")
+    t.columns.push("credit")
+    BookSheet { table: t, debit: book_zero(), credit: book_zero() }
+}
+
+/// A row: above 0 a debit, below 0 a credit, and 0 is left out.
+priv fn book_row(mut s: BookSheet, words: [str], x: decimal.Decimal) fails { Trouble } {
+    if x.is_zero() { return }
+    let row: Vec<Cell> = []
+    for one in words { row.push(words_cell(one)) }
+    if x.is_positive() {
+        book_add(mut s.debit, x)?
+        row.push(book_cell(x))
+        row.push(.Empty)
+    } else {
+        book_add(mut s.credit, x.neg())?
+        row.push(.Empty)
+        row.push(book_cell(x.neg()))
+    }
+    s.table.rows.push(row)
+}
+
+/// The debits less the credits so far.
+priv fn book_open(s: BookSheet) -> decimal.Decimal fails { Trouble } { whole_sum(s.debit, s.credit.neg())? }
+
+/// Closes the table with the row `total`. Nothing leaves this library whose debits and credits differ.
+priv fn book_close(mut s: BookSheet) -> Table fails { Trouble } {
+    if !same(s.debit, s.credit) { fail Trouble.Input("${s.table.name}: the debits of ${plain(s.debit)} and the credits of ${plain(s.credit)} are not the same") }
+    book_total(mut s)
+    s.table.clone()
+}
+
+/// The row `total`, whether both sides agree or not.
+priv fn book_total(mut s: BookSheet) {
+    let row: Vec<Cell> = [words_cell("total")]
+    while row.len() + 2 < s.table.columns.len() { row.push(.Empty) }
+    row.push(book_cell(s.debit))
+    row.push(book_cell(s.credit))
+    s.table.rows.push(row)
+    s.table.total = true
+}
+
+/// The line that shows that debits and credits are equal. It does not change the result.
+priv fn book_proof(mut w: Worked, debit: decimal.Decimal, credit: decimal.Decimal) fails { Trouble } {
+    book_beside(mut w, "check", "debits ${plain(debit)} - credits ${plain(credit)}", whole_sum(debit, credit.neg())?)
+}
+
+priv fn book_kind_words(k: BookKind) -> str { match k { .Asset => "asset", .Liability => "liability", .Equity => "equity", .Income => "income", .Expense => "expense" } }
+
+priv fn book_on_debit(k: BookKind) -> bool { k is .Asset | .Expense }
+
+/// A list of accounts, each one once, with their balances (debit less credit).
+priv struct BookSet {
+    names: Vec<str>
+    kinds: Vec<BookKind>
+    nets: Vec<decimal.Decimal>
+    at: Map<str, u64>
+}
+
+priv fn book_set(accounts: [BookAccount]) -> BookSet fails { Trouble } {
+    book_count(accounts.len(), 1, BOOK_MOST_ACCOUNTS, "accounts")?
+    let out: BookSet = BookSet { names: [], kinds: [], nets: [], at: Map.new() }
+    for a in accounts {
+        if a.name == "" { fail Trouble.Input("an account has no name") }
+        if out.at.contains(a.name) { fail Trouble.Input("the account ${a.name} is there twice") }
+        book_new(mut out, a.name, a.kind, book_net(a.debit, a.credit, a.name)?)
+    }
+    out
+}
+
+priv fn book_new(mut s: BookSet, name: str, kind: BookKind, net: decimal.Decimal) {
+    s.at.insert(name.clone(), s.names.len())
+    s.names.push(name.clone())
+    s.kinds.push(kind)
+    s.nets.push(net)
+}
+
+priv fn book_find(s: BookSet, name: str) -> Option<u64> {
+    match s.at.get_view(name) { .Some(i) => .Some(i), .None => .None }
+}
+
+/// Where an account is, or a refusal that names it.
+priv fn book_at(s: BookSet, name: str) -> u64 fails { Trouble } {
+    let .Some(i) = book_find(s, name) else { fail Trouble.Input("the account $name is not in the list of accounts") }
+    i
+}
+
+/// All accounts with a balance on one side each, and the total of both.
+priv fn book_trial(s: BookSet, name: str, all: bool) -> BookSheet fails { Trouble } {
+    let t: BookSheet = book_sheet(name, ["account", "kind"])
+    for i in 0..s.names.len() {
+        if s.nets[i].is_zero() {
+            if all { t.table.rows.push([words_cell(s.names[i]), words_cell(book_kind_words(s.kinds[i])), .Empty, .Empty]) }
+            continue
+        }
+        book_row(mut t, [s.names[i].clone(), book_kind_words(s.kinds[i])], s.nets[i])?
+    }
+    t
+}
+
+/// Refuses balances that do not agree.
+priv fn book_must_agree(s: BookSet, what: str) fails { Trouble } {
+    let off: decimal.Decimal = book_zero()
+    for x in s.nets { book_add(mut off, x)? }
+    if !off.is_zero() { fail Trouble.Input("$what do not balance: the ${if off.is_positive() { "debits are higher than the credits" } else { "credits are higher than the debits" }} by ${plain(off.abs())}") }
+}
+
+/// Income less expenses.
+priv fn book_profit(s: BookSet) -> (decimal.Decimal, decimal.Decimal) fails { Trouble } {
+    let income: decimal.Decimal = book_zero()
+    let expense: decimal.Decimal = book_zero()
+    for i in 0..s.names.len() {
+        if s.kinds[i] is .Income { book_add(mut income, s.nets[i].neg())? }
+        if s.kinds[i] is .Expense { book_add(mut expense, s.nets[i])? }
+    }
+    (income, expense)
+}

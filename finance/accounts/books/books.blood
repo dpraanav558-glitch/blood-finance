@@ -49,12 +49,415 @@ pub struct PettyPayment {
 @derive(Copy)
 pub enum AverageBy { Days, MonthEnds, Ends }
 
-pub fn account_list(accounts: [BookAccount]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn journal_entry(entries: [BookEntry]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn ledger(accounts: [BookAccount], entries: [BookEntry]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn trial_balance(accounts: [BookAccount]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn day_book(rows: [DayBookRow]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn running_balance(opening: decimal.Decimal, lines: [BookEntry], debits_add: bool) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn average_balance(opening: decimal.Decimal, changes: [Dated], from: std.time.Date, to: std.time.Date, by: AverageBy, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn opening_balance(parts: [BookAccount], into: str) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-pub fn petty_cash(float: decimal.Decimal, payments: [PettyPayment], counted: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which accounts do I have, and on which side does each of them grow?
+///
+/// The numbers are the usual ones of a small chart: 1 for assets, 2 for liabilities, 3 for equity, 4 for income and 5 for
+/// expenses, with three digits after it.
+pub fn account_list(accounts: [BookAccount]) -> Statement fails { Trouble } {
+    book_count(accounts.len(), 1, 4500, "accounts")?
+    let names: Vec<str> = []
+    for a in accounts { names.push(a.name.clone()) }
+    book_names_once(names, "the account")?
+    let t: Table = new_table("chart of accounts", ["number", "account", "kind", "grows on", "ends in"])
+    let w: Worked = start("Chart of accounts")
+    let kinds: [BookKind; 5] = [.Asset, .Liability, .Equity, .Income, .Expense]
+    let counts: Vec<decimal.Decimal> = []
+    for k in 0..5u64 {
+        let word: str = book_kind_words(kinds[k])
+        let n: i64 = 0
+        for a in accounts {
+            if book_kind_words(a.kind) != word { continue }
+            n += 1
+            if n > 900 { fail Trouble.Input("there can be 900 accounts of one kind at most") }
+            let number: str = "${(k.to_i64() + 1) * 1000 + n}"
+            t.rows.push([words_cell(number), words_cell(a.name), words_cell(word), words_cell(if book_on_debit(a.kind) { "debit" } else { "credit" }), words_cell(if a.kind is .Income | .Expense { "profit and loss" } else { "balance sheet" })])
+        }
+        book_put(mut w, word, "accounts of this kind", int(n))
+        counts.push(int(n))
+    }
+    book_put(mut w, "accounts", book_sum_text(counts), sum_of(counts)?)
+    Statement { title: "Chart of accounts", tables: [t], worked: w }
+}
+
+/// The rows of one entry: its name, and which rows it has.
+priv struct BookGroup {
+    name: str
+    on: std.time.Date
+    rows: Vec<u64>
+    debit: decimal.Decimal
+    credit: decimal.Decimal
+}
+
+/// Puts the rows together that belong to one entry, in the order in which the entries come first.
+priv fn book_groups(entries: [BookEntry]) -> Vec<BookGroup> fails { Trouble } {
+    book_count(entries.len(), 1, BOOK_MOST_ROWS, "rows of entries")?
+    let out: Vec<BookGroup> = []
+    let at: Map<str, u64> = Map.new()
+    for i in 0..entries.len() {
+        let e: view BookEntry = entries[i]
+        if e.account == "" { fail Trouble.Input("row ${i + 1} of the entries names no account") }
+        let net: decimal.Decimal = book_net(e.debit, e.credit, "${e.account} on ${date_text(e.on)}")?
+        if e.debit.is_zero() && e.credit.is_zero() { fail Trouble.Input("row ${i + 1} of the entries, ${e.account}, has neither a debit nor a credit") }
+        if !e.debit.is_zero() && !e.credit.is_zero() { fail Trouble.Input("row ${i + 1} of the entries, ${e.account}, has a debit and a credit; give it two rows") }
+        let key: str = if e.entry == "" { "of ${date_text(e.on)}" } else { "number ${e.entry}" }
+        let k: u64 = out.len()
+        if at.get_view(key) is .Some(there) { k = there } else {
+            at.insert(key.clone(), k)
+            out.push(BookGroup { name: if e.entry == "" { date_text(e.on) } else { e.entry.clone() }, on: e.on, rows: [], debit: book_zero(), credit: book_zero() })
+        }
+        out[k].rows.push(i)
+        if net.is_positive() { book_add(mut out[k].debit, net)? } else { book_add(mut out[k].credit, net.neg())? }
+    }
+    out
+}
+
+/// Ideas about a difference between debits and credits.
+priv fn book_ideas(mut w: Worked, difference: decimal.Decimal, entries: [BookEntry], rows: [u64]) fails { Trouble } {
+    let size: decimal.Decimal = difference.abs()
+    let half: decimal.Decimal = div(size, decimal.Decimal.TWO)?
+    for i in rows {
+        let amount: decimal.Decimal = if entries[i].debit.is_zero() { entries[i].credit } else { entries[i].debit }
+        let wrong_side: bool = entries[i].debit.is_zero() != difference.is_positive()
+        if same(amount, half) && wrong_side { remark(mut w, "it is twice the row ${entries[i].account}, which could stand on the wrong side") }
+    }
+    if book_by_nine(size)? { remark(mut w, "it can be divided by 9, so two digits could have changed places") }
+    remark(mut w, "or a row of ${plain(size)} is missing on the ${if difference.is_positive() { "credit" } else { "debit" }} side")
+}
+
+/// Can an amount be divided by 9 in its smallest unit, which is a hundredth or smaller?
+priv fn book_by_nine(size: decimal.Decimal) -> bool fails { Trouble } {
+    let short: decimal.Decimal = size.normalize()
+    let places: u8 = std.num.max(2u8, short.scale())
+    if short.is_integer() { places = 0 }
+    let units: decimal.Decimal = mul(short, power(int(10), places.to_u32())?)?
+    !units.is_zero() && div(units, int(9))?.is_integer()
+}
+
+/// Does my journal entry balance, and if not, by how much?
+pub fn journal_entry(entries: [BookEntry]) -> Statement fails { Trouble } {
+    let groups: Vec<BookGroup> = book_groups(entries)?
+    let t: Table = new_table("entries", ["entry", "debit", "credit", "difference"])
+    let w: Worked = start("${count_of(groups.len(), "entry").replace("entrys", "entries")} of a journal")
+    let sizes: Vec<decimal.Decimal> = []
+    let debits: decimal.Decimal = book_zero()
+    let credits: decimal.Decimal = book_zero()
+    for g in groups {
+        let off: decimal.Decimal = whole_sum(g.debit, g.credit.neg())?
+        t.rows.push([words_cell(g.name), book_cell(g.debit), book_cell(g.credit), book_cell(off)])
+        book_add(mut debits, g.debit)?
+        book_add(mut credits, g.credit)?
+        sizes.push(off.abs())
+        if groups.len() <= BOOK_MOST_WRITTEN || !off.is_zero() {
+            book_put(mut w, "entry ${g.name}", "debits ${plain(g.debit)} - credits ${plain(g.credit)}", off)
+            if off.is_zero() { remark(mut w, "it balances") } else { book_ideas(mut w, off, entries, g.rows)? }
+        }
+    }
+    t.rows.push([words_cell("total"), book_cell(debits), book_cell(credits), book_cell(whole_sum(debits, credits.neg())?)])
+    t.total = true
+    let all: decimal.Decimal = sum_of(sizes)?
+    book_put(mut w, "not balanced", if sizes.len() > BOOK_MOST_WRITTEN { "the differences without their signs, all ${sizes.len()} together" } else { book_sum_text(sizes) }, all)
+    Statement { title: if all.is_zero() { "The entries balance" } else { "The entries do not balance" }, tables: [t], worked: w }
+}
+
+/// What is on each account after all entries, and do the books balance?
+pub fn ledger(accounts: [BookAccount], entries: [BookEntry]) -> Statement fails { Trouble } {
+    let set: BookSet = book_set(accounts)?
+    book_must_agree(set, "the opening balances")?
+    for g in book_groups(entries)? {
+        if !same(g.debit, g.credit) { fail Trouble.Input("the entry ${g.name} does not balance: its debits are ${plain(g.debit)} and its credits ${plain(g.credit)}") }
+    }
+    let order: Vec<(i64, u64)> = []
+    for i in 0..entries.len() { order.push((std.time.days_from_civil(entries[i].on), i)) }
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let tables: Vec<Table> = []
+    for i in 0..set.names.len() {
+        let t: Table = new_table("account ${set.names[i]}", ["date", "text", "debit", "credit", "balance"])
+        let on_debit: bool = book_on_debit(set.kinds[i])
+        t.rows.push([words_cell(""), words_cell("opening balance"), .Empty, .Empty, book_cell(if on_debit { set.nets[i] } else { minus(set.nets[i]) })])
+        tables.push(t)
+    }
+    for o in order {
+        let e: view BookEntry = entries[o.1]
+        let i: u64 = book_at(set, e.account)?
+        let net: decimal.Decimal = set.nets[i]
+        book_add(mut net, whole_sum(e.debit, e.credit.neg())?)?
+        set.nets[i] = net
+        let text: str = if e.text == "" { if e.entry == "" { "" } else { "entry ${e.entry}" } } else { e.text.clone() }
+        tables[i].rows.push([words_cell(date_text(e.on)), words_cell(text), book_cell_or_empty(e.debit), book_cell_or_empty(e.credit), book_cell(if book_on_debit(set.kinds[i]) { net } else { minus(net) })])
+    }
+    let trial: BookSheet = book_trial(set, "trial balance", true)?
+    let w: Worked = start("Ledger with ${count_of(set.names.len(), "account")} and ${count_of(entries.len(), "row")} of entries")
+    let (income, expense) = book_profit(set)?
+    let profit: decimal.Decimal = whole_sum(income, expense.neg())?
+    book_put(mut w, "profit so far", "income ${plain(income)} - expenses ${typed(expense)}", profit)
+    let owns: [decimal.Decimal; 3] = [book_zero(), book_zero(), book_zero()]
+    for i in 0..set.names.len() {
+        match set.kinds[i] {
+            .Asset => { book_add(mut owns[0], set.nets[i])? }
+            .Liability => { book_add(mut owns[1], set.nets[i].neg())? }
+            .Equity => { book_add(mut owns[2], set.nets[i].neg())? }
+            _ => {}
+        }
+    }
+    book_put(mut w, "assets", "the balances of all assets", owns[0])
+    book_put(mut w, "liabilities, equity and profit", "${plain(owns[1])} + ${typed(owns[2])} + ${typed(profit)}", whole_sum(whole_sum(owns[1], owns[2])?, profit)?)
+    remark(mut w, "the same as the assets")
+    book_put(mut w, "total of the trial balance", "all debits together", trial.debit)
+    book_proof(mut w, trial.debit, trial.credit)?
+    tables.push(book_close(mut trial)?)
+    Statement { title: "Ledger", tables, worked: w }
+}
+
+/// Do the balances of all my accounts agree?
+pub fn trial_balance(accounts: [BookAccount]) -> Statement fails { Trouble } {
+    let set: BookSet = book_set(accounts)?
+    let trial: BookSheet = book_trial(set, "trial balance", true)?
+    let w: Worked = start("Trial balance of ${count_of(set.names.len(), "account")}")
+    book_put(mut w, "debits", "all debit balances together", trial.debit)
+    book_put(mut w, "credits", "all credit balances together", trial.credit)
+    let off: decimal.Decimal = book_open(trial)?
+    for i in 0..set.names.len() {
+        if set.kinds[i] is .Equity || set.nets[i].is_zero() || set.nets[i].is_positive() == book_on_debit(set.kinds[i]) { continue }
+        remark(mut w, "strange: ${set.names[i]}, ${book_kind_words(set.kinds[i])}, has its balance on the unusual side")
+    }
+    if !off.is_zero() {
+        book_put(mut w, "half of the difference", "${typed(off)} / 2", div(off, decimal.Decimal.TWO)?)
+        remark(mut w, "look for this amount: it could stand on the wrong side")
+    }
+    book_put(mut w, "difference", "${plain(trial.debit)} - ${plain(trial.credit)}", off)
+    if off.is_zero() { remark(mut w, "they agree") } else {
+        remark(mut w, "look for this amount: it could stand on one side only")
+        if book_by_nine(off.abs())? { remark(mut w, "it can be divided by 9, so two digits could have changed places") }
+    }
+    book_total(mut trial)
+    Statement { title: if off.is_zero() { "The trial balance agrees" } else { "The trial balance does not agree" }, tables: [trial.table.clone()], worked: w }
+}
+
+priv fn day_book_number(k: DayBookKind) -> u64 { match k { .Sale => 0, .Purchase => 1, .SaleReturn => 2, .PurchaseReturn => 3, .Receipt => 4, .Payment => 5 } }
+
+/// What goes into the sales book, the purchase book and the other registers, and what is posted from them?
+pub fn day_book(rows: [DayBookRow]) -> Statement fails { Trouble } {
+    book_count(rows.len(), 1, BOOK_MOST_ROWS, "documents")?
+    let names: [str; 6] = ["sales", "purchases", "sales returns", "purchase returns", "receipts", "payments"]
+    let order: Vec<(i64, u64)> = []
+    for i in 0..rows.len() {
+        if rows[i].party == "" { fail Trouble.Input("row ${i + 1} of the documents names no party") }
+        book_above_0(rows[i].amount, "the amount of ${rows[i].party}")?
+        book_not_negative(rows[i].tax, "the tax of ${rows[i].party}")?
+        if rows[i].kind is .Receipt | .Payment && !rows[i].tax.is_zero() { fail Trouble.Input("a receipt or a payment has no tax of its own; the tax stands on the bill") }
+        order.push((std.time.days_from_civil(rows[i].on), i))
+    }
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let tables: Vec<Table> = []
+    let posting: BookSheet = book_sheet("posting", ["register", "account"])
+    let w: Worked = start("Registers of ${count_of(rows.len(), "document")}")
+    let totals: Vec<decimal.Decimal> = []
+    for k in 0..6u64 {
+        let t: Table = new_table(names[k], ["date", "party", "amount", "tax", "total"])
+        let amount: decimal.Decimal = book_zero()
+        let tax: decimal.Decimal = book_zero()
+        for o in order {
+            let r: view DayBookRow = rows[o.1]
+            if day_book_number(r.kind) != k { continue }
+            book_add(mut amount, r.amount)?
+            book_add(mut tax, r.tax)?
+            t.rows.push([words_cell(date_text(r.on)), words_cell(r.party), book_cell(r.amount), book_cell_or_empty(r.tax), book_cell(whole_sum(r.amount, r.tax)?)])
+        }
+        if t.rows.len() == 0 { continue }
+        let all: decimal.Decimal = whole_sum(amount, tax)?
+        t.rows.push([words_cell("total"), .Empty, book_cell(amount), book_cell(tax), book_cell(all)])
+        t.total = true
+        tables.push(t)
+        let posted: Vec<(str, decimal.Decimal)> = match k {
+            0 => [("Customers", all), ("Sales", amount.neg()), ("Tax on sales", tax.neg())],
+            1 => [("Purchases", amount), ("Tax on purchases", tax), ("Suppliers", all.neg())],
+            2 => [("Sales returns", amount), ("Tax on sales", tax), ("Customers", all.neg())],
+            3 => [("Suppliers", all), ("Purchase returns", amount.neg()), ("Tax on purchases", tax.neg())],
+            4 => [("Bank", all), ("Customers", all.neg())],
+            _ => [("Suppliers", all), ("Bank", all.neg())],
+        }
+        for p in posted { book_row(mut posting, [names[k].clone(), p.0.clone()], p.1)? }
+        book_put(mut w, names[k], "${plain(amount)} + tax ${plain(tax)}", all)
+        totals.push(all)
+    }
+    book_put(mut w, "posted", book_sum_text(totals), posting.debit)
+    book_proof(mut w, posting.debit, posting.credit)?
+    tables.push(book_close(mut posting)?)
+    Statement { title: "Day books", tables, worked: w }
+}
+
+/// What was the balance of an account after each entry?
+pub fn running_balance(opening: decimal.Decimal, lines: [BookEntry], debits_add: bool) -> Statement fails { Trouble } {
+    book_count(lines.len(), 0, BOOK_MOST_ROWS, "rows")?
+    book_check(opening, "the opening balance")?
+    let order: Vec<(i64, u64)> = []
+    for i in 0..lines.len() { order.push((std.time.days_from_civil(lines[i].on), i)) }
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let t: Table = new_table("balance", ["date", "text", "debit", "credit", "balance"])
+    t.rows.push([words_cell(""), words_cell("opening balance"), .Empty, .Empty, book_cell(opening)])
+    let now: decimal.Decimal = opening
+    let high: decimal.Decimal = opening
+    let low: decimal.Decimal = opening
+    let debits: decimal.Decimal = book_zero()
+    let credits: decimal.Decimal = book_zero()
+    for o in order {
+        let e: view BookEntry = lines[o.1]
+        let net: decimal.Decimal = book_net(e.debit, e.credit, "the row of ${date_text(e.on)}")?
+        book_add(mut debits, e.debit)?
+        book_add(mut credits, e.credit)?
+        book_add(mut now, if debits_add { net } else { net.neg() })?
+        if now.gt(high) { high = now }
+        if now.lt(low) { low = now }
+        t.rows.push([words_cell(date_text(e.on)), words_cell(e.text), book_cell_or_empty(e.debit), book_cell_or_empty(e.credit), book_cell(now)])
+    }
+    let w: Worked = start("Balance after ${count_of(lines.len(), "row")}")
+    book_put(mut w, "debits", "all debits together", debits)
+    book_put(mut w, "credits", "all credits together", credits)
+    book_put(mut w, "highest balance", "the highest one, the opening balance among them", high)
+    book_put(mut w, "lowest balance", "the lowest one, the opening balance among them", low)
+    book_put(mut w, "balance at the end", if debits_add { "${plain(opening)} + ${plain(debits)} - ${plain(credits)}" } else { "${plain(opening)} + ${plain(credits)} - ${plain(debits)}" }, now)
+    Statement { title: "Running balance", tables: [t], worked: w }
+}
+
+/// What was the average balance of an account?
+pub fn average_balance(opening: decimal.Decimal, changes: [Dated], from: std.time.Date, to: std.time.Date, by: AverageBy, round: Rounded) -> Statement fails { Trouble } {
+    book_count(changes.len(), 0, BOOK_MOST_ROWS, "changes")?
+    book_check(opening, "the opening balance")?
+    let first: i64 = std.time.days_from_civil(from)
+    let last: i64 = std.time.days_from_civil(to)
+    if last < first { fail Trouble.Input("the last day ${date_text(to)} lies before the first day ${date_text(from)}") }
+    if last - first > 36600 { fail Trouble.Input("100 years are the longest time here") }
+    let order: Vec<(i64, u64)> = []
+    for i in 0..changes.len() {
+        let at: i64 = std.time.days_from_civil(changes[i].on)
+        if at < first || at > last { fail Trouble.Input("the change on ${date_text(changes[i].on)} does not lie from ${date_text(from)} to ${date_text(to)}") }
+        book_check(changes[i].amount, "the change on ${date_text(changes[i].on)}")?
+        order.push((at, i))
+    }
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    // Each balance with the first day on which it holds.
+    let starts: Vec<i64> = [first]
+    let held: Vec<decimal.Decimal> = [opening]
+    for o in order {
+        let now: decimal.Decimal = held[held.len() - 1]
+        book_add(mut now, changes[o.1].amount)?
+        if starts[starts.len() - 1] == o.0 { held[held.len() - 1] = now } else {
+            starts.push(o.0)
+            held.push(now)
+        }
+    }
+    let w: Worked = start("Average balance from ${date_text(from)} to ${date_text(to)}")
+    let t: Table = new_table("balances", ["from", "to", "days", "balance"])
+    let sum: decimal.Decimal = book_zero()
+    let terms: str = ""
+    for i in 0..held.len() {
+        let next: i64 = if i + 1 < held.len() { starts[i + 1] } else { last + 1 }
+        let many: i64 = next - starts[i]
+        t.rows.push([words_cell(date_text(workday_date(starts[i])?)), words_cell(date_text(workday_date(next - 1)?)), number_cell(int(many)), book_cell(held[i])])
+        book_add(mut sum, mul(held[i], int(many))?)?
+        terms.push("${if i > 0 { " + " } else { "" }}${typed(held[i])} x $many")
+    }
+    let end: decimal.Decimal = held[held.len() - 1]
+    match by {
+        .Days => {
+            let many: i64 = last - first + 1
+            book_put(mut w, "balances x days", if held.len() <= BOOK_MOST_WRITTEN { terms } else { "balance x days of all ${held.len()} balances" }, sum)
+            let _ = put_money(mut w, "average balance", "${typed(sum)} / $many", div(sum, int(many))?, round)?
+        }
+        .MonthEnds => {
+            let taken: Vec<decimal.Decimal> = []
+            let k: u64 = 0
+            let at: std.time.Date = from
+            loop {
+                let end_day: i64 = std.num.min(last, std.time.days_from_civil(at) - at.day.to_i64() + std.time.days_in_month(at.year, at.month).to_i64())
+                while k + 1 < held.len() && starts[k + 1] <= end_day { k += 1 }
+                taken.push(held[k])
+                if end_day >= last { break }
+                at = workday_date(end_day + 1)?
+            }
+            let all: decimal.Decimal = book_zero()
+            for x in taken { book_add(mut all, x)? }
+            book_put(mut w, "balances at the month ends", book_sum_text(taken), all)
+            let _ = put_money(mut w, "average balance", "${typed(all)} / ${taken.len()}", div(all, int(taken.len().to_i64()))?, round)?
+        }
+        .Ends => { let _ = put_money(mut w, "average balance", "(${plain(opening)} + ${typed(end)}) / 2", div(whole_sum(opening, end)?, decimal.Decimal.TWO)?, round)? }
+    }
+    Statement { title: "Average balance", tables: [t], worked: w }
+}
+
+/// Which opening balances do I book, and which amount makes them balance?
+pub fn opening_balance(parts: [BookAccount], into: str) -> Statement fails { Trouble } {
+    book_count(parts.len(), 1, BOOK_MOST_ROWS, "rows")?
+    if into == "" { fail Trouble.Input("the account that takes the difference needs a name") }
+    let set: BookSet = BookSet { names: [], kinds: [], nets: [], at: Map.new() }
+    for p in parts {
+        if p.name == "" { fail Trouble.Input("an account has no name") }
+        if p.kind is .Income | .Expense { fail Trouble.Input("${p.name} is ${book_kind_words(p.kind)}, which starts every year at 0; its old balance is a part of the equity") }
+        let net: decimal.Decimal = book_net(p.debit, p.credit, p.name)?
+        if book_find(set, p.name) is .Some(i) {
+            if book_kind_words(set.kinds[i]) != book_kind_words(p.kind) { fail Trouble.Input("${p.name} is there as ${book_kind_words(set.kinds[i])} and as ${book_kind_words(p.kind)}") }
+            net = whole_sum(set.nets[i], net)?
+            set.nets[i] = net
+        } else { book_new(mut set, p.name, p.kind, net) }
+    }
+    if book_find(set, into) is .Some(_) { fail Trouble.Input("the account $into is in the list already; the difference needs an account of its own") }
+    let t: BookSheet = book_trial(set, "opening entry", false)?
+    let w: Worked = start("Opening balances from ${count_of(parts.len(), "part")}")
+    book_put(mut w, "debits", "all debit balances together", t.debit)
+    book_put(mut w, "credits", "all credit balances together", t.credit)
+    let off: decimal.Decimal = book_open(t)?
+    book_put(mut w, into, "${plain(t.debit)} - ${plain(t.credit)}", off)
+    if off.is_negative() { remark(mut w, "a debit: more is owed than there is") } else if off.is_positive() { remark(mut w, "a credit") }
+    book_row(mut t, [into.clone(), "equity"], minus(off))?
+    book_proof(mut w, t.debit, t.credit)?
+    Statement { title: "Opening entry", tables: [book_close(mut t)?], worked: w }
+}
+
+/// How much does the petty cash need to be full again, and what was it spent on?
+pub fn petty_cash(float: decimal.Decimal, payments: [PettyPayment], counted: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    book_above_0(float, "the fixed amount")?
+    book_count(payments.len(), 0, 2000, "payments")?
+    let order: Vec<(i64, u64)> = []
+    let spent: decimal.Decimal = book_zero()
+    let heads: BookSet = BookSet { names: [], kinds: [], nets: [], at: Map.new() }
+    for i in 0..payments.len() {
+        let p: view PettyPayment = payments[i]
+        if p.head == "" { fail Trouble.Input("payment ${i + 1} has no kind of cost") }
+        book_above_0(p.amount, "the payment for ${p.head}")?
+        book_add(mut spent, p.amount)?
+        order.push((std.time.days_from_civil(p.on), i))
+        if book_find(heads, p.head) is .Some(k) {
+            let more: decimal.Decimal = whole_sum(heads.nets[k], p.amount)?
+            heads.nets[k] = more
+        } else { book_new(mut heads, p.head, .Expense, p.amount) }
+    }
+    if spent.gt(float) { fail Trouble.Input("payments of ${plain(spent)} are more than the ${plain(float)} that were in the box") }
+    order.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let t: Table = new_table("petty cash book", ["date", "head", "text", "paid", "left"])
+    let left: decimal.Decimal = float
+    for o in order {
+        let p: view PettyPayment = payments[o.1]
+        left = whole_sum(left, p.amount.neg())?
+        t.rows.push([words_cell(date_text(p.on)), words_cell(p.head), words_cell(p.text), book_cell(p.amount), book_cell(left)])
+    }
+    let e: BookSheet = book_sheet("entry", ["account"])
+    for i in 0..heads.names.len() { book_row(mut e, [heads.names[i].clone()], heads.nets[i])? }
+    let w: Worked = start("Petty cash with a fixed amount of ${plain(float)}")
+    book_put(mut w, "spent", "all ${count_of(payments.len(), "payment")} together", spent)
+    book_put(mut w, "should be in the box", "${plain(float)} - ${plain(spent)}", left)
+    let there: decimal.Decimal = left
+    if counted is .Some(c) {
+        book_not_negative(c, "the money that was counted")?
+        there = c
+        let short: decimal.Decimal = whole_sum(left, c.neg())?
+        book_put(mut w, "short", "${plain(left)} - ${plain(c)}", short)
+        if short.is_negative() { remark(mut w, "below 0: there is more than there should be") }
+        book_row(mut e, ["Cash short or over"], short)?
+    }
+    let need: decimal.Decimal = whole_sum(float, there.neg())?
+    book_row(mut e, ["Petty cash"], need.neg())?
+    book_put(mut w, "fills it up", "${plain(float)} - ${plain(there)}", need)
+    if need.is_negative() { remark(mut w, "there is more in the box than the fixed amount") }
+    book_proof(mut w, e.debit, e.credit)?
+    Statement { title: "Petty cash", tables: [t, book_close(mut e)?], worked: w }
+}
