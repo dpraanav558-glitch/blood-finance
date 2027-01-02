@@ -41,7 +41,7 @@ pub fn peers(what: str, peers: [Peer], metric: decimal.Decimal) -> Peers fails {
         }
         let multiple: decimal.Decimal = div(p.worth, p.metric)?
         if multiple.is_zero() { fail Trouble.TooLarge }
-        put(mut w, p.name, "${plain(p.worth)} / ${plain(p.metric)}", multiple, worth_digits(multiple))
+        put(mut w, p.name, "${plain(p.worth)} / ${plain(p.metric)}", multiple, carried(multiple))
         multiples.push(multiple)
     }
     let n: u64 = multiples.len()
@@ -55,13 +55,13 @@ pub fn peers(what: str, peers: [Peer], metric: decimal.Decimal) -> Peers fails {
     let middle: str = "the middle one of $n"
     if n % 2 == 0 {
         median = div(add(multiples[n / 2 - 1], upper)?, decimal.Decimal.TWO)?
-        middle = "(${worth_digits(multiples[n / 2 - 1])} + ${worth_digits(upper)}) / 2"
+        middle = "(${carried(multiples[n / 2 - 1])} + ${carried(upper)}) / 2"
     }
     let mean: decimal.Decimal = div(sum_of(multiples)?, int(n.to_i64()))?
-    put(mut w, "lowest", "the smallest of $n", low, worth_digits(low))
-    put(mut w, "median", middle, median, worth_digits(median))
-    put(mut w, "average", "all $n added, divided by $n", mean, worth_digits(mean))
-    put(mut w, "highest", "the largest of $n", high, worth_digits(high))
+    put(mut w, "lowest", "the smallest of $n", low, carried(low))
+    put(mut w, "median", middle, median, carried(median))
+    put(mut w, "average", "all $n added, divided by $n", mean, carried(mean))
+    put(mut w, "highest", "the largest of $n", high, carried(high))
     // The median comes last, so that it is the value.
     put_worth(mut w, "lowest", low, metric)?
     put_worth(mut w, "average", mean, metric)?
@@ -72,5 +72,5 @@ pub fn peers(what: str, peers: [Peer], metric: decimal.Decimal) -> Peers fails {
 
 priv fn put_worth(mut w: Worked, which: str, multiple: decimal.Decimal, metric: decimal.Decimal) fails { Trouble } {
     let worth: decimal.Decimal = cut(mul(multiple, metric)?, 15).normalize()
-    put(mut w, "worth at the $which", "${worth_digits(multiple)} x ${plain(metric)}", worth, never_0(worth, 6))
+    put(mut w, "worth at the $which", "${carried(multiple)} x ${plain(metric)}", worth, never_0(worth, 6))
 }

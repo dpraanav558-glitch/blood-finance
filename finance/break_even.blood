@@ -25,12 +25,12 @@ pub fn break_even(fixed: decimal.Decimal, price: decimal.Decimal, variable: deci
     check_unit(price, variable)?
     let w: Worked = start("Break-even with fixed costs of ${plain(fixed)}, a price of ${plain(price)} and ${plain(variable)} of costs for each unit${if profit.is_zero() { "" } else { ", and a profit of ${plain(profit)}" }}")
     let each: decimal.Decimal = sub(price, variable)?
-    put(mut w, "from each unit", "${plain(price)} - ${plain(variable)}", each, worth_digits(each))
+    put(mut w, "from each unit", "${plain(price)} - ${plain(variable)}", each, carried(each))
     remark(mut w, "what one unit leaves for the fixed costs")
     let needed: decimal.Decimal = add(fixed, profit)?
     let units: decimal.Decimal = div(needed, each)?
     let top: str = if profit.is_zero() { plain(fixed) } else { "(${plain(fixed)} + ${plain(profit)})" }
-    put(mut w, "units", "$top / ${worth_digits(each)}", units, worth_digits(units))
+    put(mut w, "units", "$top / ${carried(each)}", units, carried(units))
     let whole: decimal.Decimal = div_to(needed, each, whole_up())?
     put(mut w, "whole units", "always up", whole, plain(whole))
     let sales: decimal.Decimal = mul(whole, price)?
@@ -63,13 +63,13 @@ pub fn operating_leverage(units: decimal.Decimal, price: decimal.Decimal, variab
     if fixed.is_negative() { fail Trouble.Input("fixed costs must not be below 0") }
     let w: Worked = start("Operating leverage at ${plain(units)} units, a price of ${plain(price)}, ${plain(variable)} of costs for each and ${plain(fixed)} of fixed costs")
     let contribution: decimal.Decimal = mul(units, sub(price, variable)?)?
-    put(mut w, "contribution", "${plain(units)} x (${plain(price)} - ${plain(variable)})", contribution, worth_digits(contribution))
+    put(mut w, "contribution", "${plain(units)} x (${plain(price)} - ${plain(variable)})", contribution, carried(contribution))
     remark(mut w, "what all units together leave for the fixed costs and the profit")
     let profit: decimal.Decimal = sub(contribution, fixed)?
     if !profit.is_positive() { fail Trouble.Input("there is no operating profit here, so this number has no meaning") }
-    put(mut w, "operating profit", "${worth_digits(contribution)} - ${plain(fixed)}", profit, worth_digits(profit))
+    put(mut w, "operating profit", "${carried(contribution)} - ${plain(fixed)}", profit, carried(profit))
     let exact: decimal.Decimal = cut(div(contribution, profit)?, 15).normalize()
-    put(mut w, "operating leverage", "${worth_digits(contribution)} / ${worth_digits(profit)}", exact, never_0(exact, 6))
+    put(mut w, "operating leverage", "${carried(contribution)} / ${carried(profit)}", exact, never_0(exact, 6))
     remark(mut w, "when the sales move by 1%, the operating profit moves by this many percent")
     w
 }

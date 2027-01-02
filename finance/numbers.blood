@@ -150,8 +150,14 @@ priv fn telling(x: decimal.Decimal) -> str { show(x, places_for(x, 16)) }
 /// `x` with this many places, or with more when it would look like 0 otherwise.
 priv fn never_0(x: decimal.Decimal, places: u8) -> str { if cut(x, places).is_zero() { telling(x) } else { show(x, places) } }
 
+/// A number that a later line uses again: twelve decimals, or sixteen digits that count when it is below 1.
+priv fn carried(x: decimal.Decimal) -> str { if x.abs().lt(decimal.Decimal.ONE) { telling(x) } else { show(x, 12) } }
+
 /// `x` with all its digits.
 priv fn plain(x: decimal.Decimal) -> str { x.normalize().to_str() }
+
+/// A number in the middle of a formula: below 0 it stands in brackets.
+priv fn in_brackets(number: str) -> str { if number.starts_with("-") { "($number)" } else { number.clone() } }
 
 /// `x` with exactly this many places.
 priv fn fixed(x: decimal.Decimal, places: u8) -> str {

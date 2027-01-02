@@ -291,10 +291,10 @@ pub fn diluted_earnings_per_share(
     let less: str = if preferred_dividend.is_zero() { plain(profit) } else { "${plain(profit)} - ${plain(preferred_dividend)}" }
     let basic: decimal.Decimal = div(left, shares)?
     let basic_formula: str = if preferred_dividend.is_zero() { "$less / ${plain(shares)}" } else { "($less) / ${plain(shares)}" }
-    put(mut w, "earnings per share", basic_formula, basic, ratio_mid(basic))
+    put(mut w, "earnings per share", basic_formula, basic, carried(basic))
     let more: decimal.Decimal = div(add(left, added_profit)?, add(shares, added_shares)?)?
-    put(mut w, "with the new shares", "($less + ${plain(added_profit)}) / (${plain(shares)} + ${plain(added_shares)})", more, ratio_mid(more))
-    ratio_put(mut w, "diluted earnings per share", "the lower of ${ratio_mid(basic)} and ${ratio_mid(more)}", basic.min(more), "")
+    put(mut w, "with the new shares", "($less + ${plain(added_profit)}) / (${plain(shares)} + ${plain(added_shares)})", more, carried(more))
+    ratio_put(mut w, "diluted earnings per share", "the lower of ${carried(basic)} and ${carried(more)}", basic.min(more), "")
     if more.gt(basic) { remark(mut w, "the new shares would not make it lower, so they do not dilute; the value is the one without them") }
     w
 }
@@ -435,8 +435,8 @@ pub fn weighted_shares(at_start: decimal.Decimal, changes: [Dated], from: std.ti
         let product: decimal.Decimal = mul(c.amount, int(left))?
         share_days = add(share_days, product)?
         let part: decimal.Decimal = div(product, int(all))?
-        put(mut w, date_text(c.on), "${plain(c.amount)} x $left / $all", part, ratio_mid(part))
-        sum.push(" + ${ratio_in(ratio_mid(part))}")
+        put(mut w, date_text(c.on), "${plain(c.amount)} x $left / $all", part, carried(part))
+        sum.push(" + ${in_brackets(carried(part))}")
     }
     let result: decimal.Decimal = div(share_days, int(all))?
     if !result.is_positive() { fail Trouble.Input("there were no shares during the year") }
@@ -472,12 +472,12 @@ pub fn dupont(profit: decimal.Decimal, revenue: decimal.Decimal, assets: Held, e
     let has: decimal.Decimal = held_put(mut w, assets, "assets")?
     let own: decimal.Decimal = held_put(mut w, equity, "equity")?
     let margin: decimal.Decimal = div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, revenue)?
-    put(mut w, "net margin", "${plain(profit)} / ${plain(revenue)} x 100", margin, "${ratio_mid(margin)}%")
+    put(mut w, "net margin", "${plain(profit)} / ${plain(revenue)} x 100", margin, "${carried(margin)}%")
     let turns: decimal.Decimal = div(revenue, has)?
-    put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, ratio_mid(turns))
+    put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, carried(turns))
     let leverage: decimal.Decimal = div(has, own)?
-    put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, ratio_mid(leverage))
-    put_dupont_end(mut w, profit, own, [margin, turns, leverage], "${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
+    put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, carried(leverage))
+    put_dupont_end(mut w, profit, own, [margin, turns, leverage])?
     DuPont { margin: cut(margin, 15).normalize(), turnover: cut(turns, 15).normalize(), leverage: cut(leverage, 15).normalize(), worked: w }
 }
 
@@ -516,18 +516,18 @@ pub fn dupont_five(
     let has: decimal.Decimal = held_put(mut w, assets, "assets")?
     let own: decimal.Decimal = held_put(mut w, equity, "equity")?
     let tax: decimal.Decimal = div(profit, before_tax)?
-    put(mut w, "tax burden", "${plain(profit)} / ${plain(before_tax)}", tax, ratio_mid(tax))
+    put(mut w, "tax burden", "${plain(profit)} / ${plain(before_tax)}", tax, carried(tax))
     remark(mut w, "what tax leaves of each 1 of profit before tax")
     let interest: decimal.Decimal = div(before_tax, operating_profit)?
-    put(mut w, "interest burden", "${plain(before_tax)} / ${plain(operating_profit)}", interest, ratio_mid(interest))
+    put(mut w, "interest burden", "${plain(before_tax)} / ${plain(operating_profit)}", interest, carried(interest))
     remark(mut w, "what interest leaves of each 1 of operating profit")
     let margin: decimal.Decimal = div(mul(operating_profit, decimal.Decimal.ONE_HUNDRED)?, revenue)?
-    put(mut w, "operating margin", "${plain(operating_profit)} / ${plain(revenue)} x 100", margin, "${ratio_mid(margin)}%")
+    put(mut w, "operating margin", "${plain(operating_profit)} / ${plain(revenue)} x 100", margin, "${carried(margin)}%")
     let turns: decimal.Decimal = div(revenue, has)?
-    put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, ratio_mid(turns))
+    put(mut w, "asset turnover", "${plain(revenue)} / ${plain(has)}", turns, carried(turns))
     let leverage: decimal.Decimal = div(has, own)?
-    put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, ratio_mid(leverage))
-    put_dupont_end(mut w, profit, own, [tax, interest, margin, turns, leverage], "${ratio_mid(tax)} x ${ratio_mid(interest)} x ${ratio_mid(margin)} x ${ratio_mid(turns)} x ${ratio_mid(leverage)}")?
+    put(mut w, "leverage", "${plain(has)} / ${plain(own)}", leverage, carried(leverage))
+    put_dupont_end(mut w, profit, own, [tax, interest, margin, turns, leverage])?
     DuPontFive {
         tax_burden: cut(tax, 15).normalize(),
         interest_burden: cut(interest, 15).normalize(),
@@ -545,11 +545,24 @@ priv fn check_dupont(revenue: decimal.Decimal, assets: Held, equity: Held) fails
 }
 
 /// The return straight from the profit, which has no rounding of the parts, and then as the product of the parts.
-priv fn put_dupont_end(mut w: Worked, profit: decimal.Decimal, equity: decimal.Decimal, parts: [decimal.Decimal], printed: str) fails { Trouble } {
+priv fn put_dupont_end(mut w: Worked, profit: decimal.Decimal, equity: decimal.Decimal, parts: [decimal.Decimal]) fails { Trouble } {
+    let straight: decimal.Decimal = cut(div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, equity)?, 15).normalize()
     let product: decimal.Decimal = decimal.Decimal.ONE
-    for x in parts { product = mul(product, x)? }
-    let straight: decimal.Decimal = div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, equity)?
-    ratio_put(mut w, "return on equity", printed, straight, "%")
+    let again: decimal.Decimal = decimal.Decimal.ONE
+    let printed: Vec<str> = []
+    for x in parts {
+        product = mul(product, x)?
+        let text: str = carried(x)
+        again = mul(again, number(text)?)?
+        printed.push(text)
+    }
+    // No more decimals than the printed parts give again. Only returns of millions of percent have fewer than six.
+    let places: u8 = 6
+    while !same(cut(again, places), cut(straight, places)) {
+        if places == 0 { fail Trouble.TooLarge }
+        places -= 1
+    }
+    put(mut w, "return on equity", std.text.join(printed, " x "), straight, "${never_0(straight, places)}%")
     ratio_percent(mut w, "check", profit, equity)?
     remark(mut w, "a second way to work it out: ${agreement(straight, product)?}")
 }
@@ -585,12 +598,6 @@ priv fn ratio_amount(mut w: Worked, name: str, formula: str, amount: decimal.Dec
     put(mut w, name, formula, amount.normalize(), plain(amount))
 }
 
-/// A number that a later line uses again: 12 decimals, or more digits when it is small.
-priv fn ratio_mid(x: decimal.Decimal) -> str { if x.abs().lt(decimal.Decimal.ONE) { telling(x) } else { show(x, 12) } }
-
-/// A number in the middle of a formula: a minus number stands in brackets.
-priv fn ratio_in(number: str) -> str { if number.starts_with("-") { "($number)" } else { number.clone() } }
-
 /// The smaller of the two numbers of an average, so that one check covers both.
 priv fn held_lowest(held: Held) -> decimal.Decimal {
     match held {
@@ -605,7 +612,7 @@ priv fn held_put(mut w: Worked, held: Held, what: str) -> decimal.Decimal fails 
         .AtEnd(amount) => amount,
         .Average { before, after } => {
             let middle: decimal.Decimal = div(add(before, after)?, decimal.Decimal.TWO)?
-            ratio_amount(mut w, "average $what", "(${plain(before)} + ${ratio_in(plain(after))}) / 2", middle)
+            ratio_amount(mut w, "average $what", "(${plain(before)} + ${in_brackets(plain(after))}) / 2", middle)
             middle
         }
     }
