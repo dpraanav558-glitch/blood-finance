@@ -59,7 +59,7 @@ Everything in detail. For a first look, start with the [README](../README.md).
 
 ## How it was checked
 
-- **Published examples:** the Reserve Bank's two loan tables (all 24 rows of one, and three rows of the other), Microsoft's help pages, LibreOffice's test file, ISDA's date pairs and ACCA's payback examples.
+- **Published examples:** the Reserve Bank's two loan tables (all 24 rows of one, and three rows of the other), Microsoft's help pages, LibreOffice's test file, ISDA's date pairs, ACCA's payback examples, and for saving and risk the OpenStax textbooks, a fund house's page about SIPs and a paper by CME Group. All of them are listed in [`published.csv`](../proof/published.csv) with their addresses.
 - **A second calculation:** 9,000 random cases are worked out again in [another language](../check/compare.mjs), with 60 decimals: payments, plans, rates, growth, present values, straight-line depreciation and sums. For 2,500 lists of amounts the number of rates is counted with Sturm's theorem on whole numbers. No case differs. In 7 cases the library says that it is not certain. This runs with every change.
 - **Attacks:** before the first release, testers sent more than 700,000 requests to find wrong numbers, false steps and crashes. What they found is repaired, and most of it has a test now.
 - **All proofs in one place:** [`proof`](../proof/README.md) says for every claim how it is proven, and how you can repeat it.
@@ -89,7 +89,7 @@ The same jobs in four languages, on one GitHub machine (27 December 2026, best o
 
 ## In the browser
 
-`demo` builds a part of the library into about 260 KB of WebAssembly, and [`demo/finance.js`](../demo/finance.js) loads it.
+`demo` builds a part of the library into about 260 KB of WebAssembly (about 100 KB on the way to the browser), and [`demo/finance.js`](../demo/finance.js) loads it. [The page to try it](https://blood-finance.pranavdhabale.workers.dev) is made from that, and an address such as [`/#save`](https://blood-finance.pranavdhabale.workers.dev/#save) leads straight to one question.
 
 ```sh
 blood build demo.run --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o finance.wasm

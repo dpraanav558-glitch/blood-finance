@@ -6,9 +6,9 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 
 | Claim | Proof | Last result |
 |---|---|---|
-| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | 891 numbers, 362 of them from documents, 0 wrong |
+| The numbers agree with published ones | [`published.mjs`](published.mjs) compares with [`published.csv`](published.csv): each line has its source | 963 numbers, 434 of them from documents, 0 wrong |
 | Each printed step gives what stands behind it | [`steps.mjs`](steps.mjs) types the printed formulas into a calculator of its own, with the printed digits only | 10,999 results with 45,487 lines, 0 wrong |
-| The list of rates of return is right and complete, or the answer is "not certain" | [`rates.mjs`](rates.mjs) counts the rates with Sturm's theorem on whole numbers | 3,852 lists of amounts, 0 wrong; 548 more, most of them absurd on purpose, were "not certain" |
+| The list of rates of return is right and complete, or the answer is "not certain" | [`rates.mjs`](rates.mjs) counts the rates with Sturm's theorem on whole numbers | 4,252 lists of amounts, 0 wrong; 548 more, most of them absurd on purpose, were "not certain". 855,867 more with 201 other sets, 0 wrong |
 | Payments are rounded right, plans end at 0, an early payment never costs more | [`loans.mjs`](loans.mjs) works with exact fractions and whole paise | 9,394 loans and plans, 0 wrong |
 | Days are counted by the rule that you name | [`days.mjs`](days.mjs) has the seven rules written a second time | 101,520 cases, 0 wrong |
 | Depreciation ends at the residual value, and a sum is judged as XBRL Calculations 1.1 does | [`sums.mjs`](sums.mjs) | 52,000 schedules and sums, 0 wrong |
@@ -18,6 +18,8 @@ A claim without a proof doesn't count. This page says for every claim how it is 
 | Late fees are right, and amounts have the decimals of their currency | [`late.mjs`](late.mjs) works with exact fractions and the list of ISO 4217 | 27,092 cases, 0 wrong |
 | The ratios, DuPont, shares in the middle of a year and the reading of a whole company are right | [`company.mjs`](company.mjs) works with exact fractions | 10,024 cases, 0 wrong; 1,012,424 more with 101 other sets of random cases, 0 wrong |
 | Cost of capital, discounted cash flows, dividends, the sensitivity table, peers and break-even are right | [`worth.mjs`](worth.mjs) works with exact fractions, and with 60 decimals for the middle of a year | 4,602 cases, 0 wrong; 2,029,482 more with 441 other sets, 0 wrong |
+| Savings plans, goals, inflation and taking money out are right | [`saving.mjs`](saving.mjs) works with fractions, and walks period by period where time is asked for | 3,798 cases, 0 wrong; 760,787 more with 200 other sets, 0 wrong |
+| Volatility, Sharpe, beta, drawdown, portfolios and rebalancing are right | [`risk.mjs`](risk.mjs) works with exact fractions, and takes only the roots with 80 decimals | 4,692 cases, 0 wrong; 939,084 more with 200 other sets, 0 wrong |
 | Broken input gives a reason and never a crash | [`broken.mjs`](broken.mjs) | 61,218 requests, 0 crashes |
 | Everyday functions agree with a second calculation in another language | [`../check/compare.mjs`](../check/compare.mjs), run with every change | 9,000 cases, 0 different |
 | The README shows what the library really prints | [`../check/readme.mjs`](../check/readme.mjs), run with every change | 0 wrong lines |
@@ -44,6 +46,8 @@ node proof/leases.mjs
 node proof/late.mjs
 node proof/company.mjs
 node proof/worth.mjs
+node proof/saving.mjs
+node proof/risk.mjs
 node proof/broken.mjs
 ```
 
@@ -70,6 +74,18 @@ A number behind a command, such as `node proof/rates.mjs 7`, gives you other ran
 Both scripts also type every printed formula into [`calculator.mjs`](calculator.mjs). It must give the printed number within one unit of the last place. A line with more than six places is an input of a later line, and there 1 in 10^11 of the number is enough. Formulas in words are counted by name and listed.
 
 **What they found.** Both scripts were written from the specification alone, by somebody who had not seen the library. At first about 40 of 10,000 company cases and 65 of 4,600 cases about worth differed, all of them far outside of real life, such as a profit of 3 trillion on an equity of 0.84. Some lines had not enough digits to come out again, and a ratio of almost nothing was printed as 0. All of it is repaired.
+
+## How the proofs of version 0.5 work
+
+**Saving** ([`saving.mjs`](saving.mjs)). What payments grow to is one fraction. How many payments a goal takes and how long money lasts are not worked out with a formula, but walked payment by payment, as the words say. Then the functions have to agree with each other: the payment of `savings_needed` must reach the goal in `savings_plan`, and one paisa less must not; `how_long` of a `withdrawal` must give back its count; and a payment that never rises must be the plain plan.
+
+**Risk and portfolios** ([`risk.mjs`](risk.mjs)). Averages, sums of squares and products are exact fractions. The variance of a portfolio is added up over every pair of holdings. In a rebalancing all trades together must be the new money, to the last digit.
+
+**Other programs.** 65,522 random cases were compared with numpy, scipy and numpy-financial: savings, goals, withdrawals, volatility, Sharpe, Sortino, correlation, beta, alpha, drawdown, portfolios and the mix with the least risk. No case differs. The same was done with two other sets of cases.
+
+**What they found.** Both scripts were again written from the specification alone. No result for ordinary numbers was wrong, and these faults far outside of them are repaired: a fund that went from 144 to 127 and back to 144 showed a loss in the 26th decimal and not 0; a beta of exactly 0 was printed as 0.0000000000000002; a loss of 99.99999999999999% was called -100%; and the line "saved by spreading" had too few digits when almost nothing was saved.
+
+**An older fault in the rates of return** came out on the way. A rate such as 5.123456783% was shown as 5.12345678% and still called exact. And when a rate lies between two roundings by less than its 20th digit, eight decimals cannot say on which side it is. Both get a ninth decimal now, and [`rates.mjs`](rates.mjs) builds 400 such cases on purpose in every run.
 
 ## Why "exactly one rate" is a proof and not a guess
 
@@ -167,6 +183,26 @@ These came with version 0.4:
 | `peers\|what\|name=worth=metric;...\|metric` | the worth by the multiples of others |
 | `break_even\|fixed\|price\|variable\|profit` | the units that cover the costs |
 | `safety_margin\|sales\|break-even sales` `operating_leverage\|units\|price\|variable\|fixed` | how far from a loss |
+
+These came with version 0.5:
+
+| Request | What it gives |
+|---|---|
+| `savings_plan\|start\|payment\|percent\|every\|count\|when\|split\|rounding` | what regular payments grow to |
+| `rising_savings\|start\|payment\|rise\|percent\|every\|years\|when\|split\|rounding\|places` | the same with a payment that rises once a year |
+| `savings_needed\|goal\|start\|percent\|every\|count\|when\|split\|rounding` | the payment that reaches a goal |
+| `payments_to_goal\|goal\|start\|payment\|percent\|every\|when\|split` | how many payments it takes |
+| `real_return\|percent\|inflation` `future_cost\|amount\|inflation\|years\|rounding` `todays_money\|...` | what inflation does |
+| `withdrawal\|amount\|percent\|every\|count\|when\|split\|left\|rounding` | the equal amount that can be taken out |
+| `how_long\|amount\|withdrawal\|percent\|every\|when\|split\|rounding` | how long money lasts |
+| `returns_of\|prices` `average_return\|returns` `yearly_return\|returns\|a year` | returns |
+| `volatility\|returns\|a year\|spread` `downside_risk\|returns\|target\|a year` | how much they move; `spread` is `sample` or `population` |
+| `sharpe\|returns\|risk free\|a year\|split\|spread` `sortino\|returns\|risk free\|a year\|split` | the return for the risk |
+| `correlation\|returns\|returns` `tracking_error\|returns\|returns\|a year\|spread` | two lists |
+| `market_risk\|returns\|market\|risk free\|a year\|split` | beta and alpha |
+| `time_weighted\|100>110 150>140` `drawdown\|values` | growth without the payments in between, and the deepest fall |
+| `portfolio\|name=amount=percent=volatility;...\|1 0.2;0.2 1` `least_risk\|volatility\|volatility\|correlation` `concentration\|amounts` | holdings together |
+| `rebalance\|name;name\|amounts\|targets\|new money\|rounding` | what to buy and to sell |
 
 - **HELD** is one amount, `2400`, as it stands at the end of the year, or `2000>2400`, the start and the end, for the average.
 - **YEAR** is 15 numbers with blanks between them: revenue, cost of sales, operating profit, depreciation, interest, profit, assets, current assets, inventory, receivables, cash, current liabilities, payables, debt, equity.

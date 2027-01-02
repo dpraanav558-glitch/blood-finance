@@ -8,6 +8,8 @@ A finance library for the language [Blood](https://github.com/anomalyco/blood). 
 
 <p align="center"><sub>The library at work in a small page. <a href="https://blood-finance.pranavdhabale.workers.dev">Try it here</a>. Its code is in the folder <a href="page">page</a>.</sub></p>
 
+Nothing to install: [a loan](https://blood-finance.pranavdhabale.workers.dev/#loan), [monthly savings](https://blood-finance.pranavdhabale.workers.dev/#save), [a goal](https://blood-finance.pranavdhabale.workers.dev/#goal), [living off savings](https://blood-finance.pranavdhabale.workers.dev/#last), [the ups and downs of a fund](https://blood-finance.pranavdhabale.workers.dev/#risk), [getting back to your plan](https://blood-finance.pranavdhabale.workers.dev/#rebalance), [a bond](https://blood-finance.pranavdhabale.workers.dev/#bond), [a company](https://blood-finance.pranavdhabale.workers.dev/#company) and [what it is worth](https://blood-finance.pranavdhabale.workers.dev/#worth).
+
 ## Install it
 
 **1. Get Blood.** Follow [Blood's own steps](https://github.com/anomalyco/blood#get-started). It runs on a Mac with Apple chip and on Linux. On Windows it is still an experiment.
@@ -126,6 +128,23 @@ What an enterprise value of 2,400 expects after 5 years, at 11.22% a year
 ```
 
 More than 6% a year without end is a lot. Now you know what you would have to believe.
+
+### It shows the fall, and not only the return
+
+Somebody shows you what a fund brought. Ask how deep it fell on the way:
+
+```
+Deepest fall in 6 values
+
+  highest before   number 2 of 6          = 120
+  lowest after     number 3 of 6          = 90
+  drawdown         (120 - 90) / 120 x 100 = 25%
+                   back at the peak at number 5
+  to get back      (120 / 90 - 1) x 100   = 33.333333%
+                   how far it must rise from the low
+```
+
+A fall of 25% needs a rise of 33% to be made up.
 
 ## Can I trust it?
 

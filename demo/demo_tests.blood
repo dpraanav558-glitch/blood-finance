@@ -8,10 +8,29 @@ test "requests are answered as JSON" {
     assert answer("late|10,000|20|2026-06-01|2026-07-01|8").contains("\"value\":\"230.13\"")
     assert answer("bond|2035-05-05|6.33|2025-06-30|100.19").contains("6.3023763785")
     assert answer("lease|50,000|5|10|beginning").contains("\"value\":\"355391.08\"")
+    let plan: str = answer("save|5,000|12|10|0|6")
+    assert plan.contains("\"value\":\"1161695.38\"") && plan.contains("5000 x (3.30038689457367 - 1) / 0.01")
+    assert answer("save|5,000|12|10|10|6").contains("\"value\":\"1687163.26\"")
+    assert answer("goal|1,00,00,000|0|12|15").contains("\"name\":\"rounded\"")
+    assert answer("last|10,00,000|10,000|7").starts_with("{\"full\":\"150\",\"last\":\"5183.91\"")
+    assert answer("last|10,00,000|1,000|7").starts_with("{\"full\":\"\"")
+    assert answer("risk|100 120 90 105 130 125|month|6").contains("(120 - 90) / 120 x 100")
+    assert answer("rebalance|Shares|7,20,000|60|Bonds|3,10,000|30|Gold|95,000|10|50,000").contains("\"trade\":\"-15000\"")
+    assert answer("company|9450|6050|1180|165|760|5600|2600|1500|1400|2900").contains("760 / 2900 x 100")
+    assert answer("worth|100 112 125 138 150|11|3|200|50|100").contains("\"14.48\"")
 }
 
 test "a wrong request gets a reason and not a crash" {
-    for bad in ["", "emi", "emi|x|9|12", "emi|1000|9|1.5", "emi|1000|9|99999", "nothing|1|2|3", "explain|12000|12|3|9", "irr|", "irr", "late|1|2|3|4|5", "late|100|9|2026-02-30|2026-03-01|8", "late|100|9|2026-03-01|2026-02-01|8", "bond|2035-05-05|6.33|2036-06-30|100", "bond|x|6|2025-01-01|100", "lease|100|5|0|end", "lease|100|5"] {
+    for bad in ["", "emi", "emi|x|9|12", "emi|1000|9|1.5", "emi|1000|9|99999", "nothing|1|2|3", "explain|12000|12|3|9", "irr|", "irr", "late|1|2|3|4|5", "late|100|9|2026-02-30|2026-03-01|8", "late|100|9|2026-03-01|2026-02-01|8", "bond|2035-05-05|6.33|2036-06-30|100", "bond|x|6|2025-01-01|100", "lease|100|5|0|end", "lease|100|5", "save|5000|12|0|0|6", "save|5000|12|101|0|6", "save|5000|12", "goal|100|200|12|5", "goal|x|0|12|5", "last|0|10|5", "risk|1 2|month|6", "risk|1 0 2|month|6", "risk|1 2 3|month|x", "rebalance|a|1|50|b|1|20|c|1|20|0", "rebalance|a|1|50", "company|1|2|3", "company|1|2|3|4|5|6|7|8|9|x", "worth|100|10|10|0|0|1", "worth|100|10|2|0|0|0", "number|x"] {
         assert answer(bad).starts_with("{\"error\":")
     }
+}
+
+test "a reading that has no meaning says why, and the others stay" {
+    let bad: str = answer("company|9450|6050|1180|0|760|5600|2600|1500|1400|0")
+    assert bad.contains("760 / 9450 x 100") && bad.contains("\"name\":\"return on equity\",\"error\":") && bad.contains("\"name\":\"interest cover\",\"error\":")
+    // The values never change, so there is no risk to compare with.
+    assert answer("risk|100 100 100|month|6").contains("\"name\":\"Sharpe ratio\",\"error\":")
+    // With 3% of room the corner of the table where the growth reaches the rate stays empty.
+    assert answer("worth|100|4|3|0|0|1").contains("null")
 }

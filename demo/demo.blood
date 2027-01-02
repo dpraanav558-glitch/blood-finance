@@ -10,6 +10,14 @@ namespace demo
 /// - `late|overdue|loan percent|due|paid|penal percent`, with days by 365, and no tax
 /// - `bond|maturity|coupon|settle|price` for a bond of the Indian government: its yield
 /// - `lease|payment|percent|years|beginning or end`, with one payment a year
+/// - `save|payment|percent|years|rise|inflation`: a payment at the start of every month, that rises once a year
+/// - `goal|goal|saved already|percent|years`: the payment at the start of every month that reaches the goal
+/// - `last|amount|taken|percent`: how many months the money lasts, taken at the end of each month
+/// - `risk|value value value|month|percent without risk`: what the values of a holding say
+/// - `rebalance|name|amount|target|name|amount|target|name|amount|target|new money`
+/// - `company|revenue|cost of sales|operating profit|interest|profit|assets|current assets|current liabilities|debt|equity`
+/// - `worth|flow flow flow|percent|growth|debt|cash|shares`, with a table for guesses that are a little off
+/// - `number|text`: can it be read?
 pub fn answer(request: str) -> str {
     try { work_out(request.split("|"))? } catch {
         trouble => "{\"error\":${std.json.encode(trouble.words())}}",
@@ -36,6 +44,24 @@ priv fn work_out(words: [str]) -> str fails { finance.Trouble } {
         let when: finance.When = if word(words, 4)? == "end" { .End } else { .Beginning }
         return finance.lease(payments, number(words, 2)?, .Year, when, .Divided, finance.only_payments(), years, finance.paise())?.json()
     }
+    if kind == "save" { return save(words)? }
+    if kind == "goal" {
+        return finance.savings_needed(number(words, 1)?, number(words, 2)?, number(words, 3)?, .Month, 12 * whole(words, 4)?, .Beginning, .Divided, finance.whole_up())?.json()
+    }
+    if kind == "last" {
+        let x: finance.Lasts = finance.how_long(number(words, 1)?, number(words, 2)?, number(words, 3)?, .Month, .End, .Divided, finance.paise())?
+        let (full, last) = match x.answer { .Forever => ("", ""), .Times { full, last } => ("$full", last.to_str()) }
+        return "{\"full\":\"$full\",\"last\":\"$last\",\"worked\":${x.json()}}"
+    }
+    if kind == "risk" { return risk(words)? }
+    if kind == "rebalance" {
+        let now: Vec<decimal.Decimal> = [number(words, 2)?, number(words, 5)?, number(words, 8)?]
+        let targets: Vec<decimal.Decimal> = [number(words, 3)?, number(words, 6)?, number(words, 9)?]
+        return finance.rebalance([word(words, 1)?, word(words, 4)?, word(words, 7)?], now, targets, number(words, 10)?, finance.whole())?.json()
+    }
+    if kind == "company" { return company(words)? }
+    if kind == "worth" { return worth(words)? }
+    if kind == "number" { return "{\"value\":\"${number(words, 1)?.to_str()}\"}" }
     let loan: decimal.Decimal = number(words, 1)?
     let percent: decimal.Decimal = number(words, 2)?
     let months: u32 = whole(words, 3)?
@@ -45,6 +71,77 @@ priv fn work_out(words: [str]) -> str fails { finance.Trouble } {
     if kind == "plan" { return plan.json() }
     if kind == "explain" { return plan.explain(whole(words, 4)?)?.json() }
     fail finance.Trouble.Input("I do not know \"$kind\"")
+}
+
+priv fn save(words: [str]) -> str fails { finance.Trouble } {
+    let payment: decimal.Decimal = number(words, 1)?
+    let percent: decimal.Decimal = number(words, 2)?
+    let years: u32 = whole(words, 3)?
+    let rise: decimal.Decimal = number(words, 4)?
+    let nothing: decimal.Decimal = decimal.Decimal.ZERO
+    let table: finance.RisingSavings = finance.rising_savings(nothing, payment, rise, percent, .Month, years, .Beginning, .Divided, finance.paise())?
+    // Without a rise one formula does it for all years.
+    let worked: finance.Worked = if rise.is_zero() { finance.savings_plan(nothing, payment, percent, .Month, 12 * years, .Beginning, .Divided, finance.paise())?.worked } else { table.worked.clone() }
+    let inflation: decimal.Decimal = number(words, 5)?
+    let today: finance.Worked = finance.todays_money(table.value, inflation, years, finance.paise())?
+    "{\"table\":${table.json()},\"worked\":${worked.json()},\"today\":${today.json()}}"
+}
+
+/// A result with its name, or the reason why there is none.
+priv fn reading(name: str, result: Result<finance.Worked, finance.Trouble>) -> str {
+    match result {
+        .Ok(w) => "{\"name\":\"$name\",\"worked\":${w.json()}}",
+        .Err(t) => "{\"name\":\"$name\",\"error\":${std.json.encode(t.words())}}",
+    }
+}
+
+priv fn risk(words: [str]) -> str fails { finance.Trouble } {
+    let values: Vec<decimal.Decimal> = list(word(words, 1)?)?
+    if values.len() < 3 { fail finance.Trouble.Input("at least 3 values are needed") }
+    let every: str = word(words, 2)?
+    let a_year: u32 = if every == "day" { 252 } else if every == "week" { 52 } else if every == "month" { 12 } else { 1 }
+    let free: decimal.Decimal = number(words, 3)?
+    let returns: Vec<decimal.Decimal> = finance.returns_of(values)?
+    let fall: finance.Drawdown = finance.drawdown(values)?
+    let out: Vec<str> = [
+        reading("return a year", try finance.yearly_return(returns, a_year)),
+        reading("volatility a year", try finance.volatility(returns, a_year, .Sample)),
+        reading("Sharpe ratio", try finance.sharpe(returns, free, a_year, .Divided, .Sample)),
+        reading("deepest fall", .Ok(fall.worked.clone())),
+    ]
+    "{\"readings\":[${std.text.join(out, ",")}]}"
+}
+
+priv fn company(words: [str]) -> str fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = []
+    for i in 1..11 { x.push(number(words, i)?) }
+    let out: Vec<str> = [
+        reading("gross margin", try finance.gross_margin(x[0], x[1])),
+        reading("operating margin", try finance.operating_margin(x[0], x[2])),
+        reading("net margin", try finance.net_margin(x[0], x[4])),
+        reading("return on equity", try finance.return_on_equity(x[4], .AtEnd { amount: x[9] })),
+        reading("return on assets", try finance.return_on_assets(x[4], .AtEnd { amount: x[5] })),
+        reading("debt to equity", try finance.debt_to_equity(x[8], x[9])),
+        reading("interest cover", try finance.interest_cover(x[2], x[3])),
+        reading("current ratio", try finance.current_ratio(x[6], x[7])),
+    ]
+    "{\"readings\":[${std.text.join(out, ",")}]}"
+}
+
+priv fn worth(words: [str]) -> str fails { finance.Trouble } {
+    let flows: Vec<decimal.Decimal> = list(word(words, 1)?)?
+    let percent: decimal.Decimal = number(words, 2)?
+    let growth: decimal.Decimal = number(words, 3)?
+    let claims: finance.Claims = finance.Claims { debt: number(words, 4)?, cash: number(words, 5)?, others: decimal.Decimal.ZERO, shares: number(words, 6)? }
+    let x: finance.Worth = finance.dcf(flows, percent, .Growth { percent: growth }, .YearEnd, claims, finance.paise())?
+    let rates: Vec<decimal.Decimal> = []
+    let growths: Vec<decimal.Decimal> = []
+    for off in [-1i64, 0, 1] {
+        rates.push(percent.saturating_add(decimal.Decimal.from_i64(off)))
+        growths.push(growth.saturating_add(decimal.Decimal.from_i64(off)))
+    }
+    let table: str = match (try finance.sensitivity(flows, rates, .Growth { percent: growth }, growths, .YearEnd, claims, finance.paise())) { .Ok(s) => s.json(), .Err(_) => "null" }
+    "{\"worked\":${x.json()},\"table\":$table}"
 }
 
 priv fn word(words: [str], at: u64) -> str fails { finance.Trouble } {

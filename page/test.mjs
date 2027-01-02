@@ -167,6 +167,90 @@ test("the new questions complain in the right field", () => {
   assert.deepEqual(at("lease", "1000", "5", "3", "beginning"), []);
 });
 
+const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+const code = readFileSync(new URL("./page.js", import.meta.url), "utf8");
+/** What stands in the fields of a question when the page opens, as the page sends it. */
+const first = (kind, lists = []) => {
+  const inputs = code.match(new RegExp(`kind: "${kind}",\\s+inputs: \\[([^\\]]+)\\]`))[1].match(/[\w-]+/g);
+  return inputs.map((id, at) => {
+    const typed = html.match(new RegExp(`id="${id}"[^>]* value="([^"]*)"`))?.[1] ?? html.match(new RegExp(`<textarea id="${id}"[^>]*>([^<]*)`))?.[1]
+      ?? html.match(new RegExp(`<select id="${id}"[^>]*>\\s*<option value="([^"]*)"`))[1];
+    return lists.includes(at) ? page.list(typed) : page.tidy(typed);
+  });
+};
+const ask = (kind, lists) => run([kind, ...first(kind, lists)].join("|"));
+
+test("saving: the plan, the goal and how long it lasts", () => {
+  const plan = ask("save");
+  assert.equal(page.resultOf(plan.worked), "1161695.38");
+  assert.equal(plan.table.rows.length, 10);
+  assert.equal(plan.table.rows.at(-1).value, "1161695.38");
+  assert.equal(page.group(page.aboutSave(plan, "6"), "indian").split(" No fund")[0], "You pay in 6,00,000. The other 5,61,695.38 is what it earned. With 6% inflation it buys what 6,48,684.63 buys today.");
+  assert.doesNotMatch(page.aboutSave(plan, "0"), /inflation/);
+  assert.match(page.aboutSave(run("save|100|-10|5|0|0"), "0"), /less than you paid in/);
+  assert.equal(run("save|5000|12|10|10|6").worked.value, "1687163.26");
+  const goal = ask("goal");
+  assert.equal(page.resultOf(goal), "19819");
+  assert.ok(Number(goal.steps.at(-1).value) >= 10000000);
+  const last = ask("last");
+  assert.equal(page.lasting(last), "It lasts for 12 years and 6 months.");
+  assert.equal(page.aboutLasting(last), "Then 5183.91 is left for a last time.");
+  assert.equal(page.lasting(run("last|1000000|1000|7")), "It never runs out.");
+  assert.equal(page.lasting(run("last|100|1000|7")), "It is not enough for one month.");
+  assert.deepEqual([1, 11, 12, 13, 24, 150].map(page.months), ["1 month", "11 months", "1 year", "1 year and 1 month", "2 years", "12 years and 6 months"]);
+});
+
+test("the values of a holding, and what to trade", () => {
+  const risk = ask("risk", [0]);
+  assert.deepEqual(risk.readings.map((r) => r.name), ["return a year", "volatility a year", "Sharpe ratio", "deepest fall"]);
+  assert.equal(page.aboutRisk(risk), "It brought 18% a year, and once it fell by 6.73%.");
+  assert.equal(page.aboutRisk(run("risk|100 90 80|year|6")), "It lost 10.56% a year, and once it fell by 20%.");
+  assert.match(page.aboutRisk(run("risk|1 2 3|year|6")), /and it never fell\.$/);
+  assert.match(run("risk|5 5 5|year|6").readings[2].error, /never change/);
+  const back = ask("rebalance");
+  assert.deepEqual(page.trades(back), ["Sell 15000 of Shares.", "Buy 42500 of Bonds.", "Buy 22500 of Gold."]);
+  assert.equal(back.trades.reduce((sum, t) => sum + Number(t.trade), 0), 50000);
+  assert.deepEqual(page.trades(run("rebalance|a|50|50|b|30|30|c|20|20|0")), ["Nothing to do."]);
+});
+
+test("a company and what it is worth", () => {
+  const company = ask("company");
+  assert.equal(company.readings.length, 8);
+  for (const r of [...company.readings, ...ask("risk", [0]).readings]) { assert.ok(page.meaning(r.name), r.name); assert.ok(page.resultOf(r.worked), r.name); }
+  assert.equal(page.aboutCompany(company), "Every 100 of the owners\u2019 money earned 26.21.");
+  assert.match(page.aboutCompany(run("company|9450|6050|1180|165|-760|5600|2600|1500|1400|2900")), /lost 26\.21\.$/);
+  assert.equal(page.aboutCompany(run("company|9450|6050|1180|165|760|5600|2600|1500|1400|0")), "There is no return on equity, because equity must be above 0.");
+  const worth = ask("worth", [0]);
+  assert.equal(page.resultOf(worth.worked), "14.48");
+  assert.equal(worth.table.cells[1][1], "14.48");
+  assert.match(page.aboutWorth(worth), /71\.70% of the worth/);
+  assert.match(page.aboutWorth(run("worth|1|11|3|200|0|100")), /worth nothing/);
+});
+
+test("short numbers for sentences are rounded half up", () => {
+  assert.deepEqual(["26.206896551724138", "18", "0", "-0.004", "1.005", "-2.675", "9.999", "100", "0.1", "120.50"].map(page.brief), ["26.21", "18", "0", "0", "1.01", "-2.68", "10", "100", "0.1", "120.5"]);
+});
+
+test("the questions of saving, risk and companies complain in the right field", () => {
+  const at = (kind, ...fields) => page.troubles(run, kind, fields).map((t) => t.at);
+  assert.deepEqual(at("save", "x", "12", "0", "", "6"), [0, 2, 3]);
+  assert.deepEqual(at("goal", "100", "200", "12", "5"), [-1]);
+  assert.deepEqual(at("risk", "1 2", "month", "6"), [0]);
+  assert.deepEqual(at("risk", "1 2 3", "month", ""), [2]);
+  assert.deepEqual(at("company", "1", "1", "1", "1", "1", "1", "1", "1", "1", ""), [9]);
+  assert.deepEqual(at("worth", "100", "10", "2", "0", "0", "0"), [5]);
+  assert.deepEqual(at("worth", "100", "10", "9", "0", "0", "1"), []);
+  assert.deepEqual(at("rebalance", "a", "1", "50", "b", "1", "20", "c", "1", "20", "0"), [-1]);
+  assert.deepEqual(at("rebalance", "a", "z", "60", "b", "1", "20", "c", "1", "", "0"), [1, 8]);
+});
+
+test("every question has its tab, its topic and a way for its link", () => {
+  const names = [...code.slice(code.indexOf("const QUESTIONS")).matchAll(/^    (\w+): \{$/gm)].map((m) => m[1]);
+  assert.equal(names.length, 13);
+  for (const name of names) for (const id of [name, `tab-${name}`, `${name}-work`, `${name}-answer`]) assert.ok(html.includes(`id="${id}"`), id);
+  assert.equal(html.match(/class="topic"/g).length, 5);
+});
+
 test("the switch rewrites what was typed", () => {
   assert.equal(page.regroup("10,00,000", "western"), "1,000,000");
   assert.equal(page.regroup("1,000,000", "indian"), "10,00,000");

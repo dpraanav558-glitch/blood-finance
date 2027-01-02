@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Finance that shows its work: try blood-finance</title>
-<meta name="description" content="Type a loan, a late payment, a bond, a lease or a sum. You see the answer and every line that leads to it. Nothing to install.">
+<meta name="description" content="Loans, savings, a goal, a portfolio, a bond, a company or a sum. You see the answer and every line that leads to it. Nothing to install.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#fcfdff">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23fcfdff'/%3E%3Cpath d='M0 8.5h32M0 16.5h32M0 24.5h32M16.5 0v32M24.5 0v32' stroke='%23bcd2e6'/%3E%3Cpath d='M6.5 0v32' stroke='%23d9666e'/%3E%3Cpath d='M9 18c3 2 5 5 6 8 3-9 7-15 13-20' fill='none' stroke='%23c0141c' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -34,12 +34,18 @@
   <noscript><p class="stop">This page needs JavaScript, because the library runs in your browser.</p></noscript>
   <p class="stop" id="stop" hidden></p>
 
-  <div class="tabs" role="tablist" aria-label="What to work out">
+  <div class="tabs topics" role="tablist" aria-label="Topic">
+    <button type="button" role="tab" id="tab-loans" aria-controls="loans" aria-selected="true">Loans</button>
+    <button type="button" role="tab" id="tab-saving" aria-controls="saving" aria-selected="false" tabindex="-1">Saving</button>
+    <button type="button" role="tab" id="tab-investing" aria-controls="investing" aria-selected="false" tabindex="-1">Investing</button>
+    <button type="button" role="tab" id="tab-companies" aria-controls="companies" aria-selected="false" tabindex="-1">Company</button>
+    <button type="button" role="tab" id="tab-sums" aria-controls="sums" aria-selected="false" tabindex="-1">Sums</button>
+  </div>
+
+  <div class="topic" role="tabpanel" id="loans" aria-labelledby="tab-loans">
+  <div class="tabs questions" role="tablist" aria-label="Loans: what to work out">
     <button type="button" role="tab" id="tab-loan" aria-controls="loan" aria-selected="true">A loan</button>
-    <button type="button" role="tab" id="tab-return" aria-controls="return" aria-selected="false" tabindex="-1">A rate of return</button>
-    <button type="button" role="tab" id="tab-sum" aria-controls="sum" aria-selected="false" tabindex="-1">Does it add up?</button>
     <button type="button" role="tab" id="tab-late" aria-controls="late" aria-selected="false" tabindex="-1">A late payment</button>
-    <button type="button" role="tab" id="tab-bond" aria-controls="bond" aria-selected="false" tabindex="-1">A bond</button>
     <button type="button" role="tab" id="tab-lease" aria-controls="lease" aria-selected="false" tabindex="-1">A lease</button>
   </div>
 
@@ -97,72 +103,6 @@
     </div>
   </section>
 
-  <section class="panel" role="tabpanel" id="return" aria-labelledby="tab-return" hidden>
-    <h2 class="hung given">Given</h2>
-    <div class="fields">
-      <div class="field">
-        <label for="return-amounts">Amounts, from first to last</label>
-        <input id="return-amounts" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="-5, 10.5, 1, -8, 1" aria-describedby="return-hint return-amounts-trouble">
-        <p class="hint" id="return-hint">Money you pay has a minus. Put a space between the amounts. They are one period apart, such as a year.</p>
-        <p class="trouble" id="return-amounts-trouble"></p>
-      </div>
-    </div>
-
-    <div class="work" id="return-work" hidden>
-      <h2 class="hung">Answer</h2>
-      <p class="title" id="return-title"></p>
-      <div class="answer">
-        <div id="return-answer"></div>
-        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
-      </div>
-      <p class="aside" id="return-aside"></p>
-
-      <h2 class="hung">Working</h2>
-      <ol class="steps" id="return-steps"></ol>
-    </div>
-  </section>
-
-  <section class="panel" role="tabpanel" id="sum" aria-labelledby="tab-sum" hidden>
-    <h2 class="hung given">Given</h2>
-    <div class="fields sum">
-      <div class="field parts">
-        <label for="sum-parts">Parts</label>
-        <textarea id="sum-parts" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sum-hint sum-parts-trouble">720 729 738 747 756 766 775 785 795 805 815 825 835 846 856 867 878 889 900 911 923 934 946 958</textarea>
-        <p class="hint" id="sum-hint">Put a space or a new line between the numbers.</p>
-        <p class="trouble" id="sum-parts-trouble"></p>
-      </div>
-      <div class="field">
-        <label for="sum-total">Total</label>
-        <input id="sum-total" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="20,000" aria-describedby="sum-total-trouble">
-        <p class="trouble" id="sum-total-trouble"></p>
-      </div>
-      <div class="field">
-        <label for="sum-unit">Rounded to</label>
-        <input id="sum-unit" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1" aria-describedby="sum-unit-hint sum-unit-trouble">
-        <p class="hint" id="sum-unit-hint">1 for whole numbers, 0.01 for paise, 0 if they are exact.</p>
-        <p class="trouble" id="sum-unit-trouble"></p>
-      </div>
-    </div>
-    <p class="trouble wide" id="sum-trouble"></p>
-
-    <div class="work" id="sum-work" hidden>
-      <h2 class="hung">Answer</h2>
-      <p class="title" id="sum-title"></p>
-      <div class="answer">
-        <div id="sum-answer"></div>
-        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
-      </div>
-      <p class="aside" id="sum-aside"></p>
-      <div id="sum-ideas" hidden>
-        <p>What could be the reason? These are ideas, not findings.</p>
-        <ul id="sum-ideas-list"></ul>
-      </div>
-
-      <h2 class="hung">Working</h2>
-      <ol class="steps" id="sum-steps"></ol>
-    </div>
-  </section>
-
   <section class="panel" role="tabpanel" id="late" aria-labelledby="tab-late" hidden>
     <h2 class="hung given">Given</h2>
     <div class="fields pairs">
@@ -205,46 +145,6 @@
 
       <h2 class="hung">Working</h2>
       <ol class="steps" id="late-steps"></ol>
-    </div>
-  </section>
-
-  <section class="panel" role="tabpanel" id="bond" aria-labelledby="tab-bond" hidden>
-    <h2 class="hung given">Given</h2>
-    <div class="fields pairs">
-      <div class="field">
-        <label for="bond-coupon">Coupon, percent a year</label>
-        <input id="bond-coupon" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6.33" aria-describedby="bond-coupon-trouble">
-        <p class="trouble" id="bond-coupon-trouble"></p>
-      </div>
-      <div class="field">
-        <label for="bond-price">Price for 100, without interest</label>
-        <input id="bond-price" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100.19" aria-describedby="bond-price-trouble">
-        <p class="trouble" id="bond-price-trouble"></p>
-      </div>
-      <div class="field">
-        <label for="bond-settle">Bought on</label>
-        <input id="bond-settle" type="date" value="2025-06-30" aria-describedby="bond-settle-trouble">
-        <p class="trouble" id="bond-settle-trouble"></p>
-      </div>
-      <div class="field">
-        <label for="bond-maturity">Paid back on</label>
-        <input id="bond-maturity" type="date" value="2035-05-05" aria-describedby="bond-maturity-trouble">
-        <p class="trouble" id="bond-maturity-trouble"></p>
-      </div>
-    </div>
-    <p class="trouble wide" id="bond-trouble"></p>
-
-    <div class="work" id="bond-work" hidden>
-      <h2 class="hung">Answer</h2>
-      <p class="title" id="bond-title"></p>
-      <div class="answer">
-        <div id="bond-answer"></div>
-        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
-      </div>
-      <p class="aside" id="bond-aside"></p>
-
-      <h2 class="hung">Working</h2>
-      <ol class="steps" id="bond-steps"></ol>
     </div>
   </section>
 
@@ -306,6 +206,567 @@
       <p class="after" id="lease-end"></p>
     </div>
   </section>
+
+  </div>
+
+  <div class="topic" role="tabpanel" id="saving" aria-labelledby="tab-saving" hidden>
+  <div class="tabs questions" role="tablist" aria-label="Saving: what to work out">
+    <button type="button" role="tab" id="tab-save" aria-controls="save" aria-selected="true">Save every month</button>
+    <button type="button" role="tab" id="tab-goal" aria-controls="goal" aria-selected="false" tabindex="-1">Reach a goal</button>
+    <button type="button" role="tab" id="tab-last" aria-controls="last" aria-selected="false" tabindex="-1">Live off savings</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="save" aria-labelledby="tab-save">
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="save-payment">You save every month</label>
+        <input id="save-payment" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="5,000" aria-describedby="save-payment-trouble">
+        <p class="trouble" id="save-payment-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="save-rate">It earns, % a year</label>
+        <input id="save-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="12" aria-describedby="save-rate-trouble">
+        <p class="trouble" id="save-rate-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="save-years">Years</label>
+        <input id="save-years" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="10" aria-describedby="save-years-trouble">
+        <p class="trouble" id="save-years-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="save-inflation">Inflation, % a year</label>
+        <input id="save-inflation" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6" aria-describedby="save-inflation-trouble">
+        <p class="trouble" id="save-inflation-trouble"></p>
+      </div>
+      <div class="field parts">
+        <label for="save-rise">More every year, %</label>
+        <input id="save-rise" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="0" aria-describedby="save-rise-hint save-rise-trouble">
+        <p class="hint" id="save-rise-hint">With 10 you save 10% more every year. Some call this a step-up SIP.</p>
+        <p class="trouble" id="save-rise-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="save-trouble"></p>
+
+    <div class="work" id="save-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="save-title"></p>
+      <div class="answer">
+        <div id="save-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="save-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="save-steps"></ol>
+
+      <h2 class="hung" id="save-head">Year by year</h2>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="save-head">
+          <thead><tr>
+            <th scope="col">Year</th>
+            <th scope="col">Each month</th>
+            <th scope="col" class="extra">Paid in</th>
+            <th scope="col">Worth at the end</th>
+          </tr></thead>
+          <tbody id="save-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="goal" aria-labelledby="tab-goal" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="goal-goal">You want</label>
+        <input id="goal-goal" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1,00,00,000" aria-describedby="goal-goal-trouble">
+        <p class="trouble" id="goal-goal-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="goal-saved">You have already</label>
+        <input id="goal-saved" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="0" aria-describedby="goal-saved-trouble">
+        <p class="trouble" id="goal-saved-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="goal-rate">It earns, % a year</label>
+        <input id="goal-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="12" aria-describedby="goal-rate-trouble">
+        <p class="trouble" id="goal-rate-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="goal-years">Years</label>
+        <input id="goal-years" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="15" aria-describedby="goal-years-trouble">
+        <p class="trouble" id="goal-years-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="goal-trouble"></p>
+
+    <div class="work" id="goal-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="goal-title"></p>
+      <div class="answer">
+        <div id="goal-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="goal-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="goal-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="last" aria-labelledby="tab-last" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="last-amount">You have</label>
+        <input id="last-amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="10,00,000" aria-describedby="last-amount-trouble">
+        <p class="trouble" id="last-amount-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="last-taken">You take every month</label>
+        <input id="last-taken" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="10,000" aria-describedby="last-taken-trouble">
+        <p class="trouble" id="last-taken-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="last-rate">The rest earns, % a year</label>
+        <input id="last-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="7" aria-describedby="last-rate-trouble">
+        <p class="trouble" id="last-rate-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="last-trouble"></p>
+
+    <div class="work" id="last-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="last-title"></p>
+      <div class="answer">
+        <div id="last-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="last-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="last-steps"></ol>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="topic" role="tabpanel" id="investing" aria-labelledby="tab-investing" hidden>
+  <div class="tabs questions" role="tablist" aria-label="Investing: what to work out">
+    <button type="button" role="tab" id="tab-return" aria-controls="return" aria-selected="true">Rate of return</button>
+    <button type="button" role="tab" id="tab-bond" aria-controls="bond" aria-selected="false" tabindex="-1">A bond</button>
+    <button type="button" role="tab" id="tab-risk" aria-controls="risk" aria-selected="false" tabindex="-1">Ups and downs</button>
+    <button type="button" role="tab" id="tab-rebalance" aria-controls="rebalance" aria-selected="false" tabindex="-1">Back to the plan</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="return" aria-labelledby="tab-return">
+    <h2 class="hung given">Given</h2>
+    <div class="fields">
+      <div class="field">
+        <label for="return-amounts">Amounts, from first to last</label>
+        <input id="return-amounts" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="-5, 10.5, 1, -8, 1" aria-describedby="return-hint return-amounts-trouble">
+        <p class="hint" id="return-hint">Money you pay has a minus. Put a space between the amounts. They are one period apart, such as a year.</p>
+        <p class="trouble" id="return-amounts-trouble"></p>
+      </div>
+    </div>
+
+    <div class="work" id="return-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="return-title"></p>
+      <div class="answer">
+        <div id="return-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="return-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="return-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="bond" aria-labelledby="tab-bond" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="bond-coupon">Coupon, percent a year</label>
+        <input id="bond-coupon" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6.33" aria-describedby="bond-coupon-trouble">
+        <p class="trouble" id="bond-coupon-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="bond-price">Price for 100, without interest</label>
+        <input id="bond-price" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100.19" aria-describedby="bond-price-trouble">
+        <p class="trouble" id="bond-price-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="bond-settle">Bought on</label>
+        <input id="bond-settle" type="date" value="2025-06-30" aria-describedby="bond-settle-trouble">
+        <p class="trouble" id="bond-settle-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="bond-maturity">Paid back on</label>
+        <input id="bond-maturity" type="date" value="2035-05-05" aria-describedby="bond-maturity-trouble">
+        <p class="trouble" id="bond-maturity-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="bond-trouble"></p>
+
+    <div class="work" id="bond-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="bond-title"></p>
+      <div class="answer">
+        <div id="bond-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="bond-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="bond-steps"></ol>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="risk" aria-labelledby="tab-risk" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field parts">
+        <label for="risk-values">What it was worth, from first to last</label>
+        <textarea id="risk-values" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="risk-values-hint risk-values-trouble">100 102 101 104 99 97 103 108 106 111 109 115 118</textarea>
+        <p class="hint" id="risk-values-hint">Put a space between the values. Prices of a fund or a share work too.</p>
+        <p class="trouble" id="risk-values-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="risk-every">One value for each</label>
+        <select id="risk-every" aria-describedby="risk-every-trouble">
+          <option value="month" selected>month</option>
+          <option value="week">week</option>
+          <option value="day">trading day</option>
+          <option value="year">year</option>
+        </select>
+        <p class="trouble" id="risk-every-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="risk-free">Without risk, % a year</label>
+        <input id="risk-free" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6" aria-describedby="risk-free-trouble">
+        <p class="trouble" id="risk-free-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="risk-trouble"></p>
+
+    <div class="work" id="risk-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="risk-title"></p>
+      <div class="answer">
+        <div id="risk-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="risk-aside"></p>
+
+      <h2 class="hung" id="risk-head">What the values say</h2>
+      <p id="risk-hint">Tap any result. It shows how that number was worked out.</p>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="risk-head" aria-describedby="risk-hint">
+          <thead><tr>
+            <th scope="col">What</th>
+            <th scope="col">Result</th>
+          </tr></thead>
+          <tbody id="risk-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="rebalance" aria-labelledby="tab-rebalance" hidden>
+    <h2 class="hung given">Given</h2>
+    <p class="intro">You had a plan for your money. Prices moved, and now the parts are not what you wanted.</p>
+    <div class="fields pairs">
+      <fieldset class="row">
+        <legend class="unseen">Part 1</legend>
+      <div class="field">
+        <label for="rebalance-name-1">What</label>
+        <input id="rebalance-name-1" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="Shares" aria-describedby="rebalance-name-1-trouble">
+        <p class="trouble" id="rebalance-name-1-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="rebalance-now-1">Worth now</label>
+        <input id="rebalance-now-1" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="7,20,000" aria-describedby="rebalance-now-1-trouble">
+        <p class="trouble" id="rebalance-now-1-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="rebalance-target-1">Plan, %</label>
+        <input id="rebalance-target-1" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="60" aria-describedby="rebalance-target-1-trouble">
+        <p class="trouble" id="rebalance-target-1-trouble"></p>
+      </div>
+      </fieldset>
+      <fieldset class="row">
+        <legend class="unseen">Part 2</legend>
+      <div class="field">
+        <label for="rebalance-name-2">What</label>
+        <input id="rebalance-name-2" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="Bonds" aria-describedby="rebalance-name-2-trouble">
+        <p class="trouble" id="rebalance-name-2-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="rebalance-now-2">Worth now</label>
+        <input id="rebalance-now-2" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="3,10,000" aria-describedby="rebalance-now-2-trouble">
+        <p class="trouble" id="rebalance-now-2-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="rebalance-target-2">Plan, %</label>
+        <input id="rebalance-target-2" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="30" aria-describedby="rebalance-target-2-trouble">
+        <p class="trouble" id="rebalance-target-2-trouble"></p>
+      </div>
+      </fieldset>
+      <fieldset class="row">
+        <legend class="unseen">Part 3</legend>
+      <div class="field">
+        <label for="rebalance-name-3">What</label>
+        <input id="rebalance-name-3" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="Gold" aria-describedby="rebalance-name-3-trouble">
+        <p class="trouble" id="rebalance-name-3-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="rebalance-now-3">Worth now</label>
+        <input id="rebalance-now-3" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="95,000" aria-describedby="rebalance-now-3-trouble">
+        <p class="trouble" id="rebalance-now-3-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="rebalance-target-3">Plan, %</label>
+        <input id="rebalance-target-3" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="10" aria-describedby="rebalance-target-3-trouble">
+        <p class="trouble" id="rebalance-target-3-trouble"></p>
+      </div>
+      </fieldset>
+      <div class="field">
+        <label for="rebalance-new">New money</label>
+        <input id="rebalance-new" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="50,000" aria-describedby="rebalance-new-hint rebalance-new-trouble">
+        <p class="hint" id="rebalance-new-hint">With a minus, if you want to take money out.</p>
+        <p class="trouble" id="rebalance-new-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="rebalance-trouble"></p>
+
+    <div class="work" id="rebalance-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="rebalance-title"></p>
+      <div class="answer">
+        <div id="rebalance-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="rebalance-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="rebalance-steps"></ol>
+
+      <h2 class="hung" id="rebalance-head">Before and after</h2>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="rebalance-head">
+          <thead><tr>
+            <th scope="col">Part</th>
+            <th scope="col">Worth now</th>
+            <th scope="col">Should be</th>
+            <th scope="col">Buy or sell</th>
+          </tr></thead>
+          <tbody id="rebalance-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="topic" role="tabpanel" id="companies" aria-labelledby="tab-companies" hidden>
+  <div class="tabs questions" role="tablist" aria-label="Company: what to work out">
+    <button type="button" role="tab" id="tab-company" aria-controls="company" aria-selected="true">How is it doing?</button>
+    <button type="button" role="tab" id="tab-worth" aria-controls="worth" aria-selected="false" tabindex="-1">What is it worth?</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="company" aria-labelledby="tab-company">
+    <h2 class="hung given">Given</h2>
+    <p class="intro">Look for these ten numbers in the yearly report of a company. The example is invented, and in lakhs.</p>
+    <div class="fields pairs">
+      <div class="field">
+        <label for="company-revenue">Revenue</label>
+        <input id="company-revenue" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="9,450" aria-describedby="company-revenue-trouble">
+        <p class="trouble" id="company-revenue-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-cost">Cost of goods sold</label>
+        <input id="company-cost" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="6,050" aria-describedby="company-cost-trouble">
+        <p class="trouble" id="company-cost-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-operating">Operating profit</label>
+        <input id="company-operating" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="1,180" aria-describedby="company-operating-trouble">
+        <p class="trouble" id="company-operating-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-interest">Interest paid</label>
+        <input id="company-interest" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="165" aria-describedby="company-interest-trouble">
+        <p class="trouble" id="company-interest-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-profit">Profit after tax</label>
+        <input id="company-profit" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="760" aria-describedby="company-profit-trouble">
+        <p class="trouble" id="company-profit-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-assets">Total assets</label>
+        <input id="company-assets" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="5,600" aria-describedby="company-assets-trouble">
+        <p class="trouble" id="company-assets-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-current">Current assets</label>
+        <input id="company-current" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="2,600" aria-describedby="company-current-trouble">
+        <p class="trouble" id="company-current-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-due">Current liabilities</label>
+        <input id="company-due" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1,500" aria-describedby="company-due-trouble">
+        <p class="trouble" id="company-due-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-debt">Borrowings</label>
+        <input id="company-debt" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1,400" aria-describedby="company-debt-trouble">
+        <p class="trouble" id="company-debt-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="company-equity">Equity</label>
+        <input id="company-equity" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="2,900" aria-describedby="company-equity-trouble">
+        <p class="trouble" id="company-equity-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="company-trouble"></p>
+
+    <div class="work" id="company-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="company-title"></p>
+      <div class="answer">
+        <div id="company-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="company-aside"></p>
+
+      <h2 class="hung" id="company-head">What they say</h2>
+      <p id="company-hint">Tap any result. It shows what it means and how it was worked out.</p>
+      <div class="scroll">
+        <table class="plan" aria-labelledby="company-head" aria-describedby="company-hint">
+          <thead><tr>
+            <th scope="col">What</th>
+            <th scope="col">Result</th>
+          </tr></thead>
+          <tbody id="company-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" role="tabpanel" id="worth" aria-labelledby="tab-worth" hidden>
+    <h2 class="hung given">Given</h2>
+    <div class="fields pairs">
+      <div class="field parts">
+        <label for="worth-flows">Free cash in each of the next years</label>
+        <input id="worth-flows" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="100 112 125 138 150" aria-describedby="worth-flows-hint worth-flows-trouble">
+        <p class="hint" id="worth-flows-hint">What is left after all costs, taxes and new machines. Put a space between the years.</p>
+        <p class="trouble" id="worth-flows-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="worth-rate">You want to earn, %</label>
+        <input id="worth-rate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="11" aria-describedby="worth-rate-trouble">
+        <p class="trouble" id="worth-rate-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="worth-growth">Later growth, % a year</label>
+        <input id="worth-growth" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="3" aria-describedby="worth-growth-trouble">
+        <p class="trouble" id="worth-growth-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="worth-debt">Debt</label>
+        <input id="worth-debt" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="200" aria-describedby="worth-debt-trouble">
+        <p class="trouble" id="worth-debt-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="worth-cash">Cash</label>
+        <input id="worth-cash" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="50" aria-describedby="worth-cash-trouble">
+        <p class="trouble" id="worth-cash-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="worth-shares">Number of shares</label>
+        <input id="worth-shares" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="100" aria-describedby="worth-shares-trouble">
+        <p class="trouble" id="worth-shares-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="worth-trouble"></p>
+
+    <div class="work" id="worth-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="worth-title"></p>
+      <div class="answer">
+        <div id="worth-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="worth-aside"></p>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="worth-steps"></ol>
+
+      <h2 class="hung" id="guess-head">If the guesses are a little off</h2>
+      <p id="guess-hint">The worth of one share again, with one percent more or less.</p>
+      <div class="scroll">
+        <table class="plan guess" aria-labelledby="guess-head" aria-describedby="guess-hint">
+          <thead id="guess-top"></thead>
+          <tbody id="guess-rows"></tbody>
+        </table>
+      </div>
+      <p class="after" id="guess-end"></p>
+    </div>
+  </section>
+
+  </div>
+
+  <div class="topic" role="tabpanel" id="sums" aria-labelledby="tab-sums" hidden>
+  <div class="tabs questions" role="tablist" aria-label="Sums: what to work out">
+    <button type="button" role="tab" id="tab-sum" aria-controls="sum" aria-selected="true">Does it add up?</button>
+  </div>
+
+  <section class="panel" role="tabpanel" id="sum" aria-labelledby="tab-sum">
+    <h2 class="hung given">Given</h2>
+    <div class="fields sum">
+      <div class="field parts">
+        <label for="sum-parts">Parts</label>
+        <textarea id="sum-parts" rows="4" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="sum-hint sum-parts-trouble">720 729 738 747 756 766 775 785 795 805 815 825 835 846 856 867 878 889 900 911 923 934 946 958</textarea>
+        <p class="hint" id="sum-hint">Put a space or a new line between the numbers.</p>
+        <p class="trouble" id="sum-parts-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sum-total">Total</label>
+        <input id="sum-total" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="20,000" aria-describedby="sum-total-trouble">
+        <p class="trouble" id="sum-total-trouble"></p>
+      </div>
+      <div class="field">
+        <label for="sum-unit">Rounded to</label>
+        <input id="sum-unit" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1" aria-describedby="sum-unit-hint sum-unit-trouble">
+        <p class="hint" id="sum-unit-hint">1 for whole numbers, 0.01 for paise, 0 if they are exact.</p>
+        <p class="trouble" id="sum-unit-trouble"></p>
+      </div>
+    </div>
+    <p class="trouble wide" id="sum-trouble"></p>
+
+    <div class="work" id="sum-work" hidden>
+      <h2 class="hung">Answer</h2>
+      <p class="title" id="sum-title"></p>
+      <div class="answer">
+        <div id="sum-answer"></div>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 48 48"><path pathLength="1" d="M5 26C10 29 15 35 18 42 23 26 32 13 44 5"/></svg>
+      </div>
+      <p class="aside" id="sum-aside"></p>
+      <div id="sum-ideas" hidden>
+        <p>What could be the reason? These are ideas, not findings.</p>
+        <ul id="sum-ideas-list"></ul>
+      </div>
+
+      <h2 class="hung">Working</h2>
+      <ol class="steps" id="sum-steps"></ol>
+    </div>
+  </section>
+
+  </div>
 
   <p class="unseen" id="says" role="status" aria-live="polite"></p>
 </main>

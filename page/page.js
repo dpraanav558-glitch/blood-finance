@@ -87,7 +87,17 @@ const FINE = {
   late: ["1000", "9", "1900-01-01", "2999-12-31", "8"],
   bond: ["2060-01-01", "6", "1990-01-01", "100"],
   lease: ["1000", "5", "3", "end"],
+  save: ["100", "9", "10", "0", "0"],
+  goal: ["1000000000000", "0", "9", "10"],
+  last: ["1000", "10", "5"],
+  risk: ["1 2 3", "month", "0"],
+  company: ["1", "1", "1", "1", "1", "1", "1", "1", "1", "1"],
+  worth: ["100", "10", "2", "0", "0", "1"],
+  // The targets only work together, so here each number is only read.
+  rebalance: null,
 };
+/** Which fields of a question are words. */
+const NAMES = { rebalance: [0, 3, 6] };
 const isDate = (text) => /^\d{4}-\d\d-\d\d$/.test(text);
 
 /** Which field is wrong, and why, in the words of the library. `at` is -1 when only all of them together do not work. */
@@ -96,9 +106,10 @@ export function troubles(run, kind, fields) {
   if (!reply.error) return [];
   const found = [];
   fields.forEach((text, at) => {
-    const alone = FINE[kind].map((fine, i) => (i === at ? text : fine));
-    const { error } = run([kind, ...alone].join("|"));
-    if (error) found.push({ at, words: text !== "" ? sentence(error) : isDate(FINE[kind][at]) ? "Choose a date here." : "Type a number here." });
+    if (NAMES[kind]?.includes(at)) return;
+    const alone = FINE[kind]?.map((fine, i) => (i === at ? text : fine));
+    const { error } = run(alone ? [kind, ...alone].join("|") : `number|${text}`);
+    if (error) found.push({ at, words: text !== "" ? sentence(error) : isDate(FINE[kind]?.[at] ?? "") ? "Choose a date here." : "Type a number here." });
   });
   return found.length ? found : [{ at: -1, words: sentence(reply.error) }];
 }
@@ -147,6 +158,85 @@ export const aboutLate = (reply) => {
 /** What stands below the debt of a lease. */
 export const aboutLease = (reply) => `This is the debt that the lease puts into the books on the first day. The right to use the thing stands there as an asset of ${reply.asset}.`;
 
+/** What a result is, as the library prints it: the last line that has its value. */
+export const resultOf = (worked) => (worked.steps.findLast((s) => s.value === worked.value) ?? worked.steps.at(-1)).shown;
+
+/** A number with two places at most, rounded half up. Only for sentences. The working has all digits. */
+export function brief(text) {
+  const [, minus, whole, part = ""] = text.match(/^(-?)(\d+)(?:\.(\d+))?/);
+  const cents = BigInt(whole + part.padEnd(2, "0").slice(0, 2)) + (part[2] >= "5" ? 1n : 0n);
+  const short = `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`.replace(/\.?0+$/, "");
+  return (short === "0" ? "" : minus) + short;
+}
+
+/** 150 months as people say it. */
+export function months(count) {
+  const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const years = Math.floor(count / 12), rest = count % 12;
+  if (years === 0) return many(rest, "month");
+  return rest === 0 ? many(years, "year") : `${many(years, "year")} and ${many(rest, "month")}`;
+}
+
+/** What stands below the worth of a savings plan. */
+export function aboutSave({ table, today }, inflation) {
+  const earned = table.gain.startsWith("-") ? `That is ${table.gain.slice(1)} less than you paid in.` : `The other ${table.gain} is what it earned.`;
+  const then = Number(inflation.replace(/,/g, "")) === 0 ? "" : ` With ${inflation}% inflation it buys what ${today.value} buys today.`;
+  return `You pay in ${table.paid.replace(/\.00$/, "")}. ${earned}${then} No fund earns the same every year, so this is a picture and not a promise.`;
+}
+
+/** How long the money lasts, large, and what stands below. */
+export const lasting = ({ full }) => (full === "" ? "It never runs out." : full === "0" ? "It is not enough for one month." : `It lasts for ${months(Number(full))}.`);
+export const aboutLasting = ({ full, last }) => (full === "" ? "What you leave in earns at least as much as you take."
+  : Number(last) === 0 ? "Then nothing is left." : `Then ${last} is left for a last time.`);
+
+/** What to buy and to sell, one sentence each. */
+export function trades(reply) {
+  const out = reply.trades.filter((t) => Number(t.trade) !== 0)
+    .map((t) => `${t.trade.startsWith("-") ? "Sell" : "Buy"} ${t.trade.replace("-", "")} of ${t.name}.`);
+  return out.length ? out : ["Nothing to do."];
+}
+
+const MEANS = {
+  "gross margin": "Of every 100 of sales, this much is left when the goods are paid.",
+  "operating margin": "Of every 100 of sales, this much is left after all costs of the business, before interest and tax.",
+  "net margin": "Of every 100 of sales, this much is left at the very end.",
+  "return on equity": "This is what the company earned on every 100 that belong to its owners.",
+  "return on assets": "This is what it earned on every 100 of everything it has.",
+  "debt to equity": "The loans for every 1 of the owners’ own money. More means more risk.",
+  "interest cover": "So many times over can the operating profit pay the interest. Below 1 it cannot.",
+  "current ratio": "What becomes cash within a year, for every 1 that must be paid within a year.",
+  "return a year": "The steady return a year that gives the same growth.",
+  "volatility a year": "How far the returns lie from their average, up and down. More means wilder.",
+  "Sharpe ratio": "What it brought beyond a return without risk, for each part of its ups and downs. More is better.",
+  "deepest fall": "From a high value down to the lowest one after it.",
+};
+export const meaning = (name) => MEANS[name];
+const readingOf = (reply, name) => reply.readings.find((r) => r.name === name);
+
+/** The numbers of a company in one sentence. */
+export function aboutCompany(reply) {
+  const { worked, error } = readingOf(reply, "return on equity");
+  if (error) return `There is no return on equity, because ${error}.`;
+  const value = brief(worked.value);
+  return `Every 100 of the owners’ money ${value.startsWith("-") ? "lost" : "earned"} ${value.replace("-", "")}.`;
+}
+
+/** What a holding did, in one sentence. */
+export function aboutRisk(reply) {
+  const year = readingOf(reply, "return a year"), fall = brief(readingOf(reply, "deepest fall").worked.value);
+  const fell = fall === "0" ? "it never fell" : `once it fell by ${fall}%`;
+  if (year.error) return `${sentence(fell)}`;
+  const value = brief(year.worked.value);
+  return `It ${value.startsWith("-") ? "lost" : "brought"} ${value.replace("-", "")}% a year, and ${fell}.`;
+}
+
+/** What stands below the worth of a share. */
+export function aboutWorth({ worked }) {
+  const later = worked.steps.map((s) => s.note.match(/^([\d.]+)% of it lies behind the last year$/)).find(Boolean);
+  const below = worked.value.startsWith("-") ? "Below 0 the debt is larger than the worth, so a share is worth nothing. " : "This is one share, if your guesses are right. ";
+  return below + (later ? `${later[1]}% of the worth comes after the last year that you typed.` : "");
+}
+
 // The page -----------------------------------------------------------------------------------------------------------
 
 /** Makes an element. Text goes in as text and never as HTML. */
@@ -181,6 +271,13 @@ async function start() {
     if (s.note) line.append(make("span", { class: "note" }, sentence(shown(s.note))));
     return line;
   });
+
+  /** Many lines of working: the first and the last ones. */
+  const someLines = (steps) => {
+    const lines = stepLines(steps);
+    if (lines.length <= 16) return lines;
+    return [...lines.slice(0, 4), make("li", {}, make("span", { class: "note" }, `Lines 5 to ${lines.length - 6} are left out here.`)), ...lines.slice(-6)];
+  };
 
   /** A number with one digit in each square. A screen reader gets it in one piece. */
   const number = (text, large, indent = 0) => {
@@ -283,6 +380,57 @@ async function start() {
     drawPlan();
     $("plan-all").scrollIntoView({ block: "nearest" });
   });
+
+  // Results with a name, and the working behind each ------------------------------------------------------------------
+
+  const opened = { company: new Set(), risk: new Set() }, readings = {};
+
+  const readingWhy = (panel, r) => {
+    const cell = make("td", { colspan: "2" }, make("p", { class: "why-title" }, meaning(r.name)));
+    if (r.error) cell.append(make("p", {}, sentence(shown(r.error))));
+    else cell.append(make("ol", { class: "steps" }, ...someLines(r.worked.steps)));
+    return make("tr", { class: "why", id: `${panel}-why-${readings[panel].indexOf(r)}` }, cell);
+  };
+
+  const drawReadings = (panel, list) => {
+    readings[panel] = list;
+    $(`${panel}-rows`).replaceChildren(...list.flatMap((r, i) => {
+      const open = opened[panel].has(r.name);
+      const button = make("button", { type: "button", "aria-expanded": String(open), "data-at": i }, r.error ? "no result" : shown(resultOf(r.worked)));
+      if (open) button.setAttribute("aria-controls", `${panel}-why-${i}`);
+      const row = make("tr", {}, make("th", { scope: "row" }, r.name.charAt(0).toUpperCase() + r.name.slice(1)), make("td", { class: "interest" }, button));
+      return open ? [row, readingWhy(panel, r)] : [row];
+    }));
+  };
+
+  for (const panel of Object.keys(opened)) {
+    $(`${panel}-rows`).addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-at]");
+      if (!button) return;
+      const r = readings[panel][Number(button.dataset.at)];
+      if (opened[panel].delete(r.name)) {
+        $(`${panel}-why-${button.dataset.at}`)?.remove();
+        button.removeAttribute("aria-controls");
+        button.setAttribute("aria-expanded", "false");
+        return;
+      }
+      opened[panel].add(r.name);
+      const row = readingWhy(panel, r);
+      row.classList.add("fresh");
+      button.closest("tr").after(row);
+      button.setAttribute("aria-controls", row.id);
+      button.setAttribute("aria-expanded", "true");
+    });
+  }
+
+  /** An answer in words, one line for each sentence. */
+  const drawWords = (panel, title, words, aside) => {
+    write(`${panel}-title`, shown(title));
+    $(`${panel}-answer`).replaceChildren(...words.map((line) => make("p", { class: "verdict" }, shown(line))));
+    mark(panel, "tick");
+    write(`${panel}-aside`, shown(aside));
+    return shown(words.join(" "));
+  };
 
   // The questions ---------------------------------------------------------------------------------------------------
 
@@ -389,6 +537,92 @@ async function start() {
         return `Debt on the first day ${value}`;
       },
     },
+    save: {
+      kind: "save",
+      inputs: ["save-payment", "save-rate", "save-years", "save-rise", "save-inflation"],
+      read: tidy,
+      draw(reply, fields) {
+        const value = drawOne("save", reply.worked, "rounded");
+        write("save-aside", shown(aboutSave(reply, fields[4])));
+        $("save-steps").replaceChildren(...someLines(reply.worked.steps));
+        $("save-rows").replaceChildren(...reply.table.rows.map((r) => make("tr", {},
+          make("th", { scope: "row" }, String(r.year)),
+          make("td", {}, shown(money(r.payment))),
+          make("td", { class: "extra" }, shown(money(r.paid))),
+          make("td", {}, shown(money(r.value))))));
+        return `At the end it is worth ${value}`;
+      },
+    },
+    goal: {
+      kind: "goal",
+      inputs: ["goal-goal", "goal-saved", "goal-rate", "goal-years"],
+      read: tidy,
+      draw(reply) {
+        const value = drawOne("goal", reply, "rounded");
+        write("goal-aside", "Save this at the start of every month. It is rounded up, so that you surely reach the goal if it earns what you typed.");
+        return `Save ${value} every month`;
+      },
+    },
+    last: {
+      kind: "last",
+      inputs: ["last-amount", "last-taken", "last-rate"],
+      read: tidy,
+      draw(reply) {
+        $("last-steps").replaceChildren(...stepLines(reply.worked.steps));
+        return drawWords("last", reply.worked.title, [lasting(reply)], aboutLasting(reply));
+      },
+    },
+    risk: {
+      kind: "risk",
+      inputs: ["risk-values", "risk-every", "risk-free"],
+      read: (text, at) => (at === 0 ? list(text) : tidy(text)),
+      draw(reply, fields) {
+        drawReadings("risk", reply.readings);
+        return drawWords("risk", `${fields[0].split(" ").length} values, one for each ${$("risk-every").selectedOptions[0].textContent}`, [aboutRisk(reply)],
+          "The past says little about the future, and a few values say even less.");
+      },
+    },
+    rebalance: {
+      kind: "rebalance",
+      inputs: ["rebalance-name-1", "rebalance-now-1", "rebalance-target-1", "rebalance-name-2", "rebalance-now-2", "rebalance-target-2", "rebalance-name-3", "rebalance-now-3", "rebalance-target-3", "rebalance-new"],
+      read: (text, at) => tidy(text) || (NAMES.rebalance.includes(at) ? `Part ${at / 3 + 1}` : ""),
+      draw(reply, fields) {
+        $("rebalance-steps").replaceChildren(...stepLines(reply.steps));
+        $("rebalance-rows").replaceChildren(...reply.trades.map((t) => make("tr", {},
+          make("th", { scope: "row" }, t.name), make("td", {}, shown(t.now)), make("td", {}, shown(t.wanted)), make("td", {}, shown(t.trade)))));
+        return drawWords("rebalance", `To get back to your plan of ${fields[2]}%, ${fields[5]}% and ${fields[8]}%`, trades(reply),
+          Number(fields[9].replace(/,/g, "")) === 0 ? "No money goes in and none comes out." : `All of this together is exactly the new money, ${fields[9]}.`);
+      },
+    },
+    company: {
+      kind: "company",
+      inputs: ["company-revenue", "company-cost", "company-operating", "company-interest", "company-profit", "company-assets", "company-current", "company-due", "company-debt", "company-equity"],
+      read: tidy,
+      draw(reply) {
+        drawReadings("company", reply.readings);
+        return drawWords("company", "What these ten numbers say", [aboutCompany(reply)], "This is the return on equity. No single number says whether a company is good.");
+      },
+    },
+    worth: {
+      kind: "worth",
+      inputs: ["worth-flows", "worth-rate", "worth-growth", "worth-debt", "worth-cash", "worth-shares"],
+      read: (text, at) => (at === 0 ? list(text) : tidy(text)),
+      draw(reply) {
+        const value = drawOne("worth", reply.worked, "rounded");
+        write("worth-aside", shown(aboutWorth(reply)));
+        const { table } = reply, percent = (x) => `${shown(x)}%`;
+        for (const id of ["guess-head", "guess-hint"]) $(id).hidden = !table;
+        document.querySelector(".guess").hidden = !table;
+        if (table) {
+          $("guess-top").replaceChildren(make("tr", {}, make("th", { scope: "col" }, "You earn"), ...table.endings.map((g) => make("th", { scope: "col" }, `It grows ${percent(g)}`))));
+          $("guess-rows").replaceChildren(...table.cells.map((row, i) => make("tr", {},
+            make("th", { scope: "row" }, percent(table.rates[i])),
+            ...row.map((cell, j) => make("td", i === 1 && j === 1 ? { class: "here" } : {}, cell === null ? "\u2013" : shown(money(cell)))))));
+        }
+        write("guess-end", table?.cells.flat().includes(null) ? "A dash means: it would grow as fast as you want to earn, and then it has no worth that can be worked out." : "");
+        return `One share is worth ${value}`;
+      },
+    },
   };
 
   let speaking = 0;
@@ -429,25 +663,42 @@ async function start() {
 
   // Tabs ------------------------------------------------------------------------------------------------------------
 
-  const tabs = [...document.querySelectorAll("[role=tab]")];
-  const choose = (tab, focus) => {
-    for (const t of tabs) {
+  const choose = (tab) => {
+    for (const t of tab.parentElement.children) {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
       t.tabIndex = on ? 0 : -1;
       $(t.getAttribute("aria-controls")).hidden = !on;
     }
-    if (focus) tab.focus();
   };
-  tabs.forEach((tab, at) => {
-    tab.addEventListener("click", () => choose(tab));
-    tab.addEventListener("keydown", (event) => {
-      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
-      if (to === undefined) return;
-      event.preventDefault();
-      choose(tabs[(to + tabs.length) % tabs.length], true);
+  /** The address ends with the question, so that a link can lead to it: ...dev/#risk. */
+  const remember = () => {
+    const at = document.querySelector(".topic:not([hidden]) > .questions > [aria-selected=true]").getAttribute("aria-controls");
+    try { history.replaceState(null, "", `#${at}`); } catch { /* not allowed inside some frames */ }
+  };
+  for (const row of document.querySelectorAll("[role=tablist]")) {
+    const tabs = [...row.children];
+    tabs.forEach((tab, at) => {
+      tab.addEventListener("click", () => { choose(tab); remember(); });
+      tab.addEventListener("keydown", (event) => {
+        const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[event.key];
+        if (to === undefined) return;
+        event.preventDefault();
+        const next = tabs[(to + tabs.length) % tabs.length];
+        choose(next);
+        remember();
+        next.focus();
+      });
     });
-  });
+  }
+  const follow = () => {
+    const name = location.hash.slice(1);
+    if (!Object.hasOwn(QUESTIONS, name)) return;
+    choose($(`tab-${name}`));
+    choose($(`tab-${$(name).parentElement.id}`));
+  };
+  follow();
+  addEventListener("hashchange", follow);
 
   // The line to install it --------------------------------------------------------------------------------------------
 
