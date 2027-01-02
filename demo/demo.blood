@@ -7,6 +7,9 @@ namespace demo
 /// - `explain|loan|percent|months|number` for one payment of that plan
 /// - `irr|amount amount amount`
 /// - `adds_up|part part part|total|rounded to`
+/// - `late|overdue|loan percent|due|paid|penal percent`, with days by 365, and no tax
+/// - `bond|maturity|coupon|settle|price` for a bond of the Indian government: its yield
+/// - `lease|payment|percent|years|beginning or end`, with one payment a year
 pub fn answer(request: str) -> str {
     try { work_out(request.split("|"))? } catch {
         trouble => "{\"error\":${std.json.encode(trouble.words())}}",
@@ -17,6 +20,22 @@ priv fn work_out(words: [str]) -> str fails { finance.Trouble } {
     let kind: str = words[0].clone()
     if kind == "irr" { return finance.irr(list(word(words, 1)?)?)?.json() }
     if kind == "adds_up" { return finance.adds_up(list(word(words, 1)?)?, number(words, 2)?, number(words, 3)?)?.json() }
+    if kind == "late" {
+        let agreed: finance.LateTerms = finance.LateTerms { percent: number(words, 5)?, least: .None, most: .None, tax_percent: decimal.Decimal.ZERO }
+        return finance.late_charge(number(words, 1)?, number(words, 2)?, day(words, 3)?, day(words, 4)?, agreed, .Actual365, finance.paise())?.json()
+    }
+    if kind == "bond" {
+        let bond: finance.Bond = finance.indian_government_bond(day(words, 1)?, number(words, 2)?, .SameDay, finance.unrounded())
+        return finance.bond_yield(bond, day(words, 3)?, number(words, 4)?)?.json()
+    }
+    if kind == "lease" {
+        let amount: decimal.Decimal = number(words, 1)?
+        let years: u32 = whole(words, 3)?
+        let payments: Vec<decimal.Decimal> = []
+        for _ in 0..years { payments.push(amount) }
+        let when: finance.When = if word(words, 4)? == "end" { .End } else { .Beginning }
+        return finance.lease(payments, number(words, 2)?, .Year, when, .Divided, finance.only_payments(), years, finance.paise())?.json()
+    }
     let loan: decimal.Decimal = number(words, 1)?
     let percent: decimal.Decimal = number(words, 2)?
     let months: u32 = whole(words, 3)?
@@ -41,6 +60,11 @@ priv fn whole(words: [str], at: u64) -> u32 fails { finance.Trouble } {
         fail finance.Trouble.Input("\"${words[at]}\" is not a whole number from 0 to 1200")
     }
     (n.to_u64_trunc() catch { std.Overflow {} => 0 }).to_u32()
+}
+
+priv fn day(words: [str], at: u64) -> std.time.Date fails { finance.Trouble } {
+    let text: str = word(words, at)?
+    std.time.parse_date(text) catch { std.Malformed { .. } => fail finance.Trouble.Input("\"$text\" is not a date such as 2026-06-01") }
 }
 
 priv fn list(text: str) -> Vec<decimal.Decimal> fails { finance.Trouble } {

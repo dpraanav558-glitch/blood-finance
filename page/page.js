@@ -80,7 +80,15 @@ export const tidy = (text) => text.replace(/[\u2212\u2013]/g, "-").replace(/\|/g
 export const list = (text) => tidy(text).split(/[\s;]+|,(?=\s)/).map((t) => t.replace(/,+$/, "")).filter(Boolean).join(" ");
 
 /** Fields that surely work, to find out which of the others does not. */
-const FINE = { emi: ["1000", "9", "12"], irr: ["-1 1"], adds_up: ["0", "0", "0"] };
+const FINE = {
+  emi: ["1000", "9", "12"],
+  irr: ["-1 1"],
+  adds_up: ["0", "0", "0"],
+  late: ["1000", "9", "1900-01-01", "2999-12-31", "8"],
+  bond: ["2060-01-01", "6", "1990-01-01", "100"],
+  lease: ["1000", "5", "3", "end"],
+};
+const isDate = (text) => /^\d{4}-\d\d-\d\d$/.test(text);
 
 /** Which field is wrong, and why, in the words of the library. `at` is -1 when only all of them together do not work. */
 export function troubles(run, kind, fields) {
@@ -90,7 +98,7 @@ export function troubles(run, kind, fields) {
   fields.forEach((text, at) => {
     const alone = FINE[kind].map((fine, i) => (i === at ? text : fine));
     const { error } = run([kind, ...alone].join("|"));
-    if (error) found.push({ at, words: text === "" ? "Type a number here." : sentence(error) });
+    if (error) found.push({ at, words: text !== "" ? sentence(error) : isDate(FINE[kind][at]) ? "Choose a date here." : "Type a number here." });
   });
   return found.length ? found : [{ at: -1, words: sentence(reply.error) }];
 }
@@ -129,6 +137,15 @@ export function aboutSum(reply, request) {
   if (reply.verdict === "rounding") return "Each number was rounded a little. Together that can make a difference of this size.";
   return "";
 }
+
+/** What stands below the cost of a late payment. */
+export const aboutLate = (reply) => {
+  const shown = (name) => reply.steps.find((s) => s.name === name).shown;
+  return `This comes on top of the overdue amount: ${shown("interest rounded")} normal interest and ${shown("charge rounded")} penal charge.`;
+};
+
+/** What stands below the debt of a lease. */
+export const aboutLease = (reply) => `This is the debt that the lease puts into the books on the first day. The right to use the thing stands there as an asset of ${reply.asset}.`;
 
 // The page -----------------------------------------------------------------------------------------------------------
 
@@ -267,7 +284,17 @@ async function start() {
     $("plan-all").scrollIntoView({ block: "nearest" });
   });
 
-  // The three questions ---------------------------------------------------------------------------------------------
+  // The questions ---------------------------------------------------------------------------------------------------
+
+  /** Title, answer and working of a question with one number as its answer. `name` is the step that has it. */
+  const drawOne = (panel, reply, name) => {
+    write(`${panel}-title`, shown(reply.title));
+    const value = shown(reply.steps.find((s) => s.name === name).shown);
+    $(`${panel}-answer`).replaceChildren(number(value, value.replace(/\D/g, "").length <= 9));
+    mark(panel, "tick");
+    $(`${panel}-steps`).replaceChildren(...stepLines(reply.steps));
+    return value;
+  };
 
   const QUESTIONS = {
     loan: {
@@ -322,6 +349,44 @@ async function start() {
         $("sum-ideas-list").replaceChildren(...reply.could_be.map((idea) => make("li", {}, sentence(shown(idea)))));
         $("sum-steps").replaceChildren(...stepLines(reply.steps));
         return words;
+      },
+    },
+    late: {
+      kind: "late",
+      inputs: ["late-amount", "late-rate", "late-due", "late-paid", "late-penal"],
+      read: tidy,
+      draw(reply) {
+        const value = drawOne("late", reply, "together");
+        write("late-aside", shown(aboutLate(reply)));
+        return `The late payment costs ${value}`;
+      },
+    },
+    bond: {
+      kind: "bond",
+      inputs: ["bond-maturity", "bond-coupon", "bond-settle", "bond-price"],
+      read: tidy,
+      draw(reply) {
+        const value = drawOne("bond", reply, "yield");
+        write("bond-aside", "This is what the bond earns in a year when you keep it to the end. It follows the rules for bonds of the Indian government, with a coupon every half-year.");
+        return `Yield ${value}`;
+      },
+    },
+    lease: {
+      kind: "lease",
+      inputs: ["lease-payment", "lease-rate", "lease-years", "lease-when"],
+      read: tidy,
+      draw(reply) {
+        const value = drawOne("lease", reply.worked, "rounded");
+        write("lease-aside", shown(aboutLease(reply)));
+        $("lease-rows").replaceChildren(...reply.rows.map((r) => make("tr", {},
+          make("th", { scope: "row" }, String(r.number)),
+          make("td", { class: "extra" }, shown(money(r.opening))),
+          make("td", { class: "extra" }, shown(money(r.paid))),
+          make("td", {}, shown(money(r.interest))),
+          make("td", {}, shown(money(r.closing))),
+          make("td", {}, shown(money(r.asset))))));
+        write("lease-end", $("lease-when").value === "beginning" ? "The first payment is made on the first day, so it is not in this table." : "");
+        return `Debt on the first day ${value}`;
       },
     },
   };

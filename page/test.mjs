@@ -140,10 +140,39 @@ test("each field gets its own complaint, in the words of the library", () => {
   assert.equal(all[0].at, -1);
 });
 
+test("a late payment, a bond and a lease give the published numbers", () => {
+  const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+  const start = (id) => page.tidy(html.match(new RegExp(`id="${id}"[^>]* value="([^"]*)"`))[1]);
+  const late = run(["late", ...["late-amount", "late-rate", "late-due", "late-paid", "late-penal"].map(start)].join("|"));
+  assert.equal(late.value, "230.13");
+  assert.match(page.aboutLate(late), /164\.38 normal interest and 65\.75 penal charge/);
+  const bond = run(["bond", ...["bond-maturity", "bond-coupon", "bond-settle", "bond-price"].map(start)].join("|"));
+  assert.equal(Number(bond.value).toFixed(4), "6.3024");
+  const lease = run(["lease", ...["lease-payment", "lease-rate", "lease-years"].map(start), "beginning"].join("|"));
+  assert.equal(Math.round(Number(lease.liability)), 355391);
+  assert.equal(lease.rows.length, 10);
+  assert.equal(Number(lease.rows.at(-1).closing), 0);
+  assert.equal(Number(lease.rows.at(-1).asset), 0);
+  assert.ok(page.aboutLease(lease).includes(lease.asset));
+});
+
+test("the new questions complain in the right field", () => {
+  const at = (kind, ...fields) => page.troubles(run, kind, fields);
+  assert.deepEqual(at("late", "1000", "9", "", "2026-02-01", "8"), [{ at: 2, words: "Choose a date here." }]);
+  assert.equal(at("late", "1000", "9", "2026-03-01", "2026-02-01", "8")[0].at, -1);
+  assert.deepEqual(at("late", "x", "9", "2026-01-01", "2026-02-01", "y").map((t) => t.at), [0, 4]);
+  assert.equal(at("bond", "2035-05-05", "6.33", "2036-01-01", "100")[0].at, -1);
+  assert.equal(at("bond", "2035-05-05", "", "2025-06-30", "100")[0].at, 1);
+  assert.equal(at("lease", "1000", "5", "0", "end")[0].at, 2);
+  assert.deepEqual(at("lease", "1000", "5", "3", "beginning"), []);
+});
+
 test("the switch rewrites what was typed", () => {
   assert.equal(page.regroup("10,00,000", "western"), "1,000,000");
   assert.equal(page.regroup("1,000,000", "indian"), "10,00,000");
   assert.equal(page.regroup("-5, 10.5, 1, -8, 1", "western"), "-5, 10.5, 1, -8, 1");
+  assert.equal(page.regroup("2035-05-05", "western"), "2035-05-05");
+  assert.equal(page.regroup("beginning", "indian"), "beginning");
   assert.equal(page.regroup("1000 25,00,000\n0.12345", "western"), "1,000 2,500,000\n0.12345");
   for (const style of ["indian", "western"]) for (const n of ["7", "1234567", "98765432.123456"]) assert.equal(run(`adds_up|${page.regroup(n, style)}|${n}|0`).verdict, "adds");
 });
