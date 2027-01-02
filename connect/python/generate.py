@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fills the Python package from the core.
 
-    python connect/python/generate.py path/to/finance.wasm
+    python connect/python/generate.py [path/to/finance.wasm]
 
 Copies the core into the package, asks it for its catalogue, and writes
 catalog.json and the type stubs (__init__.pyi) from it. Needs wasmtime.
@@ -130,9 +130,9 @@ class _Finance:
 
 
 def main():
-    if len(sys.argv) != 2:
+    wasm = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", "page", "get", "finance.wasm")
+    if len(sys.argv) > 2 or not os.path.isfile(wasm):
         raise SystemExit(__doc__)
-    wasm = sys.argv[1]
     reply = ask(wasm, {"catalog": True})
     data = json.loads(reply)
     assert data["ok"], data
@@ -149,7 +149,9 @@ def main():
 
     write("__init__.pyi", stubs)
     write("catalog.json", json.dumps({"version": data["version"], "functions": data["functions"]}, ensure_ascii=False, separators=(",", ":")) + "\n")
-    shutil.copyfile(wasm, os.path.join(PACKAGE, "finance.wasm"))
+    inside = os.path.join(PACKAGE, "finance.wasm")
+    if not (os.path.exists(inside) and os.path.samefile(wasm, inside)):
+        shutil.copyfile(wasm, inside)
     print("python: %d functions" % len(data["functions"]))
 
 

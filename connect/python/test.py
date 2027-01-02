@@ -5,8 +5,8 @@
 
 Builds the wheel, installs it into a new virtual environment in a temporary
 folder, and tests it there. Needs the internet for the build tool and wasmtime.
-The core is taken from src/blood_finance/finance.wasm (generate.py puts it
-there), or from the file named by BLOOD_FINANCE_WASM.
+The core is the file named by BLOOD_FINANCE_WASM, or else the one that
+generate.py put into src/blood_finance, or else page/get/finance.wasm.
 """
 
 import glob
@@ -26,7 +26,10 @@ def run(*words, **more):
 
 def outer():
     wasm = os.path.join(PACKAGE, "finance.wasm")
+    beside_page = os.path.join(HERE, "..", "..", "page", "get", "finance.wasm")
     given = os.environ.get("BLOOD_FINANCE_WASM")
+    if not given and not os.path.exists(wasm) and os.path.exists(beside_page):
+        given = beside_page
     if given:
         shutil.copyfile(given, wasm)
     if not os.path.exists(wasm):
