@@ -9,6 +9,7 @@
 //   contracts              the whole profit is either taken or kept back
 //
 //   node proof/costing.mjs [seed] [--spoil]
+import { evaluate, ONE } from "./calculator.mjs";
 import { proof, ask, Q, R, sum } from "./kit.mjs";
 import { WAYS, money, paid, tableFault, examples } from "./rounding.mjs";
 
@@ -20,12 +21,14 @@ const t = proof("costing");
 function costPrinted(reply) {
   for (const step of reply.answer?.steps ?? []) {
     if (/so that all shares add up|products are rounded first/.test(step.note ?? "")) {
-      const unit = Q(10).pow(-(String(step.shown).split(".")[1] ?? "").length), off = Q(1n, 2n).mul(unit);
-      if ([0, 1, -1].every((k) => t.line({ ...step, shown: Q(step.value).add(off.mul(k)).text(25), value: Q(step.value).add(off.mul(k)).text(25) }))) return t.line(step);
+      const typed = Q(evaluate(step.formula), ONE), off = typed.sub(step.value).abs(), unit = Q(10).pow(-(String(step.shown).split(".")[1] ?? "").length);
+      if (off.gt(unit.add(typed.abs().div(10n ** 12n)))) return `${step.name}: ${step.formula} is ${typed}, and ${step.shown} is printed`;
       continue;
     }
     const before = /before that it is (-?[\d,]+(?:\.\d+)?)/.exec(step.note ?? "")?.[1].replace(/,/g, "");
-    const why = t.line(before === undefined ? step : { ...step, shown: before, value: before });
+    let why = t.line(before === undefined ? step : { ...step, shown: before, value: before });
+    // One half at the next place can fall on either side, when the formula has numbers that were cut.
+    if (why && before !== undefined && Q(evaluate(step.formula), ONE).sub(before).abs().lt(Q("0.50001").div(Q(10).pow((before.split(".")[1] ?? "").length)))) why = "";
     if (why) return why;
     if (before !== undefined && Q(before).sub(step.value).abs().gt(Q(10).pow(-(String(step.shown).split(".")[1] ?? "").length).max(Q(before).abs().div(10n ** 15n)))) return `${step.name}: ${before} was rounded to ${step.shown}`;
   }
@@ -201,7 +204,7 @@ function costServed(own, service, method, places) {
   if (method === "step") service.forEach((_, i) => give(i, have[p + i], everyone.filter((j) => j < p || j > p + i)));
   if (method === "repeated") {
     const small = Q(10).pow(-places - 2);
-    for (let i = 0; service.some((_, j) => have[p + j].gt(small)); i = (i + 1) % k) if (have[p + i].sign) give(i, have[p + i], everyone);
+    for (let i = 0; service.some((_, j) => have[p + j].gt(small)); i = (i + 1) % k) if (have[p + i].gt(small)) give(i, have[p + i], everyone);
   }
   if (method === "equations") {
     const rows = service.map((s, i) => [...service.map((o, j) => (i === j ? Q(1) : Q(o[1][p + i]).div(sum(o[1].map((x) => Q(x)))).neg())), Q(s[0])]);
@@ -351,6 +354,7 @@ function costProcess(x, first, before, by, lossOf, places) {
   ];
   const bearer = kinds[first ? 1 : 0];
   bearer.cost = bearer.cost.sub(scrap);
+  if (bearer.cost.sign < 0) return null;
   const used = first ? kinds.slice(1) : kinds;
   for (const k of used) {
     k.units = done.add(closeUnits.mul(k.closeDone)).add(odd).sub(by === "fifo" ? openUnits.mul(k.openDone) : 0);
@@ -418,6 +422,8 @@ for (let n = 0; n < 420; n++) {
   }
 }
 const mill = { processes: "A=900=1000=5000=3000=5=1;B=870=0=10=10=4=0" };
+// Scrap of the normal loss that brings in more than the units cost.
+t.refuses("process_cost", { processes: "A=5=10=50=0=50=20" }, /scrap/);
 for (const bad of [{ processes: "" }, { processes: "A=0=1000=50" }, { processes: "A=900=1000=5;A=800=0=5" }, { processes: "A=900=1000=5.001" }, { processes: "A=900=1000=5=5=100" }, { processes: "A=900=1000=5=5=-1" }, { closing: "C=5=50" }, { closing: "A=5=101" }, { closing: "A=5=50;A=5=50" }, { opening: "A=5=-1=0=1=1" }, { opening: "A=5=50=7=1=1" }, { closing: "A=0=50" }, { by: "lifo" }, { loss_of: "all" }, { processes: "A=900=1000=5=5", opening: "A=901=50=0=1=1", by: "fifo" }, { processes: "A=900=1000=5=-5" }, { processes: "A=900=1000=5=5=5=-1" }]) t.refuses("process_cost", { ...mill, ...bad });
 
 for (let n = 0; n < 180; n++) {

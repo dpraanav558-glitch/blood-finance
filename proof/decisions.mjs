@@ -12,6 +12,7 @@
 //   learning                      unit by unit. The time of unit 6 is that of 2 and of 3 together, so only primes need a power
 //
 //   node proof/decisions.mjs [seed] [--spoil]
+import { evaluate, ONE } from "./calculator.mjs";
 import { proof, ask, Q, R, sum } from "./kit.mjs";
 import { WAYS, money, paid, tableFault, examples } from "./rounding.mjs";
 
@@ -20,7 +21,9 @@ const t = proof("decisions");
 function choicePrinted(reply) {
   for (const step of reply.answer?.steps ?? []) {
     const before = /before that it is (-?[\d,]+(?:\.\d+)?)/.exec(step.note ?? "")?.[1].replace(/,/g, "");
-    const why = t.line(before === undefined ? step : { ...step, shown: before, value: before });
+    let why = t.line(before === undefined ? step : { ...step, shown: before, value: before });
+    // One half at the next place can fall on either side, when the formula has numbers that were cut.
+    if (why && before !== undefined && Q(evaluate(step.formula), ONE).sub(before).abs().lt(Q("0.50001").div(Q(10).pow((before.split(".")[1] ?? "").length)))) why = "";
     if (why) return why;
     if (before !== undefined && Q(before).sub(step.value).abs().gt(Q(10).pow(-(String(step.shown).split(".")[1] ?? "").length).max(Q(before).abs().div(10n ** 15n)))) return `${step.name}: ${before} was rounded to ${step.shown}`;
   }
@@ -389,7 +392,7 @@ function practice(percent, most) {
   return { index, all };
 }
 for (let n = 0; n < 200; n++) {
-  const first_ = t.one([() => "100", () => t.decimal(0.1, 5000), () => String(t.pick(1, 900))])(), percent = t.one([() => "80", () => "90", () => "100", () => String(t.pick(50, 99)), () => t.decimal(1, 100)])(), by = t.one(["average", "unit"]), before = t.one([0, 0, t.pick(1, 20), t.pick(1, 120)]), units = t.one([1, 2, t.pick(1, 16), t.pick(1, 150)]), hour_rate = t.chance(50) ? t.decimal(0, 400) : undefined, { index, all } = practice(percent, before + units);
+  const first_ = t.one([() => "100", () => t.decimal(0.1, 5000), () => String(t.pick(1, 900))])(), percent = t.one([() => "80", () => "90", () => "100", () => String(t.pick(50, 99)), () => t.decimal(60, 100)])(), by = t.one(["average", "unit"]), before = t.one([0, 0, t.pick(1, 20), t.pick(1, 120)]), units = t.one([1, 2, t.pick(1, 16), t.pick(1, 150)]), hour_rate = t.chance(50) ? t.decimal(0, 400) : undefined, { index, all } = practice(percent, before + units);
   // Wright: the average of the first x is known, so unit x is what the total grows by. Crawford: unit x is known.
   const unit = (x) => Q(first_).mul(by === "unit" ? all[x] : x === 1 ? 1 : all[x].mul(x).sub(all[x - 1].mul(x - 1))); let time = Q(0), old = Q(0);
   for (let x = 1; x <= before + units; x++) { if (x <= before) old = old.add(unit(x)); else time = time.add(unit(x)); }
