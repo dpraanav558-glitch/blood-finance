@@ -220,6 +220,8 @@ const money = () => one([() => `${pick(1, 100000)}`, () => cents(pick(1, 1e7)), 
   () => "0", () => `${pick(1, 900)}.${String(pick(1, 99999)).padStart(5, "0")}`, () => cents(pick(1e8, 2e9))])();
 const gstPercent = () => one([() => one(RATES), () => one(RATES), () => one(["12", "28", "100", "7.5", "0.1"]), () => cents(pick(0, 10000))])();
 const ODD = /not one of the rates/i;
+// 28% was a rate for tobacco goods until notification 19/2025 ended it on 1 February 2026.
+const OVER = /28% ended on 2026-02-01/;
 /** The taxes on a value: [name, before rounding, rounded]. */
 const taxesOn = (value, percent, place, round) => (place === "same" ? [["CGST", 2], ["SGST", 2]] : [["IGST", 1]]).map(([name, parts]) => {
   const exact = div(percentOf(value, percent), N(parts));
@@ -242,7 +244,7 @@ function gst(kind, amountText, percentText, place, round) {
     ? [{ name: "value without tax", value: before }, ...taxLines(taxes, round), { name: "tax", value: tax }, { name: "value", value }]
     : [...taxLines(taxes, round), { name: "tax", value: tax }, { name: "total", value: all }];
   // Rounding a tiny total up can make more tax than the total: then a refusal is fine too.
-  return { value: inside ? tax : all, fields, steps, odd: !RATES.includes(show(percent)), either: sign(value) < 0 };
+  return { value: inside ? tax : all, fields, steps, odd: ![...RATES, "28"].includes(show(percent)), ended: show(percent) === "28", either: sign(value) < 0 };
 }
 function plainJudge(reply, right) {
   const { json } = reply;
@@ -251,6 +253,7 @@ function plainJudge(reply, right) {
 }
 const gstJudge = (reply, right) => {
   const remarks = reply.json.steps.map((s) => s.note).join(" ") + reply.text;
+  if (right.fields && OVER.test(remarks) !== (right.ended ?? false)) return right.ended ? "no remark that 28% has ended" : "a remark about 28% where it does not belong";
   if (ODD.test(remarks) !== right.odd) return right.odd ? "no remark that this is not a rate of GST" : "a rate of GST is called not one";
   return plainJudge(reply, right);
 };
