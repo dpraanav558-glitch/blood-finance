@@ -169,8 +169,14 @@ const taxes = () => one(["0", "100", "25", "25.17", "30", `${pick(0, 100)}`, cen
 const rate = () => one(["10", "9.5", "12", "7.25", `${pick(1, 40)}`, cents(pick(50, 4000)), "0.5", "60"]);
 const WAYS = [..."ehztacf"]; // half to even, half up, half down, cut off, away from 0, up, down
 const rounding = () => ({ places: one([2, 2, 0, 1, 3, 4, 6]), way: one(WAYS) });
-/** A fraction rounded to places, as a fraction. */
-function rounded([top, bottom], { places, way }) {
+/** A fraction rounded to places, as a fraction. First it is cut to 21 digits, because the guide of the library says that
+ *  what lies behind them is noise: 0.204949999999999999999 is an exact half then. */
+function rounded(exact, { places, way }) {
+  const long = String(abs(exact[0]) / exact[1]).length, more = long + places <= 19 ? 21 - long : long + places <= 23 ? 24 - long : 0;
+  const [top, bottom] = more ? roundedAs(exact, { places: more, way: "h" }) : exact;
+  return roundedAs([top, bottom], { places, way });
+}
+function roundedAs([top, bottom], { places, way }) {
   const unit = 10n ** BigInt(places), all = abs(top) * unit, whole = all / bottom, rest = all % bottom, twice = 2n * rest;
   const up = { e: twice > bottom || twice === bottom && whole % 2n === 1n, h: twice >= bottom, z: twice > bottom,
     t: false, a: rest > 0n, c: rest > 0n && top > 0n, f: rest > 0n && top < 0n }[way];
