@@ -456,4 +456,6 @@ t.refuses("amount_in_words", say("abc"), /abc/);
 t.refuses("amount_in_words", { amount: "1", currency: "rupee" }, /system/);
 t.refuses("amount_in_words", { amount: "1", system: "indian" }, /currency/);
 
+t.described("Tools underneath");
+
 t.end();

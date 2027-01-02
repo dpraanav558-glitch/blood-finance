@@ -323,4 +323,6 @@ for (const [percent, right] of [["5", "15"], ["30", "20"], ["40", "20"], ["50", 
 // The well-known example of Spearman: intelligence and hours of television, -29/165.
 t.check("rank_correlation", { a: "106 100 86 101 99 103 97 113 112 110", b: "7 27 2 50 28 29 20 12 6 17" }, { value: Q(-29n, 165n) });
 
+t.described("Statistics");
+
 t.end();

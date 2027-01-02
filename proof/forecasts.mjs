@@ -34,6 +34,9 @@ const table = (name, inputs, right, numbers) => {
   return reply.ok ? t.table(name, inputs, right) : null;
 };
 
+/** e^x. Beyond e^200 it is only known that it is too large. */
+const up = (x) => (x.gt(200) ? Q(10).pow(87) : R.exp(x));
+
 // Least squares ------------------------------------------------------------------------------------------------------------
 /** The best equation through these points. `rows` has the causes of each point, with the 1 for the constant. */
 function fit(rows, y) {
@@ -151,11 +154,11 @@ for (let i = 0; i < 180; i++) {
   const y = x.map(() => (curve === "logarithmic" ? t.decimal(-wide, wide, 1) : above(() => t.decimal("0.1", wide, 1))));
   if (t.chance(5)) y.fill(y[0]);
   const ln = (v) => R.ln(Q(v)), u = x.map((v) => (curve === "exponential" ? Q(v) : ln(v))), w = y.map((v) => (curve === "logarithmic" ? Q(v) : ln(v)));
-  const f = fit(withOne(u), w), b = R.trim(f.b[1]), a = curve === "logarithmic" ? R.trim(f.b[0]) : R.exp(f.b[0]), inputs = { x: asList(x), y: asList(y), curve };
+  const f = fit(withOne(u), w), b = R.trim(f.b[1]), a = curve === "logarithmic" ? R.trim(f.b[0]) : up(f.b[0]), inputs = { x: asList(x), y: asList(y), curve };
   const flat = y.every((v) => Q(v).eq(y[0])), steps = { a, b, R2: flat ? Q(0) : R.trim(f.R2) };
   if (t.chance(60)) {
     const at = curve === "exponential" ? t.decimal(-25, 25, 1) : above(() => t.decimal("0.1", wide * 2, 1)); inputs.at = at;
-    steps[`y at ${Q(at)}`] = curve === "logarithmic" ? a.add(b.mul(ln(at))) : curve === "exponential" ? R.exp(f.b[0].add(b.mul(at))) : R.exp(f.b[0].add(b.mul(ln(at))));
+    steps[`y at ${Q(at)}`] = curve === "logarithmic" ? a.add(b.mul(ln(at))) : curve === "exponential" ? up(f.b[0].add(b.mul(at))) : up(f.b[0].add(b.mul(ln(at))));
   }
   table("curve_fit", inputs, { value: b, steps, within: FINE }, Object.values(steps));
 }
@@ -183,7 +186,7 @@ for (let i = 0; i < 150; i++) {
   const slope = reply?.answer.steps.find((s) => s.name === "slope")?.value;
   if (same && slope !== undefined) t.holds("trend", inputs, Q(same.value).sub(slope).abs().lt(FINE), `the slope is ${slope}, and regression on 1, 2, 3 gives ${same.value}`);
 
-  const grow = past(2, 24, true), m = grow.length, g = fit(withOne(grow.map((_, j) => Q(j + 1))), grow.map((v) => R.ln(Q(v)))), curve = (p) => R.exp(R.trim(g.line([Q(1), Q(p)])));
+  const grow = past(2, 24, true), m = grow.length, g = fit(withOne(grow.map((_, j) => Q(j + 1))), grow.map((v) => R.ln(Q(v)))), curve = (p) => up(R.trim(g.line([Q(1), Q(p)])));
   table("growth_trend", maybe({ values: asList(grow) }, "ahead", ahead, 1), { value: curve(m + ahead), steps: { growth: R.exp(R.trim(g.b[1])).sub(1).mul(100), start: R.exp(R.trim(g.b[0])) }, within: LOOSE,
     tables: { Forecast: { columns: ["period", "forecast"], rows: Array.from({ length: ahead }, (_, j) => [Q(m + 1 + j), curve(m + 1 + j)]) } } }, [curve(m + ahead)]);
 }
@@ -390,6 +393,14 @@ t.refuses("autoregression", { values: "3 3 3 3" });
 t.refuses("forecast_errors", { actual: "1 2", forecast: "1" });
 t.refuses("forecast_errors", { actual: "", forecast: "" });
 
+// Found by other seeds: a 0 that came out as -0.0000000000000000000000000001.
+t.table("trend", { values: "7 2 5 3 2 6 1", ahead: 5 }, { value: Q(0), tables: { Forecast: { columns: ["period", "forecast"], rows: [8, 9, 10, 11, 12].map((p) => [Q(p), Q(12 - p).mul(Q(3n, 7n))]) } } });
+{
+  const y = QS("0.5 22 28.8 25 17.4 9.7 41.6".split(" ")), causes = "-3 1 -3 -4;0 -3 4 0;3 -2 -3 1;2 1 0 -4;2 0 4 0;1 -2 -4 4;4 -3 3 0", f = fit(withOne(causes.split(";").map((r) => r.split(" "))), y);
+  const reply = t.check("multiple_regression", { y: y.join(" "), causes }, { value: f.R2 });
+  if (reply) t.holds("multiple_regression", { causes }, f.b.every((b, j) => b.sign !== 0 || Q(reply.answer.tables[0].rows[j][1]).sign === 0), `the coefficients are ${reply.answer.tables[0].rows.map((r) => r[1]).join(", ")}, and right is ${f.b.join(", ")}`);
+}
+
 // Printed numbers ---------------------------------------------------------------------------------------------------------------------------------------------------
 const half = (text) => Q(1n, 10n ** BigInt((text.split(".")[1] ?? "").length));
 // The first set of Anscombe (1973): slope 0.500, intercept 3.00, R2 0.67, standard error of the slope 0.118, t 4.24.
@@ -405,5 +416,7 @@ t.table("anova", { rows: "6 8 4 5 3 4;8 12 9 11 6 8;13 9 11 8 7 12", of: "groups
 t.check("regression", { y: "2 3 9 1 8 7 5", x: "6 5 11 7 5 4 4" }, { value: Q("0.305556"), within: "0.000001", steps: { R2: Q("0.05795") }, });
 // Help of Excel, GROWTH and LOGEST: units sold in the months 11 to 16; growth 46.3276% a month, and 320196.72 in month 17.
 t.check("growth_trend", { values: "33100 47300 69000 102000 150000 220000" }, { value: Q("320196.72"), within: "0.00000002", lines: false, test: (r) => (Q(r.answer.steps.find((s) => s.name === "growth").value).sub("46.3276").abs().lt("0.0001") ? "" : "the growth is not 46.3276%") });
+
+t.described("Lines and forecasts");
 
 t.end();

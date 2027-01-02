@@ -9,7 +9,7 @@
 //               the first number is 0xE220A8397B1DCDAF.
 //   equations   the elimination of Gauss with exact fractions, so nothing is lost.
 import * as fine from "./calculator.mjs";
-import { Q } from "./kit.mjs";
+import { Q, ask, catalogue } from "./kit.mjs";
 
 // 80 decimals ---------------------------------------------------------------------------------------------------------
 const ONE = 10n ** 80n;
@@ -211,6 +211,14 @@ export function tables(t) {
     changed += 1;
     if (!t.judge(reply, all)) { missed += 1; t.fault(name, inputs, `a number was changed on purpose from ${old} to ${where[key]}, and nobody saw it`); }
     return null;
+  };
+  /** Every example of a group gives the value that its description says, and every short name answers as the main name. */
+  t.described = (group) => {
+    for (const f of catalogue().filter((x) => x.group === group)) {
+      const main = ask(f.name, f.example);
+      t.holds(f.name, f.example, main.ok && main.value === (f.example_value ?? null), `the description says ${f.example_value}, and it gives ${main.value ?? main.error}`);
+      for (const short of f.also ?? []) { const same = ask(short, f.example); t.holds(short, f.example, same.ok && same.value === main.value && same.text === main.text, `${short} gives ${same.value ?? same.error}, and ${f.name} gives ${main.value}`); }
+    }
   };
   const end = t.end;
   t.end = () => {
