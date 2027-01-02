@@ -1,0 +1,52 @@
+# Jobs to add under `jobs:` in .github/workflows/check.yml.
+#
+# They use page/get/finance.wasm, the core that is kept beside the web page, so only the job `connectors` needs
+# Blood. That job also builds the core and the shared library anew, and fails when the files that are made from
+# the catalogue are older than the functions.
+
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+        python: ["3.9", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python connect/python/test.py
+
+  connectors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
+      - name: The linker for the browser build
+        run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
+      - run: blood pkg fetch
+      - name: The core, new from the source
+        run: blood build tool.exports --target wasm32-unknown-unknown --emit cdylib --release --opt z --lto full -o "$RUNNER_TEMP/finance.wasm"
+      - name: The files made from the catalogue are up to date
+        run: |
+          pip install -q wasmtime
+          node connect/generate.mjs "$RUNNER_TEMP/finance.wasm"
+          python connect/python/generate.py "$RUNNER_TEMP/finance.wasm"
+          git diff --exit-code -- connect page/excel
+      - run: node connect/sheets/test.mjs "$RUNNER_TEMP/finance.wasm"
+      - run: node connect/excel/test.mjs "$RUNNER_TEMP/finance.wasm"
+      - name: C and Go
+        run: BLOOD_FINANCE_WASM="$RUNNER_TEMP/finance.wasm" sh connect/c/test.sh
