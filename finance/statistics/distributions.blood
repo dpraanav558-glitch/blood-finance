@@ -1,0 +1,50 @@
+/// Distributions: how likely is which number?
+namespace finance
+
+/// What is asked of a distribution of measured numbers, such as the Student t. Chances are in percent.
+@derive(Copy)
+pub enum ChanceOf {
+    /// The height of the curve at `x`. It is no chance, and it can be above 1.
+    Density { x: decimal.Decimal }
+    /// The chance of a number below `x`.
+    Below { x: decimal.Decimal }
+    /// The chance of a number above `x`.
+    Above { x: decimal.Decimal }
+    /// The number that has this chance below it.
+    Value { percent: decimal.Decimal }
+}
+
+/// What is asked of a distribution of counted numbers, such as the binomial.
+@derive(Copy)
+pub enum CountOf {
+    Exactly { count: u32 }
+    AtMost { count: u32 }
+    AtLeast { count: u32 }
+    /// From `least` to `most`, both counted.
+    Between { least: u32, most: u32 }
+}
+
+/// What is counted until the last success that is needed.
+@derive(Copy)
+pub enum Until {
+    /// The failures before it.
+    Failures
+    /// All trials, with the successes.
+    Trials
+}
+
+priv fn not_yet() -> Trouble { Trouble.Input("not built yet") }
+
+pub fn normal_inverse(part: decimal.Decimal) -> decimal.Decimal fails { Trouble } { fail not_yet() }
+pub fn lognormal(mean_log: decimal.Decimal, deviation_log: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn student_t(degrees: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn chi_square(degrees: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn f_distribution(degrees_1: decimal.Decimal, degrees_2: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn exponential(mean: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn gamma_distribution(shape: decimal.Decimal, scale: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn pareto(shape: decimal.Decimal, least: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn weibull(shape: decimal.Decimal, scale: decimal.Decimal, of: ChanceOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn binomial(trials: u32, percent: decimal.Decimal, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn poisson(mean: decimal.Decimal, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn negative_binomial(successes: u32, percent: decimal.Decimal, until: Until, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
+pub fn geometric(percent: decimal.Decimal, until: Until, of: CountOf) -> Worked fails { Trouble } { fail not_yet() }
