@@ -114,6 +114,6 @@ The files are in `page/excel/`, and the calculator is `page/get/finance.wasm`.
 For another address, change it in `connect/excel/generate.mjs` and run
 `node connect/generate.mjs`.
 
-The site's security policy in `page/_headers` is too narrow for Excel: it must
-allow Microsoft's script and let Excel show the page in a frame. Add the rule
-from [_headers.txt](_headers.txt) below the existing one.
+The security policy for these files stands in `page/_headers`: it must allow
+Microsoft's script, and let Excel show the page in a frame. Another host needs
+the same rule.
