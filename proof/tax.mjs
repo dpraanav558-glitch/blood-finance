@@ -259,10 +259,12 @@ function taxOf(parts, T, person, regime) {
   if (cmp(T, N(2 * CRORE)) > 0 && cmp(rest, N(2 * CRORE)) > 0) {
     rate = regime === "old" && cmp(rest, N(5 * CRORE)) > 0 ? 37 : 25;
     split = true;
-    const onDividends = sign(n) ? div(mul(onNormal, dividends), n) : ZERO, capped = add(onDividends, onGains);
+    const capped = add(sign(n) ? div(mul(onNormal, dividends), n) : ZERO, onGains);
     surcharge = add(percentOf(sub(after, capped), N(rate)), percentOf(capped, N(15)));
   } else surcharge = percentOf(after, N(rate));
-  return { slabs, onNormal, onShort, onOther, onLong, onGains, rebate, surcharge, rate, split, after, left };
+  const onDividends = sign(n) ? div(mul(onNormal, dividends), n) : ZERO;
+  const free = person.resident ? max(sub(N(freeOf(person, regime)), n), ZERO) : ZERO;
+  return { n, free, onDividends, slabs, onNormal, onShort, onOther, onLong, onGains, rebate, surcharge, rate, split, after, left };
 }
 
 function incomeTax(year, person, incomes, regime) {
@@ -279,7 +281,7 @@ function incomeTax(year, person, incomes, regime) {
   const now = taxOf(parts, T, person, regime);
   // 8. Marginal relief: against the tax and surcharge at the highest limit below T, plus what is above it.
   const limits = [50 * LAKH, CRORE, 2 * CRORE, ...(regime === "old" ? [5 * CRORE] : [])].filter((l) => cmp(T, N(l)) > 0);
-  let relief = ZERO, atLimit = null;
+  let relief = ZERO, atLimit = null, then = null;
   if (limits.length) {
     const L = N(limits.at(-1));
     let cut = sub(T, L);
@@ -289,7 +291,7 @@ function incomeTax(year, person, incomes, regime) {
       less[name] = sub(less[name], used);
       cut = sub(cut, used);
     }
-    const then = taxOf(less, L, person, regime);
+    then = taxOf(less, L, person, regime);
     atLimit = add(add(then.after, then.surcharge), sub(T, L));
     relief = max(sub(add(now.after, now.surcharge), atLimit), ZERO);
   }
@@ -297,20 +299,29 @@ function incomeTax(year, person, incomes, regime) {
   const before = sum([now.after, now.surcharge, sub(ZERO, relief), cess]), tax = toTen(before);
 
   const steps = [{ name: "total income", value: exact, also: [T] }, { name: "rounded", value: T, words: true, optional: !cmp(T, exact) }];
+  // What is not a gain, and what of the free amount is left for the gains.
+  const gains = sum([parts.short, parts.long, parts.other]);
+  steps.push({ name: "income at normal rates", value: now.n, optional: !sign(gains) });
+  steps.push({ name: "free amount not used", value: now.free, optional: !sign(gains) || !sign(now.free) });
+  if (!sign(gains) || !sign(now.free)) steps.at(-1).also = [ZERO];
   for (const s of now.slabs) {
     if (!s.reached) continue;
-    steps.push({ name: new RegExp(`^${s.percent}% .*\\b${s.lo}\\b|^${s.percent ? "$^" : "(nil|0%|from 0|no tax|free)"}`, "i"), value: s.tax, words: !s.percent, optional: !s.percent });
+    steps.push({ name: new RegExp(`^${s.percent}% .*\\b${s.lo}\\b`), value: s.tax });
   }
-  steps.push({ name: "tax at normal rates", value: now.onNormal, optional: !sign(now.onNormal), words: !sign(now.onNormal) });
-  const gains = [[parts.short, now.onShort, /^tax on short/], [parts.other, now.onOther, /^tax on (the )?other/],
-    [parts.long, now.onLong, /^tax on (the )?(long|listed)/]];
+  // With no income at normal rates the first slab may still be shown.
+  if (!sign(now.n)) steps.push({ name: /^0% /, value: ZERO, optional: true });
+  steps.push({ name: "tax at normal rates", value: now.onNormal, optional: !sign(now.onNormal) });
   // The order of the lines of the gains is not fixed.
-  for (const [amount, value, name] of gains) steps.push({ name, value, gain: true, words: !sign(value), optional: !sign(amount) || !sign(value) });
-  const words = true;
-  steps.push({ name: "rebate", value: now.rebate, words, optional: !sign(now.rebate), note: sign(now.rebate) ? /156/ : undefined },
-    { name: "surcharge", value: now.surcharge, words: !sign(now.surcharge) || now.split, optional: !sign(now.surcharge) },
-    { name: "marginal relief", value: relief, words, optional: !sign(relief), note: sign(relief) ? /\d/ : undefined },
-    { name: "cess", value: cess, words: !sign(cess), optional: !sign(cess) }, { name: "tax", value: before }, { name: "rounded", value: tax, words, optional: !cmp(before, tax) },
+  for (const [amount, value, name] of [[parts.short, now.onShort, /^tax on short/], [parts.other, now.onOther, /^tax on (the )?other/],
+    [parts.long, now.onLong, /^tax on (the )?(long|listed)/]]) steps.push({ name, value, gain: true, optional: !sign(amount) });
+  steps.push({ name: "rebate", value: now.rebate, optional: !sign(now.rebate), note: sign(now.rebate) ? /156/ : undefined },
+    // The share of the dividends in the tax at normal rates: needed where their surcharge is another one.
+    { name: "tax on dividends", value: now.onDividends, optional: !(now.split && sign(parts.dividends)) },
+    { name: "surcharge", value: now.surcharge, optional: !sign(now.surcharge) });
+  // The comparison of marginal relief: tax and surcharge at the limit itself.
+  if (then) steps.push({ name: "tax at the limit", value: then.after }, { name: "surcharge at the limit", value: then.surcharge });
+  steps.push({ name: "marginal relief", value: relief, optional: !sign(relief), note: sign(relief) ? /\d/ : undefined },
+    { name: "cess", value: cess, optional: !sign(cess) }, { name: "tax", value: before }, { name: "rounded", value: tax, words: true, optional: !cmp(before, tax) },
     { name: "percent of the income", value: sign(T) ? div(mul(tax, HUNDRED), T) : ZERO, percent: true, least: 4, optional: !sign(T) });
   const fields = { income: T, on_normal: now.onNormal, on_gains: now.onGains, rebate: now.rebate, surcharge: now.surcharge, relief, cess, tax };
   return { value: tax, fields, steps, T, parts, G: sum([parts.dividends, parts.short, parts.long, parts.other]) };
@@ -346,6 +357,8 @@ function slabTax(incomeText, slabsText) {
     tax = add(tax, value);
     lines_.push({ name: /^(from|above)\b/, value, words: false, optional: !sign(value) });
   });
+  // An income of 0 shows its first slab.
+  if (!sign(income)) lines_.push({ name: /^(from|above)\b/, value: ZERO });
   return { value: tax, steps: [...lines_, { name: "tax", value: tax, words: !lines_.length }] };
 }
 function slabJudge(reply, right) {
@@ -526,7 +539,8 @@ function land(soldText, feeText, boughtText, betterText, thenText, nowText) {
   const [sold, fee, bought, better, then, now] = all.map(F);
   const a = sub(sub(sub(sold, fee), bought), better), indexed = div(mul(bought, now), then), b = sub(sub(sub(sold, fee), indexed), better);
   const taxA = percentOf(max(a, ZERO), F("12.5")), taxB = percentOf(max(b, ZERO), N(20)), exact = min(taxA, taxB), tax = rupee(exact);
-  return { value: tax, a, b, taxA, taxB, exact, indexed, either: cmp(now, then) < 0 };
+  // A sale for 0 may be refused.
+  return { value: tax, a, b, taxA, taxB, exact, indexed, either: cmp(now, then) < 0 || !sign(sold) };
 }
 function landJudge(reply, right) {
   const { json } = reply;

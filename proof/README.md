@@ -113,14 +113,17 @@ Both scripts were written from the specification and the official pages alone, b
 | Worked examples with surcharge, relief, cess, and rounding to 10 (section 516) | [questions and answers of the department](https://www.incometaxindia.gov.in/documents/d/guest/faqs-on-computation-of-tax) |
 | Rebate of 12,500 and 60,000, and the relief above 12,00,000 | [section 156](https://www.incometaxindia.gov.in/w/section-156-84) |
 | Rates on gains, the free amount against gains, the choice for land, the cost of shares of 31 January 2018 | [pages](https://www.incometaxindia.gov.in/w/tax-on-long-term-capital-gains%E2%80%8B) [of the department](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1), in the numbering of the Act of 1961 |
+| No rebate against the tax on the gains of section 198 (its subsection 7) | [a copy of the section](https://indiankanoon.org/doc/76321359/) on indiankanoon.org, which is not a page of the government |
+| 20% on short-term gains of section 196 | [section 196](https://www.incometaxindia.gov.in/w/section-196-78) |
+| Standard deduction of 75,000 and 50,000 | [section 19](https://www.incometaxindia.gov.in/w/section-19-206) |
 | Wage limit 25,000 from 17 September 2026, 12% and 12%, 8.33% to the pension | [press release](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2311548&reg=48&lang=2) |
 | Each contribution to the nearest rupee, interest of a provident fund | [provident fund scheme](https://egazette.gov.in/WriteReadData/2026/273957.pdf) and [pension scheme](https://egazette.gov.in/WriteReadData/2026/273951.pdf) of 2026 |
 | 500 to 1,50,000 a year in steps of 50, the 5th day of the month, 15 years | [rules of the Public Provident Fund](https://www.nsiindia.gov.in/writereaddata/SchemeRules/PublicProvidentFundSchemeRule.pdf) |
 
 **Not confirmed** on an official page by these proofs. The scripts follow the specification there:
 
-- The text of sections 196, 197, 198, 202 and 516 of the Income-tax Act 2025. So neither the slabs of the new regime nor the rule that no rebate reduces the tax of section 198 was read in the law itself.
-- The standard deduction of 75,000 and 50,000.
+- The text of sections 197, 202 and 516 of the Income-tax Act 2025. So the slabs of the new regime were not read in the law itself.
+- The text of section 198 on a page of the government.
 - The rates of GST since 22 September 2025, the halves for centre and state, and the rounding of section 170.
 - The rates of interest of 8.25% and 7.1% that are in force today, and that the interest of the Public Provident Fund is rounded to the rupee: its rules do not say it.
 - The start of the limit of 15,000 on 1 September 2014.
