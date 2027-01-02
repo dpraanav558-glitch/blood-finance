@@ -29,7 +29,7 @@ pub fn market_share(sales: decimal.Decimal, size: MarketSize, rival: Option<deci
     accounts_not_below_0(market, "the market")?
     if market.is_zero() { fail Trouble.Input("the market must be above 0") }
     if sales.gt(market) { fail Trouble.Input("the sales of ${plain(sales)} are more than the whole market of ${plain(market)}; the market has your own sales in it") }
-    let open: decimal.Decimal = accounts_put(mut w, "still open", [market, minus(sales)])?
+    let open: decimal.Decimal = trade_put(mut w, "still open", [(market, false), (sales, true)])?
     if rival is .Some(r) {
         accounts_not_below_0(r, "the sales of the largest rival")?
         if r.is_zero() { fail Trouble.Input("the sales of the largest rival must be above 0") }
@@ -41,14 +41,14 @@ pub fn market_share(sales: decimal.Decimal, size: MarketSize, rival: Option<deci
     w
 }
 
-/// The Herfindahl-Hirschman index of some sales. Everything is divided once.
+/// The Herfindahl-Hirschman index of some sales, with all digits.
 priv fn share_index(sales: [decimal.Decimal], all: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     let sum: decimal.Decimal = decimal.Decimal.ZERO
     for s in sales {
         let part: decimal.Decimal = div(mul(s, decimal.Decimal.ONE_HUNDRED)?, all)?
         sum = add(sum, mul(part, part)?)?
     }
-    kept(sum)
+    sum
 }
 
 /// Shares in percent, squared and added, as a person would type them.
@@ -91,7 +91,7 @@ pub fn market_concentration(firms: [NamedAmount], others: decimal.Decimal, mergi
         for i in 0..sales.len() { if accounts_place(merging, names[i]) is .None { after.push(sales[i]) } }
         after.push(sum_of(one)?)
         let later: decimal.Decimal = share_index(after, all)?
-        let _ = costing_put(mut w, "change by the merger", "${plain(later)} - ${plain(index)}", sub(later, index)?)
+        let _ = costing_put(mut w, "change by the merger", "${plain(tidy(later))} - ${plain(tidy(index))}", sub(tidy(later), tidy(index))?)
         let _ = costing_put(mut w, "HHI after the merger", share_squares(after, all), later)
     }
     let t: Table = new_table("Firms", ["firm", "sales", "share in percent", "squared"])
@@ -100,7 +100,7 @@ pub fn market_concentration(firms: [NamedAmount], others: decimal.Decimal, mergi
         t.rows.push([words_cell(f.name), accounts_cell(f.amount, places), accounts_percent(f.amount, all)?, .Number { value: kept(mul(share, share)?), places: .Some(2) }])
     }
     if others.is_positive() { t.rows.push([words_cell("others"), accounts_cell(others, places), accounts_percent(others, all)?, .Empty]) }
-    t.rows.push([words_cell("total"), accounts_cell(all, places), accounts_percent(all, all)?, .Number { value: index, places: .Some(2) }])
+    t.rows.push([words_cell("total"), accounts_cell(all, places), accounts_percent(all, all)?, .Number { value: kept(index), places: .Some(2) }])
     t.total = true
     Statement { title: w.title.clone(), tables: [t], worked: w }
 }

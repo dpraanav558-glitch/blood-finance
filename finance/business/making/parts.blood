@@ -287,11 +287,11 @@ pub fn work_order_cost(lines: [OrderLine], units: decimal.Decimal, made: decimal
     let allowed: decimal.Decimal = accounts_put(mut w, "allowed", all[1])?
     remark(mut w, "the plan for what was really made, each line x ${plain(made)} / ${plain(units)}")
     let real: decimal.Decimal = sum_of(all[2])?.normalize()
-    let change: decimal.Decimal = accounts_put(mut w, "difference", [real, minus(allowed)])?
+    let change: decimal.Decimal = trade_put(mut w, "difference", [(real, false), (allowed, true)])?
     remark(mut w, if change.is_positive() { "dearer than the plan" } else if change.is_negative() { "cheaper than the plan" } else { "as planned" })
     let price: decimal.Decimal = accounts_put(mut w, "by price", all[4])?
     remark(mut w, "used x (price - planned price)")
-    let quantity: decimal.Decimal = accounts_put(mut w, "by quantity", [change, minus(price)])?
+    let quantity: decimal.Decimal = stock_put(mut w, "by quantity", "${plain(change)} - ${typed(price)}", sub(change, price)?, unrounded())?
     let _ = costing_put(mut w, "planned cost of one", "${plain(plan)} / ${plain(units)}", div(plan, units)?)
     if made.is_positive() { let _ = costing_put(mut w, "real cost of one", "${plain(real)} / ${plain(made)}", div(real, made)?) }
     let _ = accounts_put(mut w, "real cost", all[2])?

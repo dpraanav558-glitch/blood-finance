@@ -57,6 +57,22 @@ priv fn trade_step_price(price: decimal.Decimal, s: PriceStep, what: PriceStepOf
     }
 }
 
+/// Adds amounts, and takes off those that are marked. An amount of 0 that is taken off keeps its minus: `5600 - 0`.
+priv fn trade_put(mut w: Worked, name: str, xs: [(decimal.Decimal, bool)]) -> decimal.Decimal fails { Trouble } {
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let out: str = ""
+    for i in 0..xs.len() {
+        let x: (decimal.Decimal, bool) = xs[i]
+        sum = if x.1 { sub(sum, x.0)? } else { add(sum, x.0)? }
+        out.push(if i == 0 { plain(x.0) } else if x.1 { " - ${typed(x.0)}" } else { " + ${typed(x.0)}" })
+    }
+    put(mut w, name, out, sum.normalize(), plain(sum))
+    sum.normalize()
+}
+
+/// A limit with the decimals of a rounding. The decimals behind them are cut off, so that the limit is never passed.
+priv fn trade_limit(x: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } { stock_round(x, Rounded { places: round.places, how: .TowardZero })? }
+
 /// Steps with rising quantities, 100 at most.
 priv fn trade_steps_check(steps: [PriceStep], what: str) fails { Trouble } {
     if steps.len() > 100 { fail Trouble.Input("there must be 100 steps at most in $what") }
@@ -145,6 +161,15 @@ pub fn free_goods(quantity: u32, price: decimal.Decimal, buy: u32, free: u32, on
     w
 }
 
+/// What a coupon takes off: rounded, and never more than what is bought.
+priv fn trade_coupon(mut w: Worked, formula: str, exact: decimal.Decimal, spend: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let most: decimal.Decimal = trade_limit(spend, round)?
+    if !stock_round(exact, round)?.gt(most) { return stock_put(mut w, "coupon", formula, exact, round)? }
+    put(mut w, "coupon", plain(most), most, money(most, round))
+    remark(mut w, "not more than what is bought")
+    most
+}
+
 /// What are my points and my coupon worth?
 ///
 /// Seen from the customer. Points that are never used are worth nothing, and many are never used.
@@ -167,17 +192,16 @@ pub fn loyalty_value(spend: decimal.Decimal, points: PointRules, coupon: Coupon,
     } else if coupon is .Amount(x) {
         accounts_not_below_0(x, "the coupon")?
         if x.is_zero() { fail Trouble.Input("coupon_off must be above 0") }
-        off = stock_put(mut w, "coupon", plain(x.min(spend)), x.min(spend), round)?
-        if x.gt(spend) { remark(mut w, "not more than what is bought") }
+        off = trade_coupon(mut w, plain(x), x, spend, round)?
     } else if coupon is .Percent { percent, most } {
         making_part(percent, 100, "the coupon")?
         let exact: decimal.Decimal = div(mul(spend, percent)?, decimal.Decimal.ONE_HUNDRED)?
         if most is .Some(m) {
             accounts_not_below_0(m, "coupon_most")?
-            if exact.gt(m) { off = stock_put(mut w, "coupon", plain(m), m, round)?; remark(mut w, "the highest amount off, because ${plain(percent)}% would be ${plain(exact)}") } else { off = stock_put(mut w, "coupon", "${plain(spend)} x ${plain(percent)} / 100", exact, round)? }
-        } else { off = stock_put(mut w, "coupon", "${plain(spend)} x ${plain(percent)} / 100", exact, round)? }
+            if exact.gt(m) { off = trade_coupon(mut w, plain(m), m, spend, round)?; remark(mut w, "the highest amount off, because ${plain(percent)}% would be ${plain(exact)}") } else { off = trade_coupon(mut w, "${plain(spend)} x ${plain(percent)} / 100", exact, spend, round)? }
+        } else { off = trade_coupon(mut w, "${plain(spend)} x ${plain(percent)} / 100", exact, spend, round)? }
     }
-    let pay: decimal.Decimal = accounts_put(mut w, "to pay", [spend, minus(off)])?
+    let pay: decimal.Decimal = trade_put(mut w, "to pay", [(spend, false), (off, true)])?
     let times: decimal.Decimal = decimal.Decimal.ZERO
     if pay.is_positive() {
         // The whole part, checked with a product, so that the rounding of a division cannot add one.
@@ -188,10 +212,11 @@ pub fn loyalty_value(spend: decimal.Decimal, points: PointRules, coupon: Coupon,
     put(mut w, "points", "${plain(points.points)} x ${plain(times)}", got, plain(got))
     remark(mut w, "${plain(points.every)} is in ${typed(pay)} ${plain(times)} times")
     let worth: decimal.Decimal = stock_put(mut w, "worth of the points", "${plain(got)} x ${plain(points.value)} x ${plain(points.used_percent)} / 100", costing_hundred(mul(got, points.value)?, points.used_percent)?, round)?
-    let all: decimal.Decimal = sub(add(off, worth)?, fee)?
-    put_percent(mut w, "like a discount in percent", "(${plain(off)} + ${plain(worth)} - ${plain(fee)}) / ${plain(spend)} x 100", div(mul(all, decimal.Decimal.ONE_HUNDRED)?, spend)?)
+    let cost: decimal.Decimal = stock_round(fee, round)?
+    let all: decimal.Decimal = sub(add(off, worth)?, cost)?
+    put_percent(mut w, "like a discount in percent", "(${plain(off)} + ${plain(worth)} - ${plain(cost)}) / ${plain(spend)} x 100", div(mul(all, decimal.Decimal.ONE_HUNDRED)?, spend)?)
     let parts: Vec<decimal.Decimal> = [off, worth]
-    if !fee.is_zero() { parts.push(minus(fee)) }
+    if !cost.is_zero() { parts.push(minus(cost)) }
     let _ = accounts_put(mut w, "worth", parts)?
     if all.is_negative() { remark(mut w, "below 0: the fee is more than all of it") }
     w.value = stock_round(all, round)?
@@ -252,7 +277,9 @@ pub fn freight_charge(x: Freight, terms: FreightTerms, by: FreightBy, round: Rou
     }
     if by != FreightBy.Weight {
         if x.goods.is_zero() || terms.value_percent.is_zero() { fail Trouble.Input("freight by value needs goods and value_percent above 0") }
-        parts.push(costing_put(mut w, "by value", "${plain(x.goods)} x ${plain(terms.value_percent)} / 100", costing_hundred(x.goods, terms.value_percent)?))
+        let cost: decimal.Decimal = costing_hundred(x.goods, terms.value_percent)?
+        let _ = costing_put(mut w, "by value", "${plain(x.goods)} x ${plain(terms.value_percent)} / 100", cost)
+        parts.push(cost)
     }
     let exact: decimal.Decimal = if by == FreightBy.Both { add(parts[0], parts[1])? } else if parts.len() == 2 { parts[0].max(parts[1]) } else { parts[0] }
     let freight: decimal.Decimal = stock_put(mut w, "freight", if terms.least.gt(exact) { plain(terms.least) } else if by == FreightBy.Both { "${carried(parts[0])} + ${carried(parts[1])}" } else { carried(exact) }, exact.max(terms.least), round)?

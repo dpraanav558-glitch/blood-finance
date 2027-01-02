@@ -101,6 +101,8 @@ test "charts for averages, parts and faults" {
     // Counts of 4 on average: 4 - 3 x 2 is below 0, so the lower limit is 0, and the upper one is 10.
     let c: Statement = control_chart(.Faults, numbers_of("4 2 6 4")?, [])?
     assert has_step(c, "lower limit", "0")? && has_step(c, "upper limit", "10")? && is_value(c, "0")?
+    // An average range of 10 / 3 and a limit of 3.267 x 10 / 3 = 10.89, which is the first range: on the limit is inside.
+    assert is_value(control_chart(.Range, numbers_of("0 10.89 0 9.11 1 1 2 2 3 3 4 4")?, [int(2)])?, "0")? && is_value(control_chart(.FaultsEach, numbers_of("4 0")?, numbers_of("3 9")?)?, "0")?
     let p: Statement = control_chart(.Part, numbers_of("10 10")?, numbers_of("100 50")?)?
     assert p.worked.find("upper limit") is .None && has_step(control_chart(.Number, numbers_of("10 10")?, [int(100)])?, "upper limit", "19")?
     assert why_not(try control_chart(.Mean, numbers_of("1 2 3 4 5")?, [int(2)])).contains("cannot be cut") && why_not(try control_chart(.Part, numbers_of("11 3")?, [int(10)])).contains("only 10 pieces")
@@ -127,6 +129,11 @@ test "a place in the middle, and who works best" {
     let units: Vec<SameWork> = [SameWork { name: "H1", uses: numbers_of("5 14")?, gives: numbers_of("9 4 16")? }, SameWork { name: "H2", uses: numbers_of("8 15")?, gives: numbers_of("5 7 10")? }, SameWork { name: "H3", uses: numbers_of("7 12")?, gives: numbers_of("4 9 13")? }]
     let e: Statement = efficiency_frontier(units, false)?
     assert is_value(e, "2")? && is_step(e.worked, "lowest efficiency in percent", "77.333333")?
+    // A tiny shop beside a huge one still has somebody to be compared with.
+    for any in [false, true] {
+        let far: Statement = efficiency_frontier([SameWork { name: "Tiny", uses: [d("0.0001")?], gives: [d("0.0000000001")?] }, SameWork { name: "Huge", uses: [int(10_000_000_000)], gives: [int(10_000_000_000)] }, SameWork { name: "Less", uses: [d("0.00005")?], gives: [d("0.0000000001")?] }], any)?
+        assert has_cell(far, "Shops", "Less", "efficiency in percent", if any { "100" } else { "0.0002" })? && far.text(.Plain).contains(if any { "50.00  Less" } else { "0.00  Huge" })
+    }
     // One input and one output, where a line on paper shows the answer.
     let shops: Vec<SameWork> = []
     for x in [("A", 2i64, 1i64), ("B", 4, 5), ("C", 6, 7), ("D", 8, 8), ("E", 5, 4)] { shops.push(SameWork { name: x.0.clone(), uses: [int(x.1)], gives: [int(x.2)] }) }

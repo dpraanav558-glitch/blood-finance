@@ -28,6 +28,10 @@ test "points, coupons and freight" {
     let rules: PointRules = PointRules { every: int(100), points: int(4), value: d("0.25")?, used_percent: int(80) }
     assert same(loyalty_value(int(5250), rules, .Percent { percent: int(10), most: .Some(int(400)) }, int(2000), int(0), paise())?.value, d("438.4")?)
     assert same(loyalty_value(int(1000), rules, .Amount(int(5000)), int(0), int(100), paise())?.value, int(900)) && same(loyalty_value(int(99), rules, .Amount(int(5)), int(100), int(0), paise())?.value, int(0))
+    // Rounded up, 99.5 would be 100; the coupon stays below what is bought. The fee is rounded too, so the last line is the value.
+    let up: Worked = loyalty_value(d("99.5")?, rules, .Amount(int(5000)), int(0), d("10.2")?, whole_up())?
+    assert is_step(up, "coupon", "99")? && is_step(up, "worth", "88")? && same(up.value, int(88))
+    assert loyalty_value(int(50), rules, .None, int(0), int(0), paise())?.text(.Plain).contains("50 - 0")
     let x: Freight = Freight { weight: int(92), volume: int(540000), divisor: int(6000), unit: d("0.5")?, goods: int(100000) }
     let terms: FreightTerms = FreightTerms { rates: price_steps("0=60 45=50 100=42")?, next_step: true, value_percent: int(5), least: int(0), on_top_percent: int(12) }
     assert same(freight_charge(x, terms, .Weight, paise())?.value, int(4704)) && same(freight_charge(x, terms, .Higher, paise())?.value, int(5600)) && same(freight_charge(x, terms, .Both, paise())?.value, int(10304))
@@ -57,9 +61,14 @@ test "bills for stages and for hours" {
     // 620000 - 31000 - 50000 = 539000, and 18% of it.
     let s: Statement = progress_bill(stages, terms, paise())?
     assert is_value(s, "636020")? && has_step(s, "advance used", "50000")?
+    terms.advance_left = d("50000.019")?
+    assert has_step(progress_bill(stages, terms, paise())?, "advance used", "50000.01")?
     terms.finished_only = true
     let f: Statement = progress_bill(stages, terms, paise())?
     assert has_step(f, "this bill", "400000")? && has_step(f, "work not billed", "220000")?
+    stages[0].billed = d("0.005")?
+    let typed_in: Statement = progress_bill(stages, terms, paise())?
+    assert has_step(typed_in, "this bill", "399999.99")? && is_step(typed_in.worked, "to pay", typed_in.worked.value.to_str())?
     stages[1].billed = int(700000)
     assert why_not(try progress_bill(stages, terms, paise())).contains("its whole price")
     let lines: Vec<TimeLine> = [TimeLine { name: "Design", hours: d("1.01")?, rate: d("33.33")?, billed: true }, TimeLine { name: "Code", hours: d("1.01")?, rate: d("33.33")?, billed: true }, TimeLine { name: "Own", hours: int(2), rate: int(100), billed: false }]
@@ -72,6 +81,9 @@ test "bills for stages and for hours" {
     t.most = .Some(int(80))
     let m: Statement = time_bill(lines, t, paise())?
     assert has_step(m, "billed hours", "2.5")? && has_step(m, "limit", "3.33")? && is_value(m, "90")?
+    t.most = .Some(d("80.009")?)
+    t.expenses = d("10.005")?
+    assert is_value(time_bill(lines, t, paise())?, "90.01")?
 }
 
 test "credit, commission and the cheapest offer" {
@@ -83,6 +95,8 @@ test "credit, commission and the cheapest offer" {
     let steps: Vec<TargetStep> = [TargetStep { reached: int(80), paid: int(50) }, TargetStep { reached: int(100), paid: int(100) }, TargetStep { reached: int(120), paid: int(150) }]
     for c in [(110i64, true, 50000i64), (110, false, 40000), (79, true, 0), (80, true, 20000), (200, true, 60000), (100, false, 40000)] { assert same(sales_target(int(c.0), int(100), int(40000), steps, c.1, paise())?.value, int(c.2)) }
     let offers: Vec<SupplierOffer> = [SupplierOffer { name: "Shah", price: int(95), discount: int(0), costs: int(9000), tax: int(0), days: int(0), faulty: int(2) }, SupplierOffer { name: "Mehta", price: int(98), discount: int(0), costs: int(4000), tax: int(0), days: int(0), faulty: int(0) }]
+    let small: SupplierOffer = SupplierOffer { name: "Tiny", price: d("0.001")?, discount: int(0), costs: int(0), tax: int(0), days: int(0), faulty: int(0) }
+    assert why_not(try compare_offers(int(1), [small], int(0), int(365), paise())).contains("round to more decimals")
     let s: Statement = compare_offers(int(1000), offers, int(12), int(365), paise())?
     assert is_value(s, "102")? && s.steps_text(.Plain).contains("Mehta") && has_cell(s, "Offers", "Shah", "good pieces", "980")?
 }
