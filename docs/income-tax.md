@@ -210,7 +210,7 @@ Tax on a sale of land or a house for 90,00,000, bought before 2024-07-23, by a r
   gain without the index   90,00,000 - 1,00,000 - 30,00,000 - 5,00,000 = 54,00,000
   tax without the index    54,00,000 x 12.5 / 100                      = 6,75,000
   cost with the index      30,00,000 x 380 / 200                       = 57,00,000
-                           the price of the purchase, raised by the cost inflation index, to 6 places
+                           the price of the purchase, raised by the cost inflation index
   gain with the index      90,00,000 - 1,00,000 - 57,00,000 - 5,00,000 = 27,00,000
                            the improvements are not raised by the index here
   tax with the index       27,00,000 x 20 / 100                        = 5,40,000
@@ -251,13 +251,14 @@ All pages were looked up on 2 January 2027.
 | Cess | 4% | [Finance Act 2026](https://egazette.gov.in/WriteReadData/2026/271439.pdf) |
 | Rounding of income and tax | to the nearest 10 (section 516) | [department's examples](https://www.incometaxindia.gov.in/documents/d/guest/faqs-on-computation-of-tax) |
 | Standard deduction | 75,000 new, 50,000 old, not more than the salary (section 19) | [section 19](https://www.incometaxindia.gov.in/w/section-19-206) |
-| Short-term gains on shares and equity funds | 20% (section 196) | [long-term gains page](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1), [tax on long-term capital gains](https://www.incometaxindia.gov.in/w/tax-on-long-term-capital-gains%E2%80%8B) |
-| Long-term gains on shares and equity funds | 12.5% above 1,25,000 (section 198) | [long-term gains page](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1) |
-| Other long-term gains | 12.5% (section 197) | [long-term gains page](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1) |
-| Land and houses bought before 23 July 2024 | the lower of 12.5% without the index and 20% with it | [long-term gains page, Act of 1961](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1) |
+| Short-term gains on shares and equity funds | 20% (section 196) | [section 196](https://www.incometaxindia.gov.in/w/section-196-78), [department's table](https://wm.incometaxindia.gov.in/w/determination-of-tax-in-certain-special-cases) |
+| Long-term gains on shares and equity funds | 12.5% above 1,25,000 (section 198) | [section 198](https://wm.incometaxindia.gov.in/w/section-198-78), [full text](https://indiankanoon.org/doc/76321359/) |
+| Rebate and those gains | no rebate against their tax (section 198(7)) | [section 198](https://wm.incometaxindia.gov.in/w/section-198-78), [full text](https://indiankanoon.org/doc/76321359/) |
+| Other long-term gains | 12.5% (section 197) | [department's page](https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1), [full text](https://indiankanoon.org/doc/187337791/) |
+| Land and houses bought before 23 July 2024 | the lower of 12.5% without the index and 20% with it (section 197) | [department's page](https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1), [full text](https://indiankanoon.org/doc/187337791/) |
 | Shares bought before 1 February 2018 | the cost rule above | [long-term gains page, Act of 1961](https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1) |
 
-One rule is used that was not checked in the text of the law: in the old regime the rebate is not set against the tax on long-term gains of shares (section 198).
+The whole Income-tax Act 2025, as amended by the Finance Act 2026, is on the [department's site](https://www.incometaxindia.gov.in/documents/d/guest/income_tax_act_2025_as_amended_by_fa_act_2026-pdf). The "full text" links lead to indiankanoon.org, which is not a government site.
 
 ## The functions
 

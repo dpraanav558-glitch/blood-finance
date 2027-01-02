@@ -30,10 +30,12 @@ priv const TAX_OLD_FIRST_RATE: i64 = 5
 priv const TAX_OLD_SECOND_RATE: i64 = 20
 priv const TAX_OLD_THIRD_RATE: i64 = 30
 
-// Gains. Short-term shares and equity funds, section 196: 20%. Long-term shares and equity funds, section 198: 12.5%
-// above 1,25,000. Other long-term gains, section 197: 12.5%.
-// https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1
-// https://www.incometaxindia.gov.in/w/tax-on-long-term-capital-gains%E2%80%8B
+// Gains, Income-tax Act 2025. Short-term gains on shares and equity funds, section 196: 20%,
+// https://www.incometaxindia.gov.in/w/section-196-78
+// https://wm.incometaxindia.gov.in/w/determination-of-tax-in-certain-special-cases
+// Other long-term gains, section 197: 12.5%, https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1
+// Long-term gains on shares and equity funds, section 198: 12.5% above 1,25,000, and by section 198(7) no rebate against
+// that tax, https://wm.incometaxindia.gov.in/w/section-198-78
 priv const TAX_SHORT_RATE: i64 = 20
 /// In tenths of a percent: 125 is 12.5%.
 priv const TAX_LONG_TENTHS: i64 = 125
@@ -378,7 +380,7 @@ priv fn tax_core(person: Taxpayer, incomes: Incomes, total: decimal.Decimal, reg
     let rebate: decimal.Decimal = decimal.Decimal.ZERO
     if person.resident {
         if regime is .Old {
-            // Section 198 gives no rebate against its tax.
+            // Section 198(7): the rebate is allowed from the tax less the tax on these gains.
             if !total.gt(int(TAX_REBATE_OLD_UP_TO)) { rebate = std.num.min(int(TAX_REBATE_OLD_MOST), add(add(on_normal, on_short)?, on_other)?) }
         } else if !total.gt(int(TAX_REBATE_NEW_UP_TO)) {
             rebate = std.num.min(int(TAX_REBATE_NEW_MOST), on_normal)
@@ -397,8 +399,7 @@ priv fn tax_core(person: Taxpayer, incomes: Incomes, total: decimal.Decimal, reg
         surcharge = div(mul(sub(add(on_normal, on_gains)?, rebate)?, int(high))?, int(100))?
     } else {
         // Above 2 crore there is no rebate, and the income at normal rates is above 2 crore too.
-        // Six places are far below a paisa. With them every later line comes out to the last printed digit.
-        if !incomes.dividends.is_zero() { on_dividends = cut(div(mul(on_normal, incomes.dividends)?, ordinary)?, 6).normalize() }
+        if !incomes.dividends.is_zero() { on_dividends = div(mul(on_normal, incomes.dividends)?, ordinary)? }
         let first: decimal.Decimal = div(mul(sub(on_normal, on_dividends)?, int(high))?, int(100))?
         let second: decimal.Decimal = div(mul(add(on_dividends, on_gains)?, int(low))?, int(100))?
         surcharge = add(first, second)?
@@ -470,7 +471,7 @@ priv fn tax_put_rebate(mut w: Worked, person: Taxpayer, total: decimal.Decimal, 
     } else if !total.gt(int(up_to)) {
         let most: i64 = if regime is .Old { TAX_REBATE_OLD_MOST } else { TAX_REBATE_NEW_MOST }
         why = "section 156: up to a total income of $up_to, the tax is taken off, but not more than $most"
-        if regime is .Old && core.on_long.is_positive() { why.push("; not the tax on long-term gains of shares (section 198)") }
+        if regime is .Old && core.on_long.is_positive() { why.push("; not the tax on long-term gains of shares (section 198(7))") }
         if regime is .New && core.on_gains.is_positive() { why.push("; not the tax on gains") }
     } else if regime is .Old {
         why = "section 156: none above a total income of $up_to, and there is no relief just above it"
@@ -509,7 +510,7 @@ priv fn tax_put_surcharge(mut w: Worked, total: decimal.Decimal, incomes: Income
     let gain_part: str = tax_plus([core.on_dividends, core.on_short, core.on_other, core.on_long])
     if incomes.dividends.is_positive() {
         put(mut w, "tax on dividends", "${carried(core.on_normal)} x ${plain(incomes.dividends)} / ${plain(core.ordinary)}", core.on_dividends, carried(core.on_dividends))
-        remark(mut w, "their share of the tax at normal rates, to 6 places")
+        remark(mut w, "their share of the tax at normal rates")
         normal_part = "(${carried(core.on_normal)} - ${carried(core.on_dividends)})"
     }
     put(mut w, "surcharge", "$normal_part x ${core.high} / 100 + ($gain_part) x ${core.low} / 100", core.surcharge, carried(core.surcharge))
@@ -567,7 +568,7 @@ priv fn tax_put_relief(mut w: Worked, person: Taxpayer, incomes: Incomes, total:
     decimal.Decimal.ZERO
 }
 
-priv fn tax_cite(mut w: Worked, regime: Regime, has_gains: bool) {
+priv fn tax_cite(mut w: Worked, regime: Regime, incomes: Incomes) {
     let act: str = "https://egazette.gov.in/WriteReadData/2026/271439.pdf"
     if regime is .New {
         w.cite("slabs", "Income-tax Act 2025, section 202(1): https://www.indiabudget.gov.in/doc/memo.pdf")
@@ -575,7 +576,9 @@ priv fn tax_cite(mut w: Worked, regime: Regime, has_gains: bool) {
     } else {
         w.cite("slabs, surcharge and its relief", "Finance Act 2026, First Schedule, Part III: $act")
     }
-    if has_gains { w.cite("gains", "sections 196 to 198: https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1") }
+    if incomes.short_gains.is_positive() { w.cite("short-term gains", "Income-tax Act 2025, section 196: https://www.incometaxindia.gov.in/w/section-196-78") }
+    if incomes.other_gains.is_positive() { w.cite("other long-term gains", "Income-tax Act 2025, section 197: https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1") }
+    if incomes.long_gains.is_positive() { w.cite("long-term gains", "Income-tax Act 2025, section 198: https://wm.incometaxindia.gov.in/w/section-198-78") }
     w.cite("rebate", "Income-tax Act 2025, section 156: https://www.incometaxindia.gov.in/w/section-156-84")
     w.cite("cess", "Finance Act 2026, section 3: $act")
     w.cite("rounding", "Income-tax Act 2025, section 516: https://www.incometaxindia.gov.in/documents/d/guest/faqs-on-computation-of-tax")
@@ -664,7 +667,7 @@ pub fn income_tax(year: u32, person: Taxpayer, incomes: Incomes, regime: Regime)
         put(mut w, "percent of the income", "${plain(tax)} / ${plain(total)} x 100", kept(share), "${never_0(share, 6)}%")
         w.value = tax
     }
-    tax_cite(mut w, regime, gains.is_positive())
+    tax_cite(mut w, regime, x)
     IncomeTax {
         income: total,
         on_normal: core.on_normal,

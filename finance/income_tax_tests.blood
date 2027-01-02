@@ -94,7 +94,7 @@ test "surcharge on gains and dividends is at most 15%" {
     // 3 crore of salary: 25%. The 1 crore of dividends and the gains: 15%.
     let x: IncomeTax = tax_new(tax_mix("30000000", "10000000", "0", "10000000", "0")?)?
     assert x.worked.find("tax on dividends") is .Some(_) && x.relief.is_zero()
-    let dividends: decimal.Decimal = cut(div(mul(x.on_normal, int(10000000))?, int(40000000))?, 6)
+    let dividends: decimal.Decimal = div(mul(x.on_normal, int(10000000))?, int(40000000))?
     let want: decimal.Decimal = add(div(mul(sub(x.on_normal, dividends)?, int(25))?, int(100))?, div(mul(add(dividends, x.on_gains)?, int(15))?, int(100))?)?
     assert same(x.surcharge, want)
     // The income without gains is below 2 crore: 15% on all.

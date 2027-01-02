@@ -1,11 +1,13 @@
 /// Two old rules for gains: land and houses bought before 23 July 2024, and shares bought before 1 February 2018.
 ///
-/// The rules were read on 2 January 2027 on the department's page on long-term gains, which tells it under the old Act's
-/// section 112: https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1
-/// In the Income-tax Act 2025 long-term gains of this kind are in section 197.
+/// The rule for land is in section 197 of the Income-tax Act 2025:
+/// https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1
+/// The rule for shares was read on the department's page about the Act of 1961 only:
+/// https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1
+/// Both were looked up on 2 January 2027.
 namespace finance
 
-// The same page: 12.5% without the cost inflation index, or 20% with it, whichever is less.
+// Section 197: 12.5% without the cost inflation index, or 20% with it, whichever is less.
 /// In tenths of a percent: 125 is 12.5%.
 priv const GAIN_PLAIN_TENTHS: i64 = 125
 priv const GAIN_INDEXED_RATE: i64 = 20
@@ -28,8 +30,7 @@ pub fn land_tax(
     if !index_then.is_positive() || !index_now.is_positive() { fail Trouble.Input("a cost inflation index must be above 0") }
     if index_now.lt(index_then) { fail Trouble.Input("the index of the year of sale is below the one of the year of purchase; are they the right way round?") }
     let plain_gain: decimal.Decimal = sub(sub(sub(sold_for, cost_of_sale)?, bought_for)?, improvements)?
-    // Six places are far below a paisa. With them every later line comes out to the last printed digit.
-    let indexed_cost: decimal.Decimal = cut(div(mul(bought_for, index_now)?, index_then)?, 6).normalize()
+    let indexed_cost: decimal.Decimal = div(mul(bought_for, index_now)?, index_then)?
     let indexed_gain: decimal.Decimal = sub(sub(sub(sold_for, cost_of_sale)?, indexed_cost)?, improvements)?
     let plain_tax: decimal.Decimal = div(mul(std.num.max(plain_gain, decimal.Decimal.ZERO), int(GAIN_PLAIN_TENTHS))?, int(1000))?
     let indexed_tax: decimal.Decimal = div(mul(std.num.max(indexed_gain, decimal.Decimal.ZERO), int(GAIN_INDEXED_RATE))?, int(100))?
@@ -40,7 +41,7 @@ pub fn land_tax(
     put(mut w, "tax without the index", "${gain_taxed(plain_gain)} x 12.5 / 100", plain_tax, carried(plain_tax))
     if plain_gain.is_negative() { remark(mut w, "a gain below 0 is taxed with 0, and no loss is set off here") }
     put(mut w, "cost with the index", "${plain(bought_for)} x ${plain(index_now)} / ${plain(index_then)}", indexed_cost, carried(indexed_cost))
-    remark(mut w, "the price of the purchase, raised by the cost inflation index, to 6 places")
+    remark(mut w, "the price of the purchase, raised by the cost inflation index")
     put(mut w, "gain with the index", "$first - ${carried(indexed_cost)} - ${plain(improvements)}", indexed_gain, carried(indexed_gain))
     if improvements.is_positive() { remark(mut w, "the improvements are not raised by the index here") }
     put(mut w, "tax with the index", "${gain_taxed(indexed_gain)} x $GAIN_INDEXED_RATE / 100", indexed_tax, carried(indexed_tax))
@@ -58,7 +59,7 @@ pub fn land_tax(
     put(mut w, "tax", carried(exact), exact, never_0(exact, telling_places(exact, rounded, whole())))
     remark(mut w, "$better; surcharge and cess come on top")
     put_rounded(mut w, rounded, whole())
-    w.cite("rule", "the department's page on long-term gains (old Act, section 112): https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1")
+    w.cite("rule", "Income-tax Act 2025, section 197: https://www.incometaxindia.gov.in/w/treatment-of-income-from-different-sources-1")
     w
 }
 
