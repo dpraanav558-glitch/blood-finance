@@ -41,7 +41,9 @@ priv fn demand_elasticity(title: str, x: TwoPoints, by: ElasticityBy, what: str,
 priv fn demand_change(mut w: Worked, name: str, before: decimal.Decimal, after: decimal.Decimal, by: ElasticityBy) -> decimal.Decimal fails { Trouble } {
     let base: decimal.Decimal = if by == ElasticityBy.Arc { div(add(before, after)?, decimal.Decimal.TWO)? } else { before }
     let under: str = if by == ElasticityBy.Arc { "((${plain(before)} + ${plain(after)}) / 2)" } else { plain(before) }
-    costing_put(mut w, name, "(${plain(after)} - ${plain(before)}) / $under x 100", div(mul(sub(after, before)?, decimal.Decimal.ONE_HUNDRED)?, base)?)
+    let change: decimal.Decimal = div(mul(sub(after, before)?, decimal.Decimal.ONE_HUNDRED)?, base)?
+    let _ = costing_put(mut w, name, "(${plain(after)} - ${plain(before)}) / $under x 100", change)
+    change
 }
 
 /// How strongly do my customers react to a price?
@@ -106,9 +108,10 @@ pub fn price_change_break_even(price: decimal.Decimal, cost: decimal.Decimal, ch
         costing_above_0(n, "the number of units")?
         let goal: decimal.Decimal = add(mul(n, old)?, extra)?
         if goal.is_negative() { fail Trouble.Input("the fixed costs fall by more than the whole margin, so the profit is higher without any sales") }
-        let needed: decimal.Decimal = costing_put(mut w, "units needed", if extra.is_zero() { "${plain(n)} x ${plain(old)} / ${plain(new)}" } else { "(${plain(n)} x ${plain(old)} + ${typed(extra)}) / ${plain(new)}" }, div(goal, new)?)
+        let needed: str = if extra.is_zero() { "${plain(n)} x ${plain(old)} / ${plain(new)}" } else { "(${plain(n)} x ${plain(old)} + ${typed(extra)}) / ${plain(new)}" }
+        let _ = costing_put(mut w, "units needed", needed, div(goal, new)?)
         result = div(mul(sub(goal, mul(n, new)?)?, hundred)?, mul(n, new)?)?
-        formula = "(${carried(needed)} / ${plain(n)} - 1) x 100"
+        formula = "($needed / ${plain(n)} - 1) x 100"
     } else {
         if !extra.is_zero() { fail Trouble.Input("with extra fixed costs the number of units is needed, because they are spread over them") }
         result = div(mul(sub(old, new)?, hundred)?, new)?

@@ -43,7 +43,7 @@ pub fn market_price(x: BuyersSellers, tax: decimal.Decimal, fixed_price: Option<
     let w: Worked = start("Where buyers and sellers meet")
     let formula: str = "(${plain(x.wanted)} - ${typed(x.offered)}${if tax.is_zero() { "" } else { " + ${plain(x.rises)} x ${typed(tax)}" }}) / (${plain(x.falls)} + ${plain(x.rises)})"
     let _ = costing_put(mut w, "quantity", "${plain(x.wanted)} - ${plain(x.falls)} x $formula", quantity)
-    let n: str = carried(kept(quantity))
+    let n: str = carried(quantity)
     if !tax.is_zero() {
         let _ = costing_put(mut w, "sellers keep", "$formula - ${typed(tax)}", tidy(keep))
         let _ = costing_put(mut w, "tax in all", "${plain(tax)} x $n", mul(tax, quantity)?)
@@ -55,7 +55,7 @@ pub fn market_price(x: BuyersSellers, tax: decimal.Decimal, fixed_price: Option<
     if x.offered.is_negative() {
         let _ = costing_put(mut w, "gain of the sellers", "$n^2 / (2 x ${plain(x.rises)})", div(mul(quantity, quantity)?, mul(two, x.rises)?)?)
     } else {
-        let _ = costing_put(mut w, "gain of the sellers", "(${plain(x.offered)} + $n) / 2 x ${carried(kept(tidy(keep)))}", mul(div(add(x.offered, quantity)?, two)?, tidy(keep))?)
+        let _ = costing_put(mut w, "gain of the sellers", "(${plain(x.offered)} + $n) / 2 x ${carried(tidy(keep))}", mul(div(add(x.offered, quantity)?, two)?, tidy(keep))?)
     }
     remark(mut w, "what they get above the lowest price that they would have taken, all together")
     if fixed_price is .Some(p) {

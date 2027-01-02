@@ -1,0 +1,88 @@
+namespace finance
+
+priv fn price_steps(text: str) -> Vec<PriceStep> fails { Trouble } {
+    let out: Vec<PriceStep> = []
+    for one in text.split(" ") {
+        let two: Vec<str> = one.split("=")
+        out.push(PriceStep { from: number(two[0])?, value: number(two[1])? })
+    }
+    out
+}
+
+test "a price list for all pieces, and for parts of them" {
+    let steps: Vec<PriceStep> = price_steps("50=5 200=10 500=15")?
+    assert same(price_rule(int(250), int(80), steps, .Percent, false, [int(3), int(2)], paise())?.value, d("17110.8")?)
+    // 50 x 80 + 150 x 76 + 50 x 72
+    assert same(price_rule(int(250), int(80), steps, .Percent, true, [], paise())?.value, int(19000))
+    assert same(price_rule(int(49), int(80), steps, .Price, false, [], paise())?.value, int(3920)) && price_rule(int(49), int(80), steps, .Price, false, [], paise())?.text(.Plain).contains("50 pieces would cost less")
+    assert same(price_rule(int(1), int(100), [], .Percent, false, [int(10), int(5)], paise())?.value, d("85.5")?)
+    assert why_not(try price_rule(int(1), int(4), steps, .Off, false, [], paise())).contains("more than the price") && why_not(try price_rule(int(1), int(80), price_steps("5=1 5=2")?, .Percent, false, [], paise())).contains("must rise")
+}
+
+test "free pieces among the quantity and besides it" {
+    assert same(free_goods(8, int(150), 2, 1, false, .None, paise())?.value, d("112.5")?) && is_step(free_goods(5, int(150), 2, 2, false, .None, paise())?, "free pieces", "2")?
+    assert is_step(free_goods(25, int(10), 10, 1, true, .None, paise())?, "all pieces", "27")? && is_step(free_goods(25, int(10), 10, 1, true, .Some(1), paise())?, "all pieces", "26")?
+}
+
+test "points, coupons and freight" {
+    let rules: PointRules = PointRules { every: int(100), points: int(4), value: d("0.25")?, used_percent: int(80) }
+    assert same(loyalty_value(int(5250), rules, .Percent { percent: int(10), most: .Some(int(400)) }, int(2000), int(0), paise())?.value, d("438.4")?)
+    assert same(loyalty_value(int(1000), rules, .Amount(int(5000)), int(0), int(100), paise())?.value, int(900)) && same(loyalty_value(int(99), rules, .Amount(int(5)), int(100), int(0), paise())?.value, int(0))
+    let x: Freight = Freight { weight: int(92), volume: int(540000), divisor: int(6000), unit: d("0.5")?, goods: int(100000) }
+    let terms: FreightTerms = FreightTerms { rates: price_steps("0=60 45=50 100=42")?, next_step: true, value_percent: int(5), least: int(0), on_top_percent: int(12) }
+    assert same(freight_charge(x, terms, .Weight, paise())?.value, int(4704)) && same(freight_charge(x, terms, .Higher, paise())?.value, int(5600)) && same(freight_charge(x, terms, .Both, paise())?.value, int(10304))
+    terms.next_step = false
+    assert same(freight_charge(x, terms, .Weight, paise())?.value, int(5152))
+    terms.least = int(6000)
+    assert same(freight_charge(x, terms, .Value, paise())?.value, int(6720))
+    x.goods = int(0)
+    assert why_not(try freight_charge(x, terms, .Value, paise())).contains("needs goods")
+}
+
+test "when a bill is due" {
+    let on: std.time.Date = std.time.parse_date("2026-04-10") catch { std.Malformed { .. } => fail Trouble.Input("no date") }
+    let parts: Vec<PaymentPart> = [PaymentPart { percent: int(30), days: 0, month_end: false }, PaymentPart { percent: int(50), days: 30, month_end: false }, PaymentPart { percent: int(20), days: 45, month_end: true }]
+    let s: Statement = payment_terms(int(100000), on, parts, int(2), 10, paise())?
+    assert is_value(s, "28")? && has_step(s, "when all is paid early", "98000")? && s.text(.Plain).contains("2026-06-14")
+    // The last part takes the rest: 33.33 + 33.33 would leave 33.34.
+    let thirds: Vec<PaymentPart> = [PaymentPart { percent: d("33.33")?, days: 1, month_end: false }, PaymentPart { percent: d("33.33")?, days: 2, month_end: false }, PaymentPart { percent: d("33.34")?, days: 3, month_end: false }]
+    assert has_cell(payment_terms(d("0.1")?, on, thirds, int(0), 0, paise())?, "Dues", "3", "amount", "0.04")?
+    thirds.truncate(2)
+    assert why_not(try payment_terms(int(100), on, thirds, int(0), 0, paise())).contains("add up to 66.66")
+}
+
+test "bills for stages and for hours" {
+    let stages: Vec<ProjectStage> = [ProjectStage { name: "Foundation", amount: int(400000), done: int(100), billed: int(0) }, ProjectStage { name: "Walls", amount: int(600000), done: int(70), billed: int(200000) }]
+    let terms: ProgressTerms = ProgressTerms { finished_only: false, kept_percent: int(5), advance_percent: int(10), advance_left: int(50000), tax_percent: int(18), tax_on_all: false }
+    // 620000 - 31000 - 50000 = 539000, and 18% of it.
+    let s: Statement = progress_bill(stages, terms, paise())?
+    assert is_value(s, "636020")? && has_step(s, "advance used", "50000")?
+    terms.finished_only = true
+    let f: Statement = progress_bill(stages, terms, paise())?
+    assert has_step(f, "this bill", "400000")? && has_step(f, "work not billed", "220000")?
+    stages[1].billed = int(700000)
+    assert why_not(try progress_bill(stages, terms, paise())).contains("its whole price")
+    let lines: Vec<TimeLine> = [TimeLine { name: "Design", hours: d("1.01")?, rate: d("33.33")?, billed: true }, TimeLine { name: "Code", hours: d("1.01")?, rate: d("33.33")?, billed: true }, TimeLine { name: "Own", hours: int(2), rate: int(100), billed: false }]
+    let t: TimeTerms = TimeTerms { minutes: int(0), expenses: int(10), discount_percent: int(0), tax_percent: int(0), most: .None, round_lines: true }
+    // 33.6633 twice: 67.32 when each line is rounded, and 67.33 when the sum is.
+    assert is_value(time_bill(lines, t, paise())?, "77.32")?
+    t.round_lines = false
+    assert is_value(time_bill(lines, t, paise())?, "77.33")?
+    t.minutes = int(15)
+    t.most = .Some(int(80))
+    let m: Statement = time_bill(lines, t, paise())?
+    assert has_step(m, "billed hours", "2.5")? && has_step(m, "limit", "3.33")? && is_value(m, "90")?
+}
+
+test "credit, commission and the cheapest offer" {
+    let x: CreditBasis = CreditBasis { sales: int(3_650_000), days: int(45), a_year: int(365), equity: .Some(int(4_000_000)), equity_percent: int(10), most: .None, trust_percent: int(80) }
+    let w: Worked = credit_limit(x, int(250000), int(90000), paise())?
+    assert same(w.value, int(320000)) && is_step(w, "free after the order", "-20000")? && w.text(.Plain).contains("does not fit")
+    x.most = .Some(int(100000))
+    assert same(credit_limit(x, int(0), int(0), paise())?.value, int(80000))
+    let steps: Vec<TargetStep> = [TargetStep { reached: int(80), paid: int(50) }, TargetStep { reached: int(100), paid: int(100) }, TargetStep { reached: int(120), paid: int(150) }]
+    for c in [(110i64, true, 50000i64), (110, false, 40000), (79, true, 0), (80, true, 20000), (200, true, 60000), (100, false, 40000)] { assert same(sales_target(int(c.0), int(100), int(40000), steps, c.1, paise())?.value, int(c.2)) }
+    let offers: Vec<SupplierOffer> = [SupplierOffer { name: "Shah", price: int(95), discount: int(0), costs: int(9000), tax: int(0), days: int(0), faulty: int(2) }, SupplierOffer { name: "Mehta", price: int(98), discount: int(0), costs: int(4000), tax: int(0), days: int(0), faulty: int(0) }]
+    let s: Statement = compare_offers(int(1000), offers, int(12), int(365), paise())?
+    assert is_value(s, "102")? && s.steps_text(.Plain).contains("Mehta") && has_cell(s, "Offers", "Shah", "good pieces", "980")?
+}

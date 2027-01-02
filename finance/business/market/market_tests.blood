@@ -1,0 +1,63 @@
+namespace finance
+
+priv fn two_points(a: str, b: str, q: str, r: str) -> TwoPoints fails { Trouble } { TwoPoints { before: d(a)?, after: d(b)?, quantity_before: d(q)?, quantity_after: d(r)? } }
+
+test "the four elasticities, against the average and against the value before" {
+    let x: TwoPoints = two_points("4", "6", "120", "80")?
+    // The midpoint example of Mankiw: both change by 40%.
+    assert same(price_elasticity(x, .Arc)?.value, int(-1)) && is_about(price_elasticity(x, .Point)?.value, "-0.666667")?
+    // The way back gives the same with the average.
+    assert same(price_elasticity(two_points("6", "4", "80", "120")?, .Arc)?.value, int(-1))
+    assert price_elasticity(x, .Arc)?.text(.Plain).contains("in step") && supply_elasticity(two_points("20", "25", "900", "1200")?, .Arc)?.text(.Plain).contains("elastic")
+    assert income_elasticity(two_points("100", "110", "50", "45")?, .Point)?.text(.Plain).contains("inferior") && cross_elasticity(two_points("50", "60", "40", "48")?, .Point)?.text(.Plain).contains("substitutes")
+    assert same(price_elasticity(two_points("4", "6", "0", "80")?, .Arc)?.value, int(5))
+    assert why_not(try price_elasticity(two_points("4", "4", "1", "2")?, .Arc)).contains("the same before and after") && why_not(try price_elasticity(two_points("4", "6", "0", "2")?, .Point)).contains("arc works")
+}
+
+test "how much more must be sold after a lower price" {
+    // Nagle, The Strategy and Tactics of Pricing: 5% less on a price of 10 with a margin of 4.50 needs 12.5% more.
+    assert same(price_change_break_even(int(10), d("5.5")?, int(-5), .None, int(0))?.value, d("12.5")?)
+    let w: Worked = price_change_break_even(int(200), int(120), int(-10), .Some(int(1000)), int(6000))?
+    assert is_about(w.value, "43.333333")? && is_about(price_change_break_even(int(200), int(120), int(10), .None, int(0))?.value, "-20")?
+    assert why_not(try price_change_break_even(int(10), int(9), int(-10), .None, int(0))).contains("no quantity can bring") && why_not(try price_change_break_even(int(10), int(5), int(-10), .None, int(5))).contains("number of units is needed")
+}
+
+test "the part of a market, and how few have it" {
+    assert same(market_share(int(1_800_000), .Customers { count: int(50000), each: int(12), price: int(20) }, .Some(int(3_000_000)), paise())?.value, int(15))
+    assert why_not(try market_share(int(5), .Sales(int(4)), .None, paise())).contains("more than the whole market")
+    let firms: Vec<NamedAmount> = sheet_amounts("A 30; B 30; C 20; D 20")?
+    // The example of the merger guidelines of the United States: 30, 30, 20 and 20 give 2600.
+    assert is_value(market_concentration(firms, int(0), [])?, "2600")?
+    let s: Statement = market_concentration(firms, int(100), ["C", "D"])?
+    // With half of the market in many small hands every share is half as large, and its square a quarter.
+    assert is_value(s, "850")? && has_step(s, "HHI", "650")? && has_step(s, "change by the merger", "200")? && has_step(s, "four largest in percent", "50")? && has_cell(s, "Firms", "others", "sales", "100")?
+    assert is_value(market_concentration(sheet_amounts("A 7")?, int(0), [])?, "10000")?
+    assert why_not(try market_concentration(firms, int(0), ["A", "X"])).contains("no firm X") && why_not(try market_concentration(firms, int(0), ["A"])).contains("two firms")
+}
+
+test "customers from the best to the worst" {
+    let served: Vec<CustomerServed> = [CustomerServed { name: "Anand", sales: int(200000), goods: int(140000), uses: [int(20), int(4)] }, CustomerServed { name: "Bose", sales: int(80000), goods: int(60000), uses: [int(90), int(10)] }]
+    let s: Statement = customer_profit(sheet_amounts("Order 150; Visit 800")?, served, paise())?
+    assert is_value(s, "52300")? && has_step(s, "lost", "-1500")? && has_cell(s, "Customers", "Bose", "running", "52300")?
+    assert why_not(try customer_profit(sheet_amounts("Order 150")?, served, paise())).contains("write 0 where nothing was needed")
+}
+
+test "where buyers and sellers meet, with a tax and with a price by law" {
+    let x: BuyersSellers = BuyersSellers { wanted: int(1000), falls: int(20), offered: int(-200), rises: int(40) }
+    let w: Worked = market_price(x, int(0), .Some(int(15)))?
+    assert same(w.value, int(20)) && is_step(w, "quantity", "600")? && is_step(w, "short at the fixed price", "300")? && is_step(w, "gain of the buyers", "9000")? && is_step(w, "gain of the sellers", "4500")?
+    let t: Worked = market_price(x, int(3), .None)?
+    assert same(t.value, int(22)) && is_step(t, "sellers keep", "19")? && is_step(t, "tax in all", "1680")?
+    assert why_not(try market_price(BuyersSellers { wanted: int(10), falls: int(1), offered: int(-200), rises: int(1) }, int(0), .None)).contains("do not meet") && why_not(try market_price(BuyersSellers { wanted: int(10), falls: int(1), offered: int(20), rises: int(1) }, int(0), .None)).contains("more is offered")
+}
+
+test "one more worker, and one seller against many" {
+    let levels: Vec<InAndOut> = []
+    for l in [(0i64, 0i64), (1, 10), (2, 25), (3, 37), (4, 45), (5, 45)] { levels.push(InAndOut { used: int(l.0), made: int(l.1) }) }
+    let s: Statement = marginal_cost(levels, int(300), int(200), .Some(int(40)))?
+    assert is_value(s, "20")? && has_step(s, "gets dearer after", "2")? && has_step(s, "best used", "4")? && has_step(s, "best profit", "400")?
+    assert why_not(try marginal_cost([levels[4], levels[5]], int(300), int(0), .None)).contains("no row has more")
+    let m: Statement = market_output(int(100), int(2), int(20), int(300), .Some(3))?
+    assert is_value(m, "60")? && has_step(m, "profit alone", "500")? && has_step(m, "price of few", "40")? && has_step(m, "profit of each of the few", "-100")? && has_cell(m, "Markets", "few", "lost", "100")?
+    assert why_not(try market_output(int(20), int(1), int(20), int(0), .None)).contains("above the cost") && why_not(try market_output(int(20), int(1), int(2), int(0), .Some(1))).contains("from 2 to 1000")
+}

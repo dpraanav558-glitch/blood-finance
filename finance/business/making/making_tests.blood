@@ -1,0 +1,135 @@
+namespace finance
+
+/// Is there a line with this name and this value?
+priv fn is_step(w: Worked, name: str, text: str) -> bool fails { Trouble } { match w.find(name) { .Some(s) => is_about(s.value, text)?, .None => false } }
+
+priv fn numbers_of(text: str) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    for t in text.split(" ") { out.push(number(t)?) }
+    out
+}
+
+test "what machines can make" {
+    let x: MakingTime = MakingTime { machines: int(4), hours: int(8), shifts: int(2), days: int(25), minutes: int(12), running_percent: int(90), speed_percent: int(95) }
+    let w: Worked = capacity(x, .Some(int(6840)), .Some(int(6000)))?
+    assert same(w.value, int(6840)) && is_step(w, "machines needed", "4")? && is_step(w, "used in percent", "75")? && is_step(w, "reached in percent", "87.719298")?
+    assert is_step(capacity(x, .Some(int(6841)), .None)?, "machines needed", "5")?
+    x.shifts = int(4)
+    assert why_not(try capacity(x, .None, .None)).contains("24 hours")
+}
+
+test "a plan for many months in four ways" {
+    let demand: Vec<decimal.Decimal> = numbers_of("1000 1900 800")?
+    let t: PlanTerms = PlanTerms { people: int(10), each: int(100), stock: int(0), reserve: int(0), wage: int(1000), hire: int(50), let_go: int(80), hold: int(2), short: int(5) }
+    let chase: Statement = production_plan(demand, t, .Chase, paise())?
+    assert has_cell(chase, "Plan", "2", "people", "19")? && has_step(chase, "hiring", "450")? && has_step(chase, "letting go", "880")? && is_value(chase, "38330")?
+    // 3700 pieces in 3 months need 13 people, and the second month is 300 short.
+    let level: Statement = production_plan(demand, t, .Level, paise())?
+    assert has_cell(level, "Plan", "2", "short", "300")? && has_step(level, "late", "1500")? && is_value(level, "41650")?
+    let never: Statement = production_plan(demand, t, .NeverShort, paise())?
+    assert has_cell(never, "Plan", "1", "people", "15")? && has_cell(never, "Plan", "3", "stock", "800")?
+    assert has_cell(production_plan(demand, t, .Own(numbers_of("10 10 10")?), paise())?, "Plan", "3", "short", "700")?
+    assert why_not(try production_plan(demand, t, .Own([int(1)]), paise())).contains("one for each month")
+}
+
+priv fn a_part(name: str, stock: i64, lead: u32, lot: i64) -> PlannedPart { PlannedPart { name: name.clone(), stock: int(stock), lead, lot: int(lot), least: int(0), reserve: int(0) } }
+priv fn bom_use(into: str, part: str, quantity: i64, extra: i64) -> PartUse { PartUse { into: into.clone(), part: part.clone(), quantity: int(quantity), extra: int(extra) } }
+priv fn a_need(part: str, period: u32, quantity: i64) -> InPlan { InPlan { part: part.clone(), period, quantity: int(quantity) } }
+
+test "parts for a plan, level by level" {
+    let parts: Vec<PlannedPart> = [a_part("Table", 20, 1, 0), a_part("Top", 10, 2, 25), a_part("Leg", 100, 1, 50)]
+    let uses: Vec<PartUse> = [bom_use("Table", "Top", 1, 0), bom_use("Table", "Leg", 4, 5)]
+    let s: Statement = material_plan(parts, uses, [a_need("Table", 4, 80), a_need("Table", 6, 60)], [a_need("Leg", 2, 50)], 6)?
+    assert is_value(s, "6")? && has_step(s, "late orders", "0")? && has_step(s, "Leg ordered", "400")? && has_step(s, "Top ordered", "125")?
+    // Needed in period 1, with a period of work before it: the order is late, and its parts are needed in period 1 too.
+    let late: Statement = material_plan(parts, uses, [a_need("Table", 1, 30)], [], 2)?
+    assert has_step(late, "late orders", "1")? && has_cell(late, "Orders", "Table", "begins", "0")? && is_value(late, "1")?
+    parts[0].least = int(100)
+    assert has_step(material_plan(parts, uses, [a_need("Table", 1, 30)], [], 2)?, "Table ordered", "100")?
+    uses.push(bom_use("Leg", "Table", 1, 0))
+    assert why_not(try material_plan(parts, uses, [a_need("Table", 1, 30)], [], 2)).contains("goes into itself")
+}
+
+test "the cost of a product over several levels" {
+    let parts: Vec<NamedAmount> = sheet_amounts("Table 300; Top 150; Leg 40; Board 200; Screw 2; Lamp 99")?
+    let uses: Vec<PartUse> = [bom_use("Table", "Top", 1, 0), bom_use("Table", "Leg", 4, 0), bom_use("Table", "Screw", 16, 5), bom_use("Top", "Board", 2, 10), bom_use("Top", "Screw", 4, 0)]
+    let s: Statement = parts_list_cost("Table", parts, uses, int(10), paise())?
+    assert is_value(s, "10916")? && has_step(s, "one Top", "598")? && has_step(s, "own work in one", "450")? && has_cell(s, "Parts", "Screw", "in one product", "20.8")? && s.tables[0].rows.len() == 6
+    uses.push(bom_use("Board", "Table", 1, 0))
+    assert why_not(try parts_list_cost("Table", parts, uses, int(1), paise())).contains("goes into itself")
+    assert why_not(try parts_list_cost("Chair", parts, uses, int(1), paise())).contains("Chair is not in parts") && why_not(try parts_list_cost("Table", parts, [bom_use("Table", "Glue", 1, 0)], int(1), paise())).contains("needs a row in parts")
+}
+
+test "an order against its plan, and stoppages" {
+    let line: OrderLine = OrderLine { name: "Steel", planned: int(500), planned_price: int(60), used: int(540), price: int(62) }
+    let s: Statement = work_order_cost([line], int(100), int(95), paise())?
+    assert is_value(s, "33480")? && has_step(s, "allowed", "28500")? && has_step(s, "by price", "1080")? && has_step(s, "by quantity", "3900")?
+    let stops: Vec<Stoppage> = [Stoppage { name: "Tools", times: int(20), hours: d("0.5")?, repair: int(0) }, Stoppage { name: "Breakdown", times: int(3), hours: int(4), repair: int(2500) }]
+    let c: Statement = downtime_cost(stops, StandingCost { pieces: int(50), margin: int(12), idle: int(400) }, .Some(int(400)), paise())?
+    assert is_value(c, "29500")? && has_step(c, "running in percent", "94.5")? && is_step(c.worked, "hours of one stop", "0.956522")?
+    assert why_not(try downtime_cost(stops, StandingCost { pieces: int(50), margin: int(12), idle: int(400) }, .Some(int(20)), paise())).contains("only 20 were planned")
+}
+
+priv fn a_task(name: str, time: i64, after: str) -> LineTask {
+    let before: Vec<str> = []
+    for a in after.split(" ") { if a != "" { before.push(a.clone()) } }
+    LineTask { name: name.clone(), time: int(time), after: before }
+}
+
+test "a line with its stations" {
+    let tasks: Vec<LineTask> = [a_task("A", 6, ""), a_task("B", 4, "A"), a_task("C", 5, "A"), a_task("D", 7, "B C"), a_task("E", 3, "D"), a_task("F", 2, "E")]
+    for by in [LineBy.Longest, LineBy.Followers, LineBy.Weight] { assert is_value(line_balance(tasks, int(10), by)?, "4")? }
+    let s: Statement = line_balance(tasks, int(27), .Weight)?
+    assert is_value(s, "1")? && has_step(s, "used in percent", "100")?
+    assert why_not(try line_balance(tasks, int(6), .Longest)).contains("split the task")
+    tasks[0].after = ["F"]
+    assert why_not(try line_balance(tasks, int(10), .Longest)).contains("waits for itself")
+}
+
+test "productivity, and a job done together" {
+    let inputs: Vec<WorkInput> = [WorkInput { name: "Hours", quantity: int(800), price: int(250), before: .Some(int(820)) }, WorkInput { name: "Steel", quantity: int(3000), price: int(60), before: .Some(int(2900)) }]
+    let s: Statement = productivity(int(12000), inputs, .Some(int(11000)))?
+    assert is_about(s.worked.value, "0.031579")? && has_cell(s, "Inputs", "Hours", "output for one", "15")?
+    assert why_not(try productivity(int(12000), inputs, .None)).contains("output_before is needed")
+    assert same(work_together(numbers_of("6 3")?, int(0))?.value, int(2)) && same(work_together(numbers_of("6 3 -12")?, int(50))?.value, d("1.2")?)
+    assert why_not(try work_together(numbers_of("6 3 -2")?, int(0))).contains("never finished")
+}
+
+test "charts for averages, parts and faults" {
+    let s: Statement = control_chart(.Mean, numbers_of("10.2 9.9 10.1 10.0 9.8 10.3 10.1 10.2 9.9 11.0 10.9 11.2")?, [int(3)])?
+    assert is_value(s, "1")? && has_step(s, "upper limit", "10.65805")? && s.text(.Plain).contains("yes")
+    // Counts of 4 on average: 4 - 3 x 2 is below 0, so the lower limit is 0, and the upper one is 10.
+    let c: Statement = control_chart(.Faults, numbers_of("4 2 6 4")?, [])?
+    assert has_step(c, "lower limit", "0")? && has_step(c, "upper limit", "10")? && is_value(c, "0")?
+    let p: Statement = control_chart(.Part, numbers_of("10 10")?, numbers_of("100 50")?)?
+    assert p.worked.find("upper limit") is .None && has_step(control_chart(.Number, numbers_of("10 10")?, [int(100)])?, "upper limit", "19")?
+    assert why_not(try control_chart(.Mean, numbers_of("1 2 3 4 5")?, [int(2)])).contains("cannot be cut") && why_not(try control_chart(.Part, numbers_of("11 3")?, [int(10)])).contains("only 10 pieces")
+}
+
+test "service before the failures, and spare parts" {
+    let chances: Vec<decimal.Decimal> = numbers_of("5 10 15 20 25 25")?
+    let s: Statement = maintenance_plan(int(100), chances, int(300), int(1500))?
+    assert is_value(s, "3")? && has_step(s, "lowest cost with service", "25631.25")? && has_cell(s, "Plans", "2", "failures", "15.25")?
+    assert is_value(maintenance_plan(int(100), chances, int(1500), int(1500))?, "0")?
+    chances.push(int(5))
+    assert why_not(try maintenance_plan(int(100), chances, int(300), int(1500))).contains("add up to 105")
+    // The table of Poisson for 3.6: 92.7% for 6 and 96.9% for 7.
+    assert is_value(spare_parts(int(20), d("0.9")?, int(73), int(365), int(95), .None, paise())?, "7")? && is_value(spare_parts(int(1000), int(1), int(365), int(365), int(50), .None, paise())?, "1000")?
+}
+
+test "a place in the middle, and who works best" {
+    let places: Vec<MapPlace> = [MapPlace { name: "A", x: int(0), y: int(0), load: int(1) }, MapPlace { name: "B", x: int(6), y: int(8), load: int(1) }]
+    let choices: Vec<MapPlace> = [MapPlace { name: "C", x: int(6), y: int(0), load: int(1) }, MapPlace { name: "D", x: int(0), y: int(0), load: int(1) }]
+    let s: Statement = best_location(places, .Straight, choices)?
+    assert is_value(s, "10")? && has_step(s, "x", "3")? && has_step(s, "best choice", "10")? && has_cell(s, "Choices", "C", "more than the point in percent", "40")?
+    assert has_step(best_location(places, .Streets, [])?, "x", "0")? && is_value(best_location(places, .Streets, [])?, "14")?
+    // The three hospitals of Winston, Operations Research: the second one has 77.3%.
+    let units: Vec<SameWork> = [SameWork { name: "H1", uses: numbers_of("5 14")?, gives: numbers_of("9 4 16")? }, SameWork { name: "H2", uses: numbers_of("8 15")?, gives: numbers_of("5 7 10")? }, SameWork { name: "H3", uses: numbers_of("7 12")?, gives: numbers_of("4 9 13")? }]
+    let e: Statement = efficiency_frontier(units, false)?
+    assert is_value(e, "2")? && is_step(e.worked, "lowest efficiency in percent", "77.333333")?
+    // One input and one output, where a line on paper shows the answer.
+    let shops: Vec<SameWork> = []
+    for x in [("A", 2i64, 1i64), ("B", 4, 5), ("C", 6, 7), ("D", 8, 8), ("E", 5, 4)] { shops.push(SameWork { name: x.0.clone(), uses: [int(x.1)], gives: [int(x.2)] }) }
+    assert has_cell(efficiency_frontier(shops, false)?, "Shops", "E", "efficiency in percent", "64")? && is_value(efficiency_frontier(shops, false)?, "1")?
+    assert has_cell(efficiency_frontier(shops, true)?, "Shops", "E", "efficiency in percent", "70")? && is_value(efficiency_frontier(shops, true)?, "4")?
+}

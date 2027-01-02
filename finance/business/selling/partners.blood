@@ -102,11 +102,11 @@ pub fn sales_target(sales: decimal.Decimal, target: decimal.Decimal, pay: decima
             let width: decimal.Decimal = sub(next.reached, here.reached)?
             let rise: decimal.Decimal = sub(next.paid, here.paid)?
             paid = add(here.paid, div(mul(sub(reached, here.reached)?, rise)?, width)?)?
-            formula = "${plain(here.paid)} + (${carried(kept(reached))} - ${plain(here.reached)}) x (${plain(next.paid)} - ${plain(here.paid)}) / (${plain(next.reached)} - ${plain(here.reached)})"
+            formula = "${plain(here.paid)} + (${plain(sales)} / ${plain(target)} x 100 - ${plain(here.reached)}) x (${plain(next.paid)} - ${plain(here.paid)}) / (${plain(next.reached)} - ${plain(here.reached)})"
         }
     }
     let _ = costing_put(mut w, "paid in percent", formula, paid)
-    let _ = stock_put(mut w, "commission", "${plain(pay)} x ${carried(kept(paid))} / 100", costing_hundred(pay, paid)?, round)?
+    let _ = stock_put(mut w, "commission", "${plain(pay)} x ${used(paid, digits_for(pay))} / 100", costing_hundred(pay, paid)?, round)?
     w
 }
 

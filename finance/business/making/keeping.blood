@@ -86,17 +86,17 @@ pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Dec
         }
         let range: decimal.Decimal = costing_put(mut w, "average range", "${plain(sum_of(ranges)?)} / $n", div(sum_of(ranges)?, int(n.to_i64()))?)
         remark(mut w, "all ranges added / the number of samples")
-        let r: str = carried(range)
+        let r: str = plain(range)
         if of == ChartOf.Mean {
             middle = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", div(all, int(values.len().to_i64()))?)
             let a: decimal.Decimal = chart_constant(CHART_A2[size - 2])?
             let way: decimal.Decimal = mul(a, range)?
             for m in means { points.push(ChartPoint { value: m, lower: kept(sub(middle, way)?), upper: kept(add(middle, way)?) }) }
-            lower_text = "${typed(kept(middle))} - ${plain(a)} x $r"
-            upper_text = "${typed(kept(middle))} + ${plain(a)} x $r"
+            lower_text = "${typed(middle)} - ${plain(a)} x $r"
+            upper_text = "${typed(middle)} + ${plain(a)} x $r"
         } else {
             middle = range
-            put(mut w, "middle", "the average range", middle, r)
+            put(mut w, "middle", "the average range", middle, carried(range))
             let d3: decimal.Decimal = chart_constant(CHART_D3[size - 2])?
             let d4: decimal.Decimal = chart_constant(CHART_D4[size - 2])?
             for m in ranges { points.push(ChartPoint { value: m, lower: kept(mul(d3, range)?), upper: kept(mul(d4, range)?) }) }
@@ -111,12 +111,12 @@ pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Dec
         middle = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", div(all, int(values.len().to_i64()))?)
         let way: decimal.Decimal = div(mul(three, range)?, chart_constant(1128)?)?
         for v in values { points.push(ChartPoint { value: v.normalize(), lower: kept(sub(middle, way)?), upper: kept(add(middle, way)?) }) }
-        lower_text = "${typed(middle)} - 3 x ${carried(range)} / 1.128"
-        upper_text = "${typed(middle)} + 3 x ${carried(range)} / 1.128"
+        lower_text = "${typed(middle)} - 3 x ${plain(range)} / 1.128"
+        upper_text = "${typed(middle)} + 3 x ${plain(range)} / 1.128"
     } else {
         let under: decimal.Decimal = if of == ChartOf.Faults || of == ChartOf.Number { int(values.len().to_i64()) } else if sizes.len() == 1 { mul(sizes[0], int(values.len().to_i64()))? } else { sum_of(sizes)? }
         middle = costing_put(mut w, "middle", "${plain(all)} / ${plain(under)}", div(all, under)?)
-        let m: str = carried(middle)
+        let m: str = plain(middle)
         for i in 0..values.len() {
             let size: decimal.Decimal = if sizes.len() == 0 { decimal.Decimal.ONE } else if sizes.len() == 1 { sizes[0] } else { sizes[i] }
             let limit: Option<decimal.Decimal> = match of { .Part => .Some(size), .Number => .Some(size), _ => .None }
@@ -194,7 +194,7 @@ pub fn maintenance_plan(machines: decimal.Decimal, chances: [decimal.Decimal], s
         t.rows.push([number_cell(int(n.to_i64())), number_cell(kept(sum)), number_cell(all_service.normalize()), costing_one(repairs), costing_one(cost)])
     }
     t.rows.push([words_cell("never"), .Empty, .Empty, .Empty, costing_one(wait)])
-    put(mut w, "lowest cost with service", "(${plain(machines)} x ${plain(service)} + ${carried(kept(best.2))} x ${plain(failure)}) / ${best.0}", best.1, carried(best.1))
+    put(mut w, "lowest cost with service", "(${plain(machines)} x ${plain(service)} + ${carried(best.2)} x ${plain(failure)}) / ${best.0}", best.1, carried(best.1))
     remark(mut w, "for one period, with service after ${count_of(best.0, "period")}")
     let result: u64 = if wait.gt(best.1) { best.0 } else { 0 }
     put(mut w, "service after", "the plan with the lowest cost", int(result.to_i64()), "$result")
@@ -213,7 +213,7 @@ pub fn spare_parts(parts: decimal.Decimal, failures: decimal.Decimal, days: deci
     let mean: decimal.Decimal = div(mul(mul(parts, failures)?, days)?, a_year)?
     if mean.gt(int(1000)) { fail Trouble.Input("more than 1000 parts are expected to fail until new ones arrive; that is no longer a case for spare parts") }
     let w: Worked = start("Spare parts")
-    let expected: decimal.Decimal = costing_put(mut w, "expected", "${plain(parts)} x ${plain(failures)} x ${plain(days)} / ${plain(a_year)}", mean)
+    let _ = costing_put(mut w, "expected", "${plain(parts)} x ${plain(failures)} x ${plain(days)} / ${plain(a_year)}", mean)
     remark(mut w, "failures until new parts arrive")
     // All chances are first measured against the one in the middle, because the first ones can be too small to be written.
     let top: u64 = mean.to_u64_trunc() catch { std.Overflow {} => 0 }
@@ -243,7 +243,7 @@ pub fn spare_parts(parts: decimal.Decimal, failures: decimal.Decimal, days: deci
         short = sub(short, div(sub(all, sum)?, all)?)?
         count += 1
     }
-    put_percent(mut w, "enough in percent", "the chance that $count or fewer fail, when ${carried(expected)} are expected (Poisson)", enough)
+    put_percent(mut w, "enough in percent", "the chance that $count or fewer fail, when ${carried(mean)} are expected (Poisson)", enough)
     let stock: decimal.Decimal = int(count.to_i64())
     if price is .Some(p) { let _ = stock_put(mut w, "money in spare parts", "$count x ${plain(p)}", mul(stock, p)?, round)? }
     put(mut w, "spare parts", "the smallest stock that is enough in ${plain(percent)}% of all cases", stock, "$count")

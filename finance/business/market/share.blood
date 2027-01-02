@@ -91,7 +91,7 @@ pub fn market_concentration(firms: [NamedAmount], others: decimal.Decimal, mergi
         for i in 0..sales.len() { if accounts_place(merging, names[i]) is .None { after.push(sales[i]) } }
         after.push(sum_of(one)?)
         let later: decimal.Decimal = share_index(after, all)?
-        let _ = costing_put(mut w, "change by the merger", "${carried(later)} - ${carried(index)}", sub(later, index)?)
+        let _ = costing_put(mut w, "change by the merger", "${plain(later)} - ${plain(index)}", sub(later, index)?)
         let _ = costing_put(mut w, "HHI after the merger", share_squares(after, all), later)
     }
     let t: Table = new_table("Firms", ["firm", "sales", "share in percent", "squared"])
@@ -161,6 +161,7 @@ pub fn customer_profit(activities: [NamedAmount], customers: [CustomerServed], r
     let up: decimal.Decimal = accounts_put(mut w, "earned", earned)?
     let down: decimal.Decimal = accounts_put(mut w, "lost", lost)?
     put(mut w, "customers that cost money", "counted", int(lost.len().to_i64()), "${lost.len()}")
-    let _ = accounts_put(mut w, "profit", [up, down])?
+    let all_left: decimal.Decimal = accounts_put(mut w, "profit", [up, down])?
+    if same(stock_round(all_left, round)?, all_left) { w.value = stock_round(all_left, round)? }
     Statement { title: w.title.clone(), tables: [t], worked: w }
 }

@@ -77,15 +77,15 @@ pub fn capacity(x: MakingTime, need: Option<decimal.Decimal>, made: Option<decim
     let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
     let each: decimal.Decimal = mul(mul(x.hours, x.shifts)?, x.days)?
     let there: decimal.Decimal = mul(x.machines, each)?
-    let h: decimal.Decimal = costing_put(mut w, "hours there", "${plain(x.machines)} x ${plain(x.hours)} x ${plain(x.shifts)} x ${plain(x.days)}", there)
+    let _ = costing_put(mut w, "hours there", "${plain(x.machines)} x ${plain(x.hours)} x ${plain(x.shifts)} x ${plain(x.days)}", there)
     let part: decimal.Decimal = mul(x.running_percent, x.speed_percent)?
     let work: decimal.Decimal = div(mul(there, part)?, int(10000))?
-    let r: decimal.Decimal = costing_put(mut w, "hours that work", "${carried(h)} x ${plain(x.running_percent)} / 100 x ${plain(x.speed_percent)} / 100", work)
+    let _ = costing_put(mut w, "hours that work", "${carried(there)} x ${plain(x.running_percent)} / 100 x ${plain(x.speed_percent)} / 100", work)
     let most: decimal.Decimal = div(mul(there, sixty)?, x.minutes)?
-    let _ = costing_put(mut w, "at most", "${carried(h)} x 60 / ${plain(x.minutes)}", most)
+    let _ = costing_put(mut w, "at most", "${carried(there)} x 60 / ${plain(x.minutes)}", most)
     remark(mut w, "without any break, and at full speed")
     let can: decimal.Decimal = div(mul(work, sixty)?, x.minutes)?
-    let pieces: str = carried(kept(can))
+    let pieces: str = carried(can)
     put(mut w, "whole pieces", "$pieces, cut off", tidy(can).trunc().normalize(), plain(tidy(can).trunc()))
     if need is .Some(n) {
         stock_check(n, "the need")?
@@ -97,12 +97,12 @@ pub fn capacity(x: MakingTime, need: Option<decimal.Decimal>, made: Option<decim
     }
     if made is .Some(n) {
         stock_check(n, "what was made")?
-        put_percent(mut w, "used in percent", "${plain(n)} / ${carried(kept(most))} x 100", div(mul(n, hundred)?, most)?)
+        put_percent(mut w, "used in percent", "${plain(n)} / ${carried(most)} x 100", div(mul(n, hundred)?, most)?)
         remark(mut w, "of what could be made without any break (utilisation)")
         put_percent(mut w, "reached in percent", "${plain(n)} / $pieces x 100", div(mul(n, hundred)?, can)?)
         remark(mut w, "of what can really be made (efficiency)")
     }
-    let _ = costing_put(mut w, "capacity", "${carried(r)} x 60 / ${plain(x.minutes)}", can)
+    let _ = costing_put(mut w, "capacity", "${carried(work)} x 60 / ${plain(x.minutes)}", can)
     w
 }
 
@@ -326,7 +326,7 @@ pub fn productivity(output: decimal.Decimal, inputs: [WorkInput], output_before:
         remark(mut w, "at the prices of now")
         let old: decimal.Decimal = div(before, cost_before)?
         let _ = costing_put(mut w, "productivity before", "${plain(before)} / ${plain(cost_before)}", old)
-        put_percent(mut w, "change in percent", "(${plain(output)} / ${plain(cost)} / ${carried(kept(old))} - 1) x 100", making_change(output, cost, before, cost_before)?)
+        put_percent(mut w, "change in percent", "(${plain(output)} / ${plain(cost)} / ${carried(old)} - 1) x 100", making_change(output, cost, before, cost_before)?)
     }
     for x in inputs {
         let row: Vec<Cell> = [words_cell(x.name), number_cell(x.quantity.normalize()), number_cell(mul(x.quantity, x.price)?.normalize()), costing_one(div(output, x.quantity)?)]
@@ -370,9 +370,9 @@ pub fn work_together(times: [decimal.Decimal], done: decimal.Decimal) -> Worked 
     if !cut(speed, 24).is_positive() { fail Trouble.Input("the job is never finished: what undoes it is as fast as the work, or faster") }
     let w: Worked = start("A job that ${if times.len() == 1 { "one does" } else { "${times.len()} do together" }}")
     let parts: str = sum_text(times.len(), { i => "1 / ${typed(times[i])}" }, "1 / time of all ${times.len()}, added")
-    let s: decimal.Decimal = costing_put(mut w, "done in one unit of time", parts, speed)
+    let _ = costing_put(mut w, "done in one unit of time", parts, speed)
     remark(mut w, "a part of the whole job")
     let left: decimal.Decimal = div(sub(decimal.Decimal.ONE_HUNDRED, done)?, decimal.Decimal.ONE_HUNDRED)?
-    let _ = costing_put(mut w, "time", if done.is_zero() { "1 / ${carried(s)}" } else { "(1 - ${plain(done)} / 100) / ${carried(s)}" }, div(left, speed)?)
+    let _ = costing_put(mut w, "time", if done.is_zero() { "1 / ${carried(speed)}" } else { "(1 - ${plain(done)} / 100) / ${carried(speed)}" }, div(left, speed)?)
     w
 }

@@ -250,7 +250,7 @@ pub fn parts_list_cost(product: str, parts: [NamedAmount], uses: [PartUse], unit
     t.total = true
     let _ = costing_put(mut w, "bought parts in one", "own cost x how many are in one product, of all things without parts", sums[0])
     let _ = costing_put(mut w, "own work in one", "own cost x how many are in one product, of all things with parts", sums[1])
-    let _ = stock_put(mut w, "cost", "${plain(units)} x ${carried(ones[top])}", mul(units, ones[top])?, round)?
+    let _ = stock_put(mut w, "cost", "${plain(units)} x ${used(ones[top], digits_for(units))}", mul(units, ones[top])?, round)?
     Statement { title: w.title.clone(), tables: [levels, t], worked: w }
 }
 
