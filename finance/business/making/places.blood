@@ -141,6 +141,9 @@ priv fn frontier_solve(uses: [Vec<decimal.Decimal>], gives: [Vec<decimal.Decimal
     let wide: u64 = first + n + 1
     let zero: decimal.Decimal = decimal.Decimal.ZERO
     let one: decimal.Decimal = decimal.Decimal.ONE
+    // The input of the unit may cost as much as its largest number, and not 1, so that no number gets too small here.
+    let size: decimal.Decimal = zero
+    for x in uses[at] { size = size.max(x) }
     // The last number of a row is its right side, and the last row is the goal.
     let rows: Vec<Vec<decimal.Decimal>> = []
     let basis: Vec<u64> = []
@@ -152,7 +155,7 @@ priv fn frontier_solve(uses: [Vec<decimal.Decimal>], gives: [Vec<decimal.Decimal
             for k in 0..ins { row[outs + k] = uses[r][k].neg() }
             if any_size { row[outs + ins] = one; row[outs + ins + 1] = one.neg() }
         } else if r == n {
-            for k in 0..ins { row[outs + k] = uses[at][k] }
+            for k in 0..ins { row[outs + k] = div(uses[at][k], size)? }
             row[wide] = one
         } else {
             for k in 0..outs { row[k] = gives[at][k].neg() }
@@ -188,7 +191,7 @@ priv fn frontier_solve(uses: [Vec<decimal.Decimal>], gives: [Vec<decimal.Decimal
     }
     let weights: Vec<decimal.Decimal> = []
     for k in 0..n { weights.push(rows[n + 1][first + k]) }
-    FrontierFound { part: rows[n + 1][wide], weights }
+    FrontierFound { part: div(rows[n + 1][wide], size)?, weights }
 }
 
 /// Every kind of input or output divided by its largest number, so that its unit does not matter.
@@ -233,6 +236,15 @@ pub fn efficiency_frontier(units: [SameWork], any_size: bool) -> Statement fails
     accounts_once(names, "name")?
     uses = frontier_scaled(uses)?
     gives = frontier_scaled(gives)?
+    if !any_size {
+        // The size does not matter, so each one is made as large as its largest output. The weights of a mix cannot all be tiny then.
+        for i in 0..n {
+            let most: decimal.Decimal = decimal.Decimal.ZERO
+            for x in gives[i] { most = most.max(x) }
+            for k in 0..uses[i].len() { uses[i][k] = div(uses[i][k], most)? }
+            for k in 0..gives[i].len() { gives[i][k] = div(gives[i][k], most)? }
+        }
+    }
     let t: Table = new_table("Shops", ["name", "efficiency in percent", "compared with"])
     let full: i64 = 0
     let found: Vec<decimal.Decimal> = []
@@ -241,7 +253,9 @@ pub fn efficiency_frontier(units: [SameWork], any_size: bool) -> Statement fails
         let percent: decimal.Decimal = cut(mul(f.part, decimal.Decimal.ONE_HUNDRED)?, 10).normalize()
         found.push(percent)
         let with: Vec<str> = []
-        if same(percent, decimal.Decimal.ONE_HUNDRED) { full += 1 } else { for k in 0..n { if !cut(f.weights[k], 10).is_zero() { with.push(names[k].clone()) } } }
+        let most: decimal.Decimal = decimal.Decimal.ZERO
+        for x in f.weights { most = most.max(x) }
+        if same(percent, decimal.Decimal.ONE_HUNDRED) { full += 1 } else { for k in 0..n { if f.weights[k].is_positive() && !cut(div(f.weights[k], most)?, 10).is_zero() { with.push(names[k].clone()) } } }
         t.rows.push([words_cell(names[i]), .Number { value: percent, places: .Some(2) }, words_cell(std.text.join(with, " "))])
     }
     let w: Worked = start("$n compared with each other, ${if any_size { "each with its own size" } else { "whatever their size is" }}")

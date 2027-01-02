@@ -64,7 +64,7 @@ pub fn market_price(x: BuyersSellers, tax: decimal.Decimal, fixed_price: Option<
         let offered: decimal.Decimal = add(x.offered, mul(x.rises, sub(p, tax)?)?)?
         put(mut w, "wanted at the fixed price", if wanted.is_negative() { "nobody buys at ${plain(p)}" } else { "${plain(x.wanted)} - ${plain(x.falls)} x ${plain(p)}" }, wanted.max(decimal.Decimal.ZERO).normalize(), plain(wanted.max(decimal.Decimal.ZERO)))
         put(mut w, "offered at the fixed price", if offered.is_negative() { "nobody sells at ${plain(p)}" } else { "${plain(x.offered)} + ${plain(x.rises)} x (${plain(p)} - ${typed(tax)})" }, offered.max(decimal.Decimal.ZERO).normalize(), plain(offered.max(decimal.Decimal.ZERO)))
-        let short: decimal.Decimal = accounts_put(mut w, "short at the fixed price", [wanted.max(decimal.Decimal.ZERO), minus(offered.max(decimal.Decimal.ZERO))])?
+        let short: decimal.Decimal = trade_put(mut w, "short at the fixed price", [(wanted.max(decimal.Decimal.ZERO), false), (offered.max(decimal.Decimal.ZERO), true)])?
         remark(mut w, if short.is_positive() { "so much is wanted and not there" } else if short.is_negative() { "below 0: so much is left over" } else { "this is where they meet" })
     }
     let _ = costing_put(mut w, "price", formula, price)
@@ -97,7 +97,7 @@ pub fn marginal_cost(levels: [InAndOut], cost: decimal.Decimal, fixed: decimal.D
             let more: decimal.Decimal = sub(l.made, p.made)?
             gives = costing_one(div(more, width)?)
             if more.is_positive() {
-                let one: decimal.Decimal = kept(div(mul(cost, width)?, more)?)
+                let one: decimal.Decimal = tidy(div(mul(cost, width)?, more)?)
                 more_cost = costing_one(one)
                 if match lowest { .None => true, .Some(x) => one.lt(x.1) } { lowest = .Some((i, one)) }
             }

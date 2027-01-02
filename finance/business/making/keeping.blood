@@ -37,6 +37,9 @@ priv struct ChartPoint {
     upper: decimal.Decimal
 }
 
+/// A point with its limits, without the noise of their last digits, because a point on a limit is inside.
+priv fn chart_point(value: decimal.Decimal, lower: decimal.Decimal, upper: decimal.Decimal) -> ChartPoint { ChartPoint { value: tidy(value), lower: tidy(lower), upper: tidy(upper) } }
+
 /// Is my process steady, or did something change?
 ///
 /// The charts of Shewhart. A point outside three standard deviations comes by chance about 3 times in 1000, so it is
@@ -82,41 +85,47 @@ pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Dec
                 sum = add(sum, values[i])?
             }
             ranges.push(sub(high, low)?.normalize())
-            means.push(kept(div(sum, sizes[0])?))
+            means.push(div(sum, sizes[0])?)
         }
-        let range: decimal.Decimal = costing_put(mut w, "average range", "${plain(sum_of(ranges)?)} / $n", div(sum_of(ranges)?, int(n.to_i64()))?)
+        // All digits go on from here. Only what is printed is cut, and what is compared loses the noise of its last digits.
+        let range: decimal.Decimal = div(sum_of(ranges)?, int(n.to_i64()))?
+        let _ = costing_put(mut w, "average range", "${plain(sum_of(ranges)?)} / $n", range)
         remark(mut w, "all ranges added / the number of samples")
-        let r: str = plain(range)
+        let r: str = plain(tidy(range))
         if of == ChartOf.Mean {
-            middle = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", div(all, int(values.len().to_i64()))?)
+            middle = div(all, int(values.len().to_i64()))?
+            let _ = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", middle)
             let a: decimal.Decimal = chart_constant(CHART_A2[size - 2])?
             let way: decimal.Decimal = mul(a, range)?
-            for m in means { points.push(ChartPoint { value: m, lower: kept(sub(middle, way)?), upper: kept(add(middle, way)?) }) }
-            lower_text = "${typed(middle)} - ${plain(a)} x $r"
-            upper_text = "${typed(middle)} + ${plain(a)} x $r"
+            for m in means { points.push(chart_point(m, sub(middle, way)?, add(middle, way)?)) }
+            lower_text = "${typed(tidy(middle))} - ${plain(a)} x $r"
+            upper_text = "${typed(tidy(middle))} + ${plain(a)} x $r"
         } else {
             middle = range
-            put(mut w, "middle", "the average range", middle, carried(range))
+            let _ = costing_put(mut w, "middle", "the average range", middle)
             let d3: decimal.Decimal = chart_constant(CHART_D3[size - 2])?
             let d4: decimal.Decimal = chart_constant(CHART_D4[size - 2])?
-            for m in ranges { points.push(ChartPoint { value: m, lower: kept(mul(d3, range)?), upper: kept(mul(d4, range)?) }) }
+            for m in ranges { points.push(chart_point(m, mul(d3, range)?, mul(d4, range)?)) }
             lower_text = "${plain(d3)} x $r"
             upper_text = "${plain(d4)} x $r"
         }
     } else if of == ChartOf.Single {
         let steps: decimal.Decimal = zero
         for i in 1..values.len() { steps = add(steps, sub(values[i], values[i - 1])?.abs())? }
-        let range: decimal.Decimal = costing_put(mut w, "average difference", "${plain(steps)} / ${values.len() - 1}", div(steps, int((values.len() - 1).to_i64()))?)
+        let range: decimal.Decimal = div(steps, int((values.len() - 1).to_i64()))?
+        let _ = costing_put(mut w, "average difference", "${plain(steps)} / ${values.len() - 1}", range)
         remark(mut w, "between each value and the one before it, without the sign")
-        middle = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", div(all, int(values.len().to_i64()))?)
+        middle = div(all, int(values.len().to_i64()))?
+        let _ = costing_put(mut w, "middle", "${typed(all)} / ${values.len()}", middle)
         let way: decimal.Decimal = div(mul(three, range)?, chart_constant(1128)?)?
-        for v in values { points.push(ChartPoint { value: v.normalize(), lower: kept(sub(middle, way)?), upper: kept(add(middle, way)?) }) }
-        lower_text = "${typed(middle)} - 3 x ${plain(range)} / 1.128"
-        upper_text = "${typed(middle)} + 3 x ${plain(range)} / 1.128"
+        for v in values { points.push(chart_point(v, sub(middle, way)?, add(middle, way)?)) }
+        lower_text = "${typed(tidy(middle))} - 3 x ${plain(tidy(range))} / 1.128"
+        upper_text = "${typed(tidy(middle))} + 3 x ${plain(tidy(range))} / 1.128"
     } else {
         let under: decimal.Decimal = if of == ChartOf.Faults || of == ChartOf.Number { int(values.len().to_i64()) } else if sizes.len() == 1 { mul(sizes[0], int(values.len().to_i64()))? } else { sum_of(sizes)? }
-        middle = costing_put(mut w, "middle", "${plain(all)} / ${plain(under)}", div(all, under)?)
-        let m: str = plain(middle)
+        middle = div(all, under)?
+        let _ = costing_put(mut w, "middle", "${plain(all)} / ${plain(under)}", middle)
+        let m: str = plain(tidy(middle))
         for i in 0..values.len() {
             let size: decimal.Decimal = if sizes.len() == 0 { decimal.Decimal.ONE } else if sizes.len() == 1 { sizes[0] } else { sizes[i] }
             let limit: Option<decimal.Decimal> = match of { .Part => .Some(size), .Number => .Some(size), _ => .None }
@@ -132,19 +141,19 @@ pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Dec
             let low: decimal.Decimal = sub(middle, way)?
             let high: decimal.Decimal = add(middle, way)?
             let highest: decimal.Decimal = if of == ChartOf.Part { decimal.Decimal.ONE } else if of == ChartOf.Number { size } else { high }
-            points.push(ChartPoint { value: if many { kept(div(values[i], size)?) } else { values[i].normalize() }, lower: kept(low.max(zero)), upper: kept(high.min(highest)) })
+            points.push(chart_point(if many { div(values[i], size)? } else { values[i] }, low.max(zero), high.min(highest)))
             if i == 0 {
                 let s: str = match of { .Part => "($m x (1 - $m) / ${plain(size)})^(1/2)", .Number => "($m x (1 - $m / ${plain(size)}))^(1/2)", .Faults => "$m^(1/2)", _ => "($m / ${plain(size)})^(1/2)" }
-                lower_text = if low.is_negative() { "0, because $m - 3 x $s is below 0" } else { "$m - 3 x $s" }
-                upper_text = if high.gt(highest) { "${plain(highest)}, because $m + 3 x $s is above it" } else { "$m + 3 x $s" }
+                lower_text = if tidy(low).is_negative() { "0, because $m - 3 x $s is below 0" } else { "$m - 3 x $s" }
+                upper_text = if tidy(high).gt(highest) { "${plain(highest)}, because $m + 3 x $s is above it" } else { "$m + 3 x $s" }
             }
         }
     }
     let equal: bool = true
     for p in points { if !same(p.lower, points[0].lower) || !same(p.upper, points[0].upper) { equal = false } }
     if equal {
-        put(mut w, "lower limit", lower_text, points[0].lower, carried(points[0].lower))
-        put(mut w, "upper limit", upper_text, points[0].upper, carried(points[0].upper))
+        put(mut w, "lower limit", lower_text, kept(points[0].lower), carried(points[0].lower))
+        put(mut w, "upper limit", upper_text, kept(points[0].upper), carried(points[0].upper))
     } else { remark(mut w, "the limits of each point stand in the table, because the sizes are different") }
     let t: Table = new_table("Points", ["point", "value", "lower", "middle", "upper", "outside"])
     let outside: i64 = 0
@@ -152,7 +161,7 @@ pub fn control_chart(of: ChartOf, values: [decimal.Decimal], sizes: [decimal.Dec
         let p: ChartPoint = points[i]
         let out: bool = p.value.gt(p.upper) || p.value.lt(p.lower)
         if out { outside += 1 }
-        t.rows.push([number_cell(int((i + 1).to_i64())), number_cell(p.value), number_cell(p.lower), number_cell(middle), number_cell(p.upper), words_cell(if out { "yes" } else { "" })])
+        t.rows.push([number_cell(int((i + 1).to_i64())), number_cell(kept(p.value)), number_cell(kept(p.lower)), number_cell(kept(middle)), number_cell(kept(p.upper)), words_cell(if out { "yes" } else { "" })])
     }
     put(mut w, "points outside", "counted in the table", int(outside), "$outside")
     remark(mut w, if outside == 0 { "no point says that something changed" } else { "look for a reason at these points, and work out the limits again without them" })
@@ -176,7 +185,8 @@ pub fn maintenance_plan(machines: decimal.Decimal, chances: [decimal.Decimal], s
     for i in 0..chances.len() { life = add(life, div(mul(chances[i], int((i + 1).to_i64()))?, decimal.Decimal.ONE_HUNDRED)?)? }
     life = life.normalize()
     put(mut w, "average life", sum_text(chances.len(), { i => "${i + 1} x ${plain(chances[i])} / 100" }, "period x chance of all ${chances.len()} periods, added"), life, plain(life))
-    let wait: decimal.Decimal = costing_put(mut w, "cost when waiting", "${plain(machines)} / ${plain(life)} x ${plain(failure)}", div(mul(machines, failure)?, life)?)
+    let wait: decimal.Decimal = tidy(div(mul(machines, failure)?, life)?)
+    let _ = costing_put(mut w, "cost when waiting", "${plain(machines)} / ${plain(life)} x ${plain(failure)}", wait)
     remark(mut w, "for one period, when machines are only repaired after they failed")
     let t: Table = new_table("Plans", ["service after", "failures", "service", "repairs", "cost of one period"])
     let fails_in: Vec<decimal.Decimal> = [machines]
@@ -189,12 +199,12 @@ pub fn maintenance_plan(machines: decimal.Decimal, chances: [decimal.Decimal], s
         fails_in.push(now)
         sum = add(sum, now)?
         let repairs: decimal.Decimal = mul(sum, failure)?
-        let cost: decimal.Decimal = kept(div(add(all_service, repairs)?, int(n.to_i64()))?)
+        let cost: decimal.Decimal = tidy(div(add(all_service, repairs)?, int(n.to_i64()))?)
         if n == 1 || cost.lt(best.1) { best = (n, cost, sum) }
         t.rows.push([number_cell(int(n.to_i64())), number_cell(kept(sum)), number_cell(all_service.normalize()), costing_one(repairs), costing_one(cost)])
     }
     t.rows.push([words_cell("never"), .Empty, .Empty, .Empty, costing_one(wait)])
-    put(mut w, "lowest cost with service", "(${plain(machines)} x ${plain(service)} + ${carried(best.2)} x ${plain(failure)}) / ${best.0}", best.1, carried(best.1))
+    let _ = costing_put(mut w, "lowest cost with service", "(${plain(machines)} x ${plain(service)} + ${carried(best.2)} x ${plain(failure)}) / ${best.0}", best.1)
     remark(mut w, "for one period, with service after ${count_of(best.0, "period")}")
     let result: u64 = if wait.gt(best.1) { best.0 } else { 0 }
     put(mut w, "service after", "the plan with the lowest cost", int(result.to_i64()), "$result")

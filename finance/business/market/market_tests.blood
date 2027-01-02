@@ -31,6 +31,7 @@ test "the part of a market, and how few have it" {
     let s: Statement = market_concentration(firms, int(100), ["C", "D"])?
     // With half of the market in many small hands every share is half as large, and its square a quarter.
     assert is_value(s, "850")? && has_step(s, "HHI", "650")? && has_step(s, "change by the merger", "200")? && has_step(s, "four largest in percent", "50")? && has_cell(s, "Firms", "others", "sales", "100")?
+    assert is_step(market_concentration(sheet_amounts("A 1")?, int(1000), [])?.worked, "as many equal firms", "1002001")?
     assert is_value(market_concentration(sheet_amounts("A 7")?, int(0), [])?, "10000")?
     assert why_not(try market_concentration(firms, int(0), ["A", "X"])).contains("no firm X") && why_not(try market_concentration(firms, int(0), ["A"])).contains("two firms")
 }

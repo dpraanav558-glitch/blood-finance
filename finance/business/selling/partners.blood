@@ -50,7 +50,9 @@ pub fn credit_limit(x: CreditBasis, open: decimal.Decimal, order: decimal.Decima
     let _ = costing_put(mut w, "what the customer needs", "${plain(x.sales)} x ${plain(x.days)} / ${plain(x.a_year)}", lowest)
     if x.equity is .Some(own) {
         accounts_not_below_0(own, "the customer's own capital")?
-        lowest = lowest.min(costing_put(mut w, "what the customer can bear", "${plain(own)} x ${plain(x.equity_percent)} / 100", costing_hundred(own, x.equity_percent)?))
+        let bears: decimal.Decimal = costing_hundred(own, x.equity_percent)?
+        let _ = costing_put(mut w, "what the customer can bear", "${plain(own)} x ${plain(x.equity_percent)} / 100", bears)
+        lowest = lowest.min(bears)
     }
     if x.most is .Some(m) {
         accounts_not_below_0(m, "the highest limit")?
@@ -59,10 +61,10 @@ pub fn credit_limit(x: CreditBasis, open: decimal.Decimal, order: decimal.Decima
     }
     put(mut w, "lowest", "the lowest one of them${if x.most is .Some(m) { " and of ${plain(m)}" } else { "" }}", costing_kept(lowest), carried(lowest))
     let limit: decimal.Decimal = stock_put(mut w, "limit", "${carried(lowest)} x ${plain(x.trust_percent)} / 100", costing_hundred(lowest, x.trust_percent)?, round)?
-    let free: decimal.Decimal = accounts_put(mut w, "still free", [limit, minus(open)])?
+    let free: decimal.Decimal = trade_put(mut w, "still free", [(limit, false), (open, true)])?
     if free.is_negative() { remark(mut w, "below 0: the customer owes more than the limit") }
     if order.is_positive() {
-        let after: decimal.Decimal = accounts_put(mut w, "free after the order", [free, minus(order)])?
+        let after: decimal.Decimal = trade_put(mut w, "free after the order", [(free, false), (order, true)])?
         remark(mut w, if after.is_negative() { "the order does not fit; so much would have to be paid first" } else { "the order fits" })
     }
     w.value = limit
@@ -150,9 +152,10 @@ pub fn compare_offers(quantity: decimal.Decimal, offers: [SupplierOffer], percen
         let pay: decimal.Decimal = add(base, tax)?
         let waiting: decimal.Decimal = stock_round(div(mul(costing_hundred(pay, percent)?, o.days)?, a_year)?, round)?
         let cost: decimal.Decimal = sub(pay, waiting)?
+        if !cost.is_positive() && sub(hundred, div(mul(percent, o.days)?, a_year)?)?.is_positive() { fail Trouble.Input("the cost of ${o.name} is not above 0 once it is rounded ${round.words()}; round to more decimals, or not at all") }
         if !cost.is_positive() { fail Trouble.Input("the cost of ${o.name} is not above 0 after the worth of the later payment; look at percent and days") }
         let good: decimal.Decimal = costing_hundred(quantity, sub(hundred, o.faulty)?)?.normalize()
-        all.push(OfferSum { at: i, goods, tax, pay, waiting, cost, good, one: kept(div(cost, good)?) })
+        all.push(OfferSum { at: i, goods, tax, pay, waiting, cost, good, one: tidy(div(cost, good)?) })
     }
     accounts_once(names, "offer")?
     all.sort_by { a, b => if same(a.one, b.one) { a.at.cmp(b.at) } else { a.one.cmp(b.one) } }
