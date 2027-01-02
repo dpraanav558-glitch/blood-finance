@@ -8,10 +8,10 @@ priv fn amounts_of(xs: [i64]) -> Vec<decimal.Decimal> {
 
 test "the real rate, as in the guidance to IFRS 9" {
     // B.26: 1000 is paid for 1250 in five years and 59 a year. The real rate is 10%, and the bond stands for 1041, 1086, 1136, 1190.
-    let s: Statement = effective_interest(int(1000), amounts_of([59, 59, 59, 59, 1309]), .Year, whole())?
+    let s: Statement = effective_interest(int(1000), amounts_of([59, 59, 59, 59, 1309]), .Year, paise())?
     assert near_of(s.worked.value, int(10))
     let ends: [i64; 4] = [1041, 1086, 1136, 1190]
-    for i in 0..4 { assert same(posted_at(s, "Periods", "${i + 1}", "at the end")?, int(ends[i])) }
+    for i in 0..4 { assert same(round_to(posted_at(s, "Periods", "${i + 1}", "at the end")?, whole())?, int(ends[i])) }
     assert posted_at(s, "Periods", "5", "at the end")?.is_zero()
     assert effective_interest(int(100), amounts_of([50, 50]), .Month, paise())?.worked.value.is_zero()
     assert effective_interest(int(100), amounts_of([0, 90]), .Year, paise())?.worked.value.is_negative()
