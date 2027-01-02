@@ -90,7 +90,7 @@ fn workday_funs() -> Vec<Fun> {
             "a number from 1 for Monday to 7 for Sunday, as WEEKDAY(date, 2) in a spreadsheet; the working has the name",
             [date_in("on", "the date")],
             "on=2026-01-26", "1",
-            { a => try { worked(finance.day_of_week(a.date("on")?), a) } }).known_as("weekday"),
+            { a => try { worked(finance.day_of_week(a.date("on")?), a) } }),
         fun("financial_year", "In which financial year, quarter and month does a day lie?",
             "the first day of the financial year, as a date. The working has its last day, its number of days, and which quarter, month and day of the year it is. A month of the year begins on the day of the month on which the year begins",
             [date_in("on", "the day"), count_in("start_month", "the month in which a financial year begins, from 1 to 12"), count_in("start_day", "the day of that month on which it begins, from 1 to 28").or("1")],

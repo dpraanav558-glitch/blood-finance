@@ -6,7 +6,7 @@ namespace finance
 pub enum Cell {
     Empty
     Words { text: str }
-    /// A number with the places that are shown, or `.None` for as many as it has.
+    /// A number with the places that are shown, or `.None` for six at most. The data always has all of them.
     Number { value: decimal.Decimal, places: Option<u8> }
 }
 
@@ -45,7 +45,7 @@ priv fn cell_text(c: Cell, style: Style) -> str {
     match c {
         .Empty => "",
         .Words(text) => text.clone(),
-        .Number { value, places } => match places { .Some(p) => cell(value, style, p), .None => group_text(plain(value), style) },
+        .Number { value, places } => match places { .Some(p) => cell(value, style, p), .None => group_text(never_0(value, 6), style) },
     }
 }
 
