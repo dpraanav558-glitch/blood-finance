@@ -16,13 +16,7 @@ env:
 
 jobs:
   linux:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: linux-x64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
-          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -31,13 +25,13 @@ jobs:
         run: sudo apt-get install -qq -y --no-install-recommends clang lld musl-dev > /dev/null
       - run: |
           blood pkg fetch
-          blood build tool.main --release --target ${{ matrix.target }} -o blood-finance
+          blood build tool.main --release --target x86_64-unknown-linux-musl -o blood-finance
           strip blood-finance
           file blood-finance
           sh tool/try.sh ./blood-finance
-          tar -czf blood-finance-${{ matrix.name }}.tar.gz blood-finance LICENSE
+          tar -czf blood-finance-linux-x64.tar.gz blood-finance LICENSE
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.name }}", path: "blood-finance-*.tar.gz", if-no-files-found: error }
+        with: { name: linux-x64, path: "blood-finance-*.tar.gz", if-no-files-found: error }
 
   macos:
     runs-on: macos-15
@@ -56,8 +50,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: "blood-finance-*.tar.gz", if-no-files-found: error }
 
-  # Blood writes the program for Windows on Linux, and Windows itself puts it together.
-  windows-code:
+  # Blood does not run on these two systems here. So it writes their code on Linux, and they put the program together.
+  code:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -67,26 +61,49 @@ jobs:
         run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
       - run: |
           blood pkg fetch
-          blood build tool.main --emit ir --release --target windows-x64 -o code
+          blood build tool.main --emit ir --release --target windows-x64 -o code/windows
+          blood build tool.main --emit ir --release --target aarch64-unknown-linux-musl -o code/arm
+          head -6 code/arm/MANIFEST.txt
       - uses: actions/upload-artifact@v4
-        with: { name: windows-code, path: code, retention-days: 1 }
+        with: { name: code, path: code, retention-days: 1 }
+
+  linux-arm:
+    needs: code
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with: { name: code, path: code }
+      - run: |
+          sudo apt-get install -qq -y --no-install-recommends clang lld musl-dev musl-tools > /dev/null
+          flags=$(sed -n 's/^cflags: //p' code/arm/MANIFEST.txt | tr ' ' '\n' | grep -v 'compilation-dir=' | tr '\n' ' ')
+          mkdir objects
+          ls code/arm/*.ll | xargs -P 4 -I {} sh -c 'clang -c '"$flags"' {} -o objects/$(basename {} .ll).o'
+          musl-gcc -static -Wl,--gc-sections objects/*.o -o blood-finance
+          strip blood-finance
+          file blood-finance
+          sh tool/try.sh ./blood-finance
+          tar -czf blood-finance-linux-arm64.tar.gz blood-finance LICENSE
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-arm64, path: "blood-finance-*.tar.gz", if-no-files-found: error }
 
   windows:
-    needs: windows-code
+    needs: code
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
-        with: { name: windows-code, path: code }
+        with: { name: code, path: code }
       - shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
           clang --version
-          $flags = ((Get-Content code/MANIFEST.txt | Where-Object { $_ -like 'cflags: *' })[0].Substring(8).Trim() -split '\s+') | Where-Object { $_ -notlike '-f*-compilation-dir=*' }
+          $flags = ((Get-Content code/windows/MANIFEST.txt | Where-Object { $_ -like 'cflags: *' } | Select-Object -First 1).Substring(8).Trim() -split '\s+') | Where-Object { $_ -notlike '-f*-compilation-dir=*' }
           New-Item -ItemType Directory -Force objects | Out-Null
-          Get-ChildItem code/*.ll | ForEach-Object -Parallel {
+          Get-ChildItem code/windows/*.ll | ForEach-Object -Parallel {
             & clang -c @using:flags $_.FullName -o "objects/$($_.BaseName).obj"
             if ($LASTEXITCODE -ne 0) { throw "clang failed on $($_.Name)" }
           } -ThrottleLimit ([Environment]::ProcessorCount)
@@ -103,17 +120,16 @@ jobs:
 
   release:
     if: github.event_name == 'release'
-    needs: [linux, macos, windows]
+    needs: [linux, linux-arm, macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: programs, merge-multiple: true }
+        with: { path: programs, pattern: "[lmw]*", merge-multiple: true }
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd programs
-          rm -rf ./*.ll ./*.txt
           sha256sum blood-finance-* > SHA256SUMS.txt
           gh release upload "${{ github.event.release.tag_name }}" blood-finance-* SHA256SUMS.txt --clobber --repo "${{ github.repository }}"

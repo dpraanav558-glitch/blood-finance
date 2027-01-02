@@ -13,16 +13,17 @@ export async function load(path) {
     if (!from) throw new Error("no memory left");
     new Uint8Array(memory.buffer, from, text.length).set(text);
     try {
-      for (let room = 1 << 16; ; ) {
+      for (let room = 1 << 16, next = 0; ; ) {
         const to = blood_alloc(room, 16) >>> 0;
         if (!to) throw new Error("no memory left");
         try {
           const length = finance_run(from, text.length, to, room) >>> 0;
           if (length <= room) return new TextDecoder().decode(new Uint8Array(memory.buffer, to, length));
-          room = length;
+          next = length;
         } finally {
           blood_free(to, room);
         }
+        room = next;
       }
     } finally {
       blood_free(from, size);
