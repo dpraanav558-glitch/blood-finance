@@ -1,0 +1,74 @@
+namespace finance
+
+priv fn chance_line(w: Worked, name: str) -> str { match w.find(name) { .Some(s) => s.formula.clone(), .None => "" } }
+
+priv fn chance_line_value(w: Worked, name: str) -> decimal.Decimal { match w.find(name) { .Some(s) => s.value, .None => decimal.Decimal.MIN } }
+
+test "the normal distribution backwards, and the lognormal" {
+    assert normal_inverse(d("0.975")?)?.to_str() == "1.959963984540054" && normal_inverse(d("0.5")?)?.is_zero()
+    // ln(1.5) / 0.25 = 1.62186, and N(1.62186) = 0.947583.
+    let w: Worked = lognormal(int(0), d("0.25")?, .Below(d("1.5")?))?
+    assert is_about(w.value, "94.758338")? && chance_line(w, "chance").starts_with("N(1.62186")
+    // e^(0.25^2 / 2) = 1.031743
+    assert is_about(chance_line_value(w, "mean"), "1.031743")?
+    // Half of all lies below e^mean.
+    assert is_about(lognormal(int(2), int(1), .Value(int(50)))?.value, "7.389056098930")?
+    assert add(lognormal(int(1), int(1), .Above(int(3)))?.value, lognormal(int(1), int(1), .Below(int(3)))?.value)?.cmp(int(100)) is .Equal
+    assert lognormal(int(1), int(1), .Below(int(0)))?.value.is_zero() && lognormal(int(1), int(1), .Density(int(0)))?.value.is_zero()
+    assert why_not(try lognormal(int(1000), int(1), .Below(int(3)))).contains("average of ln(x)")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "t, chi-square and F as in the tables of every textbook" {
+    assert is_about(student_t(int(9), .Value(d("97.5")?))?.value, "2.262")? && is_about(student_t(int(1), .Value(d("97.5")?))?.value, "12.706")?
+    assert is_about(student_t(int(120), .Value(int(95)))?.value, "1.658")? && is_about(student_t(int(10), .Above(d("1.812")?))?.value, "5.00")?
+    assert is_about(chi_square(int(5), .Value(int(95)))?.value, "11.070")? && is_about(chi_square(int(10), .Value(int(5)))?.value, "3.940")?
+    assert is_about(f_distribution(int(3), int(20), .Value(int(95)))?.value, "3.10")? && is_about(f_distribution(int(10), int(10), .Value(int(99)))?.value, "4.85")?
+    // No mean and no variance with few degrees of freedom.
+    assert student_t(int(1), .Below(int(2)))?.text(.Plain).contains("there is no mean") && student_t(int(1), .Below(int(2)))?.find("variance").is_none()
+    assert chi_square(int(5), .Above(int(-1)))?.value.to_str() == "100"
+    assert why_not(try chi_square(int(1), .Density(int(0)))).contains("no height") && chi_square(int(2), .Density(int(0)))?.value.to_str() == "0.5"
+    assert why_not(try student_t(int(0), .Below(int(1)))).contains("from 1 to 1000000") && why_not(try student_t(int(5), .Value(int(100)))).contains("99.9999999999%")
+    let _ = std.json.format_pretty(f_distribution(int(3), int(20), .Density(int(1)))?.json())?
+}
+
+test "waiting and lasting" {
+    // Half of all waits are over after 10 x ln 2.
+    assert is_about(exponential(int(10), .Value(int(50)))?.value, "6.931471805599")? && is_about(exponential(int(10), .Below(int(5)))?.value, "39.346934")?
+    // With a shape of 1 gamma and Weibull are exponential.
+    assert same(exponential(int(10), .Above(int(7)))?.value, gamma_distribution(int(1), int(10), .Above(int(7)))?.value)
+    assert same(exponential(int(10), .Above(int(7)))?.value, weibull(int(1), int(10), .Above(int(7)))?.value)
+    // 1 - e^(-2.5) (1 + 2.5 + 2.5^2 / 2)
+    assert is_about(gamma_distribution(int(3), int(2), .Below(int(5)))?.value, "45.618688")?
+    assert pareto(int(2), int(1000), .Above(int(5000)))?.value.to_str() == "4" && pareto(int(2), int(1000), .Value(int(96)))?.value.to_str() == "5000"
+    assert pareto(int(2), int(1000), .Below(int(500)))?.value.is_zero() && chance_line_value(pareto(int(2), int(1000), .Below(int(2000)))?, "mean").to_str() == "2000"
+    // By the scale 1 - 1/e have failed.
+    assert is_about(weibull(d("1.5")?, int(10), .Below(int(10)))?.value, "63.212056")?
+    assert weibull(d("0.05")?, int(10), .Below(int(10)))?.text(.Plain).contains("variance has too many digits")
+    assert why_not(try weibull(int(0), int(1), .Below(int(1)))).contains("from 0.05") && why_not(try exponential(int(0), .Below(int(1)))).contains("average wait")
+}
+
+test "counted numbers" {
+    // 120 x 0.2^3 x 0.8^7
+    let w: Worked = binomial(10, int(20), .Exactly(3))?
+    assert w.value.to_str() == "20.1326592" && w.text(.Plain).contains("10! / (3! x 7!)")
+    assert binomial(10, int(20), .AtMost(3))?.value.to_str() == "87.91261184" && binomial(10, int(20), .AtLeast(4))?.value.to_str() == "12.08738816"
+    assert binomial(10, int(50), .Between { least: 0, most: 10 })?.value.to_str() == "100" && binomial(10, int(0), .Exactly(0))?.value.to_str() == "100"
+    assert binomial(10, int(100), .AtLeast(10))?.value.to_str() == "100" && binomial(10, int(100), .AtMost(9))?.value.is_zero()
+    // e^(-2.5) (1 + 2.5 + 3.125 + 2.604167 + 1.627604)
+    assert is_about(poisson(d("2.5")?, .AtMost(4))?.value, "89.117802")? && is_about(poisson(d("2.5")?, .AtLeast(5))?.value, "10.882198")?
+    // 15 x 0.4^3 x 0.6^4, as failures and as trials.
+    assert negative_binomial(3, int(40), .Failures, .Exactly(4))?.value.to_str() == "12.4416" && negative_binomial(3, int(40), .Trials, .Exactly(7))?.value.to_str() == "12.4416"
+    assert geometric(int(20), .Trials, .AtMost(3))?.value.to_str() == "48.8" && geometric(int(20), .Failures, .AtMost(2))?.value.to_str() == "48.8"
+    // One success is the geometric distribution.
+    assert same(geometric(int(7), .Trials, .Between { least: 3, most: 30 })?.value, negative_binomial(1, int(7), .Trials, .Between { least: 3, most: 30 })?.value)
+    // A long sum and the incomplete functions agree.
+    let c: CountCurve = .Binomial { trials: 400, percent: d("12.5")? }
+    let sum: decimal.Decimal = int(0)
+    for k in 0u32..=60 { sum = add(sum, count_exactly(c, k)?)? }
+    assert sub(sum, count_tails(c, 60)?.below)?.abs().lt(one_at(22)) && sub(count_between(c, 20, 399)?, count_tails(c, 19)?.above)?.abs().lt(one_at(22))
+    assert binomial(CHANCE_MOST, int(50), .AtMost(500_000))?.value.gt(int(50))
+    assert why_not(try binomial(3, int(50), .Exactly(4))).contains("more successes than trials") && why_not(try poisson(int(3), .Between { least: 4, most: 2 })).contains("second count")
+    assert why_not(try geometric(int(50), .Trials, .Exactly(0))).contains("fewer trials") && why_not(try geometric(int(0), .Trials, .Exactly(1))).contains("0.000001%")
+    let _ = std.json.format_pretty(w.json())?
+}
