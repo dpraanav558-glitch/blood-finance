@@ -9,9 +9,6 @@ pub enum SureBy {
     Rate { percent: decimal.Decimal }
 }
 
-/// What is a project worth when uncertain amounts are turned into certain ones?
-pub fn certainty_equivalent(flows: [decimal.Decimal], sure: SureBy, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
-
 /// Another company whose risk is known, and the own debts.
 @derive(Copy)
 pub struct ProjectRisk {
@@ -25,9 +22,6 @@ pub struct ProjectRisk {
     pub extra: decimal.Decimal
 }
 
-/// What must a project earn for its own risk?
-pub fn risk_adjusted_rate(r: ProjectRisk) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
-
 /// One amount that could come in a year.
 @derive(Copy)
 pub struct PossibleFlow {
@@ -35,11 +29,6 @@ pub struct PossibleFlow {
     pub amount: decimal.Decimal
     pub chance: decimal.Decimal
 }
-
-/// What does a project bring on average, and how far off can it be?
-///
-/// `linked` says that a good year is followed by good years. Otherwise no year says anything about the next one.
-pub fn expected_project_value(flows: [PossibleFlow], percent: decimal.Decimal, linked: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
 
 /// What happens at a place of a decision tree.
 @derive(Copy, std.Eq)
@@ -57,5 +46,273 @@ pub struct TreeNode {
     pub year: Option<u32>
 }
 
+/// What is a project worth when uncertain amounts are turned into certain ones?
+///
+/// The risk is taken off the amounts here, and then money is discounted without any premium. A rate with a premium does
+/// both at once, and so it takes more off the later an amount comes.
+pub fn certainty_equivalent(flows: [decimal.Decimal], sure: SureBy, percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    project_check(flows, PROJECT_LONGEST)?
+    let v: decimal.Decimal = years_factor(percent)?
+    let n: u64 = flows.len()
+    let factors: Vec<decimal.Decimal> = []
+    match sure {
+        .Factors(given) => {
+            if given.len() != n { fail Trouble.Input("there are ${count_of(n, "amount")} and ${count_of(given.len(), "factor")}; give one for each amount, also for the one of today") }
+            for i in 0..n {
+                if given[i].is_negative() || given[i].gt(int(10)) { fail Trouble.Input("a factor must be from 0 to 10; 0.9 means that an uncertain 1 is worth a certain 0.9") }
+                if given[i].normalize().scale() > 10 { fail Trouble.Input("a factor has more than 10 decimals; round it first") }
+                factors.push(given[i])
+            }
+        },
+        .Rate(risk) => {
+            let step: decimal.Decimal = mul(years_factor(risk)?, as_growth(percent)?)?
+            for i in 0..n { factors.push(raised(step, i.to_u32())?) }
+        },
+    }
+    let certain: Vec<decimal.Decimal> = []
+    let t: Table = new_table("Periods", ["period", "expected", "factor", "certain", "discount", "today"])
+    for i in 0..n {
+        let x: decimal.Decimal = mul(flows[i], factors[i])?
+        let back: decimal.Decimal = raised(v, i.to_u32())?
+        certain.push(x)
+        t.rows.push([number_cell(int(i.to_i64())), number_cell(flows[i].normalize()), project_number(factors[i]), project_cell(x, round)?, project_number(back), project_cell(mul(x, back)?, round)?])
+    }
+    let all: decimal.Decimal = project_worth(flows, v)?
+    let worth: decimal.Decimal = project_worth(certain, v)?
+    let w: Worked = start("A project with certain amounts, at ${plain(percent)}% without risk")
+    let _ = stock_put(mut w, "without any doubt", project_text(flows, percent)?, all, round)?
+    let _ = stock_put(mut w, "taken off for risk", "${project_typed(all)} - ${project_typed(worth)}", tidy(sub(all, worth)?), round)?
+    let value: decimal.Decimal = stock_put(mut w, "net present value", project_text(certain, percent)?, worth, round)?
+    remark(mut w, "each amount x its factor comes first")
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, .Empty, stock_cell(value, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What must a project earn for its own risk?
+///
+/// The capital asset pricing model with the beta of companies that do the same. Debt makes a beta larger, so the debt there
+/// is taken out and the own debt put in, after Hamada (1972).
+pub fn risk_adjusted_rate(r: ProjectRisk) -> Worked fails { Trouble } {
+    let _ = project_rise(r.risk_free, "the interest without risk")?
+    if r.beta.abs().gt(int(100)) || r.beta.normalize().scale() > 10 { fail Trouble.Input("the beta must be from -100 to 100, with 10 decimals at most") }
+    costing_percent(r.premium, 1000, "the premium of the market")?
+    costing_percent(r.debt_there, 100_000, "the debt there")?
+    costing_percent(r.debt_here, 100_000, "the debt here")?
+    costing_percent(r.tax_percent, 100, "the tax")?
+    costing_percent(r.extra, 1000, "the extra premium")?
+    let w: Worked = start("What a project must earn for its risk")
+    let beta: decimal.Decimal = r.beta
+    let text: str = typed(beta)
+    if !r.debt_there.is_zero() || !r.debt_here.is_zero() {
+        let left: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, r.tax_percent)?
+        let whole: decimal.Decimal = int(10_000)
+        let tax: str = "(1 - ${plain(r.tax_percent)} / 100)"
+        let there: decimal.Decimal = add(whole, mul(left, r.debt_there)?)?
+        let here: decimal.Decimal = add(whole, mul(left, r.debt_here)?)?
+        let bare: decimal.Decimal = div(mul(beta, whole)?, there)?
+        let _ = costing_put(mut w, "beta without debt", "$text / (1 + $tax x ${plain(r.debt_there)} / 100)", bare)
+        remark(mut w, "the risk of the business alone")
+        beta = div(mul(beta, here)?, there)?
+        let _ = costing_put(mut w, "beta of the project", "${in_brackets(carried(bare))} x (1 + $tax x ${plain(r.debt_here)} / 100)", beta)
+        text = in_brackets(carried(beta))
+    }
+    let risk: decimal.Decimal = mul(beta, r.premium)?
+    put(mut w, "for the risk", "$text x ${plain(r.premium)}", costing_kept(risk), "${carried(risk)}%")
+    let extra: str = if r.extra.is_zero() { "" } else { " + ${plain(r.extra)}" }
+    put_percent(mut w, "rate", "${plain(r.risk_free)} + ${in_brackets(carried(risk))}$extra", add(add(r.risk_free, risk)?, r.extra)?)
+    w
+}
+
+/// What does a project bring on average, and how far off can it be?
+///
+/// The two ways of Hillier (1963). `linked` says that a good year is followed by good years. Otherwise no year says
+/// anything about the next one.
+pub fn expected_project_value(flows: [PossibleFlow], percent: decimal.Decimal, linked: bool, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(flows.len(), 1000, "rows")?
+    let v: decimal.Decimal = years_factor(percent)?
+    let last: u64 = 0
+    for f in flows {
+        if f.year.to_u64() > PROJECT_LONGEST { fail Trouble.Input("the year can be $PROJECT_LONGEST at most") }
+        accounts_check(f.amount, "year ${f.year}")?
+        costing_percent(f.chance, 100, "a chance in year ${f.year}")?
+        last = std.num.max(last, f.year.to_u64())
+    }
+    let t: Table = new_table("Years", ["year", "expected", "standard deviation", "factor", "today", "deviation today"])
+    let means: Vec<decimal.Decimal> = []
+    let spreads: Vec<decimal.Decimal> = []
+    for y in 0..last + 1 {
+        let values: Vec<decimal.Decimal> = []
+        let chances: Vec<decimal.Decimal> = []
+        for f in flows { if f.year.to_u64() == y { values.push(f.amount); chances.push(f.chance) } }
+        if values.len() == 0 {
+            means.push(decimal.Decimal.ZERO)
+            continue
+        }
+        let sum: decimal.Decimal = sum_of(chances)?
+        if !same(sum, decimal.Decimal.ONE_HUNDRED) { fail not_100("the chances of year $y", sum) }
+        let mean: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..values.len() { mean = add(mean, costing_hundred(values[i], chances[i])?)? }
+        mean = tidy(mean)
+        let spread: decimal.Decimal = project_spread_of(values, chances, mean)?
+        let factor: decimal.Decimal = raised(v, y.to_u32())?
+        let today: decimal.Decimal = tidy(mul(spread, factor)?)
+        means.push(mean)
+        spreads.push(today)
+        t.rows.push([number_cell(int(y.to_i64())), project_cell(mean, round)?, project_cell(spread, round)?, project_number(factor), project_cell(mul(mean, factor)?, round)?, project_cell(today, round)?])
+    }
+    let worth: decimal.Decimal = project_worth(means, v)?
+    let all: decimal.Decimal = if linked { tidy(sum_of(spreads)?) } else { project_length(spreads, Vec.filled(spreads.len(), decimal.Decimal.ONE))? }
+    let w: Worked = start("A project with uncertain amounts, at ${plain(percent)}%, ${if linked { "where all years go the same way" } else { "where no year says anything about the next" }}")
+    let parts: Vec<decimal.Decimal> = []
+    for s in spreads { if !s.is_zero() { parts.push(s) } }
+    let formula: str = if parts.len() == 0 { "0" } else if linked { sum_text(parts.len(), { i => carried(parts[i]) }, "the deviation of each year in money of today, added") } else { "(${sum_text(parts.len(), { i => "${carried(parts[i])}^2" }, "the squared deviation of each year in money of today, added")})^(1/2)" }
+    let _ = stock_put(mut w, "standard deviation", formula, all, round)?
+    remark(mut w, "from the deviation of each year in money of today")
+    if worth.is_positive() {
+        let _ = costing_put(mut w, "deviation for each 1", "${carried(all)} / ${carried(worth)}", div(all, worth)?)
+        remark(mut w, "how much risk there is for each 1 that is expected")
+    }
+    if !all.is_zero() {
+        let far: decimal.Decimal = div(minus(worth), all)?
+        put_percent(mut w, "chance below 0", "the part of the normal distribution below -${project_typed(worth)} / ${carried(all)} = ${carried(far)}", mul(normal(far)?, decimal.Decimal.ONE_HUNDRED)?)
+        remark(mut w, "only right when the whole follows the normal distribution, as it does about with many years")
+    }
+    let value: decimal.Decimal = stock_put(mut w, "expected net present value", project_text(means, percent)?, worth, round)?
+    t.rows.push([words_cell("total"), .Empty, .Empty, .Empty, stock_cell(value, round), .Empty])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
 /// What should I decide, step by step, when chance decides too?
-pub fn decision_tree(nodes: [TreeNode], percent: decimal.Decimal, lowest: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The tree is rolled back: what a place is worth is known as soon as everything after it is known.
+pub fn decision_tree(nodes: [TreeNode], percent: decimal.Decimal, lowest: bool, round: Rounded) -> Statement fails { Trouble } {
+    let n: u64 = nodes.len()
+    accounts_count(n, 1000, "places")?
+    let v: decimal.Decimal = years_factor(percent)?
+    let names: Vec<str> = []
+    for x in nodes { names.push(x.name.clone()) }
+    accounts_once(names, "place")?
+    let places: std.Map<str, u64> = std.Map.new()
+    for i in 0..n { places.insert(names[i].clone(), i) }
+    let after: Vec<Vec<u64>> = []
+    for _ in 0..n { after.push([]) }
+    let start_at: Option<u64> = .None
+    for i in 0..n {
+        let x: view TreeNode = nodes[i]
+        accounts_check(x.money, x.name)?
+        if x.parent.len() == 0 {
+            if start_at is .Some(first) { fail Trouble.Input("${names[first]} and ${x.name} have no place before them; only one place can be the start") }
+            if x.chance is .Some(_) { fail Trouble.Input("${x.name} is the start, so it has no chance") }
+            start_at = .Some(i)
+            continue
+        }
+        let .Some(k) = places.get_view_str(x.parent) else { fail Trouble.Input("${x.name} comes after ${x.parent}, and there is no place with this name") }
+        let before: u64 = k
+        if nodes[before].kind == NodeKind.End { fail Trouble.Input("${x.parent} is an end, and ${x.name} comes after it") }
+        if nodes[before].kind == NodeKind.Chance {
+            let .Some(chance) = x.chance else { fail Trouble.Input("${x.name} needs a chance, because ${x.parent} is left to chance") }
+            costing_percent(chance, 100, "the chance of ${x.name}")?
+        } else if x.chance is .Some(_) {
+            fail Trouble.Input("${x.name} has a chance, and ${x.parent} is a decision; only the branches of a chance have one")
+        }
+        after[before].push(i)
+    }
+    let .Some(root_at) = start_at else { fail Trouble.Input("there is no start; one place must have nothing before it") }
+    // From the start outwards, each place after the one before it.
+    let order: Vec<u64> = [root_at]
+    let years: Vec<u32> = Vec.filled(n, 0u32)
+    let seen: Vec<bool> = Vec.filled(n, false)
+    years[root_at] = nodes[root_at].year ?? 0
+    let at: u64 = 0
+    while at < order.len() {
+        let i: u64 = order[at]
+        at += 1
+        seen[i] = true
+        if years[i].to_u64() > PROJECT_LONGEST { fail Trouble.Input("the year of ${names[i]} can be $PROJECT_LONGEST at most") }
+        if nodes[i].kind != NodeKind.End && after[i].len() == 0 { fail Trouble.Input("nothing comes after ${names[i]}; only an end has no branch") }
+        let sum: decimal.Decimal = decimal.Decimal.ZERO
+        for k in after[i] {
+            years[k] = nodes[k].year ?? years[i]
+            if years[k] < years[i] { fail Trouble.Input("${names[k]} is in year ${years[k]}, before year ${years[i]} of ${names[i]}") }
+            sum = add(sum, nodes[k].chance ?? decimal.Decimal.ZERO)?
+            order.push(k)
+        }
+        if nodes[i].kind == NodeKind.Chance && !same(sum, decimal.Decimal.ONE_HUNDRED) { fail not_100("the chances after ${names[i]}", sum) }
+    }
+    for i in 0..n { if !seen[i] { fail Trouble.Input("${names[i]} cannot be reached from the start, because the places before it go in a circle") } }
+
+    let w: Worked = start("A tree of ${count_of(n, "place")}, ${if lowest { "where the lowest is best" } else { "where the highest is best" }}")
+    let growth: str = plain(as_growth(percent)?)
+    let own: Vec<decimal.Decimal> = []
+    for i in 0..n { own.push(tidy(mul(nodes[i].money, raised(v, years[i])?)?)) }
+    let worth: Vec<decimal.Decimal> = own.clone()
+    let choice: Vec<Option<u64>> = Vec.filled(n, Option.None)
+    for back in 0..n {
+        let i: u64 = order[n - 1 - back]
+        if nodes[i].kind == NodeKind.End { continue }
+        let terms: str = ""
+        let note: str = ""
+        if nodes[i].kind == NodeKind.Chance {
+            let sum: decimal.Decimal = decimal.Decimal.ZERO
+            for k in after[i] { sum = add(sum, mul(worth[k], nodes[k].chance ?? decimal.Decimal.ZERO)?)? }
+            worth[i] = tidy(add(own[i], div(sum, decimal.Decimal.ONE_HUNDRED)?)?)
+            terms = sum_text(after[i].len(), { j => "${plain(nodes[after[i][j]].chance ?? decimal.Decimal.ZERO)} / 100 x ${project_typed(worth[after[i][j]])}" }, "each chance / 100 x the worth of its branch, added")
+        } else {
+            let best: u64 = after[i][0]
+            for k in after[i] { if if lowest { worth[k].lt(worth[best]) } else { worth[k].gt(worth[best]) } { best = k } }
+            choice[i] = .Some(best)
+            worth[i] = tidy(add(own[i], worth[best])?)
+            terms = project_typed(worth[best])
+            note = "choose ${names[best]}"
+        }
+        if !own[i].is_zero() {
+            let money: str = typed(nodes[i].money)
+            if years[i] > 0 && !percent.is_zero() { money.push(" / ${project_power(growth, years[i].to_u64())}") }
+            terms = "$money + $terms"
+        }
+        let _ = costing_put(mut w, "worth at ${names[i]}", terms, worth[i])
+        if note.len() > 0 { remark(mut w, note) }
+    }
+    // Forwards again, along what was chosen.
+    let reached: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let gone: Vec<bool> = Vec.filled(n, false)
+    let total: Vec<decimal.Decimal> = own.clone()
+    reached[root_at] = decimal.Decimal.ONE_HUNDRED
+    gone[root_at] = true
+    let below: decimal.Decimal = decimal.Decimal.ZERO
+    for i in order {
+        for k in after[i] {
+            total[k] = add(total[i], own[k])?
+            if !gone[i] { continue }
+            if choice[i] is .Some(best) {
+                if best == k { gone[k] = true; reached[k] = reached[i] }
+            } else {
+                gone[k] = true
+                reached[k] = costing_hundred(reached[i], nodes[k].chance ?? decimal.Decimal.ZERO)?
+            }
+        }
+        if nodes[i].kind == NodeKind.End && gone[i] && tidy(total[i]).is_negative() { below = add(below, reached[i])? }
+    }
+    let way: str = names[root_at].clone()
+    let here: u64 = root_at
+    while choice[here] is .Some(next) {
+        here = next
+        way.push(" > ${names[here]}")
+    }
+    let t: Table = new_table("Places", ["place", "kind", "worth", "choose", "reached"])
+    let ends: Table = new_table("Ends", ["end", "chance", "money"])
+    for i in 0..n {
+        let kind: str = match nodes[i].kind { .Decision => "decision", .Chance => "chance", .End => "end" }
+        t.rows.push([words_cell(names[i]), words_cell(kind), project_cell(worth[i], round)?, if choice[i] is .Some(best) { words_cell(names[best]) } else { .Empty }, project_number(reached[i])])
+        if nodes[i].kind == NodeKind.End && gone[i] { ends.rows.push([words_cell(names[i]), project_number(reached[i]), project_cell(total[i], round)?]) }
+    }
+    if !lowest {
+        put_percent(mut w, "chance below 0", "the chances of all ends with money below 0, added", below)
+        remark(mut w, "with the best decisions, and all money in money of today")
+    }
+    let _ = stock_put(mut w, "expected value", project_typed(worth[root_at]), worth[root_at], round)?
+    remark(mut w, "the best way: $way")
+    Statement { title: w.title.clone(), tables: [t, ends], worked: w }
+}
