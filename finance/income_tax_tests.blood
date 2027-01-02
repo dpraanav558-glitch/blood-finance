@@ -1,0 +1,169 @@
+namespace finance
+
+priv fn tax_one(normal: str) -> Incomes fails { Trouble } { tax_mix(normal, "0", "0", "0", "0")? }
+
+priv fn tax_mix(normal: str, dividends: str, short: str, long: str, other: str) -> Incomes fails { Trouble } {
+    Incomes { normal: d(normal)?, dividends: d(dividends)?, short_gains: d(short)?, long_gains: d(long)?, other_gains: d(other)? }
+}
+
+priv fn tax_young() -> Taxpayer { Taxpayer { age: .Under60, resident: true } }
+
+priv fn tax_new(x: Incomes) -> IncomeTax fails { Trouble } { income_tax(2026, tax_young(), x, .New)? }
+
+priv fn tax_old(x: Incomes) -> IncomeTax fails { Trouble } { income_tax(2026, tax_young(), x, .Old)? }
+
+priv fn tax_why(r: Result<IncomeTax, Trouble>) -> str {
+    match r { .Ok(_) => "", .Err(t) => t.words() }
+}
+
+// The worked examples of the Income Tax Department, all in the old regime:
+// https://www.incometaxindia.gov.in/documents/d/guest/faqs-on-computation-of-tax
+test "the department's examples of surcharge and marginal relief" {
+    let mukesh: IncomeTax = tax_old(tax_one("5100000")?)?
+    assert mukesh.on_normal.to_str() == "1342500" && same(mukesh.surcharge, int(134250)) && same(mukesh.relief, int(64250))
+    assert same(mukesh.cess, int(56500)) && same(mukesh.tax, int(1469000))
+    let raja: IncomeTax = tax_old(tax_one("10200000")?)?
+    assert same(raja.on_normal, int(2872500)) && same(raja.surcharge, int(430875)) && same(raja.relief, int(9625))
+    assert same(raja.cess, int(131750)) && same(raja.tax, int(3425500))
+    let karan: IncomeTax = tax_old(tax_one("10700000")?)?
+    assert same(karan.surcharge, int(453375)) && karan.relief.is_zero() && same(karan.cess, int(139035)) && same(karan.tax, int(3614910))
+}
+
+// The same page: paise are ignored, then a last digit of 5 or more goes up.
+test "the department's examples of rounding to 10" {
+    assert same(tax_to_ten(d("252844.99")?)?, int(252840))
+    assert same(tax_to_ten(d("252845")?)?, int(252850))
+    assert same(tax_to_ten(d("252846.01")?)?, int(252850))
+    assert same(tax_new(tax_one("252846.01")?)?.income, int(252850))
+}
+
+// Two examples of long-term gains on listed shares, which are above 1,25,000 or not:
+// https://www.incometaxindia.gov.in/documents/d/guest/15-ltcg-pdf-1
+test "the department's examples of gains on shares" {
+    // Mr Janak gains 80,000 and pays nothing on it. Mr Saurabh gains 1,40,000 and pays 12.5% on 15,000.
+    assert tax_new(tax_mix("1500000", "0", "0", "80000", "0")?)?.on_gains.is_zero()
+    assert same(tax_new(tax_mix("1500000", "0", "0", "140000", "0")?)?.on_gains, int(1875))
+}
+
+test "the rebate and the relief just above 12 lakh" {
+    assert tax_new(tax_one("1200000")?)?.tax.is_zero()
+    let above: IncomeTax = tax_new(tax_one("1210000")?)?
+    assert same(above.rebate, int(51500)) && same(above.tax, int(10400))
+    assert above.worked.find("rebate") is .Some(_) && above.worked.find("15% from 12,00,000 to 16,00,000") is .Some(_)
+    // The relief ends where the tax is less than what is above 12 lakh.
+    assert tax_new(tax_one("1275000")?)?.tax.to_str() == "74100"
+    assert same(tax_new(tax_one("1600000")?)?.tax, int(124800))
+    // Not for a person who is not resident.
+    let away: Taxpayer = Taxpayer { age: .Under60, resident: false }
+    assert same(income_tax(2026, away, tax_one("1200000")?, .New)?.tax, int(62400))
+}
+
+test "the old regime and the ages" {
+    assert tax_old(tax_one("500000")?)?.tax.is_zero()
+    // No relief above 5 lakh: 10 rupees more cost 13,000.
+    assert same(tax_old(tax_one("500010")?)?.tax, int(13000))
+    let sixty: Taxpayer = Taxpayer { age: .From60, resident: true }
+    let eighty: Taxpayer = Taxpayer { age: .From80, resident: true }
+    assert same(income_tax(2026, sixty, tax_one("1000000")?, .Old)?.tax, int(114400))
+    assert same(income_tax(2026, eighty, tax_one("1000000")?, .Old)?.tax, int(104000))
+    // Age does not count for a person who is not resident.
+    let away: Taxpayer = Taxpayer { age: .From80, resident: false }
+    assert same(income_tax(2026, away, tax_one("1000000")?, .Old)?.tax, int(117000))
+}
+
+test "gains: the unused free amount, the rebate and section 198" {
+    // 4,00,000 free, 1,00,000 used by the salary: 3,00,000 comes off the short-term gains first.
+    let x: IncomeTax = tax_new(tax_mix("100000", "0", "200000", "500000", "200000")?)?
+    assert x.worked.find("free amount not used") is .Some(_)
+    // Short: 0. Other: (200000 - 100000) at 12.5%. Long: (500000 - 125000) at 12.5%.
+    assert x.on_gains.to_str() == "59375" && x.rebate.is_zero()
+    // Old regime, up to 5 lakh: the rebate does not touch the tax on long-term gains of shares.
+    let old: IncomeTax = tax_old(tax_mix("100000", "0", "0", "400000", "0")?)?
+    assert same(old.on_gains, int(15625)) && old.rebate.is_zero() && same(old.tax, int(16250))
+    assert same(tax_old(tax_mix("100000", "0", "0", "0", "400000")?)?.tax, int(19500))
+    assert tax_old(tax_mix("100000", "0", "0", "0", "200000")?)?.tax.is_zero()
+    // New regime: the rebate takes off the tax at normal rates only.
+    let new: IncomeTax = tax_new(tax_mix("900000", "0", "100000", "0", "0")?)?
+    assert same(new.rebate, int(30000)) && same(new.tax, int(20800))
+    // A person who is not resident keeps the whole gain.
+    let away: Taxpayer = Taxpayer { age: .Under60, resident: false }
+    assert same(income_tax(2026, away, tax_mix("0", "0", "100000", "0", "0")?, .New)?.on_gains, int(20000))
+}
+
+test "surcharge on gains and dividends is at most 15%" {
+    // 3 crore of salary: 25%. The 1 crore of dividends and the gains: 15%.
+    let x: IncomeTax = tax_new(tax_mix("30000000", "10000000", "0", "10000000", "0")?)?
+    assert x.worked.find("tax on dividends") is .Some(_) && x.relief.is_zero()
+    let dividends: decimal.Decimal = div(mul(x.on_normal, int(10000000))?, int(40000000))?
+    let want: decimal.Decimal = add(div(mul(sub(x.on_normal, dividends)?, int(25))?, int(100))?, div(mul(add(dividends, x.on_gains)?, int(15))?, int(100))?)?
+    assert same(x.surcharge, want)
+    // The income without gains is below 2 crore: 15% on all.
+    let low: IncomeTax = tax_new(tax_mix("10000000", "0", "0", "20000000", "0")?)?
+    assert same(low.surcharge, div(mul(add(low.on_normal, low.on_gains)?, int(15))?, int(100))?)
+    // 37% is only in the old regime, above 5 crore.
+    let big: Incomes = tax_one("60000000")?
+    assert same(tax_old(big)?.surcharge, div(mul(tax_old(big)?.on_normal, int(37))?, int(100))?)
+    assert same(tax_new(big)?.surcharge, div(mul(tax_new(big)?.on_normal, int(25))?, int(100))?)
+}
+
+test "marginal relief at each limit" {
+    for limit in ["5000000", "10000000", "20000000", "50000000"] {
+        let at: decimal.Decimal = d(limit)?
+        for regime in [Regime.New, Regime.Old] {
+            let here: IncomeTax = income_tax(2026, tax_young(), tax_one(limit)?, regime)?
+            let next: IncomeTax = income_tax(2026, tax_young(), tax_one(plain(add(at, int(1000))?))?, regime)?
+            // 1,000 more costs 1,040 at most: the 1,000 and the cess on it.
+            assert sub(next.tax, here.tax)?.le(int(1040))
+        }
+    }
+}
+
+// The law itself: the 25% looks at the income without gains, and the relief at the total income.
+test "ten rupees that cost lakhs" {
+    let low: IncomeTax = tax_new(tax_mix("20000000", "0", "0", "10000000", "0")?)?
+    let high: IncomeTax = tax_new(tax_mix("20000010", "0", "0", "10000000", "0")?)?
+    assert same(low.tax, int(8149990)) && same(high.tax, int(8730320))
+}
+
+test "rounding the total goes into an income" {
+    // 3.5 and 5,00,000 of gains: rounded to 5,00,000, and the normal income takes the difference.
+    let x: IncomeTax = tax_new(tax_mix("3.5", "0", "0", "500000", "0")?)?
+    assert same(x.income, int(500000))
+    // Here the normal income is too small, so the largest part takes it.
+    let y: IncomeTax = tax_new(tax_mix("1", "0", "500003", "0", "0")?)?
+    assert same(y.income, int(500000)) && y.worked.find("rounded") is .Some(_)
+    assert tax_new(tax_one("0")?)?.tax.is_zero() && tax_new(tax_one("4")?)?.income.is_zero()
+}
+
+test "slabs of any country" {
+    let slabs: [Slab] = [Slab { above: int(0), percent: int(0) }, Slab { above: int(400000), percent: int(5) }, Slab { above: int(800000), percent: int(10) }]
+    let x: Worked = slab_tax(int(1500000), slabs)?
+    assert same(x.value, int(90000)) && x.find("above 800000") is .Some(_) && x.find("from 400000 to 800000") is .Some(_)
+    assert slab_tax(int(0), slabs)?.value.is_zero()
+    let bad: [Slab] = [Slab { above: int(1), percent: int(5) }]
+    assert (try slab_tax(int(10), bad)).ok() is .None
+    let twice: [Slab] = [Slab { above: int(0), percent: int(5) }, Slab { above: int(0), percent: int(6) }]
+    assert (try slab_tax(int(10), twice)).ok() is .None && (try slab_tax(int(-1), slabs)).ok() is .None
+}
+
+test "the standard deduction" {
+    assert same(salary_after_standard(2026, int(1500000), .New)?.value, int(1425000))
+    assert same(salary_after_standard(2026, int(1500000), .Old)?.value, int(1450000))
+    assert salary_after_standard(2026, int(40000), .New)?.value.is_zero()
+    assert (try salary_after_standard(2025, int(1), .New)).ok() is .None
+}
+
+test "both regimes" {
+    let x: Regimes = both_regimes(2026, tax_young(), tax_one("1425000")?, tax_one("1250000")?)?
+    assert x.better is .New && same(x.saved, int(97500)) && same(x.old.tax, int(195000))
+    assert x.text(.Indian).contains("saved") && x.json().contains("old regime")
+    let none: Regimes = both_regimes(2026, tax_young(), tax_one("100")?, tax_one("100")?)?
+    assert none.better is .New && none.saved.is_zero()
+}
+
+test "what is refused" {
+    assert tax_why(try income_tax(2025, tax_young(), tax_one("1")?, .New)).contains("2026-27")
+    assert tax_why(try tax_new(tax_mix("1", "0", "-1", "0", "0")?)).contains("loss")
+    assert tax_why(try tax_new(tax_one("100000000001")?)).contains("10,000 crore")
+    assert tax_why(try tax_new(tax_one("100000000000")?)) == ""
+}
