@@ -31,3 +31,14 @@ test "large numbers in a matrix" {
     assert cell_is(solve_equations(rows, Vec.filled(10, int(500)))?, "Solution", "10", "value", "0.5")?
     assert stat_line(matrix_inverse(table_of("1000000 1;1 1000000")?)?.worked, "determinant") == "999999999999"
 }
+
+test "a determinant that is small, or large on the way only" {
+    // 10^12 x 10^12 x 10^12 x 10^-6 x 10^-6 x 10^-6 = 10^18.
+    let rows: Vec<Vec<decimal.Decimal>> = []
+    for r in 0..6 {
+        let line: Vec<decimal.Decimal> = Vec.filled(6, decimal.Decimal.ZERO)
+        line[r] = if r < 3 { int(1_000_000_000_000) } else { d("0.000001")? }
+        rows.push(line)
+    }
+    assert stat_line(matrix_inverse(rows)?.worked, "determinant") == "1000000000000000000"
+}
