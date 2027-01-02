@@ -148,7 +148,7 @@ jobs:
           sh connect/make.sh
           cmp old.wasm page/get/finance.wasm || echo "::warning::page/get is older than the library: sh connect/make.sh"
       - name: The files made from the list of functions are up to date
-        run: git diff --exit-code -- connect page/excel docs/functions
+        run: git diff --exit-code -- connect page/excel docs/functions README.md
       - run: node connect/web/test.mjs
       - run: node connect/sheets/test.mjs
       - run: node connect/excel/test.mjs

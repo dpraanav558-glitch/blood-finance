@@ -12,24 +12,7 @@ Everything in detail. For a first look, start with the [README](../README.md). T
 
 ## What is in it
 
-| | |
-|---|---|
-| **Loans** | `emi`, `plan`, `plan_until_paid`, `prepay`, `apr` |
-| **Interest** | `simple_interest`, `compound_interest`, `effective`, `nominal` |
-| **Days** | `days`, `year_fraction` for actual/365, actual/360, actual/actual ISDA, 30/360 bond basis, 30/360 US, 30E/360 and 30E/360 ISDA |
-| **Returns** | `npv`, `npv_excel`, `irr`, `xnpv`, `xirr`, `cagr`, `cagr_dates`, `payback`, `payback_discounted` |
-| **Depreciation** | `straight_line`, `written_down`, `rate_from_life` |
-| **Totals** | `adds_up`, `adds_up_named` |
-| **Companies** | `read_company` and single ratios, see [reading a company](companies.md) |
-| **Worth** | `cost_of_capital`, `dcf`, `sensitivity`, `peers`, `break_even` and more, see [what is it worth](worth.md) |
-| **Saving** | `savings_plan`, `rising_savings`, `savings_needed`, `how_long`, `real_return` and more, see [saving and inflation](saving.md) |
-| **Risk** | `sharpe`, `volatility`, `market_risk`, `drawdown`, `portfolio`, `rebalance` and more, see [risk and portfolios](risk.md) |
-| **Startups** | `cap_table`, `funding_round`, `exit_payout`, `runway`, `lifetime_value` and more, see [startups](startups.md) |
-| **Options** | `option_price`, `option_risks`, `implied_volatility`, `option_tree`, `parity` and more, see [options](options.md) |
-| **India** | `gst_bill`, `epf_month`, `ppf_plan`, see [GST and provident funds](india.md); `income_tax`, `both_regimes`, `land_tax`, see [income tax](income-tax.md) |
-| **Company reports** | `check_report`, `check_report_own`, see [company reports](reports.md) |
-| **Loans with dates, bonds, leases** | see [loans and bonds](loans-and-bonds.md) |
-| **Numbers** | `number` reads `10,00,000` and `1,000,000`; `grouped` writes them; `power`, `root`, `exp`, `ln`, and `normal` for the normal distribution |
+[All functions](functions/README.md), by area, each with its inputs, an example and its working. India is a package of its own, `india`.
 
 - **Text:** `.text(.Indian)`, `.text(.Western)` or `.text(.Plain)`. Tables also need the number of decimals: `plan.text(.Indian, 2, 0)` and `schedule.text(.Indian, 2)`. `schedule.steps_text(.Indian)` shows how a schedule was worked out.
 - **Data:** `.json()` for every result with steps, with amounts and rates as strings, and `plan.csv()` for a spreadsheet.

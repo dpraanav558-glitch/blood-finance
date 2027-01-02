@@ -1,9 +1,9 @@
 # blood-finance
 
 Finance that shows its work. Loans, interest, returns, bonds, leases, saving,
-risk, company numbers, valuation, startups, Indian tax and sums that must add up:
-170 functions. Every answer comes with its working, line by line, in exact
-decimals.
+risk, accounts, company numbers, valuation, startups, Indian tax and more, with
+every function of the library. Every answer comes with its working, line by
+line, in exact decimals.
 
 Nothing is sent anywhere. The calculations run on your computer.
 
@@ -91,13 +91,13 @@ None
 from blood_finance import catalog
 
 names = [f["name"] for f in catalog()]
-print(len(names))
+print(len(names) > 400)
 print([f["name"] for f in catalog() if f["group"] == "Startups"][:4])
 print(finance.cap_table("Asha=6000000;Ravi=4000000", show="steps"))
 ```
 
 ```text
-170
+True
 ['cap_table', 'funding_round', 'diluted_share', 'exit_payout']
 name       shares  percent
 Asha    60,00,000    60.00

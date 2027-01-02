@@ -59,14 +59,37 @@ for (const [name, list] of groups) {
 }
 files.set("README.md", `${index.join("\n").trimEnd()}\n`);
 
+// The README has the number of functions, the areas and the parts between comments.
+const list = readFileSync(at("make/list.csv"), "utf8").trim().split("\n").slice(1).map((line) => /^(?:"(?:[^"]|"")*"|[^,]*),([^,]*),([^,]*),/.exec(line).slice(1));
+const PARTS = {
+  1.2: "Base maths: time value, returns, statistics, chance, forecasts, working days, taxes without a country",
+  1.3: "The accounts of one company: books, statements, stock, fixed assets, revenue, provisions, shares",
+  1.4: "Groups of companies, foreign money, leases, financial instruments, bonds, interest rates over time",
+  1.5: "Running a business: costs, prices, decisions, budgets, orders, working capital, pay",
+  1.6: "Projects, more kinds of loans, credit cards, deposits, rent or buy, retirement",
+  1.7: "Forecasts, more ways to value a company, more for startups",
+  1.8: "Mergers, buyouts, going public, project finance, property, one report for one company",
+  1.9: "Life tables, premiums, reserves, pensions, ratios for banks",
+};
+const parts = ["| Part | What is in it | Built |", "|---|---|---|", ...Object.entries(PARTS).map(([part, what]) => {
+  const rows = list.filter((r) => r[1] === part), done = rows.filter((r) => r[0] === "done").length;
+  return `| ${part} | ${what} | ${done === rows.length ? "all of it" : done ? `${done} of ${rows.length}` : "not yet"} |`;
+}), "| 2.0 | A page for every function on the website, a search in everyday words, English and Hindi | not yet |"];
+const areas = ["| Area | Functions | For example |", "|---|---|---|", ...[...groups].map(([name, all]) => `| [${name}](docs/functions/${slug(name)}.md) | ${all.length} | ${all.slice(0, 3).map((f) => `\`${f.name}\``).join(", ")} |`)];
+const between = (text, name, inside, line) => text.replace(new RegExp(`<!-- ${name} -->[^]*?<!-- /${name} -->`), () => `<!-- ${name} -->${line}${inside}${line}<!-- /${name} -->`);
+const readme = at("../README.md");
+const before = readFileSync(readme, "utf8");
+const after = between(between(between(before, "count", String(functions.length), ""), "areas", areas.join("\n"), "\n"), "parts", parts.join("\n"), "\n");
+
 const folder = at("functions");
 const old = existsSync(folder) ? readdirSync(folder) : [];
 if (process.argv.includes("--check")) {
-  const stale = [...files].filter(([f, text]) => !old.includes(f) || readFileSync(`${folder}/${f}`, "utf8") !== text).map(([f]) => f).concat(old.filter((f) => !files.has(f)));
+  const stale = [...files].filter(([f, text]) => !old.includes(f) || readFileSync(`${folder}/${f}`, "utf8") !== text).map(([f]) => f).concat(old.filter((f) => !files.has(f)), after === before ? [] : ["../README.md"]);
   console.log(stale.length ? `older than the library: ${stale.join(", ")}; run node docs/make/functions.mjs` : `${files.size} pages are up to date`);
   process.exit(stale.length ? 1 : 0);
 }
 mkdirSync(folder, { recursive: true });
 for (const f of old) if (!files.has(f)) rmSync(`${folder}/${f}`);
 for (const [f, text] of files) writeFileSync(`${folder}/${f}`, text);
+writeFileSync(readme, after);
 console.log(`${functions.length} functions on ${files.size} pages`);

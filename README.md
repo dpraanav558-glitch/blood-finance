@@ -1,6 +1,8 @@
 <p align="center"><img src="docs/banner.svg" width="100%" alt="blood-finance: finance that shows its work. A loan of 10,00,000 at 9% for 12 months costs 87,451.48 a month, and the line above shows how."></p>
 
-A finance library for the language [Blood](https://github.com/anomalyco/blood). It works out loans, savings, returns, bonds and options. It reads a company's numbers, says what it could be worth, shares out a startup, works out income tax and GST in India, and finds the totals in a company report that do not add up. **And it always shows how**, line by line, so you can check every number with a calculator.
+A finance library for the language [Blood](https://github.com/anomalyco/blood), and for every other language too. <!-- count --><!-- /count --> functions for loans, bonds, savings, companies, accounts, costs, taxes, startups and statistics. Every result comes with its working, exact in decimals, and every function is proven by a second calculation.
+
+> **This is the branch `next`, on the way to version 2.0.** The website and the packages still have version 1.1 with 170 functions. Everything up to 2.0 is published together. [What is built and what is still to come](docs/make/list.csv). [How to carry on with the work](docs/make/README.md).
 
 **[Use it anywhere](#use-it-anywhere)** &nbsp;|&nbsp; **[In Blood](#in-blood)** &nbsp;|&nbsp; **[What it can do](#what-it-can-do)** &nbsp;|&nbsp; **[What comes next](#what-comes-next)** &nbsp;|&nbsp; **[The guide](docs/guide.md)** &nbsp;|&nbsp; **[The proofs](proof/README.md)**
 
@@ -20,7 +22,7 @@ Nothing to install. Tap a question:
 
 ## Use it anywhere
 
-You don't need Blood for it. All 170 functions work on Linux, Mac and Windows, and every way in asks the same library. So the answers are the same everywhere, with the same working.
+You don't need Blood for it. All functions work on Linux, Mac and Windows, and every way in asks the same library. So the answers are the same everywhere, with the same working.
 
 | You use | Do this |
 |---|---|
@@ -77,43 +79,18 @@ That's all. It needs no internet, no files and no account while it runs.
 
 ## What it can do
 
-| You want to know | Ask |
-|---|---|
-| What do I pay every month? | `emi` |
-| How much of it is interest, month by month? | `plan` |
-| What do I save when I pay something early? | `prepay` |
-| What does the loan really cost, with all fees? | `apr` |
-| How much interest between two dates? | `simple_interest` |
-| How well did my investment do? | `irr`, `xirr`, `cagr` |
-| What is money in the future worth today? | `npv`, `xnpv` |
-| When do I have my money back? | `payback` |
-| How much value does a machine lose each year? | `straight_line`, `written_down` |
-| What do I pay every week, quarter or half-year? | `payment` |
-| When is each payment due, and what if I pay early in between? | `due_dates`, `plan_dates`, `prepay_between` |
-| What does a late payment cost? | `late_charge` |
-| What is a bond or a treasury bill worth, and what does it yield? | `bond_price`, `bond_yield`, `bill_yield` |
-| How does a lease stand in the books? | `lease` |
-| How is a company doing? | `read_company`, or a single number such as `quick_ratio` |
-| Where does its return come from? | `dupont` |
-| What does its money cost? | `cost_of_capital` |
-| What is it worth, and what does its price expect? | `dcf`, `sensitivity`, `implied_growth`, `peers` |
-| How much must I sell to lose nothing? | `break_even` |
-| What does my SIP grow to, and what if it rises every year? | `savings_plan`, `rising_savings` |
-| How much must I save for a goal, and how long does it take? | `savings_needed`, `payments_to_goal` |
-| What does inflation leave of it? | `real_return`, `future_cost`, `todays_money` |
-| How long does my money last? | `how_long`, `withdrawal` |
-| Was the return worth the risk? | `sharpe`, `sortino`, `volatility`, `market_risk` |
-| How deep did it fall? | `drawdown` |
-| What do my holdings do together, and what must I trade to get back to my plan? | `portfolio`, `rebalance` |
-| What does a funding round leave me, and who gets what in a sale? | `funding_round`, `exit_payout`, `cap_table` |
-| How long does our cash last, and is a customer worth what they cost? | `runway`, `lifetime_value`, `value_to_cost` |
-| What should an option cost, and what moves its price? | `option_price`, `option_risks`, `implied_volatility` |
-| How much income tax do I pay in India, and in which regime is it less? | `income_tax`, `both_regimes`, `land_tax` |
-| What is the GST on a bill, and what does my PPF or EPF grow to? | `gst_bill`, `gst_inside`, `ppf_plan`, `epf_month` |
-| Do these numbers really add up? | `adds_up` |
-| Which totals in a whole company report do not add up? | `check_report` |
+Each area has a page with every function, its inputs, an example and the working.
 
-All functions, and the names you know from Excel, are in [the guide](docs/guide.md). There are pages of their own for [loans with real dates, bonds and leases](docs/loans-and-bonds.md), [reading a company](docs/companies.md), [what it is worth](docs/worth.md), [saving and inflation](docs/saving.md), [risk and portfolios](docs/risk.md), [startups](docs/startups.md), [options](docs/options.md), [GST and provident funds](docs/india.md), [income tax in India](docs/income-tax.md) and [company reports](docs/reports.md).
+<!-- areas -->
+<!-- /areas -->
+
+[All functions on one page](docs/functions/README.md). If you come from Excel, `pmt`, `xirr`, `npv`, `vdb` and many other names work as you know them, with rates in percent: [the names](docs/guide.md#if-you-come-from-excel).
+
+There are longer guides for [loans with real dates, bonds and leases](docs/loans-and-bonds.md), [reading a company](docs/companies.md), [what it is worth](docs/worth.md), [saving and inflation](docs/saving.md), [risk and portfolios](docs/risk.md), [startups](docs/startups.md), [options](docs/options.md), [company reports](docs/reports.md), and for India [income tax](docs/income-tax.md) and [GST and provident funds](docs/india.md).
+
+### You choose how much you get
+
+The number alone, the working as text, or every step as data, with one switch called `show`. With the working comes a link that opens it on a page. The numbers stay in the browser, and the link can be switched off. [All ways in](docs/connect.md)
 
 ### It tells you when there is more than one answer
 
@@ -245,23 +222,14 @@ The goal is a complete pack for finance work. Each part comes with its steps and
 | 0.6 Startups and options | Cap tables, dilution, SAFE and convertible notes, runway, unit economics, options |
 | 0.7 India | GST, income tax, capital gains, provident funds, with the official page behind each rate |
 | 1.0 Company reports | A checker that reads a company report (XBRL) and says which totals do not add up |
-| **1.1 From everywhere** | A command for Linux, Mac and Windows, packages for JavaScript and Python, Excel, Google Sheets, a web API, and a way in for assistants. **This is what you get today** |
+| 1.1 From everywhere | A command for Linux, Mac and Windows, packages for JavaScript and Python, Excel, Google Sheets, a web API, and a way in for assistants. This is what the website has today |
 
-Next, up to 2.0. None of this is in it yet:
+The parts on the way to 2.0. They are published together:
 
-| Version | What comes in |
-|---|---|
-| 1.2 Base maths | Statistics, chance, forecasts, working days, taxes without a country. The Indian part moves into a pack of its own |
-| 1.3 Accounts | From the journal to the three statements, stock of goods, fixed assets, revenue, provisions |
-| 1.4 Groups, bonds and rates | Group accounts, financial instruments, more kinds of bonds, interest rates over time |
-| 1.5 Running a business | Cost of a product, prices, budgets, orders, working capital, pay |
-| 1.6 Projects, loans and everyday money | Choosing projects, more kinds of loans, credit cards, deposits, rent or buy, retirement |
-| 1.7 Worth of a company | Forecasts, more ways to value a company, more for startups |
-| 1.8 Deals | Mergers, buyouts, going public, project finance, property, one report for one company |
-| 1.9 Insurance, pensions and banks | Life tables, premiums, reserves, pensions, ratios for banks |
-| 2.0 Easy to find | A page for every function, and a search in everyday words |
+<!-- parts -->
+<!-- /parts -->
 
-Packs with the rules of a country stand on top of this, one country at a time. India is the first.
+Packs with the rules of a country stand on top of this, one country at a time. India is the first: [`packs/india`](packs/india). Its rates stand in [files that anybody can read](packs/india/rules/income-tax/2026-27.csv), one for each law and year, each rate with its official page.
 
 Is something missing that you need? [Tell me](https://github.com/dpraanav558-glitch/blood-finance/issues).
 
