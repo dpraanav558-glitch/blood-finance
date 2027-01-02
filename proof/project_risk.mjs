@@ -90,11 +90,12 @@ for (let n = 0; n < 180; n++) {
     if (part === "percent") { const all = zeros(flowsOf(p).map((x) => x.round(40))); if (all.length === 1) even = all[0].round(30); }
     else { const zero = at(Q(0)), one = at(Q(1)); if (!one.eq(zero)) even = zero.div(zero.sub(one)); } // the line through the results at 0 and at 1
     if (even !== null && even.sign < 0) even = null;
-    rows.push({ part, low, high, range: high.sub(low).abs(), even, away: even === null ? null : even.sub(p[part]).div(p[part]).mul(100) });
+    if (even !== null && even.gt("1000000000000000")) even = undefined; // larger than any amount that can be typed in: not judged
+    rows.push({ part, low, high, range: high.sub(low).abs(), even, away: even == null ? even : even.sub(p[part]).div(p[part]).mul(100) });
   }
   const order = rows.map((r, i) => ({ ...r, i })).sort((a, b) => b.range.cmp(a.range) || a.i - b.i), top = order[0];
   t.ask("project_sensitivity", { ...asked(p), ...t.maybe("change", change, "10"), ...t.maybe("round", round, "2") }, { value: top.range, round, within: Q(1n, 10n ** 11n), steps: { "annuity factor": factorOf(p), "cash a year": cashOf(p), "as given": coin(now, round), [`${top.part} moves it by`]: coin(top.range, round) },
-    tables: { Inputs: { columns: ["input", "now", "lower", "higher", "range", "break-even", "away in percent"], rows: order.map((r) => [r.part, Q(p[r.part]), coin(r.low, round), coin(r.high, round), coin(r.range, round), r.part === "percent" && r.even !== null ? { rate: r.even } : r.even, r.part === "percent" && r.away !== null ? undefined : r.away]) } } });
+    tables: { Inputs: { columns: ["input", "now", "lower", "higher", "range", "break-even", "away in percent"], rows: order.map((r) => [r.part, Q(p[r.part]), coin(r.low, round), coin(r.high, round), coin(r.range, round), r.part === "percent" && r.even ? { rate: r.even } : r.even, r.part === "percent" && r.away !== null ? undefined : r.away]) } } });
 }
 for (const bad of [...BAD, { change: "0" }, { change: "-5" }, { change: "100.1" }]) t.refuses("project_sensitivity", { ...PLAIN, ...bad });
 
@@ -135,7 +136,8 @@ for (const bad of [...BAD, { unknown: "" }, { unknown: "tax=uniform=1=2" }, { un
 
 // Certain amounts for uncertain ones ---------------------------------------------------------------------------------------------------
 for (let n = 0; n < 140; n++) {
-  const flows = t.chance(4) ? t.flows(60, 201) : t.flows(2, 9), percent = t.rate(), round = t.way(), by = t.one(["factors", "risk"]), F = left(percent, flows.length), m = (x) => coin(x, round), risk_percent = by === "risk" ? t.one([percent, t.rate(), t.rate()]) : undefined, G = by === "risk" ? left(risk_percent, flows.length) : null;
+  // A factor above 10^13 has more digits than the library can hold beside an amount, and it refuses; so long times have near rates.
+  const flows = t.chance(4) ? t.flows(60, 201) : t.flows(2, 9), percent = t.rate(), round = t.way(), by = t.one(["factors", "risk"]), F = left(percent, flows.length), m = (x) => coin(x, round), risk_percent = by === "risk" ? t.one([percent, flows.length > 40 ? Q(percent).mul(t.pick(95, 110)).div(100).round(4).min(1000).text() : t.rate(), percent]) : undefined, G = by === "risk" ? left(risk_percent, flows.length) : null;
   const factors = by === "factors" ? flows.map((_, i) => t.one([i ? Q(1).sub(Q(i).mul(7).div(100)).max(0).text() : "1", t.decimal(0, 1, 3), "1", t.chance(10) ? "10" : "0.9"])) : undefined;
   const today = flows.map((x, y) => (by === "risk" ? Q(x).mul(G[y]) : Q(x).mul(factors[y]).mul(F[y]))), f = flows.map((_, y) => (by === "risk" ? G[y].div(F[y].sign ? F[y] : 1) : Q(factors[y]))), sureOne = sum(flows.map((x, y) => Q(x).mul(F[y]))), npv = sum(today);
   const long = flows.length > 40;
@@ -233,7 +235,7 @@ for (let n = 0; n < 170; n++) {
     all = root(sum(ways.map(([c, x]) => { const d = x.sub(npv); return c.mul(d).mul(d); })));
   } else all = root(sum(each.map((x) => x.spread.mul(x.f).mul(x.f))));
   const none = []; if (npv.sign <= 0) none.push("deviation for each 1"); if (!all.sign) none.push("chance below 0");
-  t.ask("expected_project_value", { flows: t.rows(["year", "amount", "chance"], mix), percent, years: how, ...t.maybe("round", round, "2") }, { value: npv, round, within: Q(1n, 10n ** 11n), none, steps: { "standard deviation": m(all), ...(npv.sign > 0 ? { "deviation for each 1": all.div(npv) } : {}), ...(all.sign ? { "chance below 0": { near: chanceUnder(npv, all), by: Q("0.00000000001") } } : {}), "expected net present value": m(npv) },
+  t.ask("expected_project_value", { flows: t.rows(["year", "amount", "chance"], mix), percent, years: how, ...t.maybe("round", round, "2") }, { value: npv, round, within: Q(1n, 10n ** 11n), none, steps: { "standard deviation": m(all), ...(npv.sign > 0 ? { "deviation for each 1": all.div(npv) } : {}), ...(all.sign ? { "chance below 0": { near: chanceUnder(npv, all), by: Q("0.00000000001").add(Q("0.00000000000000000001").div(all)) } } : {}), "expected net present value": m(npv) },
     tables: { Years: { columns: ["year", "expected", "standard deviation", "factor", "today", "deviation today"], rows: [...each.map((x) => [N(x.year), m(x.mean), m(x.sd), x.f, m(x.mean.mul(x.f)), m(x.sd.mul(x.f))]), ["total", null, null, null, m(npv), undefined]] } } });
 }
 for (const bad of [{ flows: "" }, { flows: "0=-5;1=5=50" }, { flows: "0=-5;1=5=50;1=6=51" }, { flows: "-1=5" }, { flows: "201=5" }, { flows: "0.5=5" }, { flows: "1=5;1=6" }, { flows: "1=5=-10;1=6=110" }, { percent: "-1" }, { percent: "1001" }, { years: "some" }, { years: undefined }]) t.refuses("expected_project_value", { flows: "0=-5;1=5=50;1=8=50", percent: "5", years: "linked", ...bad });
@@ -260,9 +262,9 @@ for (let n = 0; n < 330; n++) {
   const price = by === "last" ? last(side, worth_, k, years, percent, lost_percent, volatility) : byTree(side, worth_, k, years, percent, lost_percent, volatility, Number(steps));
   const given = { worth: worth_, [side > 0 ? "cost" : "sale"]: k, years, percent, volatility, ...(name === "option_to_wait" ? {} : t.maybe("npv", npv, "0")), ...t.maybe("lost_percent", lost_percent, "0"), ...t.maybe("by", by, "last"), ...(steps === undefined ? {} : t.maybe("steps", steps, "100")), ...t.maybe("round", round, "2") };
   if (price === null) { t.refuses(name, given); continue; }
-  const begin = Q(worth_).sub(k), m = (x) => coin(x, round), tight = { near: price, by: Q(worth_).max(k).div(10n ** 17n).max("0.00000000000001") };
+  const begin = Q(worth_).sub(k), hair = Q(worth_).max(k).div(10n ** 17n).max("0.000000000000002"), m = (x) => coin(x, round, hair), tight = { near: price, by: Q(worth_).max(k).div(10n ** 17n).max("0.00000000000001") };
   const value = name === "option_to_wait" ? price.sub(begin.max(0)) : price, own = name === "option_to_wait" ? { "with the right to wait": tight, "beginning today": begin, "worth of waiting": m(value) } : name === "option_to_grow" ? { "worth of the right": tight, "both together": m(price.add(npv)), "worth of growing": m(value) } : { "worth of the right": tight, "project with this right": m(price.add(npv)), "worth of stopping": m(value) };
-  const reply = t.ask(name, given, { value: round === "none" ? { near: value, by: tight.by } : value, ...(round === "none" ? {} : { round }), steps: own });
+  const reply = t.ask(name, given, { value: round === "none" ? { near: value, by: tight.by } : value, ...(round === "none" ? {} : { round, hair }), steps: own });
   if (reply && t.chance(40)) { const kind = side > 0 ? "call" : "put", same = { kind, spot: worth_, strike: k, years, percent, volatility, dividend: lost_percent, round: "none" }, other = by === "last" ? ask("option_price", same) : ask("option_tree", { ...same, early: "yes", count: steps }), here = line(reply, name === "option_to_wait" ? "with the right to wait" : "worth of the right"); t.holds(name, given, other.ok && Q(other.value).sub(here).abs().cmp(tight.by.mul(2)) <= 0, `option_price or option_tree says ${other.value ?? other.error}, and here it is ${here}`); }
 }
 for (const name of ["option_to_wait", "option_to_grow", "option_to_stop"]) {

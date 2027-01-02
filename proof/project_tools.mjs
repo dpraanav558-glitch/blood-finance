@@ -105,11 +105,15 @@ export function writing(price, years, way) {
 
 // The proof with its tools --------------------------------------------------------------------------------------------------
 /** A cell or a line with money: right to the last digit when it is rounded. */
-export const coin = (x, round) => {
+export const coin = (x, round, hair = HAIR) => {
   if (round === "none") return Q(x);
-  const right = { exact: money(x, round) }; // what is far below the last digits may be taken for 0
-  return Q(x).sign && Q(x).abs().lt("0.000000000000001") ? new Set([right, { exact: Q(0) }]) : right;
+  const right = { exact: money(x, round) }, places = Number(round.split(" ")[0]), half = Q(x).mul(2n * 10n ** BigInt(places));
+  if (half.bottom === 1n) return right; // exactly on a border: there is one answer
+  // A hair beside a border, and not on it: what is smaller than the 15th decimal may be taken for noise.
+  const a = money(Q(x).sub(hair), round), b = money(Q(x).add(hair), round);
+  return a.eq(b) ? right : new Set([right, { exact: a }, { exact: b }, { exact: money(half.round(0).div(2n * 10n ** BigInt(places)), round) }]);
 };
+const HAIR = Q("0.000000000000002");
 /** An amount as it was typed in. */
 export const typed = (x, round) => (process.env.TYPED ? new Set([coin(x, round), Q(x)]) : coin(x, round));
 export function project(title) {
@@ -173,7 +177,7 @@ export function project(title) {
    */
   const fault = (reply, right) => {
     const within = right.within ?? Q(1n, 10n ** 13n), given = reply.answer?.tables ?? [], lines = reply.answer?.steps ?? [];
-    if (right.value !== undefined && !fits(reply.value, right.round === undefined ? right.value : coin(right.value, right.round), within)) return `the value is ${reply.value}, not ${says(right.round === undefined ? right.value : coin(right.value, right.round))}`;
+    if (right.value !== undefined && !fits(reply.value, right.round === undefined ? right.value : coin(right.value, right.round, right.hair), within)) return `the value is ${reply.value}, not ${says(right.round === undefined ? right.value : coin(right.value, right.round, right.hair))}`;
     let at = -1; // right.any_order: the lines may stand in any order, but the last one is the last
     for (const [name, want] of Object.entries(right.steps ?? {})) {
       const i = lines.findIndex((s, k) => (right.any_order || k > at) && plain(s.name) === plain(name));
@@ -195,8 +199,8 @@ export function project(title) {
   };
   t.ask = (name, inputs, right) => {
     let value = right.value;
-    if (value !== undefined && right.round !== undefined) value = money(value, right.round);
-    const reply = t.check(name, inputs, { value: isQ(value) ? value : undefined, within: Q(1n, 10n ** 13n), lines: false, test: (r) => fault(r, right) || t.printed(r) });
+    if (value !== undefined && right.round !== undefined) { const c = coin(value, right.round, right.hair); value = c instanceof Set ? [...c].map((x) => x.exact) : (c.exact ?? c); }
+    const reply = t.check(name, inputs, { value: isQ(value) || Array.isArray(value) ? value : undefined, within: Q(1n, 10n ** 13n), lines: false, test: (r) => fault(r, right) || t.printed(r) });
     if (!SPOIL || !reply || ++seen % 8) return reply;
     const places = [];
     for (const title of Object.keys(right.tables ?? {})) for (const [r, row] of reply.answer.tables.find((x) => x.name === title).rows.entries()) row.forEach((x, i) => { if (numeric(x) && right.tables[title].rows[r][i] !== undefined) places.push([row, i]); });
