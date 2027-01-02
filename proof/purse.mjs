@@ -1,8 +1,9 @@
 // What the proofs of everyday money share (everyday.mjs and life_plans.mjs): numbers with 60 decimals that walk quickly through
 // thousands of months, the rate of a period, and the numbers that people have in their purse. It is no proof itself.
 //
-//   const { purse, rnd } = purseTools(t);
+//   const { purse, checkWhole } = purseTools(t, tableTools(t));
 import { Q, R } from "./kit.mjs";
+import { evaluate, ONE } from "./calculator.mjs";
 
 /** 1, with 60 decimals. A walk takes whole numbers in units of 10^-60, and turns them into fractions at its end. */
 export const UNIT = 10n ** 60n;
@@ -30,6 +31,8 @@ export const walkSavings = (start, payment, rate, count, when) => {
   for (let k = 0; k < count; k++) have = when === "beginning" ? have + payment + times(have + payment, rate) : have + times(have, rate) + payment;
   return have;
 };
+/** A number with more than 18 digits gets a last one far behind, so that it is not compared to its last digit. */
+export const openEnd = (x) => { const short = x.round(45), digits = short.text(45).replace(/[-.]/g, "").replace(/^0+/, "").length; return digits > 18 ? short.add(Q(1n, 10n ** 45n)) : short; };
 /** The same growth many times, one step after the other. */
 export const walkGrowth = (rate, count) => walkSavings(UNIT, 0n, rate, count, "end");
 /** The payment that brings a loan to 0: what the loan has grown to, divided by what payments of 1 have grown to. */
@@ -47,7 +50,27 @@ export const shareUnits = (units, parts) => {
   return cut;
 };
 
-export function purseTools(t) {
+export function purseTools(t, tables_) {
+  const { stepsDiffer, tablesDiffer, linesDiffer, ends, isFraction } = tables_;
+  /** Without rounding a number is cut after 15 decimals, and sums are made of such numbers: no number is compared to its last digit. */
+  const open = (x) => (isFraction(x) ? x.add(Q(1n, 10n ** 45n)) : x);
+  const openTables = (all) => Object.fromEntries(Object.entries(all).map(([name, x]) => [name, { ...x, rows: x.rows.map((r) => r.map(open)) }]));
+  /** A printed formula gives what is printed, or the number that the note says it was before it was rounded. */
+  const lineDiffers = (reply, round) => {
+    const rest = reply.answer.steps.filter((s) => {
+      if (!t.line(s)) return false;
+      const was = /before that it is (-?[\d,]+(?:\.\d+)?)/.exec(s.note)?.[1]?.replace(/,/g, "");
+      if (!was) return true;
+      const typed = Q(evaluate(s.formula), ONE), unit = Q(1n, 10n ** BigInt((s.shown.split(".")[1] ?? "").length));
+      return !(typed.round((was.split(".")[1] ?? "").length).eq(was) && Q(was).sub(s.shown.replace(/,/g, "")).abs().cmp(unit) <= 0);
+    });
+    return rest.length ? linesDiffer({ answer: { steps: rest } }, round) : "";
+  };
+  /** Asks and compares the value, the lines by name, whole tables, and every printed formula. */
+  const checkWhole = (name, inputs, { value, steps = {}, tables, test }) => {
+    const free = inputs.round === "none", lines = free ? Object.fromEntries(Object.entries(steps).map(([name, x]) => [name, open(x)])) : steps, whole = tables && free ? openTables(tables) : tables;
+    return t.check(name, inputs, { value, exact: !free && ends(Q(value)), lines: false, test: (r) => stepsDiffer(r, lines) || (whole ? tablesDiffer(r, whole) : "") || (test ? test(r) : "") || lineDiffers(r, inputs.round) });
+  };
   /** Money of a usual size, now and then 0, tiny, or with many decimals. */
   const purse = (top = 100000, zero = false) => {
     const how = t.pick(1, 20);
@@ -63,5 +86,5 @@ export function purseTools(t) {
   const maybe = (percent, make) => (t.chance(percent) ? make() : undefined);
   /** Names that are all different. */
   const names = (n, words) => Array.from({ length: n }, (_, i) => `${words[i % words.length]}${i >= words.length ? ` ${i}` : ""}`);
-  return { purse, rate, maybe, names, split: () => t.one(["divided", "root"]), every: () => t.one([undefined, undefined, ...Object.keys(PERIODS)]) };
+  return { checkWhole, purse, rate, maybe, names, split: () => t.one(["divided", "root"]), every: () => t.one([undefined, undefined, ...Object.keys(PERIODS)]) };
 }

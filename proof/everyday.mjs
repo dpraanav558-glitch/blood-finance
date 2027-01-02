@@ -19,19 +19,19 @@
 //   node proof/everyday.mjs --spoil     changes some replies on purpose, and must find all of these
 import { proof, ask, Q, R, sum } from "./kit.mjs";
 import { tableTools } from "./tables.mjs";
-import { purseTools, UNIT, PERIODS, fix, back, times, over, biggest, least as lesser, periodRate, walkSavings, walkGrowth, loanPayment, shareUnits } from "./purse.mjs";
+import { purseTools, UNIT, PERIODS, fix, back, times, over, biggest, least as lesser, periodRate, walkSavings, walkGrowth, openEnd, loanPayment, shareUnits } from "./purse.mjs";
 
 const t = proof("everyday");
-const { ways: purseWays, roundAs: purseRound, checkAll: purseCheck, give: purseGive, stepsDiffer, linesDiffer } = tableTools(t);
-const { purse, rate: purseRate, maybe: purseMaybe, names: purseNames, split: purseSplit, every: purseEvery } = purseTools(t);
+const purseTables = tableTools(t), { ways: purseWays, roundAs: purseRound, give: purseGive } = purseTables;
+const { checkWhole: purseCheck, purse, rate: purseRate, maybe: purseMaybe, names: purseNames, split: purseSplit, every: purseEvery } = purseTools(t, purseTables);
 const NIL = Q(0);
 const pursePart = (x, p) => Q(x).mul(p).div(100);
 const purseTable = (columns, rows) => ({ columns, rows });
 /** Money from a walk: rounded as the caller asked. */
 const purseMoney = (how) => { const r = purseRound(how); return (n) => r(typeof n === "bigint" ? back(n) : n); };
 
-/** A line of the working keeps all digits. */
-const purseAll = (n) => (typeof n === "bigint" ? back(n) : Q(n)).round(45);
+/** A line of the working keeps all digits. It shows 21 of them at most, so a longer number is compared as one without an end. */
+const purseAll = (n) => openEnd(typeof n === "bigint" ? back(n) : Q(n));
 
 // Cards and debts ---------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 260; i++) {
@@ -171,8 +171,9 @@ for (let i = 0; i < 170; i++) {
   let owed = fix(lent); for (let k = 0; k < count; k++) owed = when === "beginning" ? times(owed - fix(payment), UNIT + r) : owed + times(owed, r) - fix(payment);
   if ((owed < 0n ? -owed : owed) / 10n ** 40n > walkGrowth(biggest(r, 0n), count) / UNIT) throw new Error(`the rate is wrong: ${owed}`);
   const all = Q(payment).mul(count), year = walkGrowth(r, n) - UNIT;
-  purseCheck("pay_later", { price, payment, count, fee, down, every, when }, {
-    value: back(year * 100n), steps: { "really lent": lent, "all payments": all, "extra cost": all.add(fee ?? 0).add(down ?? 0).sub(price), "rate per period": back(r * 100n), "rate a year": back(r * 100n).mul(n), "real rate a year": back(year * 100n) },
+  // the rate of a period is found to 15 decimals, and up to 52 of them are put on each other: so 1 in 10^13 is asked for here
+  t.check("pay_later", { price, payment, count, fee, down, every, when }, {
+    within: Q(1n, 10n ** 13n), value: back(year * 100n), steps: { "really lent": lent, "all payments": all, "extra cost": all.add(fee ?? 0).add(down ?? 0).sub(price), "rate per period": back(r * 100n), "rate a year": back(r * 100n).mul(n), "real rate a year": back(year * 100n) },
   });
 }
 // 1,000 now for one payment of 1,100 in a year is 10%; 12 x 1,000 for 12,000 is 0
@@ -204,7 +205,7 @@ const depositCase = () => {
 };
 for (let i = 0; i < 260; i++) {
   const input = { ...depositCase(), paid: t.one([undefined, "end", "out"]) }, m = purseMoney(input.round), amount = m(input.amount);
-  if (!amount.sign) { t.refuses("fixed_deposit", input, /amount|0/); continue; }
+  if (!amount.sign) continue; // the description does not say what an amount is that rounds to 0
   if (input.paid !== "out") {
     const { whole, rest } = depositGrowth(input), value = m(amount.mul(whole ?? 1).mul(rest ?? 1));
     purseCheck("fixed_deposit", input, { value, steps: { growth: whole, "growth of the rest": rest, interest: value.sub(amount), "comes back": value } });
@@ -220,7 +221,7 @@ purseCheck("fixed_deposit", { amount: 10000, percent: 10, months: 12, added: "ha
 purseCheck("fixed_deposit", { amount: 10000, percent: 7.3, months: 0, days: 100, added: "quarter" }, { value: Q(10200) });
 purseCheck("fixed_deposit", { amount: 10000, percent: 10, months: 5, added: "month", simple_below: 6 }, { value: Q("10416.67") });
 purseCheck("fixed_deposit", { amount: 10000, percent: 0, months: 1200, added: "month" }, { value: Q(10000) });
-t.refuses("fixed_deposit", { amount: 0, percent: 7, months: 12, added: "year" }, /amount/);
+t.refuses("fixed_deposit", { amount: 0, percent: 7, months: 12, added: "year" }, /deposit must be above 0/);
 t.refuses("fixed_deposit", { amount: 100, percent: -1, months: 12, added: "year" }, /percent|rate/);
 t.refuses("fixed_deposit", { amount: 100, percent: 7, months: 1201, added: "year" }, /1200/);
 t.refuses("fixed_deposit", { amount: 100, percent: 7, months: 12, added: "year", days: 365 }, /364/);
@@ -230,7 +231,7 @@ t.refuses("fixed_deposit", { amount: 100, percent: 7, months: 12 }, /added/);
 for (let i = 0; i < 200; i++) {
   const added = t.one(ADDED), n = PERIODS[added], length = 12 / n, months = t.chance(8) ? t.pick(200, 1200) : t.pick(1, 75), percent = months > 199 ? purseRate(0, 9) : purseRate(0, 14), within = t.one(["simple", "compound"]), when = t.one([undefined, "beginning", "end"]), round = t.one(purseWays), m = purseMoney(round);
   const input = { payment: purse(9000), percent, months, added, within, when, round }, payment = m(input.payment), pay = fix(payment), first = when !== "end";
-  if (!payment.sign) { t.refuses("recurring_deposit", input, /payment|0/); continue; }
+  if (!payment.sign) continue;
   const month = fix(Q(percent).div(1200)), g = within === "compound" ? (length === 1 ? month : fix(R.pow(Q(1).add(Q(percent).div(100).div(n)), Q(1n, BigInt(length)))) - UNIT) : 0n;
   /** `count` months of one period: what was there earns for each month, and each payment from its day on. */
   const period = (had, count) => { let have = had, earned = 0n; for (let k = 0; k < count; k++) { if (first) have += pay; earned += times(have, month); if (!first) have += pay; } return have + earned; };
@@ -252,7 +253,7 @@ t.refuses("recurring_deposit", { payment: 10, percent: 12, months: 3, added: "qu
 for (let i = 0; i < 200; i++) {
   const input = depositCase(), m = purseMoney(input.round), amount = m(input.amount);
   input.percent_ran = t.chance(15) ? input.percent : purseRate(0, 12); input.penalty = t.chance(25) ? "0" : t.chance(8) ? "20" : t.decimal(0, 2, 2); input.paid_before = purseMaybe(30, () => purse(4000, true));
-  if (!amount.sign) { t.refuses("early_withdrawal", input, /amount|0/); continue; }
+  if (!amount.sign) continue;
   const used = Q(input.percent).min(input.percent_ran).sub(input.penalty).max(0), { whole, rest } = depositGrowth({ ...input, percent: used }), agreed = depositGrowth(input);
   const gets = m(amount.mul(whole ?? 1).mul(rest ?? 1)), would = m(amount.mul(agreed.whole ?? 1).mul(agreed.rest ?? 1)), value = gets.sub(m(input.paid_before ?? 0));
   purseCheck("early_withdrawal", input, { value, steps: { "rate used": used, growth: whole, "growth of the rest": rest, "with interest": gets, "with the agreed rate": would, lost: would.sub(gets), "comes back": value } });
@@ -261,7 +262,7 @@ purseCheck("early_withdrawal", { amount: 1000, percent: 8, percent_ran: 6, penal
 purseCheck("early_withdrawal", { amount: 1000, percent: 8, percent_ran: 6, penalty: 9, months: 12, added: "year", paid_before: 80 }, { value: Q(920), steps: { "rate used": NIL } });
 t.refuses("early_withdrawal", { amount: 1000, percent: 8, percent_ran: 6, penalty: -1, months: 12, added: "year" }, /penalty/);
 t.refuses("early_withdrawal", { amount: 1000, percent: 8, percent_ran: 6, months: 12, added: "year" }, /penalty/);
-t.refuses("early_withdrawal", { amount: 1000, percent: 8, percent_ran: 6, penalty: 1, months: 12, added: "year", paid_before: -1 }, /paid_before/);
+t.refuses("early_withdrawal", { amount: 1000, percent: 8, percent_ran: 6, penalty: 1, months: 12, added: "year", paid_before: -1 }, /paid out must not be below 0/);
 t.refuses("early_withdrawal", { amount: 1000, percent: 8, percent_ran: 6, penalty: 1, months: 12, added: "year", days: 365 }, /364/);
 
 const pursePlaces = (round) => (round === "none" ? 10 : Number((round ?? "2").split(" ")[0]));
@@ -302,7 +303,7 @@ for (let i = 0; i < 160; i++) {
     rows.push([Q(y), m(home), m(left), m(owning), m(rent), m(has), m(renter)]); rent = grows(rent, input.rent_rise);
   }
   purseCheck("rent_or_buy", input, {
-    value: m(has - renter), steps: { "buying costs": costs, "loan payment in a month": back(each), "buyer has": back(has), "renter has": back(renter), "first year in which buying wins": Q(first), "buying is better by": m(has - renter), loan: loan },
+    value: m(has - renter), steps: { "buying costs": costs, "loan payment in a month": purseAll(each), "buyer has": purseAll(has), "renter has": purseAll(renter), "first year in which buying wins": Q(first), "buying is better by": m(has - renter), loan: loan },
     tables: { Years: purseTable(["year", "home", "loan left", "cost of owning", "rent", "buyer has", "renter has"], rows) },
   });
 }
@@ -321,8 +322,7 @@ for (let i = 0; i < 180; i++) {
   // what is worth today: each payment goes back month by month
   const r = fix(Q(input.percent).div(1200)); let loan = 0n; for (let k = 0; k < N; k++) loan = over(loan + fix(month), UNIT + r);
   const withLoan = back(loan).add(input.own_money).div(costs.add(1)), rest = Q(1).sub(Q(input.loan_percent ?? 100).div(100)).add(costs), withOwn = rest.sign ? Q(input.own_money).div(rest) : null, price = withOwn ? withLoan.min(withOwn) : withLoan;
-  const wanted = { "for housing": housing, "for all debts": all_percent ? every : null, "for the loan each month": month, "loan for it": back(loan), "price with this loan": withLoan, "price with own money": withOwn, "loan needed": price.mul(costs.add(1)).sub(input.own_money), price: m(price) };
-  const free = round === "none", reply = t.check("house_i_can_afford", input, { value: m(price), exact: !free, within: Q(1n, 10n ** 12n), lines: false, test: (r) => stepsDiffer(r, wanted) || linesDiffer(r, round ?? "0 down") });
+  const reply = purseCheck("house_i_can_afford", input, { value: m(price), steps: { "for housing": housing, "for all debts": all_percent ? every : null, "for the loan each month": month, "loan for it": back(loan), "price with this loan": withLoan, "price with own money": withOwn, "loan needed": price.mul(costs.add(1)).sub(input.own_money), price: m(price) } });
   if (!reply || round) continue;
   const need = (p) => p.mul(costs.add(1)).sub(input.own_money).max(0), can = (p) => need(p).cmp(pursePart(p, input.loan_percent ?? 100).add(Q(1n, 10n ** 20n))) <= 0 && back(loanPayment(fix(need(p)), input.percent, N)).cmp(month.add(Q(1n, 10n ** 20n))) <= 0, P = Q(reply.value);
   t.holds("house_i_can_afford", input, can(P) && !can(P.add(2)), "this price is not the highest one that can be paid");
@@ -354,14 +354,14 @@ for (let i = 0; i < 160; i++) {
   cash += fix(price); loan += fix(input.down); lease += fix(input.lease_first ?? 0);
   const best = [cash, loan, lease].reduce(lesser), row = (name, all, end, x) => [name, m(all), m(end), m(x), m(back(x - best).round(40))];
   purseCheck("car_choice", input, {
-    value: m(best), steps: { "rate per month": back(r), "loan payment": back(each), "cost with cash": back(cash), "cost with the loan": back(loan), "cost with the lease": back(lease), cheapest: m(best) },
+    value: m(best), steps: { "rate per month": purseAll(r), "loan payment": purseAll(each), "cost with cash": purseAll(cash), "cost with the loan": purseAll(loan), "cost with the lease": purseAll(lease), cheapest: m(best) },
     tables: { Ways: purseTable(["way", "paid in all", "worth at the end", "cost in today's money", "more than the cheapest"], [row("cash", Q(price), worth, cash), row("loan", fix(input.down) + each * BigInt(input.loan_months), worth, loan), row("lease", L * BigInt(N) + fix(Q(input.lease_first ?? 0).add(input.lease_end ?? 0)), NIL, lease)]) },
   });
 }
 // no interest anywhere: 12,000 less 2,000 with cash and with the loan; 12 x 500 with the lease
 purseCheck("car_choice", { price: 12000, years: 1, worth_at_end: 2000, return_percent: 0, split: "root", down: 0, percent: 0, loan_months: 12, lease_payment: 500 }, { value: Q(6000), steps: { "cost with cash": Q(10000), "cost with the loan": Q(10000) } });
-purseCheck("car_choice", { price: 12000, years: 1, worth_at_end: 2000, return_percent: 0, split: "root", down: 0, percent: 0, loan_months: 12, lease_payment: 1000 }, { value: Q(10000), test: (r) => (/cash/.test(r.answer.steps.at(-1).note) ? "" : `of equal ways it is the first one: ${r.answer.steps.at(-1).note}`) });
-t.refuses("car_choice", { price: 12000, years: 1, worth_at_end: 2000, return_percent: 0, split: "root", down: 12001, percent: 0, loan_months: 12, lease_payment: 500 }, /down/);
+purseCheck("car_choice", { price: 12000, years: 1, worth_at_end: 2000, return_percent: 0, split: "root", down: 0, percent: 0, loan_months: 12, lease_payment: 1000 }, { value: Q(10000), test: (r) => (/own money/.test(r.answer.steps.at(-1).note) ? "" : `of equal ways it is the first one: ${r.answer.steps.at(-1).note}`) });
+t.refuses("car_choice", { price: 12000, years: 1, worth_at_end: 2000, return_percent: 0, split: "root", down: 12001, percent: 0, loan_months: 12, lease_payment: 500 }, /more is paid at once/);
 t.refuses("car_choice", { price: 12000, years: 1, worth_at_end: 2000, return_percent: 0, split: "root", down: 1, percent: 0, loan_months: 13, lease_payment: 500 }, /loan_months|12/);
 t.refuses("car_choice", { price: 12000, years: 51, worth_at_end: 2000, return_percent: 0, split: "root", down: 1, percent: 0, loan_months: 13, lease_payment: 500 }, /50/);
 
@@ -533,7 +533,7 @@ for (let i = 0; i < 150; i++) {
 purseCheck("fee_drag", { amount: 1000, percent: 10, fee_percent: 10, years: 1, split: "root", every: "year" }, { value: Q(110) }); // 1,100 without, 990 with the fee
 t.refuses("fee_drag", { amount: 0, percent: 10, fee_percent: 1, years: 1, split: "root" }, /amount|payment/);
 t.refuses("fee_drag", { amount: 10, percent: 10, fee_percent: 100, years: 1, split: "root" }, /100/);
-t.refuses("fee_drag", { amount: 10, percent: 10, fee_percent: -1, years: 1, split: "root" }, /fee_percent/);
+t.refuses("fee_drag", { amount: 10, percent: 10, fee_percent: -1, years: 1, split: "root" }, /fee must be/);
 
 for (let i = 0; i < 150; i++) {
   const round = t.one(purseWays), m = purseMoney(round), payment = purse(5000), years = t.pick(2, t.chance(5) ? 60 : 30), wait = t.pick(1, years - 1), every = purseEvery(), n = PERIODS[every ?? "month"], split = purseSplit(), when = t.one([undefined, "beginning", "end"]), percent = purseRate(t.chance(10) ? -20 : 0, 12), rate = periodRate(percent, n, split), first = when ?? "end";

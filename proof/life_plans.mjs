@@ -18,23 +18,22 @@
 //   node proof/life_plans.mjs --spoil     changes some replies on purpose, and must find all of these
 import { proof, Q, sum } from "./kit.mjs";
 import { tableTools } from "./tables.mjs";
-import { purseTools, UNIT, PERIODS, fix, back, times, over, biggest, least as lesser, periodRate, walkSavings, walkGrowth, shareUnits } from "./purse.mjs";
+import { purseTools, UNIT, PERIODS, fix, back, times, over, biggest, least as lesser, periodRate, walkSavings, walkGrowth, openEnd, shareUnits } from "./purse.mjs";
 
 const t = proof("life_plans");
-const { ways: lifeWays, roundAs: lifeRound, checkAll: lifeCheck, give: lifeGive } = tableTools(t);
-const { purse: lifeMoney, rate: lifeRate, maybe: lifeMaybe, names: lifeNames, split: lifeSplit, every: lifeEvery } = purseTools(t);
+const lifeTables = tableTools(t), { ways: lifeWays, roundAs: lifeRound, give: lifeGive } = lifeTables;
+const { checkWhole: lifeCheck, purse: lifeMoney, rate: lifeRate, maybe: lifeMaybe, names: lifeNames, split: lifeSplit, every: lifeEvery } = purseTools(t, lifeTables);
 const NONE = Q(0), DUST = 10n ** 20n; // what is smaller than 10^-40 is only the end of a long fraction
 /** Money from a walk: the dust of its last digits is taken away, then it is rounded as the caller asked. */
 const lifeRounder = (how) => { const r = lifeRound(how); return (n) => r((typeof n === "bigint" ? back(n) : Q(n)).round(40)); };
-/** A line of the working keeps all digits. */
-const lifeAll = (n) => (typeof n === "bigint" ? back(n) : Q(n)).round(45);
+/** A line of the working keeps all digits. It shows 21 of them at most, so a longer number is compared as one without an end. */
+const lifeAll = (n) => openEnd(typeof n === "bigint" ? back(n) : Q(n));
 const lifeRows = (columns, rows) => ({ columns, rows });
 const lifeGrow = (x, p) => x + times(x, fix(Q(p).div(100)));
 /** The growth of a year, period after period. */
 const yearGrowth = (r, n) => walkGrowth(r, n);
 const many = (x, f, count) => { for (let k = 0; k < count; k++) x = f(x); return x; };
 const lifePrices = () => lifeRate(t.chance(12) ? -5 : 0, 9), lifeReturn = () => lifeRate(t.chance(12) ? -12 : 0, 12);
-const lifeTable = (r, name) => r.answer.tables.find((x) => x.name === name);
 
 // Retirement ----------------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 170; i++) {
@@ -107,10 +106,10 @@ planCase({ ...PLAIN, age: 60, retire_age: 60, end_age: 64, have: "1200", save: "
 planCase({ ...PLAIN, age: 60, retire_age: 60, end_age: 62, have: "100", save: "0", spending: "100", incomes: [["All", "150", 50, 70]] });
 // where nothing is there nothing grows, in no rounding: what is spent and missing then must not leave dust
 planCase({ ...PLAIN, age: 55, retire_age: 55, end_age: 66, have: "5000", save: "0", spending: "3276.5", inflation: "4.467", percent_after: "4.696", incomes: [["A", "10.3", 62], ["B", "5", 63]], every: "quarter", round: "0 up" });
-t.refuses("retirement_plan", { age: 50, retire_age: 49, end_age: 70, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /retire_age/);
-t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 60, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /end_age/);
+t.refuses("retirement_plan", { age: 50, retire_age: 49, end_age: 70, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /age of retirement must not be below/);
+t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 60, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /above 60/);
 t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 121, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root" }, /120/);
-t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 70, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root", incomes: "A=5=70=70" }, /to_age|from_age/);
+t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 70, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root", incomes: "A=5=70=70" }, /end later than it begins/);
 t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 70, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1, split: "root", incomes: "A=5=70;A=5=71" }, /A|name/);
 t.refuses("retirement_plan", { age: 50, retire_age: 60, end_age: 70, have: 1, save: 1, spending: 1, inflation: 1, percent_before: 1, percent_after: 1 }, /split/);
 
@@ -131,9 +130,9 @@ for (let i = 0; i < 160; i++) {
 lifeCheck("education_plan", { cost: 1200, years_until: 1, years: 2, inflation: 0, percent: 0, split: "root" }, { value: Q(200), tables: { Studies: { rows: [["1", Q(1200), Q(2400), Q(1200)], ["2", Q(1200), Q(1200), NONE], ["total", Q(2400), null, null]] } } });
 lifeCheck("education_plan", { cost: 1200, years_until: 1, years: 1, inflation: 0, percent: 0, split: "root", have: 1500 }, { value: NONE, tables: { Studies: { rows: [["1", Q(1200), Q(1500), Q(300)], ["total", Q(1200), null, null]] } } });
 t.refuses("education_plan", { cost: 0, years_until: 1, years: 2, inflation: 0, percent: 0, split: "root" }, /cost/);
-t.refuses("education_plan", { cost: 10, years_until: 0, years: 2, inflation: 0, percent: 0, split: "root" }, /years_until/);
+t.refuses("education_plan", { cost: 10, years_until: 0, years: 2, inflation: 0, percent: 0, split: "root" }, /years until the studies begin/);
 t.refuses("education_plan", { cost: 10, years_until: 1, years: 31, inflation: 0, percent: 0, split: "root" }, /30/);
-t.refuses("education_plan", { cost: 10, years_until: 1, years: 3, inflation: 0, percent: 0, split: "root", have: -1 }, /have/);
+t.refuses("education_plan", { cost: 10, years_until: 1, years: 3, inflation: 0, percent: 0, split: "root", have: -1 }, /must not be below 0/);
 
 const GOALS = ["Trip", "House", "Studies", "Car", "Shop", "Garden", "Wedding"];
 for (let i = 0; i < 160; i++) {
@@ -172,9 +171,9 @@ for (let i = 0; i < 160; i++) {
 }
 lifeCheck("goal_buckets", { have: 150, goals: "A=100=0;B=121=2", buckets: "Safe=1=3;Far=2=10" }, { value: Q(200), steps: { missing: Q(50) } });
 t.refuses("goal_buckets", { have: 150, goals: "A=100=5", buckets: "Safe=4=3" }, /up_to|bucket/);
-t.refuses("goal_buckets", { have: 150, goals: "A=100=5", buckets: "Safe=8=3;Far=8=5" }, /up_to|higher/);
+t.refuses("goal_buckets", { have: 150, goals: "A=100=5", buckets: "Safe=8=3;Far=8=5" }, /must rise/);
 t.refuses("goal_buckets", { have: 150, goals: "A=100=5", buckets: "Safe=101=3" }, /100/);
-t.refuses("goal_buckets", { have: -1, goals: "A=100=5", buckets: "Safe=10=3" }, /have/);
+t.refuses("goal_buckets", { have: -1, goals: "A=100=5", buckets: "Safe=10=3" }, /must not be below 0/);
 
 // Taking money out ----------------------------------------------------------------------------------------------------------------
 for (let i = 0; i < 160; i++) {
@@ -216,7 +215,7 @@ for (let i = 0; i < 200; i++) {
   const rule = t.one(["fixed", "percent", "guard", "guard"]), one = t.chance(20), count = t.chance(4) ? 100 : t.pick(1, 35), wild = t.chance(30);
   ruleCase({ amount: lifeMoney(900000), start_percent: t.chance(6) ? "100" : t.decimal("0.5", t.chance(30) ? 20 : 7, 2), rule, returns: one ? [lifeRate(-5, 11)] : Array.from({ length: count }, () => (t.chance(1) ? "-100" : t.decimal(wild ? -40 : -12, wild ? 45 : 18, 1))), inflation: lifePrices(), years: one || count === 1 ? count : lifeMaybe(40, () => count), guard_percent: rule === "guard" ? lifeMaybe(50, () => t.one(["5", "10", "30", "100", "12.5"])) : undefined, change_percent: rule === "guard" ? lifeMaybe(50, () => t.one(["5", "20", "100", "7.5"])) : undefined, round: t.one(lifeWays) });
 }
-// exactly at a limit nothing changes: 1,000 at 10% takes 100; 900 then lose 7.407...; here 900 fall to 833.33 in no way, so a fall of 1/9 is used: 100 of 800 is 12.5%, and 25% more than 10% is 12.5%
+// small steps, and then exactly at a limit, where nothing changes
 ruleCase({ amount: "1000", start_percent: "10", rule: "guard", returns: ["0", "0", "0", "0"], inflation: "0", guard_percent: "25" });
 ruleCase({ amount: "1000", start_percent: "50", rule: "guard", returns: ["60", "0"], inflation: "0", guard_percent: "25" }); // 500 of 800 is 62.5%, the limit
 ruleCase({ amount: "1000", start_percent: "50", rule: "guard", returns: ["100", "60", "0"], inflation: "0", guard_percent: "0.5" });
@@ -266,8 +265,8 @@ for (let i = 0; i < 160; i++) {
 }
 lifeCheck("family_balance", { owned: 100, owed: 50, percent: 10, incomes: "Pay=110=1=2=10", spending: "Living=121=2=2" }, { value: Q(150) }); // 110/1.1 + 121/1.21 - 121/1.21
 t.refuses("family_balance", { owned: -1, owed: 50, percent: 10 }, /owned/);
-t.refuses("family_balance", { owned: 1, owed: 50, percent: 10, incomes: "Pay=5=3=2" }, /to_year|from_year/);
-t.refuses("family_balance", { owned: 1, owed: 50, percent: 10, incomes: "Pay=5=0=2" }, /from_year/);
+t.refuses("family_balance", { owned: 1, owed: 50, percent: 10, incomes: "Pay=5=3=2" }, /not before the first one/);
+t.refuses("family_balance", { owned: 1, owed: 50, percent: 10, incomes: "Pay=5=0=2" }, /from 1 to 100/);
 t.refuses("family_balance", { owned: 1, owed: 50, percent: 10, spending: "Pay=5=1=101" }, /100/);
 
 const DUE = ["Funeral", "Home loan", "Bills", "Taxes"], THERE = ["Accounts", "Insurance", "Deposits"];
