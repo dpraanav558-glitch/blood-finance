@@ -25,38 +25,658 @@ pub enum OutlierRule { Fences, Deviations }
 @derive(Copy)
 pub enum Edge { Lower, Upper }
 
-pub fn harmonic_mean(values: [decimal.Decimal], weights: [decimal.Decimal]) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The longest list.
+priv const STAT_MOST: u64 = 10_000
 
-pub fn weighted_mean(values: [decimal.Decimal], weights: [decimal.Decimal]) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Numbers larger than this have too few of the 28 digits left for what is behind the point.
+priv fn stat_largest() -> decimal.Decimal { int(1_000_000_000_000) }
 
-pub fn median(values: [decimal.Decimal]) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn stat_check(xs: [decimal.Decimal], least: u64) fails { Trouble } {
+    if xs.len() < least { fail Trouble.Input("at least ${count_of(least, "number")} ${if least == 1 { "is" } else { "are" }} needed") }
+    if xs.len() > STAT_MOST { fail Trouble.Input("a list can have $STAT_MOST numbers at most") }
+    for x in xs { if x.abs().gt(stat_largest()) { fail Trouble.Input("a number must not be larger than 1000000000000; give all of them in thousands or millions") } }
+}
 
-pub fn mode(values: [decimal.Decimal]) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn stat_check_pair(a: [decimal.Decimal], b: [decimal.Decimal], least: u64) fails { Trouble } {
+    stat_check(a, least)?
+    stat_check(b, least)?
+    if a.len() != b.len() { fail Trouble.Input("the two lists must be of the same length, and they have ${a.len()} and ${b.len()} numbers") }
+}
 
-pub fn trimmed_mean(values: [decimal.Decimal], percent: decimal.Decimal, ends: Tails) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The average and the squared distances from it. A list that hardly changes at all has too few digits for its squares.
+priv fn stat_scatter(xs: [decimal.Decimal]) -> Scatter fails { Trouble } {
+    let mean: decimal.Decimal = mean_of(xs)?
+    let widest: decimal.Decimal = decimal.Decimal.ZERO
+    for x in xs { widest = std.num.max(widest, sub(x, mean)?.abs()) }
+    if !widest.is_zero() && widest.lt(one_at(6)) { fail Trouble.Input("the numbers differ by less than 0.000001; multiply all of them by 1000 or more first") }
+    Scatter { mean, squares: together(xs, mean, xs, mean)?, widest }
+}
 
-pub fn percentile(values: [decimal.Decimal], percent: decimal.Decimal, rule: PercentileRule) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn stat_sorted(xs: [decimal.Decimal]) -> Vec<decimal.Decimal> {
+    let all: Vec<decimal.Decimal> = xs.to_vec()
+    all.sort_by { a, b => a.cmp(b) }
+    all
+}
 
-pub fn variance(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The digits that the numbers on the way need when results as large as these follow.
+priv fn stat_digits(results: [decimal.Decimal]) -> u8 {
+    let largest: decimal.Decimal = decimal.Decimal.ZERO
+    for r in results { largest = std.num.max(largest, r.abs()) }
+    digits_for(largest)
+}
 
-pub fn mean_deviation(values: [decimal.Decimal], around: Middle) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Adds the line with an average, and gives it as it stands in the formulas below.
+priv fn stat_put_mean(mut w: Worked, name: str, xs: [decimal.Decimal], s: Scatter, digits: u8) -> str fails { Trouble } {
+    let shown: str = mean_text(s, digits)
+    let top: str = if xs.len() > MOST_TERMS { plain(sum_of(xs)?) } else if xs.len() == 1 { plain(xs[0]) } else { "(${added(xs)})" }
+    put(mut w, name, "$top / ${xs.len()}", s.mean, shown)
+    in_brackets(shown)
+}
 
-pub fn variation(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn stat_put_squares(mut w: Worked, name: str, xs: [decimal.Decimal], s: Scatter, mean: str, digits: u8) -> str {
+    let formula: str = sum_text(xs.len(), { i => "(${plain(xs[i])} - $mean)^2" }, "all ${xs.len()} squared distances from the average added")
+    let shown: str = used(s.squares, digits)
+    put(mut w, name, formula, s.squares, shown)
+    shown
+}
 
-pub fn quartile_deviation(values: [decimal.Decimal], rule: PercentileRule) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn stat_check_spread(xs: [decimal.Decimal], spread: Spread) fails { Trouble } {
+    if spread is .Sample && xs.len() < 2 { fail Trouble.Input("a sample needs at least 2 numbers") }
+}
 
-pub fn skewness(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The standard deviation from the squares.
+priv fn stat_deviation(s: Scatter, n: u64, spread: Spread) -> decimal.Decimal fails { Trouble } { tidy(root(div(s.squares, int(divisor(n, spread).to_i64()))?, 2)?) }
 
-pub fn quartile_skewness(values: [decimal.Decimal], rule: PercentileRule) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What only the last digits make is 0.
+priv fn stat_clean(x: decimal.Decimal, size: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.abs().gt(mul(size, one_at(21))?) { x } else { decimal.Decimal.ZERO }
+}
 
-pub fn kurtosis(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+// Middles -----------------------------------------------------------------------------------------------------------
 
-pub fn covariance(a: [decimal.Decimal], b: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is the average when the same amount goes into each number? The number of values divided by the sum of 1 / value.
+/// `weights` can be empty; then all count the same.
+pub fn harmonic_mean(values: [decimal.Decimal], weights: [decimal.Decimal]) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    let n: u64 = values.len()
+    let weighted: bool = weights.len() > 0
+    if weighted { stat_check_pair(values, weights, 1)? }
+    let largest: decimal.Decimal = decimal.Decimal.ZERO
+    for v in values {
+        if !v.is_positive() { fail Trouble.Input("every number must be above 0 for a harmonic mean") }
+        largest = std.num.max(largest, v)
+    }
+    for x in weights { if !x.is_positive() { fail Trouble.Input("every weight must be above 0") } }
+    let count: decimal.Decimal = if weighted { sum_of(weights)? } else { int(n.to_i64()) }
+    // The parts are taken of the largest number, so that none of them is small.
+    let parts: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        let top: decimal.Decimal = if weighted { mul(largest, weights[i])? } else { largest }
+        parts = add(parts, div(top, values[i])?)?
+    }
+    let value: decimal.Decimal = div(mul(count, largest)?, parts)?
+    let w: Worked = start("Harmonic mean of ${count_of(n, "number")}")
+    if n > MOST_TERMS {
+        put(mut w, "parts of the largest", "all $n parts ${if weighted { "weight x " } else { "" }}${plain(largest)} / number added", parts, used(parts, 24))
+        put_ratio(mut w, "harmonic mean", "${plain(count)} x ${plain(largest)} / ${used(parts, 24)}", value)
+        return w
+    }
+    let below: str = sum_text(n, { i => "${if weighted { plain(weights[i]) } else { "1" }} / ${plain(values[i])}" }, "")
+    let above: str = if weighted { "(${added(weights)})" } else { "$n" }
+    put_ratio(mut w, "harmonic mean", "$above / ($below)", value)
+    w
+}
 
-pub fn rank_correlation(a: [decimal.Decimal], b: [decimal.Decimal], rule: RankRule) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What is the average when some numbers count more than others?
+pub fn weighted_mean(values: [decimal.Decimal], weights: [decimal.Decimal]) -> Worked fails { Trouble } {
+    stat_check_pair(values, weights, 1)?
+    let n: u64 = values.len()
+    let top: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        if weights[i].is_negative() { fail Trouble.Input("a weight must not be below 0") }
+        top = add(top, mul(values[i], weights[i])?)?
+    }
+    let all: decimal.Decimal = sum_of(weights)?
+    if all.is_zero() { fail Trouble.Input("at least one weight must be above 0") }
+    let w: Worked = start("Weighted average of ${count_of(n, "number")}")
+    put(mut w, "values x weights", sum_text(n, { i => "${in_brackets(plain(values[i]))} x ${plain(weights[i])}" }, "all $n products of a number and its weight added"), top, plain(top))
+    put(mut w, "weights", added(weights), all, plain(all))
+    put_ratio(mut w, "weighted average", "${plain(top)} / ${plain(all)}", div(top, all)?)
+    w
+}
 
-pub fn z_score(value: decimal.Decimal, mean: decimal.Decimal, deviation: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Which number lies in the middle of the sorted list?
+pub fn median(values: [decimal.Decimal]) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    let all: Vec<decimal.Decimal> = stat_sorted(values)
+    let w: Worked = start("Median of ${count_of(all.len(), "number")}")
+    put(mut w, "median", stat_median_formula(all), stat_median(all)?, plain(stat_median(all)?))
+    w
+}
 
-pub fn outliers(values: [decimal.Decimal], how: OutlierRule, times: decimal.Decimal, rule: PercentileRule, spread: Spread) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The median of a list that is sorted.
+priv fn stat_median(all: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
+    let n: u64 = all.len()
+    if n % 2 == 1 { return all[n / 2].normalize() }
+    div(add(all[n / 2 - 1], all[n / 2])?, decimal.Decimal.TWO)?.normalize()
+}
 
-pub fn frequency_table(values: [decimal.Decimal], width: decimal.Decimal, first: Option<decimal.Decimal>, edge: Edge) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn stat_median_formula(all: [decimal.Decimal]) -> str {
+    let n: u64 = all.len()
+    if n % 2 == 1 { return "the number at place ${n / 2 + 1} of $n when they are sorted" }
+    "(${plain(all[n / 2 - 1])} + ${in_brackets(plain(all[n / 2]))}) / 2"
+}
+
+/// A number and where it stands first.
+@derive(Copy)
+priv struct StatSeen {
+    value: decimal.Decimal
+    place: u64
+    times: u64
+}
+
+/// Which number is there most often? When several are, it is the one that stands first.
+pub fn mode(values: [decimal.Decimal]) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    let n: u64 = values.len()
+    let all: Vec<StatSeen> = []
+    for i in 0..n { all.push(StatSeen { value: values[i], place: i, times: 1 }) }
+    all.sort_by { a, b => a.value.cmp(b.value) }
+    // Equal numbers are neighbours now.
+    let groups: Vec<StatSeen> = []
+    let most: u64 = 0
+    for s in all {
+        let last: u64 = groups.len()
+        if last > 0 && same(groups[last - 1].value, s.value) {
+            groups[last - 1].times += 1
+            groups[last - 1].place = std.num.min(groups[last - 1].place, s.place)
+        } else {
+            groups.push(s)
+        }
+        most = std.num.max(most, groups[groups.len() - 1].times)
+    }
+    if most == 1 && n > 1 { fail Trouble.Input("no number is there twice, so there is no most common one") }
+    let best: Vec<StatSeen> = []
+    for g in groups { if g.times == most { best.push(g) } }
+    best.sort_by { a, b => a.place.cmp(b.place) }
+    let w: Worked = start("Most common of ${count_of(n, "number")}")
+    put(mut w, "times", "how often it is there", int(most.to_i64()), "$most")
+    for b in best { put(mut w, "mode", "the number that is there ${if most == 1 { "once" } else { "$most times" }}", b.value.normalize(), plain(b.value)) }
+    if best.len() > 1 { remark(mut w, "${best.len()} numbers are equally common; the result is the one that stands first in the list") }
+    w.value = best[0].value.normalize()
+    w
+}
+
+/// What is the average without the extreme numbers? `percent` is the part of all numbers, both ends together.
+pub fn trimmed_mean(values: [decimal.Decimal], percent: decimal.Decimal, ends: Tails) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    if percent.is_negative() || !percent.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the part that is taken must be from 0% to below 100%") }
+    let all: Vec<decimal.Decimal> = stat_sorted(values)
+    let n: u64 = all.len()
+    let exact: decimal.Decimal = div(mul(int(n.to_i64()), percent)?, int(200))?
+    let k: u64 = exact.to_u64_trunc() catch { std.Overflow {} => 0 }
+    let cap: bool = ends is .Cap
+    let kept_numbers: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        if i >= k && i < n - k { kept_numbers.push(all[i]); continue }
+        if cap { kept_numbers.push(if i < k { all[k] } else { all[n - k - 1] }) }
+    }
+    let w: Worked = start("Average of ${count_of(n, "number")} ${if cap { "with both ends capped" } else { "without both ends" }}, ${plain(percent)}% taken")
+    put(mut w, "taken at each end", "$n x ${plain(percent)} / 200", exact, show(exact, 12))
+    remark(mut w, "cut off to $k at each end")
+    if k > 0 && cap { remark(mut w, "numbers below ${plain(all[k])} count as ${plain(all[k])}, and numbers above ${plain(all[n - k - 1])} as ${plain(all[n - k - 1])}") }
+    let total: decimal.Decimal = sum_of(kept_numbers)?
+    let m: u64 = kept_numbers.len()
+    put(mut w, "sum", added(kept_numbers), total, plain(total))
+    put_ratio(mut w, if cap { "capped average" } else { "trimmed average" }, "${in_brackets(plain(total))} / $m", div(total, int(m.to_i64()))?)
+    w
+}
+
+// Percentiles -------------------------------------------------------------------------------------------------------
+
+/// A percentile with the formula that gives it from two neighbours, and its place in the sorted list.
+priv struct StatSpot {
+    value: decimal.Decimal
+    formula: str
+    place: decimal.Decimal
+    place_formula: str
+    note: str
+}
+
+/// The percentile of a list that is sorted.
+priv fn stat_percentile(all: [decimal.Decimal], percent: decimal.Decimal, rule: PercentileRule) -> StatSpot fails { Trouble } {
+    let n: u64 = all.len()
+    let count: decimal.Decimal = int(n.to_i64())
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    if percent.is_negative() || percent.gt(hundred) { fail Trouble.Input("a percentile must be from 0% to 100%") }
+    let p: str = plain(percent)
+    if rule is .Nearest {
+        let exact: decimal.Decimal = div(mul(count, percent)?, hundred)?
+        let ceiling: decimal.Decimal = round_to(exact, whole_up())?
+        let up: u64 = std.num.max(1u64, ceiling.to_u64_trunc() catch { std.Overflow {} => 1 })
+        return StatSpot { value: all[up - 1].normalize(), formula: "the number at place $up of $n when they are sorted", place: exact, place_formula: "$n x $p / 100", note: "rounded up to place $up" }
+    }
+    let inside: bool = rule is .Inclusive
+    let place: decimal.Decimal = if inside { add(decimal.Decimal.ONE, div(mul(int(n.to_i64() - 1), percent)?, hundred)?)? } else { div(mul(int(n.to_i64() + 1), percent)?, hundred)? }
+    if place.lt(decimal.Decimal.ONE) || place.gt(count) {
+        let least: decimal.Decimal = div(hundred, int(n.to_i64() + 1))?
+        fail Trouble.Input("with $n numbers the exclusive rule works from ${show(least, 4)}% to ${show(sub(hundred, least)?, 4)}%, and not for $p%")
+    }
+    let low: u64 = place.to_u64_trunc() catch { std.Overflow {} => 1 }
+    let part: decimal.Decimal = place.fract()
+    let place_formula: str = if inside { "1 + ($n - 1) x $p / 100" } else { "($n + 1) x $p / 100" }
+    if part.is_zero() { return StatSpot { value: all[low - 1].normalize(), formula: "the number at place $low of $n when they are sorted", place, place_formula, note: "" } }
+    let value: decimal.Decimal = add(all[low - 1], mul(part, sub(all[low], all[low - 1])?)?)?
+    StatSpot {
+        value: value.normalize(), formula: "${plain(all[low - 1])} + ${plain(part)} x (${plain(all[low])} - ${in_brackets(plain(all[low - 1]))})", place, place_formula,
+        note: "between place $low and place ${low + 1} of the sorted list",
+    }
+}
+
+/// Below which number lies this part of all numbers?
+pub fn percentile(values: [decimal.Decimal], percent: decimal.Decimal, rule: PercentileRule) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    let s: StatSpot = stat_percentile(stat_sorted(values), percent, rule)?
+    let w: Worked = start("Percentile ${plain(percent)} of ${count_of(values.len(), "number")}")
+    put(mut w, "place", s.place_formula, s.place, plain(s.place))
+    if s.note != "" { remark(mut w, s.note) }
+    put(mut w, "percentile", s.formula, s.value, plain(s.value))
+    w
+}
+
+/// The three quartiles.
+@derive(Copy)
+priv struct StatQuartiles {
+    first: decimal.Decimal
+    second: decimal.Decimal
+    third: decimal.Decimal
+}
+
+/// Adds a line for each quartile. `middle` says whether the second one is needed.
+priv fn stat_put_quartiles(mut w: Worked, all: [decimal.Decimal], rule: PercentileRule, middle: bool) -> StatQuartiles fails { Trouble } {
+    let found: Vec<decimal.Decimal> = []
+    for q in 1..4 {
+        let s: StatSpot = stat_percentile(all, int(25 * q.to_i64()), rule)?
+        found.push(s.value)
+        if q == 2 && !middle { continue }
+        put(mut w, "quartile $q", s.formula, s.value, plain(s.value))
+        remark(mut w, "place ${s.place_formula} = ${plain(s.place)}")
+        if s.note != "" { remark(mut w, s.note) }
+    }
+    StatQuartiles { first: found[0], second: found[1], third: found[2] }
+}
+
+// Spread ------------------------------------------------------------------------------------------------------------
+
+/// Adds the average and the squares, and gives the squares as they stand in the next formula.
+priv fn stat_put_scatter(mut w: Worked, xs: [decimal.Decimal], s: Scatter, digits: u8) -> str fails { Trouble } {
+    let mean: str = stat_put_mean(mut w, "average", xs, s, digits)?
+    stat_put_squares(mut w, "sum of squares", xs, s, mean, digits)
+}
+
+/// How far do the numbers spread, in squares?
+pub fn variance(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    stat_check_spread(values, spread)?
+    let n: u64 = values.len()
+    let s: Scatter = stat_scatter(values)?
+    let value: decimal.Decimal = div(s.squares, int(divisor(n, spread).to_i64()))?
+    let digits: u8 = stat_digits([value])
+    let w: Worked = start("Variance of ${count_of(n, "number")}, ${spread_words(spread)}")
+    let squares: str = stat_put_scatter(mut w, values, s, digits)?
+    put_ratio(mut w, "variance", "$squares / ${divisor(n, spread)}", value)
+    put_ratio(mut w, "standard deviation", "($squares / ${divisor(n, spread)})^(1/2)", stat_deviation(s, n, spread)?)
+    w.value = kept(value)
+    w
+}
+
+/// How far are the numbers from their middle on average?
+pub fn mean_deviation(values: [decimal.Decimal], around: Middle) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    let n: u64 = values.len()
+    let w: Worked = start("Average distance of ${count_of(n, "number")} from their ${if around is .Mean { "average" } else { "median" }}")
+    let middle: decimal.Decimal = decimal.Decimal.ZERO
+    let text: str = ""
+    if around is .Mean {
+        let s: Scatter = Scatter { mean: mean_of(values)?, squares: decimal.Decimal.ZERO, widest: decimal.Decimal.ZERO }
+        middle = s.mean
+        text = stat_put_mean(mut w, "average", values, s, 16)?
+    } else {
+        let all: Vec<decimal.Decimal> = stat_sorted(values)
+        middle = stat_median(all)?
+        put(mut w, "median", stat_median_formula(all), middle, plain(middle))
+        text = in_brackets(plain(middle))
+    }
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    for v in values { total = add(total, sub(v, middle)?.abs())? }
+    let shown: str = used(total, digits_for(total))
+    put(mut w, "distances", sum_text(n, { i => if values[i].lt(middle) { "($text - ${in_brackets(plain(values[i]))})" } else { "(${plain(values[i])} - $text)" } }, "all $n distances from the middle added, each one above 0"), total, shown)
+    put_ratio(mut w, "average distance", "$shown / $n", div(total, int(n.to_i64()))?)
+    w
+}
+
+/// How large is the spread against the average, in percent?
+pub fn variation(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    stat_check_spread(values, spread)?
+    let n: u64 = values.len()
+    let s: Scatter = stat_scatter(values)?
+    if sum_of(values)?.is_zero() { fail Trouble.Input("the average is 0, so nothing can be measured against it") }
+    let deviation: decimal.Decimal = stat_deviation(s, n, spread)?
+    let value: decimal.Decimal = mul(div(deviation, s.mean.abs())?, decimal.Decimal.ONE_HUNDRED)?
+    let digits: u8 = std.num.max(stat_digits([value]), 18u8)
+    let w: Worked = start("Spread against the average of ${count_of(n, "number")}, ${spread_words(spread)}")
+    let squares: str = stat_put_scatter(mut w, values, s, digits)?
+    put(mut w, "standard deviation", "($squares / ${divisor(n, spread)})^(1/2)", deviation, used(deviation, digits))
+    put_percent(mut w, "variation", "${used(deviation, digits)} / ${sharp(s.mean.abs(), std.num.max(digits, digits_for(s.widest) - 1))} x 100", value)
+    if s.mean.is_negative() { remark(mut w, "the average is below 0, and its size counts") }
+    w
+}
+
+/// How wide is half of the middle half of the numbers?
+pub fn quartile_deviation(values: [decimal.Decimal], rule: PercentileRule) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    let w: Worked = start("Quartile deviation of ${count_of(values.len(), "number")}")
+    let q: StatQuartiles = stat_put_quartiles(mut w, stat_sorted(values), rule, false)?
+    let first: str = in_brackets(plain(q.first))
+    let wide: decimal.Decimal = sub(q.third, q.first)?
+    let value: decimal.Decimal = div(wide, decimal.Decimal.TWO)?.normalize()
+    put(mut w, "quartile deviation", "(${plain(q.third)} - $first) / 2", value, plain(value))
+    let both: decimal.Decimal = add(q.third, q.first)?
+    if !both.is_zero() { put_ratio(mut w, "coefficient", "(${plain(q.third)} - $first) / (${plain(q.third)} + $first)", div(wide, both)?) }
+    w.value = value
+    w
+}
+
+// Lean and tails ----------------------------------------------------------------------------------------------------
+
+/// The sum of z to this power, and its formula.
+priv struct StatPowers {
+    sum: decimal.Decimal
+    shown: str
+}
+
+/// Adds the average, the standard deviation and the sum of the powers of z.
+priv fn stat_put_powers(mut w: Worked, values: [decimal.Decimal], spread: Spread, times: u32) -> StatPowers fails { Trouble } {
+    let n: u64 = values.len()
+    let s: Scatter = stat_scatter(values)?
+    if s.widest.is_zero() { fail Trouble.Input("the numbers never change, so they have no shape") }
+    let deviation: decimal.Decimal = root(div(s.squares, int(divisor(n, spread).to_i64()))?, 2)?
+    let sum: decimal.Decimal = decimal.Decimal.ZERO
+    let size: decimal.Decimal = decimal.Decimal.ZERO
+    for v in values {
+        let z: decimal.Decimal = div(sub(v, s.mean)?, deviation)?
+        let one: decimal.Decimal = raised(z, times)?
+        sum = add(sum, one)?
+        size = add(size, one.abs())?
+    }
+    sum = stat_clean(sum, size)?
+    let mean: str = stat_put_mean(mut w, "average", values, s, 18)?
+    let squares: str = stat_put_squares(mut w, "sum of squares", values, s, mean, 18)
+    put(mut w, "standard deviation", "($squares / ${divisor(n, spread)})^(1/2)", tidy(deviation), used(tidy(deviation), 18))
+    let by: str = used(tidy(deviation), 18)
+    let shown: str = carried(sum)
+    let words: str = "all $n numbers ((value - average) / standard deviation)^$times added"
+    let formula: str = if n > 4 { words } else { sum_text(n, { i => "((${plain(values[i])} - $mean) / $by)^$times" }, "") }
+    put(mut w, "sum of z^$times", formula, sum, shown)
+    StatPowers { sum, shown }
+}
+
+/// Do the numbers lean to one side? As SKEW (sample) and SKEW.P (all there are) in Excel.
+pub fn skewness(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } {
+    let sample: bool = spread is .Sample
+    stat_check(values, if sample { 3 } else { 2 })?
+    let n: i64 = values.len().to_i64()
+    let w: Worked = start("Skewness of ${count_of(values.len(), "number")}, ${spread_words(spread)}")
+    let p: StatPowers = stat_put_powers(mut w, values, spread, 3)?
+    if sample {
+        put_ratio(mut w, "skewness", "$n / (($n - 1) x ($n - 2)) x ${in_brackets(p.shown)}", div(mul(int(n), p.sum)?, int((n - 1) * (n - 2)))?)
+    } else {
+        put_ratio(mut w, "skewness", "${p.shown} / $n", div(p.sum, int(n))?)
+    }
+    w
+}
+
+/// Do the numbers lean to one side, judged by their quartiles (Bowley)?
+pub fn quartile_skewness(values: [decimal.Decimal], rule: PercentileRule) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    let w: Worked = start("Lean of ${count_of(values.len(), "number")}, from their quartiles")
+    let q: StatQuartiles = stat_put_quartiles(mut w, stat_sorted(values), rule, true)?
+    let wide: decimal.Decimal = sub(q.third, q.first)?
+    if wide.is_zero() { fail Trouble.Input("quartile 1 and quartile 3 are equal, so there is nothing to compare with") }
+    let first: str = in_brackets(plain(q.first))
+    let top: decimal.Decimal = sub(add(q.third, q.first)?, mul(decimal.Decimal.TWO, q.second)?)?
+    put_ratio(mut w, "lean", "(${plain(q.third)} + $first - 2 x ${in_brackets(plain(q.second))}) / (${plain(q.third)} - $first)", div(top, wide)?)
+    w
+}
+
+/// Are there more extreme numbers than in a normal distribution? The excess: 3 is taken away. As KURT in Excel for a sample.
+pub fn kurtosis(values: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } {
+    let sample: bool = spread is .Sample
+    stat_check(values, if sample { 4 } else { 2 })?
+    let n: i64 = values.len().to_i64()
+    let w: Worked = start("Excess kurtosis of ${count_of(values.len(), "number")}, ${spread_words(spread)}")
+    let p: StatPowers = stat_put_powers(mut w, values, spread, 4)?
+    if sample {
+        let low: decimal.Decimal = int((n - 2) * (n - 3))
+        let first: decimal.Decimal = div(mul(int(n * (n + 1)), p.sum)?, mul(int(n - 1), low)?)?
+        let less: decimal.Decimal = div(int(3 * (n - 1) * (n - 1)), low)?
+        put_ratio(mut w, "excess kurtosis", "$n x ($n + 1) / (($n - 1) x ($n - 2) x ($n - 3)) x ${p.shown} - 3 x ($n - 1)^2 / (($n - 2) x ($n - 3))", stat_clean(sub(first, less)?, first)?)
+    } else {
+        let all: decimal.Decimal = div(p.sum, int(n))?
+        put_ratio(mut w, "excess kurtosis", "${p.shown} / $n - 3", stat_clean(sub(all, int(3))?, all)?)
+    }
+    remark(mut w, "3, the kurtosis of a normal distribution, is already taken away")
+    w
+}
+
+// Two lists ---------------------------------------------------------------------------------------------------------
+
+/// Do two lists of numbers move together, in their own units?
+pub fn covariance(a: [decimal.Decimal], b: [decimal.Decimal], spread: Spread) -> Worked fails { Trouble } {
+    stat_check_pair(a, b, 1)?
+    stat_check_spread(a, spread)?
+    let n: u64 = a.len()
+    let x: Scatter = stat_scatter(a)?
+    let y: Scatter = stat_scatter(b)?
+    let cross: decimal.Decimal = cross_of(a, x, b, y)?
+    let value: decimal.Decimal = div(cross, int(divisor(n, spread).to_i64()))?
+    let digits: u8 = stat_digits([value, mul(x.widest, y.widest)?])
+    let w: Worked = start("Covariance of two lists of ${count_of(n, "number")}, ${spread_words(spread)}")
+    let together_text: str = stat_put_cross(mut w, a, b, x, y, cross, ["average of the first", "average of the second"], digits)?
+    put_ratio(mut w, "covariance", "$together_text / ${divisor(n, spread)}", value)
+    w
+}
+
+/// Adds both averages and the products of the distances, and gives these as they stand in the next formula.
+priv fn stat_put_cross(mut w: Worked, a: [decimal.Decimal], b: [decimal.Decimal], x: Scatter, y: Scatter, cross: decimal.Decimal, names: [str], digits: u8) -> str fails { Trouble } {
+    // A distance is multiplied with the other list, so the larger that one is, the more places an average needs.
+    let more: u8 = std.num.min(28u8, digits + 2)
+    let wide: decimal.Decimal = std.num.max(x.widest, y.widest)
+    let mx: str = stat_put_mean(mut w, names[0], a, Scatter { widest: wide, ..x }, more)?
+    let my: str = stat_put_mean(mut w, names[1], b, Scatter { widest: wide, ..y }, more)?
+    let shown: str = used(cross, digits)
+    put(mut w, "together", sum_text(a.len(), { i => "(${plain(a[i])} - $mx) x (${plain(b[i])} - $my)" }, "all ${a.len()} products of the distances from the averages added"), cross, shown)
+    shown
+}
+
+/// Twice the rank of each number, where equal numbers share the average of their places. Twice, so that it stays whole.
+priv fn stat_ranks(xs: [decimal.Decimal]) -> Vec<i64> {
+    let all: Vec<StatSeen> = []
+    for i in 0..xs.len() { all.push(StatSeen { value: xs[i], place: i, times: 1 }) }
+    all.sort_by { a, b => a.value.cmp(b.value) }
+    let out: Vec<i64> = Vec.filled(xs.len(), 0)
+    let i: u64 = 0
+    while i < all.len() {
+        let end: u64 = i
+        while end + 1 < all.len() && same(all[end + 1].value, all[i].value) { end += 1 }
+        for k in i..end + 1 { out[all[k].place] = (i + end + 2).to_i64() }
+        i = end + 1
+    }
+    out
+}
+
+/// The ranks as text, for a short list.
+priv fn stat_rank_text(twice: i64) -> str { if twice % 2 == 0 { "${twice / 2}" } else { "${twice / 2}.5" } }
+
+/// Do two lists put things into the same order?
+pub fn rank_correlation(a: [decimal.Decimal], b: [decimal.Decimal], rule: RankRule) -> Worked fails { Trouble } {
+    stat_check_pair(a, b, 2)?
+    let n: u64 = a.len()
+    if all_alike(a) || all_alike(b) { fail Trouble.Input("one of the lists has the same number everywhere, so it has no order") }
+    let x: Vec<i64> = stat_ranks(a)
+    let y: Vec<i64> = stat_ranks(b)
+    let w: Worked = start("Rank correlation of two lists of $n numbers (${if rule is .Spearman { "Spearman" } else { "Kendall, tau-b" }})")
+    if rule is .Kendall { return stat_kendall(x, y, move w)? }
+    // In halves of a rank, and so everything is four times too large.
+    let middle: i64 = n.to_i64() + 1
+    let gaps: i64 = 0
+    let both: i64 = 0
+    let first: i64 = 0
+    let second: i64 = 0
+    for i in 0..n {
+        gaps += (x[i] - y[i]) * (x[i] - y[i])
+        both += (x[i] - middle) * (y[i] - middle)
+        first += (x[i] - middle) * (x[i] - middle)
+        second += (y[i] - middle) * (y[i] - middle)
+    }
+    let four: decimal.Decimal = int(4)
+    let count: i64 = n.to_i64()
+    let whole_sum: i64 = count * (count * count - 1) / 3
+    let value: decimal.Decimal = correlation_of(int(both), int(first), int(second))?
+    if first == whole_sum && second == whole_sum {
+        let d2: decimal.Decimal = div(int(gaps), four)?
+        put(mut w, "sum of d^2", sum_text(n, { i => "(${stat_rank_text(x[i])} - ${stat_rank_text(y[i])})^2" }, "all $n squared differences between the two ranks added"), d2, plain(d2))
+        let exact: decimal.Decimal = sub(decimal.Decimal.ONE, div(mul(int(6), d2)?, mul(int(count), int(count * count - 1))?)?)?
+        put_ratio(mut w, "rank correlation", "1 - 6 x ${plain(d2)} / ($n x ($n^2 - 1))", stat_clean(exact, decimal.Decimal.ONE)?)
+        return w
+    }
+    let m: str = stat_rank_text(middle)
+    put(mut w, "together", sum_text(n, { i => "(${stat_rank_text(x[i])} - $m) x (${stat_rank_text(y[i])} - $m)" }, "all $n products of the distances of the ranks from $m added"), div(int(both), four)?, plain(div(int(both), four)?))
+    remark(mut w, "equal numbers share the average of their places")
+    put(mut w, "first alone", sum_text(n, { i => "(${stat_rank_text(x[i])} - $m)^2" }, "all $n squared distances of the first ranks added"), div(int(first), four)?, plain(div(int(first), four)?))
+    put(mut w, "second alone", sum_text(n, { i => "(${stat_rank_text(y[i])} - $m)^2" }, "all $n squared distances of the second ranks added"), div(int(second), four)?, plain(div(int(second), four)?))
+    put_ratio(mut w, "rank correlation", "${plain(div(int(both), four)?)} / (${plain(div(int(first), four)?)}^(1/2) x ${plain(div(int(second), four)?)}^(1/2))", value)
+    w
+}
+
+priv fn stat_kendall(x: [i64], y: [i64], move w: Worked) -> Worked fails { Trouble } {
+    let n: u64 = x.len()
+    if n > 2000 { fail Trouble.Input("Kendall's rule compares every pair, so a list can have 2000 numbers at most") }
+    let alike: i64 = 0
+    let against: i64 = 0
+    let ties_x: i64 = 0
+    let ties_y: i64 = 0
+    for i in 0..n {
+        for k in i + 1..n {
+            let dx: i64 = x[i] - x[k]
+            let dy: i64 = y[i] - y[k]
+            if dx == 0 { ties_x += 1 }
+            if dy == 0 { ties_y += 1 }
+            if dx == 0 || dy == 0 { continue }
+            if (dx > 0) == (dy > 0) { alike += 1 } else { against += 1 }
+        }
+    }
+    let pairs: i64 = n.to_i64() * (n.to_i64() - 1) / 2
+    put(mut w, "pairs", "$n x ($n - 1) / 2", int(pairs), "$pairs")
+    put(mut w, "same order", "pairs that both lists put into the same order", int(alike), "$alike")
+    put(mut w, "opposite order", "pairs that the lists put into opposite orders", int(against), "$against")
+    put(mut w, "ties in the first", "pairs with equal numbers in the first list", int(ties_x), "$ties_x")
+    put(mut w, "ties in the second", "pairs with equal numbers in the second list", int(ties_y), "$ties_y")
+    put_ratio(mut w, "rank correlation", "($alike - $against) / (($pairs - $ties_x)^(1/2) x ($pairs - $ties_y)^(1/2))", correlation_of(int(alike - against), int(pairs - ties_x), int(pairs - ties_y))?)
+    w
+}
+
+// What does not fit in ----------------------------------------------------------------------------------------------
+
+/// How many standard deviations is a number away from the average?
+pub fn z_score(value: decimal.Decimal, mean: decimal.Decimal, deviation: decimal.Decimal) -> Worked fails { Trouble } {
+    stat_check([value, mean, deviation], 1)?
+    if !deviation.is_positive() { fail Trouble.Input("the standard deviation must be above 0") }
+    let w: Worked = start("Distance of ${plain(value)} from an average of ${plain(mean)}, in standard deviations of ${plain(deviation)}")
+    put_ratio(mut w, "z", "(${plain(value)} - ${in_brackets(plain(mean))}) / ${plain(deviation)}", div(sub(value, mean)?, deviation)?)
+    w
+}
+
+/// Which numbers do not fit in with the others?
+pub fn outliers(values: [decimal.Decimal], how: OutlierRule, times: decimal.Decimal, rule: PercentileRule, spread: Spread) -> Worked fails { Trouble } {
+    stat_check(values, 1)?
+    if !times.is_positive() || times.gt(int(1000)) { fail Trouble.Input("the limits must be above 0 and 1000 times away at most") }
+    let n: u64 = values.len()
+    let by: str = plain(times)
+    let w: Worked = start("Outliers among ${count_of(n, "number")}")
+    let low: decimal.Decimal = decimal.Decimal.ZERO
+    let high: decimal.Decimal = decimal.Decimal.ZERO
+    if how is .Fences {
+        let q: StatQuartiles = stat_put_quartiles(mut w, stat_sorted(values), rule, false)?
+        let wide: decimal.Decimal = sub(q.third, q.first)?
+        put(mut w, "middle half", "${plain(q.third)} - ${in_brackets(plain(q.first))}", wide, plain(wide))
+        low = sub(q.first, mul(times, wide)?)?
+        high = add(q.third, mul(times, wide)?)?
+        put(mut w, "low limit", "${plain(q.first)} - $by x ${plain(wide)}", low, plain(low))
+        put(mut w, "high limit", "${plain(q.third)} + $by x ${plain(wide)}", high, plain(high))
+    } else {
+        stat_check_spread(values, spread)?
+        let s: Scatter = stat_scatter(values)?
+        let deviation: decimal.Decimal = stat_deviation(s, n, spread)?
+        let digits: u8 = stat_digits([s.mean, mul(times, deviation)?])
+        let mean: str = sharp(s.mean, digits)
+        let squares: str = stat_put_scatter(mut w, values, s, digits)?
+        put(mut w, "standard deviation", "($squares / ${divisor(n, spread)})^(1/2)", deviation, used(deviation, digits))
+        low = tidy(sub(s.mean, mul(times, deviation)?)?)
+        high = tidy(add(s.mean, mul(times, deviation)?)?)
+        put(mut w, "low limit", "$mean - $by x ${used(deviation, digits)}", kept(low), never_0(low, 6))
+        put(mut w, "high limit", "$mean + $by x ${used(deviation, digits)}", kept(high), never_0(high, 6))
+    }
+    let found: u64 = 0
+    for i in 0..n {
+        if !values[i].lt(low) && !values[i].gt(high) { continue }
+        found += 1
+        put(mut w, "outlier", "number ${i + 1} of the list, ${if values[i].lt(low) { "below the low limit" } else { "above the high limit" }}", values[i].normalize(), plain(values[i]))
+    }
+    put(mut w, "how many", "the numbers outside of the two limits", int(found.to_i64()), "$found")
+    w
+}
+
+/// The largest number of groups.
+priv const STAT_GROUPS: i64 = 1_000
+
+/// How many numbers are in each group?
+pub fn frequency_table(values: [decimal.Decimal], width: decimal.Decimal, first: Option<decimal.Decimal>, edge: Edge) -> Statement fails { Trouble } {
+    stat_check(values, 1)?
+    if !width.is_positive() { fail Trouble.Input("the width of a group must be above 0") }
+    let all: Vec<decimal.Decimal> = stat_sorted(values)
+    let n: u64 = all.len()
+    let upper: bool = edge is .Upper
+    let steps: decimal.Decimal = div(all[0], width)?
+    let below: decimal.Decimal = if upper { sub(round_to(steps, Rounded { places: 0, how: .Ceiling })?, decimal.Decimal.ONE)? } else { round_to(steps, Rounded { places: 0, how: .Floor })? }
+    let begin: decimal.Decimal = match first { .Some(f) => f, .None => mul(below, width)? }
+    if all[0].lt(begin) || (upper && same(all[0], begin)) {
+        fail Trouble.Input("the first group begins at ${plain(begin)}, and the number ${plain(all[0])} would not be in any group; begin lower")
+    }
+    let t: Table = new_table("Groups", ["group", "from", "to", "count", "percent", "count so far", "percent so far"])
+    let at: u64 = 0
+    let k: i64 = 0
+    let counts: Vec<decimal.Decimal> = []
+    while at < n {
+        if k >= STAT_GROUPS { fail Trouble.Input("there would be more than $STAT_GROUPS groups; take a larger width") }
+        let from: decimal.Decimal = add(begin, mul(width, int(k))?)?
+        let to: decimal.Decimal = add(begin, mul(width, int(k + 1))?)?
+        let before: u64 = at
+        while at < n && (all[at].lt(to) || (upper && same(all[at], to))) { at += 1 }
+        let count: decimal.Decimal = int((at - before).to_i64())
+        counts.push(count)
+        t.rows.push([
+            words_cell("${plain(from)} to ${plain(to)}"), number_cell(from.normalize()), number_cell(to.normalize()), number_cell(count), number_cell(stat_share(at - before, n)?),
+            number_cell(int(at.to_i64())), number_cell(stat_share(at, n)?),
+        ])
+        k += 1
+    }
+    let w: Worked = start("How often ${count_of(n, "number")} fall into groups of ${plain(width)}")
+    put(mut w, "numbers", added(counts), int(n.to_i64()), "$n")
+    remark(mut w, if upper { "a number on an edge belongs to the group that ends there" } else { "a number on an edge belongs to the group that begins there" })
+    Statement { title: "${count_of(n, "number")} in groups of ${plain(width)}", tables: [t], worked: w }
+}
+
+/// A part of a count in percent.
+priv fn stat_share(part: u64, all: u64) -> decimal.Decimal fails { Trouble } { kept(div(int((part * 100).to_i64()), int(all.to_i64()))?) }
