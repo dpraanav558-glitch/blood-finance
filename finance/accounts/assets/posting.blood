@@ -1,0 +1,97 @@
+/// Small helpers for the books: a line with a rounded amount, shares that add up, equal parts over years, and interest that
+/// makes an amount grow to another one.
+namespace finance
+
+/// Adds a line with an amount, rounded, and gives it back. Later lines use the rounded amount.
+priv fn posted(mut w: Worked, name: str, formula: str, exact: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    let rounded: decimal.Decimal = settle(exact, round)?
+    put(mut w, name, formula, rounded, money(rounded, round))
+    if !(round.how is .HalfAwayFromZero) && !same(rounded, tidy(exact)) { remark(mut w, "rounded ${round.words()}") }
+    rounded
+}
+
+/// Adds a line with an amount that needs no rounding.
+priv fn posted_sum(mut w: Worked, name: str, formula: str, value: decimal.Decimal) { put(mut w, name, formula, value, plain(value)) }
+
+/// The numbers that are written behind each other in a sum: `5 + 3 - 2`.
+priv fn posted_terms(xs: [decimal.Decimal]) -> str {
+    if xs.len() == 0 { return "0" }
+    if xs.len() > TIME_MOST_WRITTEN { return "all ${xs.len()} together" }
+    let out: str = ""
+    for i in 0..xs.len() {
+        if i == 0 { out.push(plain(xs[i])) } else if xs[i].is_negative() { out.push(" - ${plain(xs[i].neg())}") } else { out.push(" + ${plain(xs[i])}") }
+    }
+    out
+}
+
+priv fn posted_count(n: u64, most: u64, what: str) fails { Trouble } {
+    if n == 0 || n > most { fail Trouble.Input("there must be from 1 to $most $what") }
+}
+
+priv fn posted_years(n: u32, what: str) fails { Trouble } {
+    if n == 0 || n > 200 { fail Trouble.Input("$what must be from 1 to 200 years") }
+}
+
+/// The cost is above 0, and the residual value lies between 0 and the cost.
+priv fn posted_asset(cost: decimal.Decimal, residual: decimal.Decimal) fails { Trouble } {
+    if !cost.is_positive() { fail Trouble.Input("the cost must be above 0") }
+    if residual.is_negative() || residual.gt(cost) { fail Trouble.Input("the residual value must lie between 0 and the cost") }
+}
+
+/// Rounded shares of an amount in the ratio of the weights. The last one takes the difference.
+priv fn posted_shares(amount: decimal.Decimal, weights: [decimal.Decimal], round: Rounded) -> Vec<decimal.Decimal> fails { Trouble } {
+    let all: decimal.Decimal = sum_of(weights)?
+    let out: Vec<decimal.Decimal> = []
+    let left: decimal.Decimal = amount
+    for i in 0..weights.len() {
+        let share: decimal.Decimal = if i + 1 == weights.len() { left } else { settle(div(mul(amount, weights[i])?, all)?, round)? }
+        left = sub(left, share)?
+        out.push(share)
+    }
+    out
+}
+
+/// One year of an asset in equal parts: its charge, and its value at the end. The last year takes what is left.
+priv fn posted_year(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, year: u32, round: Rounded) -> (decimal.Decimal, decimal.Decimal) fails { Trouble } {
+    if year > life { return (decimal.Decimal.ZERO, residual) }
+    let base: decimal.Decimal = sub(cost, residual)?
+    let yearly: decimal.Decimal = settle(div(base, int(life.to_i64()))?, round)?
+    let before: decimal.Decimal = mul(yearly, int(year.to_i64() - 1))?.min(base)
+    let left: decimal.Decimal = sub(base, before)?
+    let charge: decimal.Decimal = if year == life { left } else { yearly.min(left) }
+    (charge, sub(add(residual, left)?, charge)?)
+}
+
+/// The rate is from 0% to 1000%, and as a growth factor.
+priv fn posted_growth(percent: decimal.Decimal, what: str) -> decimal.Decimal fails { Trouble } {
+    if percent.is_negative() || percent.gt(int(1000)) { fail Trouble.Input("$what must be from 0% to 1000%") }
+    as_growth(percent)?
+}
+
+/// Year by year from `first` to `last` with interest on interest. The interest of the last year is the difference.
+priv fn posted_interest(first: decimal.Decimal, last: decimal.Decimal, percent: decimal.Decimal, years: u32, round: Rounded) -> Vec<decimal.Decimal> fails { Trouble } {
+    let out: Vec<decimal.Decimal> = []
+    let value: decimal.Decimal = first
+    for year in 1..=years {
+        let interest: decimal.Decimal = if year == years { sub(last, value)? } else { settle(div(mul(value, percent)?, decimal.Decimal.ONE_HUNDRED)?, round)? }
+        out.push(interest)
+        value = add(value, interest)?
+    }
+    out
+}
+
+/// A table of years with an amount that grows with its interest.
+priv fn posted_growing(name: str, first: decimal.Decimal, interest: [decimal.Decimal], round: Rounded) -> Table fails { Trouble } {
+    let t: Table = new_table(name, ["year", "at the start", "interest", "at the end"])
+    let value: decimal.Decimal = first
+    let all: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..interest.len() {
+        let end: decimal.Decimal = add(value, interest[i])?
+        all = add(all, interest[i])?
+        t.rows.push([number_cell(int(i.to_i64() + 1)), money_cell(value, round), money_cell(interest[i], round), money_cell(end, round)])
+        value = end
+    }
+    t.rows.push([words_cell("total"), .Empty, money_cell(all, round), .Empty])
+    t.total = true
+    t
+}

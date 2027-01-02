@@ -35,16 +35,298 @@ pub struct AdoptedItem {
     pub new: decimal.Decimal
 }
 
-pub fn revaluation(cost: decimal.Decimal, depreciation: decimal.Decimal, new_value: decimal.Decimal, surplus_before: decimal.Decimal, loss_before: decimal.Decimal, gross: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What happens when an asset is put in the books at a new value? The split between equity and profit is that of IAS 16,
+/// paragraphs 35, 39 and 40.
+pub fn revaluation(cost: decimal.Decimal, depreciation: decimal.Decimal, new_value: decimal.Decimal, surplus_before: decimal.Decimal, loss_before: decimal.Decimal, gross: bool, round: Rounded) -> Worked fails { Trouble } {
+    posted_asset(cost, decimal.Decimal.ZERO)?
+    if depreciation.is_negative() || !depreciation.lt(cost) { fail Trouble.Input("the depreciation must be from 0 to below the cost") }
+    rules_not_below_0(new_value, "the new value")?
+    rules_not_below_0(surplus_before, "the surplus before")?
+    rules_not_below_0(loss_before, "the loss before")?
+    let w: Worked = start("Revaluation to ${plain(new_value)}")
+    let book: decimal.Decimal = sub(cost, depreciation)?
+    posted_sum(mut w, "value in the books", "${plain(cost)} - ${plain(depreciation)}", book)
+    let change: decimal.Decimal = sub(new_value, book)?
+    posted_sum(mut w, "change", "${plain(new_value)} - ${plain(book)}", change)
+    let profit: decimal.Decimal = decimal.Decimal.ZERO
+    let equity: decimal.Decimal = decimal.Decimal.ZERO
+    if change.is_negative() {
+        equity = minus(surplus_before.min(change.neg()))
+        profit = sub(change, equity)?
+        posted_sum(mut w, "into the profit", "${plain(change)} + ${plain(equity.abs())}", profit)
+        remark(mut w, if profit.is_zero() { "the surplus takes all of the fall" } else { "a loss: the surplus does not cover the fall" })
+    } else {
+        profit = loss_before.min(change)
+        equity = sub(change, profit)?
+        posted_sum(mut w, "into the profit", "the smaller one of ${plain(loss_before)} and ${plain(change)}", profit)
+        if profit.is_positive() { remark(mut w, "income: it makes good an earlier loss") }
+    }
+    if gross {
+        let new_cost: decimal.Decimal = posted(mut w, "new cost", "${plain(cost)} x ${plain(new_value)} / ${plain(book)}", div(mul(cost, new_value)?, book)?, round)?
+        let off: decimal.Decimal = sub(new_cost, new_value)?
+        put(mut w, "new depreciation", "${money(new_cost, round)} - ${plain(new_value)}", off, plain(off))
+    } else {
+        posted_sum(mut w, "new cost", plain(new_value), new_value)
+        posted_sum(mut w, "new depreciation", "0", decimal.Decimal.ZERO)
+    }
+    let surplus: decimal.Decimal = add(surplus_before, equity)?
+    posted_sum(mut w, "surplus after it", "${plain(surplus_before)} + ${in_brackets(plain(equity))}", surplus)
+    posted_sum(mut w, "into equity", "${plain(change)} - ${in_brackets(plain(profit))}", equity)
+    remark(mut w, "without tax; deferred_tax works it out")
+    w
+}
 
-pub fn impairment(book_value: decimal.Decimal, fair_value: Option<decimal.Decimal>, value_in_use: Option<decimal.Decimal>, surplus: decimal.Decimal, without_loss: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much must be written off when an asset is worth less than it stands for in the books? The rules are those of IAS 36.
+pub fn impairment(book_value: decimal.Decimal, fair_value: Option<decimal.Decimal>, value_in_use: Option<decimal.Decimal>, surplus: decimal.Decimal, without_loss: Option<decimal.Decimal>) -> Worked fails { Trouble } {
+    rules_not_below_0(book_value, "the book value")?
+    rules_not_below_0(surplus, "the surplus")?
+    for x in [fair_value, value_in_use, without_loss] { if x is .Some(v) { rules_not_below_0(v, "a value")? } }
+    let w: Worked = start("Impairment test of an asset with a book value of ${plain(book_value)}")
+    let most: decimal.Decimal = decimal.Decimal.ZERO
+    match (fair_value, value_in_use) {
+        (.Some(a), .Some(b)) => {
+            most = a.max(b)
+            posted_sum(mut w, "what can be got back", "the higher one of ${plain(a)} and ${plain(b)}", most)
+        }
+        (.Some(a), .None) => {
+            most = a
+            posted_sum(mut w, "what can be got back", plain(a), most)
+            remark(mut w, "only the sale was given")
+        }
+        (.None, .Some(b)) => {
+            most = b
+            posted_sum(mut w, "what can be got back", plain(b), most)
+            remark(mut w, "only the use was given")
+        }
+        _ => fail Trouble.Input("give fair_value, value_in_use or both"),
+    }
+    if without_loss is .Some(x) && x.lt(book_value) { fail Trouble.Input("without the earlier loss the asset would stand for at least its book value of ${plain(book_value)}, and not for ${plain(x)}") }
+    if most.lt(book_value) {
+        let loss: decimal.Decimal = sub(book_value, most)?
+        let from_equity: decimal.Decimal = surplus.min(loss)
+        let profit: decimal.Decimal = sub(loss, from_equity)?
+        posted_sum(mut w, "from the surplus", "the smaller one of ${plain(surplus)} and ${plain(book_value)} - ${plain(most)}", from_equity)
+        posted_sum(mut w, "loss in the profit", "${plain(book_value)} - ${plain(most)} - ${plain(from_equity)}", profit)
+        posted_sum(mut w, "new value in the books", plain(most), most)
+        posted_sum(mut w, "loss", "${plain(book_value)} - ${plain(most)}", loss)
+        return w
+    }
+    if without_loss is .Some(limit) && most.gt(book_value) && limit.gt(book_value) {
+        let up: decimal.Decimal = most.min(limit)
+        posted_sum(mut w, "new value in the books", "the smaller one of ${plain(most)} and ${plain(limit)}", up)
+        posted_sum(mut w, "loss", "${plain(book_value)} - ${plain(up)}", sub(book_value, up)?)
+        remark(mut w, "below 0: an earlier loss is made good; never for goodwill")
+        return w
+    }
+    posted_sum(mut w, "new value in the books", plain(book_value), book_value)
+    posted_sum(mut w, "loss", "0", decimal.Decimal.ZERO)
+    remark(mut w, "the book value is not higher than what can be got back")
+    w
+}
 
-pub fn impairment_of_unit(goodwill: decimal.Decimal, assets: [UnitAsset], recoverable: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How is a loss shared among assets that earn money only together? Goodwill first, then the others in the ratio of their book
+/// values, and none below its own least value (IAS 36, paragraphs 104 and 105).
+pub fn impairment_of_unit(goodwill: decimal.Decimal, assets: [UnitAsset], recoverable: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    rules_not_below_0(goodwill, "the goodwill")?
+    rules_not_below_0(recoverable, "what the unit can bring")?
+    posted_count(assets.len(), 200, "assets")?
+    let books: Vec<decimal.Decimal> = []
+    let rooms: Vec<decimal.Decimal> = []
+    for a in assets {
+        rules_not_below_0(a.book_value, "the book value of ${a.name}")?
+        rules_not_below_0(a.least, "the least value of ${a.name}")?
+        books.push(a.book_value)
+        rooms.push(sub(a.book_value, a.least)?.max(decimal.Decimal.ZERO))
+    }
+    let w: Worked = start("Loss of a unit that can bring ${plain(recoverable)}")
+    let all: decimal.Decimal = add(goodwill, sum_of(books)?)?
+    posted_sum(mut w, "value in the books", "${plain(goodwill)} + ${posted_terms(books)}", all)
+    let loss: decimal.Decimal = sub(all, recoverable)?.max(decimal.Decimal.ZERO)
+    posted_sum(mut w, "loss of the unit", if all.gt(recoverable) { "${plain(all)} - ${plain(recoverable)}" } else { "0" }, loss)
+    if loss.is_zero() { remark(mut w, "the unit can bring at least its value in the books") }
+    let first: decimal.Decimal = goodwill.min(loss)
+    posted_sum(mut w, "from goodwill", "the smaller one of ${plain(goodwill)} and ${plain(loss)}", first)
+    let rest: decimal.Decimal = sub(loss, first)?
+    posted_sum(mut w, "for the other assets", "${plain(loss)} - ${plain(first)}", rest)
+    let shares: Vec<decimal.Decimal> = values_shares(rest, books, rooms, round)?
+    let t: Table = new_table("Assets", ["asset", "before", "least value", "loss", "after"])
+    t.rows.push([words_cell("Goodwill"), money_cell(goodwill, round), .Empty, money_cell(first, round), money_cell(sub(goodwill, first)?, round)])
+    for i in 0..assets.len() {
+        t.rows.push([words_cell(assets[i].name), money_cell(books[i], round), money_cell(assets[i].least, round), money_cell(shares[i], round), money_cell(sub(books[i], shares[i])?, round)])
+    }
+    let taken: decimal.Decimal = sum_of(shares)?
+    let written: decimal.Decimal = add(first, taken)?
+    t.rows.push([words_cell("total"), money_cell(all, round), .Empty, money_cell(written, round), money_cell(sub(all, written)?, round)])
+    t.total = true
+    let open: decimal.Decimal = sub(rest, taken)?
+    if open.is_positive() {
+        posted_sum(mut w, "not written off", "${plain(rest)} - ${plain(taken)}", open)
+        remark(mut w, "every asset is at its least value")
+    }
+    let value: decimal.Decimal = add(written, round_to(decimal.Decimal.ZERO, round)?)?
+    put(mut w, "loss written off", "${plain(first)} + ${plain(taken)}", value, money(value, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn investment_property(model: PropertyModel, opening: decimal.Decimal, added: decimal.Decimal, rent: decimal.Decimal, costs: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Shares of a loss in the ratio of the weights, where nobody takes more than there is room. What does not fit is shared again
+/// among the others. Each share is rounded, and the last one that has room takes the difference.
+priv fn values_shares(amount: decimal.Decimal, weights: [decimal.Decimal], rooms: [decimal.Decimal], round: Rounded) -> Vec<decimal.Decimal> fails { Trouble } {
+    let n: u64 = weights.len()
+    let out: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let space: decimal.Decimal = sum_of(rooms)?
+    if !amount.lt(space) {
+        for i in 0..n { out[i] = rooms[i] }
+        return out
+    }
+    let full: Vec<bool> = Vec.filled(n, false)
+    let left: decimal.Decimal = amount
+    loop {
+        let all: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..n { if !full[i] { all = add(all, weights[i])? } }
+        if all.is_zero() { break }
+        let shared: decimal.Decimal = left
+        let found: bool = false
+        for i in 0..n {
+            if full[i] { continue }
+            // left x weight / all > room, without the division.
+            if mul(shared, weights[i])?.gt(mul(rooms[i], all)?) {
+                full[i] = true
+                found = true
+                out[i] = rooms[i]
+                left = sub(left, rooms[i])?
+            }
+        }
+        if !found {
+            for i in 0..n { if !full[i] { out[i] = settle(div(mul(shared, weights[i])?, all)?, round)?.min(rooms[i]) } }
+            break
+        }
+    }
+    let over: decimal.Decimal = sub(amount, sum_of(out)?)?
+    for k in 0..n {
+        if over.is_zero() { break }
+        let i: u64 = n - 1 - k
+        let wanted: decimal.Decimal = add(out[i], over)?
+        let fits: decimal.Decimal = wanted.max(decimal.Decimal.ZERO).min(rooms[i])
+        over = sub(wanted, fits)?
+        out[i] = fits
+    }
+    out
+}
 
-pub fn held_for_sale(book_value: decimal.Decimal, fair_value: decimal.Decimal, selling_costs: decimal.Decimal, earlier_loss: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What does a property that is let bring to the profit of a year? IAS 40 lets a company choose one of two models.
+pub fn investment_property(model: PropertyModel, opening: decimal.Decimal, added: decimal.Decimal, rent: decimal.Decimal, costs: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(opening, "the value at the start")?
+    rules_not_below_0(added, "what was added")?
+    rules_not_below_0(costs, "the running costs")?
+    let w: Worked = start("Property that is let, ${if model is .Fair(_) { "at fair value" } else { "at cost" }}")
+    let net: decimal.Decimal = sub(rent, costs)?
+    posted_sum(mut w, "rent less costs", "${plain(rent)} - ${plain(costs)}", net)
+    match model {
+        .Fair(closing) => {
+            rules_not_below_0(closing, "the value at the end")?
+            let gain: decimal.Decimal = sub(sub(closing, opening)?, added)?
+            posted_sum(mut w, "change of the value", "${plain(closing)} - ${plain(opening)} - ${plain(added)}", gain)
+            posted_sum(mut w, "value at the end", plain(closing), closing)
+            posted_sum(mut w, "part of the profit", "${in_brackets(plain(net))} + ${in_brackets(plain(gain))}", add(net, gain)?)
+        }
+        .Cost { years_left, residual } => {
+            posted_years(years_left, "the years left")?
+            rules_not_below_0(residual, "the residual value")?
+            let all: decimal.Decimal = add(opening, added)?
+            let none: bool = !all.gt(residual)
+            let exact: decimal.Decimal = if none { decimal.Decimal.ZERO } else { div(sub(all, residual)?, int(years_left.to_i64()))? }
+            let charge: decimal.Decimal = posted(mut w, "depreciation", if none { "0" } else { "(${plain(opening)} + ${plain(added)} - ${plain(residual)}) / $years_left" }, exact, round)?
+            if none { remark(mut w, "nothing stands above the residual value") }
+            let end: decimal.Decimal = sub(all, charge)?
+            posted_sum(mut w, "value at the end", "${plain(opening)} + ${plain(added)} - ${plain(charge)}", end)
+            remark(mut w, "the fair value is only told in the notes")
+            let value: decimal.Decimal = sub(net, charge)?
+            put(mut w, "part of the profit", "${in_brackets(plain(net))} - ${plain(charge)}", value, plain(value))
+        }
+    }
+    w
+}
 
-pub fn living_assets(groups: [LivingGroup], taken: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// At what value does an asset stand that is to be sold soon? The lower one of its book value and what the sale brings (IFRS 5,
+/// paragraphs 15 and 20 to 22).
+pub fn held_for_sale(book_value: decimal.Decimal, fair_value: decimal.Decimal, selling_costs: decimal.Decimal, earlier_loss: decimal.Decimal) -> Worked fails { Trouble } {
+    rules_not_below_0(book_value, "the book value")?
+    rules_not_below_0(fair_value, "the fair value")?
+    rules_not_below_0(earlier_loss, "the earlier loss")?
+    if selling_costs.is_negative() || selling_costs.gt(fair_value) { fail Trouble.Input("the costs of selling must lie between 0 and the fair value") }
+    let w: Worked = start("Asset held for sale, with a book value of ${plain(book_value)}")
+    let net: decimal.Decimal = sub(fair_value, selling_costs)?
+    posted_sum(mut w, "the sale brings", "${plain(fair_value)} - ${plain(selling_costs)}", net)
+    if net.gt(book_value) {
+        let back: decimal.Decimal = sub(net, book_value)?.min(earlier_loss)
+        posted_sum(mut w, "loss", "the smaller one of ${plain(net)} - ${plain(book_value)} and ${plain(earlier_loss)}, below 0", minus(back))
+        remark(mut w, if back.is_zero() { "a sale above the book value is no gain before it happens" } else { "below 0, so it is a gain: an earlier loss comes back" })
+        posted_sum(mut w, "new value in the books", "${plain(book_value)} + ${plain(back)}", add(book_value, back)?)
+    } else {
+        posted_sum(mut w, "loss", "${plain(book_value)} - ${plain(net)}", sub(book_value, net)?)
+        posted_sum(mut w, "new value in the books", "the lower one of ${plain(book_value)} and ${plain(net)}", net)
+    }
+    remark(mut w, "from now on there is no depreciation")
+    w
+}
 
-pub fn first_adoption(items: [AdoptedItem], tax_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What did animals and plants gain in value in a year? They stand at fair value less the costs of selling (IAS 41), and the
+/// gain of prices and of growth are told apart, as the standard suggests.
+pub fn living_assets(groups: [LivingGroup], taken: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(groups.len(), 200, "groups")?
+    rules_not_below_0(taken, "what was taken")?
+    let w: Worked = start("Gain of ${count_of(groups.len(), "group")} of animals or plants")
+    let t: Table = new_table("Groups", ["group", "value at the start", "gain from prices", "gain from growth", "value now"])
+    let sums: Vec<decimal.Decimal> = [decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO, decimal.Decimal.ZERO]
+    for g in groups {
+        for x in [g.count_before, g.price_before, g.price_same, g.count_now, g.price_now] { rules_not_below_0(x, "every number of ${g.name}")? }
+        let before: decimal.Decimal = mul(g.count_before, g.price_before)?
+        let now: decimal.Decimal = mul(g.count_now, g.price_now)?
+        let same_now: decimal.Decimal = mul(g.count_before, g.price_same)?
+        let row: [decimal.Decimal; 4] = [before, sub(same_now, before)?, sub(now, same_now)?, now]
+        let line: Vec<Cell> = [words_cell(g.name)]
+        for k in 0..4 {
+            sums[k] = add(sums[k], row[k])?
+            line.push(money_cell(row[k], round))
+        }
+        t.rows.push(line)
+        posted_sum(mut w, g.name, "${plain(g.count_now)} x ${plain(g.price_now)} - ${plain(g.count_before)} x ${plain(g.price_before)}", sub(now, before)?)
+    }
+    t.rows.push([words_cell("total"), money_cell(sums[0], round), money_cell(sums[1], round), money_cell(sums[2], round), money_cell(sums[3], round)])
+    t.total = true
+    posted_sum(mut w, "value at the start", "count before x price before, added", sums[0])
+    posted_sum(mut w, "value now", "count now x price now, added", sums[3])
+    posted_sum(mut w, "gain from prices", "count before x (price now of the same - price before), added", sums[1])
+    let growth_gain: decimal.Decimal = add(sums[2], taken)?
+    posted_sum(mut w, "gain from growth", "${in_brackets(plain(sums[2]))} + ${plain(taken)}", growth_gain)
+    remark(mut w, "growth, births, deaths and what was taken")
+    let _ = posted(mut w, "gain", "${plain(sums[3])} - ${plain(sums[0])} + ${plain(taken)}", add(sub(sums[3], sums[0])?, taken)?, round)?
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What changes in equity when a company uses new accounting standards for the first time? The differences go straight into
+/// equity (IFRS 1, paragraph 11). Which value an asset gets is for the company to choose, and it is an input here.
+pub fn first_adoption(items: [AdoptedItem], tax_percent: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    posted_count(items.len(), 200, "items")?
+    rules_percent(tax_percent, "the tax rate")?
+    let w: Worked = start("Change of equity with new standards, ${count_of(items.len(), "item")}")
+    let t: Table = new_table("Items", ["item", "old value", "new value", "change of equity"])
+    let changes: Vec<decimal.Decimal> = []
+    for i in items {
+        rules_not_below_0(i.old, "the old value of ${i.name}")?
+        rules_not_below_0(i.new, "the new value of ${i.name}")?
+        let change: decimal.Decimal = if i.debt { sub(i.old, i.new)? } else { sub(i.new, i.old)? }
+        posted_sum(mut w, i.name, if i.debt { "${plain(i.old)} - ${plain(i.new)}" } else { "${plain(i.new)} - ${plain(i.old)}" }, change)
+        t.rows.push([words_cell(i.name), money_cell(i.old, round), money_cell(i.new, round), money_cell(change, round)])
+        changes.push(change)
+    }
+    let all: decimal.Decimal = sum_of(changes)?
+    posted_sum(mut w, "before tax", posted_terms(changes), all)
+    let tax: decimal.Decimal = posted(mut w, "deferred tax", "${in_brackets(plain(all))} x ${plain(tax_percent)} / 100", div(mul(all, tax_percent)?, decimal.Decimal.ONE_HUNDRED)?, round)?
+    let value: decimal.Decimal = sub(all, tax)?
+    t.rows.push([words_cell("deferred tax"), .Empty, .Empty, money_cell(minus(tax), round)])
+    t.rows.push([words_cell("total"), .Empty, .Empty, money_cell(value, round)])
+    t.total = true
+    put(mut w, "change of equity", "${plain(all)} - ${in_brackets(money(tax, round))}", value, money(value, round))
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

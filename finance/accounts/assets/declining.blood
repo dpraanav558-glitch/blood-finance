@@ -13,18 +13,298 @@ pub enum PartYearBy {
     WholeYear
 }
 
-pub fn fixed_declining(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, period: u32, months: u32, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn declining_check(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, period: u32) fails { Trouble } {
+    posted_asset(cost, residual)?
+    if life == 0 || life > 10_000 { fail Trouble.Input("the life must be from 1 to 10000 periods") }
+    if period == 0 || period > life { fail Trouble.Input("the period must be from 1 to $life, the life of the asset") }
+}
 
-pub fn double_declining(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, period: u32, factor: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much does an asset lose in a year with one fixed percentage that is worked out from its life?
+///
+/// It is DB of Excel, as Microsoft describes it: the rate is rounded to three decimals, the first year can have less than 12
+/// months, and then the rest of them stands in one more year. The residual value is not met exactly.
+pub fn fixed_declining(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, period: u32, months: u32, round: Rounded) -> Worked fails { Trouble } {
+    posted_asset(cost, residual)?
+    posted_years(life, "the life")?
+    if months == 0 || months > 12 { fail Trouble.Input("the months of the first year must be from 1 to 12") }
+    let periods: u32 = if months < 12 { life + 1 } else { life }
+    if period == 0 || period > periods { fail Trouble.Input("the period must be from 1 to $periods") }
+    let w: Worked = start("Depreciation of period $period with a fixed rate: cost ${plain(cost)}, residual ${plain(residual)}, ${count_of(life.to_u64(), "year")}")
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let rate: decimal.Decimal = round_to(sub(one, root(div(residual, cost)?, life)?)?, Rounded { places: 3, how: .HalfAwayFromZero })?
+    put(mut w, "rate", "1 - (${plain(residual)} / ${plain(cost)})^(1/$life)", rate, rate.to_str())
+    remark(mut w, if residual.is_zero() { "strange: without a residual value everything is written off in the first 12 months" } else { "rounded to three decimals, half up" })
+    let r: str = plain(rate)
+    let first: decimal.Decimal = div(mul(mul(cost, rate)?, int(months.to_i64()))?, int(12))?
+    let text: str = if months == 12 { "${plain(cost)} x $r" } else { "${plain(cost)} x $r x $months / 12" }
+    if period == 1 {
+        let _ = put_money(mut w, "depreciation", text, first, round)?
+        return w
+    }
+    put(mut w, "first year", text, first, carried(first))
+    let value: decimal.Decimal = mul(sub(cost, first)?, raised(sub(one, rate)?, period - 2)?)?
+    put(mut w, "value at the start", "(${plain(cost)} - ${carried(first)}) x (1 - $r)^${period - 2}", value, carried(value))
+    let exact: decimal.Decimal = mul(value, rate)?
+    let formula: str = "${carried(value)} x $r"
+    if period > life {
+        exact = div(mul(exact, int(12 - months.to_i64()))?, int(12))?
+        formula.push(" x ${12 - months} / 12")
+    }
+    let _ = put_money(mut w, "depreciation", formula, exact, round)?
+    w
+}
 
-pub fn variable_declining(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, start_at: decimal.Decimal, end_at: decimal.Decimal, factor: decimal.Decimal, switch_over: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much does an asset lose in a period with the double declining method?
+///
+/// It is DDB of Excel: the value that is left times `factor / life`, and never more than what is above the residual value.
+pub fn double_declining(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, period: u32, factor: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    declining_check(cost, residual, life, period)?
+    if !factor.is_positive() { fail Trouble.Input("the factor must be above 0; 2 is double declining") }
+    let w: Worked = start("Depreciation of period $period, declining with factor ${plain(factor)}: cost ${plain(cost)}, residual ${plain(residual)}, ${count_of(life.to_u64(), "period")}")
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let exact: decimal.Decimal = div(factor, int(life.to_i64()))?
+    let rate: decimal.Decimal = exact.min(one)
+    put(mut w, "rate", if exact.gt(one) { "1" } else { "${plain(factor)} / $life" }, rate, carried(rate))
+    if exact.gt(one) { remark(mut w, "${plain(factor)} / $life is more than the whole") }
+    let value: decimal.Decimal = mul(cost, raised(sub(one, rate)?, period - 1)?)?
+    let below: bool = value.lt(residual)
+    if below { value = residual }
+    put(mut w, "value at the start", if below { plain(residual) } else if period == 1 { plain(cost) } else { "${plain(cost)} x (1 - ${carried(rate)})^${period - 1}" }, value, carried(value))
+    if below { remark(mut w, "the residual value was reached before") }
+    let charge: decimal.Decimal = mul(value, rate)?
+    let left: decimal.Decimal = sub(value, residual)?
+    let ends: bool = charge.gt(left)
+    let _ = put_money(mut w, "depreciation", if ends { "${carried(value)} - ${plain(residual)}" } else { "${carried(value)} x ${carried(rate)}" }, if ends { left } else { charge }, round)?
+    if ends && !below { remark(mut w, "not more than what is left above the residual value") }
+    w
+}
 
-pub fn sum_of_years(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, period: u32, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much does an asset lose between two times, when the declining method changes to equal parts as soon as that is more?
+///
+/// It is VDB of Excel. Inside a period the depreciation runs evenly.
+pub fn variable_declining(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, start_at: decimal.Decimal, end_at: decimal.Decimal, factor: decimal.Decimal, switch_over: bool, round: Rounded) -> Worked fails { Trouble } {
+    declining_check(cost, residual, life, 1)?
+    if !factor.is_positive() { fail Trouble.Input("the factor must be above 0; 2 is double declining") }
+    if start_at.is_negative() || end_at.lt(start_at) || end_at.gt(int(life.to_i64())) { fail Trouble.Input("start and end must lie between 0 and $life, the life of the asset, and end must not be before start") }
+    let w: Worked = start("Depreciation from ${plain(start_at)} to ${plain(end_at)}, declining with factor ${plain(factor)}: cost ${plain(cost)}, residual ${plain(residual)}, ${count_of(life.to_u64(), "period")}")
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let rate: decimal.Decimal = div(factor, int(life.to_i64()))?.min(one)
+    put(mut w, "rate", if div(factor, int(life.to_i64()))?.gt(one) { "1" } else { "${plain(factor)} / $life" }, rate, carried(rate))
+    let few: bool = sub(end_at, start_at)?.le(int(TIME_MOST_WRITTEN.to_i64() + 1))
+    let value: decimal.Decimal = cost
+    let equal: decimal.Decimal = decimal.Decimal.ZERO
+    let switched: u32 = 0
+    let total: decimal.Decimal = decimal.Decimal.ZERO
+    let terms: str = ""
+    for k in 1..=life {
+        let from: decimal.Decimal = int(k.to_i64() - 1)
+        if !from.lt(end_at) { break }
+        let left: decimal.Decimal = sub(value, residual)?
+        let charge: decimal.Decimal = decimal.Decimal.ZERO
+        let formula: str = ""
+        if switched == 0 {
+            charge = mul(value, rate)?
+            formula = "${carried(value)} x ${carried(rate)}"
+            if charge.gt(left) {
+                charge = left
+                formula = "${carried(value)} - ${plain(residual)}"
+            }
+            let parts: decimal.Decimal = div(left, int(life.to_i64() - k.to_i64() + 1))?
+            if switch_over && parts.gt(charge) {
+                switched = k
+                equal = parts
+                formula = "(${carried(value)} - ${plain(residual)}) / ${life - k + 1}"
+            }
+        } else {
+            formula = "as in period $switched"
+        }
+        if switched > 0 { charge = equal }
+        // Which part of this period lies between start and end.
+        let low: decimal.Decimal = from.max(start_at)
+        let high: decimal.Decimal = add(from, one)?.min(end_at)
+        if high.gt(low) {
+            let part: decimal.Decimal = sub(high, low)?
+            let taken: decimal.Decimal = mul(charge, part)?
+            total = add(total, taken)?
+            if few {
+                if !same(part, one) { formula = "$formula${if formula.starts_with("as") { "," } else { "" }} x ${plain(part)}" }
+                put(mut w, "period $k", formula, taken, carried(taken))
+                if k == switched { remark(mut w, "from here equal parts are more") }
+                terms.push("${if terms.len() > 0 { " + " } else { "" }}${carried(taken)}")
+            }
+        }
+        value = sub(value, charge)?
+    }
+    if !few { terms = "the charges of all periods from ${plain(start_at)} to ${plain(end_at)}" }
+    if terms.len() == 0 { terms = "0" }
+    let _ = put_money(mut w, "depreciation", terms, total, round)?
+    if !few && switched > 0 { remark(mut w, "from period $switched on equal parts are more") }
+    w
+}
 
-pub fn units_of_production(cost: decimal.Decimal, residual: decimal.Decimal, total_units: decimal.Decimal, units: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much does an asset lose in a year by the sum of the years' digits? It is SYD of Excel.
+pub fn sum_of_years(cost: decimal.Decimal, residual: decimal.Decimal, life: u32, period: u32, round: Rounded) -> Worked fails { Trouble } {
+    declining_check(cost, residual, life, period)?
+    let w: Worked = start("Depreciation of period $period by the sum of the digits: cost ${plain(cost)}, residual ${plain(residual)}, ${count_of(life.to_u64(), "period")}")
+    let n: i64 = life.to_i64()
+    let digits: decimal.Decimal = int(n * (n + 1) / 2)
+    put(mut w, "sum of the digits", "$life x ${life + 1} / 2", digits, plain(digits))
+    let left: i64 = n - period.to_i64() + 1
+    put(mut w, "periods left", "$life - $period + 1", int(left), "$left")
+    let _ = put_money(mut w, "depreciation", "(${plain(cost)} - ${plain(residual)}) x $left / ${plain(digits)}", div(mul(sub(cost, residual)?, int(left))?, digits)?, round)?
+    w
+}
 
-pub fn french_linear(cost: decimal.Decimal, residual: decimal.Decimal, percent: decimal.Decimal, bought: std.time.Date, first_end: std.time.Date, period: u32, rule: DayRule, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much does a machine lose in value by what it makes?
+pub fn units_of_production(cost: decimal.Decimal, residual: decimal.Decimal, total_units: decimal.Decimal, units: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } {
+    posted_asset(cost, residual)?
+    ratio_above_0(total_units, "the units of its whole life")?
+    posted_count(units.len(), 1000, "periods")?
+    let base: decimal.Decimal = sub(cost, residual)?
+    let w: Worked = start("Depreciation by units: cost ${plain(cost)}, residual ${plain(residual)}, ${plain(total_units)} units in its life")
+    let t: Table = new_table("Periods", ["period", "units", "value at the start", "depreciation", "value at the end"])
+    let value: decimal.Decimal = cost
+    let made: decimal.Decimal = decimal.Decimal.ZERO
+    let last: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..units.len() {
+        rules_not_below_0(units[i], "the units of period ${i + 1}")?
+        made = add(made, units[i])?
+        let left: decimal.Decimal = sub(value, residual)?
+        let exact: decimal.Decimal = div(mul(units[i], base)?, total_units)?
+        let ends: bool = made.ge(total_units)
+        let rounded: decimal.Decimal = settle(exact, round)?
+        let charge: decimal.Decimal = if ends || rounded.gt(left) { left } else { rounded }
+        last = charge
+        put(mut w, "period ${i + 1}", if ends || rounded.gt(left) { "${plain(value)} - ${plain(residual)}" } else { "${plain(units[i])} x (${plain(cost)} - ${plain(residual)}) / ${plain(total_units)}" }, charge, money(charge, round))
+        if ends && left.is_zero() { remark(mut w, "nothing is left to write off") } else if ends { remark(mut w, "its whole life is used up, so all that is left goes") }
+        let end: decimal.Decimal = sub(value, charge)?
+        t.rows.push([number_cell(int(i.to_i64() + 1)), number_cell(units[i]), money_cell(value, round), money_cell(charge, round), money_cell(end, round)])
+        value = end
+    }
+    if made.gt(total_units) { remark(mut w, "strange: it made more than its whole life should bring") }
+    w.value = last
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn french_declining(cost: decimal.Decimal, residual: decimal.Decimal, percent: decimal.Decimal, bought: std.time.Date, first_end: std.time.Date, period: u32, rule: DayRule) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The checks and the charge of period 0 of the French methods: cost x rate x the part of a year.
+priv fn french_first(mut w: Worked, cost: decimal.Decimal, residual: decimal.Decimal, rate_percent: decimal.Decimal, bought: std.time.Date, first_end: std.time.Date, rule: DayRule) -> (decimal.Decimal, str) fails { Trouble } {
+    if is_before(first_end, bought) { fail Trouble.Input("the first period ends on ${date_text(first_end)}, before the asset was bought on ${date_text(bought)}") }
+    let c: Counted = days(bought, first_end, rule)?
+    let part: decimal.Decimal = div(int(c.top), int(c.bottom))?
+    put(mut w, "part of a year", c.fraction(), part, carried(part))
+    remark(mut w, "${date_text(bought)} to ${date_text(first_end)}, ${rule.words()}; the last day does not count")
+    let text: str = "${plain(cost)} x ${plain(rate_percent)} / 100 x ${carried(part)}"
+    (div(mul(mul(cost, rate_percent)?, int(c.top))?, mul(decimal.Decimal.ONE_HUNDRED, int(c.bottom))?)?, text)
+}
 
-pub fn part_year_depreciation(yearly: decimal.Decimal, from: std.time.Date, to: std.time.Date, by: PartYearBy, year_days: u32, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much does an asset lose in a year by the French straight-line method? It is AMORLINC of Excel.
+pub fn french_linear(cost: decimal.Decimal, residual: decimal.Decimal, percent: decimal.Decimal, bought: std.time.Date, first_end: std.time.Date, period: u32, rule: DayRule, round: Rounded) -> Worked fails { Trouble } {
+    posted_asset(cost, residual)?
+    if !percent.is_positive() || percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the rate must be above 0% and at most 100%") }
+    let w: Worked = start("French straight-line depreciation of period $period: cost ${plain(cost)}, residual ${plain(residual)}, ${plain(percent)}% a year")
+    let (first, text) = french_first(mut w, cost, residual, percent, bought, first_end, rule)?
+    if period == 0 {
+        let _ = put_money(mut w, "depreciation", text, first, round)?
+        return w
+    }
+    put(mut w, "period 0", text, first, carried(first))
+    let full: decimal.Decimal = div(mul(cost, percent)?, decimal.Decimal.ONE_HUNDRED)?
+    put(mut w, "a whole year", "${plain(cost)} x ${plain(percent)} / 100", full, carried(full))
+    let base: decimal.Decimal = sub(cost, residual)?
+    let before: decimal.Decimal = add(first, mul(full, int(period.to_i64() - 1))?)?
+    let left: decimal.Decimal = sub(base, before)?
+    if !left.is_positive() {
+        let _ = put_money(mut w, "depreciation", "0", decimal.Decimal.ZERO, round)?
+        remark(mut w, "all of it was written off before")
+    } else if left.lt(full) {
+        let _ = put_money(mut w, "depreciation", "${plain(cost)} - ${plain(residual)} - ${carried(first)} - ${period - 1} x ${carried(full)}", left, round)?
+        remark(mut w, "the last one takes what is left")
+    } else {
+        let _ = put_money(mut w, "depreciation", carried(full), full, round)?
+    }
+    w
+}
+
+/// How much does an asset lose in a year by the French declining method? It is AMORDEGRC of Excel.
+///
+/// Every charge is a whole number. The coefficients are those that Microsoft names. How the last years end is not clear from
+/// that page; here they end as in OpenOffice and LibreOffice: half of what is left, and then nothing.
+pub fn french_declining(cost: decimal.Decimal, residual: decimal.Decimal, percent: decimal.Decimal, bought: std.time.Date, first_end: std.time.Date, period: u32, rule: DayRule) -> Worked fails { Trouble } {
+    posted_asset(cost, residual)?
+    if !percent.is_positive() { fail Trouble.Input("the rate must be above 0%") }
+    if period > 1000 { fail Trouble.Input("the period must be 1000 at most") }
+    let life: decimal.Decimal = div(decimal.Decimal.ONE_HUNDRED, percent)?
+    // Is the life longer than so many years? Products are exact, and the division is not.
+    let over_3: bool = !mul(percent, int(3))?.gt(decimal.Decimal.ONE_HUNDRED)
+    let over_4: bool = mul(percent, int(4))?.lt(decimal.Decimal.ONE_HUNDRED)
+    let up_to_5: bool = mul(percent, int(5))?.gt(decimal.Decimal.ONE_HUNDRED)
+    let over_6: bool = mul(percent, int(6))?.lt(decimal.Decimal.ONE_HUNDRED)
+    if !over_3 || (over_4 && up_to_5) { fail Trouble.Input("the life 100 / ${plain(percent)} is ${show(life, 2)} years; this method knows 3 to 4 years, and 5 years and more") }
+    let faster: decimal.Decimal = if over_6 { half_of(5)? } else if over_4 { int(2) } else { half_of(3)? }
+    let w: Worked = start("French declining depreciation of period $period: cost ${plain(cost)}, residual ${plain(residual)}, ${plain(percent)}% a year")
+    let rate: decimal.Decimal = mul(percent, faster)?
+    put(mut w, "rate", "${plain(percent)} x ${plain(faster)}", rate, "${plain(rate)}%")
+    remark(mut w, "for a life of 100 / ${plain(percent)} = ${show(life, 2)} years")
+    let (exact, text) = french_first(mut w, cost, residual, rate, bought, first_end, rule)?
+    let charge: decimal.Decimal = round_to(exact, whole())?
+    put(mut w, "period 0", text, charge, plain(charge))
+    remark(mut w, "every charge is a whole number, half up")
+    let value: decimal.Decimal = sub(cost, charge)?
+    for k in 1..=period {
+        let wanted: decimal.Decimal = round_to(div(mul(value, rate)?, decimal.Decimal.ONE_HUNDRED)?, whole())?
+        if sub(value, wanted)?.lt(residual) {
+            if k == period {
+                charge = round_to(div(value, decimal.Decimal.TWO)?, whole())?
+                put(mut w, "period $k", "${plain(value)} / 2", charge, plain(charge))
+                remark(mut w, "the whole charge would go below the residual value; the end follows OpenOffice and may differ from Excel")
+            } else {
+                charge = decimal.Decimal.ZERO
+                put(mut w, "period $period", "0", charge, "0")
+                remark(mut w, "the depreciation ended with period $k")
+            }
+            break
+        }
+        charge = wanted
+        put(mut w, "period $k", "${plain(value)} x ${plain(rate)} / 100", charge, plain(charge))
+        value = sub(value, charge)?
+    }
+    w.value = charge
+    w
+}
+
+/// How much depreciation belongs to a year in which the asset was there only for a part?
+pub fn part_year_depreciation(yearly: decimal.Decimal, from: std.time.Date, to: std.time.Date, by: PartYearBy, year_days: u32, round: Rounded) -> Worked fails { Trouble } {
+    rules_not_below_0(yearly, "the depreciation of a year")?
+    if year_days < 360 || year_days > 366 { fail Trouble.Input("the days of a year must be from 360 to 366") }
+    if is_before(to, from) { fail Trouble.Input("the last day ${date_text(to)} lies before the first one ${date_text(from)}") }
+    if !is_before(to, shifted(from, .Year, 1, .SameDay)?) { fail Trouble.Input("from ${date_text(from)} to ${date_text(to)} is more than a year") }
+    let w: Worked = start("Depreciation from ${date_text(from)} to ${date_text(to)}, with ${plain(yearly)} for a whole year")
+    let apart: i64 = (to.year.to_i64() - from.year.to_i64()) * 12 + to.month.to_i64() - from.month.to_i64()
+    let top: i64 = 1
+    let bottom: i64 = 1
+    match by {
+        .Days => {
+            let real: i64 = std.time.days_from_civil(to) - std.time.days_from_civil(from) + 1
+            put(mut w, "days", "${date_text(from)} to ${date_text(to)}", int(real), "$real")
+            remark(mut w, "both days count")
+            bottom = year_days.to_i64()
+            top = std.num.min(real, bottom)
+        }
+        .Months => {
+            top = std.num.min(apart + 1, 12)
+            bottom = 12
+            put(mut w, "months", "every month from ${date_text(from)} to ${date_text(to)}", int(top), "$top")
+        }
+        .Nearest => {
+            let early: bool = from.day.to_i64() <= 15
+            let late: bool = to.day.to_i64() >= 16
+            top = if apart == 0 { if early && late { 1 } else { 0 } } else { apart - 1 + (if early { 1 } else { 0 }) + (if late { 1 } else { 0 }) }
+            bottom = 12
+            put(mut w, "months", "from ${date_text(from)} to ${date_text(to)}, to the nearest month", int(top), "$top")
+        }
+        .HalfYear => { bottom = 2 }
+        .WholeYear => {}
+    }
+    let _ = put_money(mut w, "depreciation", if bottom == 1 { plain(yearly) } else { "${plain(yearly)} x $top / $bottom" }, div(mul(yearly, int(top))?, int(bottom))?, round)?
+    w
+}
