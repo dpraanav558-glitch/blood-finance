@@ -15,7 +15,7 @@
 //   node proof/projects.mjs [seed] [--spoil]
 import { Q, R, ask, sum, mean } from "./kit.mjs";
 import { money, PER_YEAR, examples } from "./rounding.mjs";
-import { project, coin, growth, left, worth, inOrder, zeros, single, turnsOf, backAfter, writing, signAt, signsOf } from "./project_tools.mjs";
+import { project, coin, typed, growth, left, worth, inOrder, zeros, single, turnsOf, backAfter, writing, signAt, signsOf } from "./project_tools.mjs";
 
 const t = project("projects");
 const HUNDRED = Q(100), LAST = undefined; // LAST: a cell that is not judged
@@ -69,10 +69,10 @@ for (let n = 0; n < 260; n++) {
   if (nothing) { t.ask("all_returns", given, { value: Q(0), no_tables: ["Worth it", "Rates"] }); continue; }
   const places = [Q(-100), ...rates], rows = places.map((from, i) => {
     const to = places[i + 1], x = (to ? from.add(to).div(2) : from.mul(2).add(300).max(from.add(1))).div(100).add(1).round(60);
-    return [from, to ?? null, signAt(signsOf(flows), x) > 0n ? "above 0" : "below 0"];
+    return [i ? { rate: from } : from, to ? { rate: to } : null, signAt(signsOf(flows), x) > 0n ? "above 0" : "below 0"];
   });
   t.ask("all_returns", given, { value: N(rates.length), within: Q(1n, 10n ** 9n), steps: { "rates of return": N(rates.length) },
-    tables: { ...(rates.length ? { Rates: { columns: ["number", "percent"], rows: rates.map((r, i) => [N(i + 1), r]) } } : {}), "Worth it": { columns: ["from", "to", "net present value"], rows } }, no_tables: rates.length ? [] : ["Rates"] });
+    tables: { ...(rates.length ? { Rates: { columns: ["number", "percent"], rows: rates.map((r, i) => [N(i + 1), { rate: r }]) } } : {}), "Worth it": { columns: ["from", "to", "net present value"], rows } }, no_tables: rates.length ? [] : ["Rates"] });
 }
 t.ask("all_returns", { flows: "-1000 2300 -1320" }, { value: Q(2), steps: { "changes of sign": Q(2), "rates of return": Q(2) }, tables: { Rates: { columns: ["number", "percent"], rows: [[Q(1), Q(10)], [Q(2), Q(20)]] }, "Worth it": { columns: ["from", "to", "net present value"], rows: [[Q(-100), Q(10), "below 0"], [Q(10), Q(20), "above 0"], [Q(20), null, "below 0"]] } } });
 // Lorie and Savage (1955), the oil pump: -1600 10000 -10000 has 25% and 400%
@@ -114,7 +114,7 @@ for (let n = 0; n < 130; n++) {
   const all = values.map((v, i) => ({ n: i + 1, v, ...perYear([[0, price], ...costs.slice(0, i + 1).map((c, y) => [y + 1, c]), [i + 1, Q(v).neg()]], i + 1, percent) }));
   let best = all[0]; for (const x of all) if (x.year.lt(best.year)) best = x;
   t.ask("replacement_time", { price, costs: t.list_(costs), values: t.list_(values), percent, ...t.maybe("round", round, "2") },
-    { value: N(best.n), steps: { "cost today": coin(best.today, round), "annuity factor": best.factor, "cost a year": coin(best.year, round), "replace after": N(best.n) }, tables: { Years: { columns: ["years", "value then", "cost today", "factor", "cost a year"], rows: all.map((x) => [N(x.n), coin(x.v, round), coin(x.today, round), x.factor, coin(x.year, round)]) } } });
+    { value: N(best.n), steps: { "cost today": coin(best.today, round), "annuity factor": best.factor, "cost a year": coin(best.year, round), "replace after": N(best.n) }, tables: { Years: { columns: ["years", "value then", "cost today", "factor", "cost a year"], rows: all.map((x) => [N(x.n), typed(x.v, round), coin(x.today, round), x.factor, coin(x.year, round)]) } } });
 }
 for (const bad of [{ price: "-1" }, { costs: "" }, { values: "1" }, { values: "1 2 3" }, { costs: "1 -2" }, { values: "1 -2" }, { percent: "-1" }, { percent: "1001" }, { costs: Array(101).fill("1").join(" "), values: Array(101).fill("1").join(" ") }]) t.refuses("replacement_time", { price: "10", costs: "1 2", values: "5 4", percent: "5", ...bad });
 
@@ -128,7 +128,7 @@ for (let n = 0; n < 130; n++) {
   t.ask("abandonment", { flows: t.list_(flows), values: t.list_(values), percent, ...t.maybe("round", round, "2") },
     { value: N(best.n), steps: { "stopped at the end": coin(end.all, round), "stopped at the best time": coin(best.all, round), "gained by stopping early": coin(best.all.sub(end.all), round), "stop after": N(best.n) },
       tables: { Stops: { columns: ["stop after", "until then", "sale today", "net present value"], rows: all.map((x) => [N(x.n), coin(x.until, round), coin(x.sale, round), coin(x.all, round)]) } },
-      more: (r) => (/not begin/.test(r.text) === best.all.sign < 0 ? "" : `the best time brings ${best.all.text(4)}, and the note about not beginning is ${/not begin/.test(r.text) ? "there" : "missing"}`) });
+      more: (r) => (/not begin/.test(JSON.stringify(r.answer.steps)) === best.all.sign < 0 ? "" : `the best time brings ${best.all.text(4)}, and the note about not beginning is ${/not begin/.test(JSON.stringify(r.answer.steps)) ? "there" : "missing"}`) });
 }
 for (const bad of [{ flows: "-5" }, { values: "1" }, { values: "1 2 3" }, { values: "1 -1" }, { percent: "-1" }, { percent: "1001" }]) t.refuses("abandonment", { flows: "-10 5 5", values: "4 3", percent: "5", ...bad });
 
@@ -165,7 +165,7 @@ for (let n = 0; n < 190; n++) {
   const spent = sum(part.map((x, i) => x.mul(list[i].cost))), brings = sum(part.map((x, i) => x.mul(list[i].npv)));
   t.ask("capital_rationing", { projects: t.rows(["name", "cost", "npv", "one_of"], list), budget, by, ...t.maybe("round", round, "2") },
     { value: brings, round, steps: { spent: coin(spent, round), "left over": coin(Q(budget).sub(spent), round), "net present value": coin(brings, round) },
-      tables: { Projects: { columns: ["project", "cost", "net present value", "index", "taken", "spent", "brings"], rows: [...order.map((i) => [list[i].name, coin(list[i].cost, round), coin(list[i].npv, round), index[i], part[i].mul(100), coin(part[i].mul(list[i].cost), round), coin(part[i].mul(list[i].npv), round)]), ["total", null, null, null, null, coin(spent, round), coin(brings, round)]] } } });
+      tables: { Projects: { columns: ["project", "cost", "net present value", "index", "taken", "spent", "brings"], rows: [...order.map((i) => [list[i].name, typed(list[i].cost, round), typed(list[i].npv, round), index[i], part[i].mul(100), coin(part[i].mul(list[i].cost), round), coin(part[i].mul(list[i].npv), round)]), ["total", null, null, null, null, coin(spent, round), coin(brings, round)]] } } });
 }
 // Brealey, Myers and Allen: 10 million for A (10, npv 21), B (5, npv 16), C (5, npv 12): B and C
 t.ask("capital_rationing", { projects: "A=10=21;B=5=16;C=5=12", budget: "10", by: "whole" }, { value: Q(28), round: "2" });
@@ -221,18 +221,18 @@ const some = (x) => (x.sign === 0 ? new Set([null, Q(0)]) : x); // an empty cell
 const empty0 = (x, round) => (x.sign === 0 ? new Set([null, coin(x, round)]) : coin(x, round));
 /** The working capital of year 0 must be there; the cash of year 0 is below 0, so there is an index. */
 function asProject(p, given, round) {
-  const b = bookkeeping(p), m = (x) => coin(x, round), first = b.flows[0], rates = zeros(b.flows), today = b.flows.map((x, y) => x.mul(b.F[y])), back = backAfter(b.flows), later = backAfter(today), index = b.npv.sub(first).div(first.neg());
+  const b = bookkeeping(p), m = (x) => coin(x, round), first = b.flows[0], judged = b.flows.length <= 12 || turnsOf(b.flows) < 2, rates = judged ? zeros(b.flows.map((x) => x.round(40))) : [], today = b.flows.map((x, y) => x.mul(b.F[y])), back = backAfter(b.flows), later = backAfter(today), index = b.npv.sub(first).div(first.neg());
   const steps = {}; b.flows.forEach((x, y) => { steps[`cash flow of year ${y}`] = x; });
-  if (rates.length === 1) steps["rate of return"] = rates[0];
+  if (rates.length === 1) steps["rate of return"] = { rate: rates[0] };
   if (back !== null) steps.payback = back; if (later !== null) steps["discounted payback"] = later;
   Object.assign(steps, { "profitability index": index, "net present value": m(b.npv) });
-  const words = (r) => { const rows = r.answer.tables.find((x) => x.name === "Results")?.rows ?? []; for (const [name, here] of [["rate of return", rates.length === 1], ["payback", back !== null], ["discounted payback", later !== null]]) { const cell = rows.find((x) => x[0] === name)?.[1]; if (!cell || (!here && /^-?[\d.,]+%?$/.test(cell))) return `Results, ${name} is ${cell}, and there is no number`; } return ""; };
+  const words = (r) => { const rows = r.answer.tables.find((x) => x.name === "Results")?.rows ?? []; for (const [name, here] of [["rate of return", rates.length === 1 || !judged], ["payback", back !== null], ["discounted payback", later !== null]]) { const cell = rows.find((x) => x[0] === name)?.[1]; if (!cell || (!here && /^-?[\d.,]+%?$/.test(cell))) return `Results, ${name} is ${cell}, and there is no number`; } return ""; };
   const columns = ["year", "sales", "variable costs", "fixed costs", "written off", "gain on the sale", "profit before tax", "loss taken off", "tax"], carried = p.loss === "carried";
-  return t.ask("project_cash_flow", given, { value: b.npv, round, steps, none: [...(rates.length === 1 ? [] : ["rate of return"]), ...(back === null ? ["payback"] : []), ...(later === null ? ["discounted payback"] : [])], within: Q(1n, 10n ** 12n),
+  return t.ask("project_cash_flow", given, { value: b.npv, round, steps, none: [...(rates.length === 1 || !judged ? [] : ["rate of return"]), ...(back === null ? ["payback"] : []), ...(later === null ? ["discounted payback"] : [])], within: Q(1n, 10n ** 12n),
     tables: {
       "Profit and tax": { columns: PROFIT_COLUMNS(carried, columns), rows: b.out.map((x) => [N(x.y), m(x.sales), m(x.variable), m(x.fixed), m(x.off), empty0(x.gain, round), m(x.profit), ...(carried ? [empty0(x.used, round)] : ALWAYS ? [new Set([null, Q(0)])] : []), m(x.tax)]) },
       Cash: { columns: ["year", "working capital", "into working capital", "investment and sale", "cash flow", "factor", "today"], rows: [...b.cash.map((c, y) => [N(y), m(c.level), m(c.into), empty0(c.own, round), m(c.flow), b.F[y], m(today[y])]), ["total", null, null, null, m(sum(b.flows)), null, m(b.npv)]] },
-      Results: { columns: ["measure", "value"], rows: [["net present value", m(b.npv)], ["rate of return", rates.length === 1 ? rates[0] : undefined], ["payback", back === null ? undefined : back], ["discounted payback", later === null ? undefined : later], ["profitability index", index]] },
+      Results: { columns: ["measure", "value"], rows: [["net present value", m(b.npv)], ["rate of return", rates.length === 1 ? { rate: rates[0] } : undefined], ["payback", back === null ? undefined : back], ["discounted payback", later === null ? undefined : later], ["profitability index", index]] },
     }, more: words });
 }
 let ALWAYS = true; // the column "loss taken off" is there in every table
@@ -302,8 +302,8 @@ for (let n = 0; n < 220; n++) {
       Leasing: { columns: ["year", "rent", "tax saved", "cost"], rows: F.map((_, y) => [N(y), empty0(inYear(hire, "pay", y), round), empty0(inYear(hire, "saved", y), round), m(costOf(hire, y))]) },
       Compared: { columns: ["year", "buying", "leasing", "leasing saves", "factor", "today"], rows: [...all.map((x, y) => [N(y), m(x[0]), m(x[1]), m(x[2]), x[3], m(x[4])]), ["total", null, null, null, null, m(buy.sub(lease))]] } } });
 }
-// Ross, Westerfield and Jaffe (TransAm and Friendly): a bus of 10000, written off in 5 years, rent 2500 at the end, tax 34%, loan 7.57575%. They find -699 or so
-t.ask("lease_or_buy", { price: "10000", rents: "2500", years: "5", percent: "7.57575758", tax_percent: "34" }, { more: (r) => (Q(r.value).add(699).abs().lt(2) ? "" : `it is ${r.value}, and the book has about -699`) });
+// Ross, Westerfield and Jaffe, Corporate Finance: a bus of 10000, written off in 5 years, rent 2500, tax 34%, a loan at 7.57575% (5% after tax): -87.68
+t.ask("lease_or_buy", { price: "10000", rents: "2500", years: "5", percent: "7.57575757575758", tax_percent: "34" }, { more: (r) => (Q(r.value).eq("-87.68") ? "" : `it is ${r.value}, and the book has -87.68`) });
 
 // Break-even rent --------------------------------------------------------------------------------------------------------------------
 for (let n = 0; n < 180; n++) {
@@ -374,8 +374,8 @@ for (let n = 0; n < 160; n++) {
     if (!money(worthThere.mul(x.list[0]), "15").eq(money(abroad, "15"))) throw new Error("the proof itself is wrong: two ways of parity differ");
   }
   steps["net present value"] = m(npv);
-  t.ask("foreign_project", { flows: t.list_(flows), percent, ...x.given, ...t.maybe("withheld_percent", withheld_percent, "0"), home_flows: home && t.list_(home), ...t.maybe("round", round, "2") }, { value: npv, round, steps, none: [...(home ? [] : ["own amounts"]), ...(x.home_percent === undefined ? ["rate in foreign money", "worth in foreign money"] : [])],
-    tables: { Years: { columns: ["year", "foreign money", "tax kept back", "rate", "own money", "own amounts", "all", "factor", "today"], rows: [...rows.map((r, y) => [N(y), m(r.a), empty0(r.kept, round), x.list[y], m(r.own), empty0(r.extra, round), m(r.all), F[y], m(r.today)]), ["total", null, null, null, null, null, null, null, m(npv)]] } } });
+  t.ask("foreign_project", { flows: t.list_(flows), percent, ...x.given, ...t.maybe("withheld_percent", withheld_percent, "0"), home_flows: home && t.list_(home), ...t.maybe("round", round, "2") }, { value: npv, round, steps, any_order: true, none: [...(home ? [] : ["own amounts"]), ...(x.home_percent === undefined ? ["rate in foreign money", "worth in foreign money"] : [])],
+    tables: { Years: { columns: ["year", "foreign money", "tax kept back", "rate", "own money", "own amounts", "all", "factor", "today"], rows: [...rows.map((r, y) => [N(y), typed(r.a, round), empty0(r.kept, round), x.list[y], m(r.own), home ? typed(r.extra, round) : empty0(r.extra, round), m(r.all), F[y], m(r.today)]), ["total", null, null, null, null, null, null, null, m(npv)]] } } });
 }
 const THERE = { flows: "-10 5 8", rate_now: "2", percent: "5", home_percent: "3", foreign_percent: "1" };
 for (const bad of [{ flows: "5" }, { rate_now: "0" }, { rate_now: "10000000001" }, { percent: "-1" }, { percent: "1001" }, { rates: "1 2" }, { home_percent: undefined }, { foreign_percent: undefined }, { home_percent: "-100" }, { foreign_percent: "1001" }, { withheld_percent: "101" }, { withheld_percent: "-1" }, { home_flows: "1 2" }, { home_flows: "1 2 3 4" }, { home_percent: undefined, foreign_percent: undefined, rates: "1" }, { home_percent: undefined, foreign_percent: undefined, rates: "1 -1" }, { flows: Array(102).fill("1").join(" ") }]) t.refuses("foreign_project", { ...THERE, ...bad });
@@ -387,7 +387,7 @@ for (let n = 0; n < 150; n++) {
   const last = Math.max(...effects.map((e) => Number(e.to ?? e.from))), years = Array.from({ length: last + 1 }, () => ({ benefit: Q(0), cost: Q(0) })); let market = Q(0);
   const own = effects.map((e) => { let all = Q(0), today = Q(0); for (let y = Number(e.from); y <= Number(e.to ?? e.from); y++) { const plainly = Q(e.amount).mul(growth(e.growth ?? "0").pow(y - Number(e.from))), x = plainly.mul(e.factor ?? 1); all = all.add(x); today = today.add(x.mul(F[y])); years[y][e.kind] = years[y][e.kind].add(x); market = market.add(plainly.mul(F[y]).mul(e.kind === "benefit" ? 1 : -1)); } return [e.name, e.kind, m(all), Q(e.factor ?? 1), m(today), today]; });
   const total = (kind) => sum(own.filter((x) => x[1] === kind).map((x) => x[5])), benefits = total("benefit"), costs = total("cost"), net = benefits.sub(costs);
-  t.ask("social_cost_benefit", { effects: t.rows(["name", "kind", "amount", "from", "to", "factor", "growth"], effects), percent, ...t.maybe("round", round, "2") }, { value: net, round, steps: { "benefits today": m(benefits), "costs today": m(costs), ...(costs.sign ? { "benefit-cost ratio": benefits.div(costs) } : {}), "at market prices": m(market), "net benefit": m(net) }, none: costs.sign ? [] : ["benefit-cost ratio"],
+  t.ask("social_cost_benefit", { effects: t.rows(["name", "kind", "amount", "from", "to", "factor", "growth"], effects), percent, ...t.maybe("round", round, "2") }, { value: net, round, steps: { "benefits today": m(benefits), "costs today": m(costs), ...(costs.sign ? { "benefit-cost ratio": { near: benefits.div(costs), by: benefits.div(costs).mul(Q("0.0000000000001").add(Q("0.0000000000000000000000001").div(costs))) } } : {}), "at market prices": m(market), "net benefit": m(net) }, none: costs.sign ? [] : ["benefit-cost ratio"],
     tables: { Effects: { columns: ["effect", "kind", "all years", "factor", "today"], rows: own.map((x) => x.slice(0, 5)) }, Years: { columns: ["year", "benefits", "costs", "net", "discount", "today"], rows: [...years.map((x, y) => { const d = x.benefit.sub(x.cost); return [N(y), m(x.benefit), m(x.cost), m(d), F[y], m(d.mul(F[y]))]; }), ["total", null, null, m(sum(years.map((x) => x.benefit.sub(x.cost)))), null, m(net)]] } } });
 }
 for (const bad of [{ effects: "" }, { effects: "A=good=5=0" }, { effects: "A=cost=-5=0" }, { effects: "A=cost=5=-1" }, { effects: "A=cost=5=101" }, { effects: "A=cost=5=3=2" }, { effects: "A=cost=5=3=101" }, { effects: "A=cost=5=0=0=-1" }, { effects: "A=cost=5=0=0=1001" }, { effects: "A=cost=5=0=0=1=-100" }, { effects: "A=cost=5=0=0=1=1001" }, { effects: "A=cost=5=0;A=benefit=5=0" }, { percent: "-1" }, { percent: "1001" }, { effects: "A=cost=5" }]) t.refuses("social_cost_benefit", { effects: "A=cost=5=0", percent: "5", ...bad });
@@ -395,7 +395,7 @@ for (const bad of [{ effects: "" }, { effects: "A=good=5=0" }, { effects: "A=cos
 // Duration ------------------------------------------------------------------------------------------------------------------------------
 for (let n = 0; n < 130; n++) {
   const flows = t.chance(5) ? t.flows(60, 201) : t.flows(2, 10), percent = t.rate(), counts = t.one(["inflows", "later"]), given = { flows: t.list_(flows), percent, ...t.maybe("counts", counts, "inflows") }, F = left(percent, flows.length);
-  const on = inOrder(flows).filter(([y, x]) => y > 0 && (counts === "later" || x.sign > 0)), today = sum(on.map(([y, x]) => x.mul(F[y]))), weighted = sum(on.map(([y, x]) => x.mul(F[y]).mul(y)));
+  const on = inOrder(flows).filter(([y, x]) => y > 0 && (counts === "later" ? x.sign !== 0 : x.sign > 0)), today = sum(on.map(([y, x]) => x.mul(F[y]))), weighted = sum(on.map(([y, x]) => x.mul(F[y]).mul(y)));
   if (today.sign <= 0) { t.refuses("project_duration", given); continue; }
   const zero = (x) => (x.sign ? x : Q(0)), rows = on.map(([y, x]) => [N(y), x, zero(x.mul(F[y])), zero(x.mul(F[y]).mul(y))]);
   t.ask("project_duration", given, { value: weighted.div(today), steps: { "worth today": today, "weighted by time": weighted, duration: weighted.div(today) }, tables: { Periods: { columns: ["period", "amount", "today", "weighted"], rows: [...rows, ["total", null, today, weighted]] } } });

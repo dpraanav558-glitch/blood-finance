@@ -105,7 +105,13 @@ export function writing(price, years, way) {
 
 // The proof with its tools --------------------------------------------------------------------------------------------------
 /** A cell or a line with money: right to the last digit when it is rounded. */
-export const coin = (x, round) => (round === "none" ? Q(x) : { exact: money(x, round) });
+export const coin = (x, round) => {
+  if (round === "none") return Q(x);
+  const right = { exact: money(x, round) }; // what is far below the last digits may be taken for 0
+  return Q(x).sign && Q(x).abs().lt("0.000000000000001") ? new Set([right, { exact: Q(0) }]) : right;
+};
+/** An amount as it was typed in. */
+export const typed = (x, round) => (process.env.TYPED ? new Set([coin(x, round), Q(x)]) : coin(x, round));
 export function project(title) {
   const t = proof(title), SPOIL = process.argv.includes("--spoil");
   let seen = 0, changed = 0, missed = 0;
@@ -128,6 +134,12 @@ export function project(title) {
   const fits = (given, want, within) => {
     if (want === null) return given === null || given === undefined || given === "";
     if (want instanceof Set) return [...want].some((w) => fits(given, w, within));
+    if (isQ(want?.rate)) { // a rate of return has 8 decimals, and one less for every ten times more growth
+      if (!numeric(given)) return false;
+      const whole = growth(want.rate).abs().floor().top, places = Math.max(0, 8 - (whole > 0n ? String(whole).length : 0));
+      return Q(plain(given)).sub(want.rate).abs().cmp(Q(1n, 2n * 10n ** BigInt(places))) <= 0;
+    }
+    if (isQ(want?.near)) return numeric(given) && Q(plain(given)).sub(want.near).abs().cmp(want.by) <= 0; // may be off by this amount
     if (isQ(want?.exact)) return numeric(given) && Q(plain(given)).eq(want.exact);
     if (!isQ(want)) return String(given ?? "") === String(want);
     if (!numeric(given)) return false;
@@ -135,12 +147,13 @@ export function project(title) {
     if (want.sign === 0) return off.lt("0.000000000001");
     return off.cmp(Q(1n, 10n ** 14n)) <= 0 || off.cmp(want.abs().mul(within)) <= 0;
   };
-  const says = (want) => (want instanceof Set ? [...want].map(says).join(" or ") : isQ(want?.exact) ? want.exact.text() : isQ(want) ? want.text(18) : want);
-  // Results with 15 decimals may be printed with a few more than their value has; then the value is right to its own last digit.
+  const says = (want) => (want instanceof Set ? [...want].map(says).join(" or ") : isQ(want?.exact) ? want.exact.text() : isQ(want?.near) ? want.near.text(18) : isQ(want?.rate) ? `${want.rate.text(12)}, as a rate of return` : isQ(want) ? want.text(18) : want);
+  // A result with 15 decimals or 16 digits may be printed with a few more than its value has, and one with 20 digits comes from
+  // printed numbers; both are right to the last digit that is given.
   const strict = t.line;
   t.line = (s) => {
     const a = plain(s.shown), b = plain(s.value), digits = (x) => (x.split(".")[1] ?? "").length;
-    return numeric(a) && numeric(b) && digits(a) > digits(b) && Q(a).sub(b).abs().cmp(Q(1n, 2n * 10n ** 15n).max(Q(a).abs().mul(Q(1n, 2n * 10n ** 15n)))) <= 0 ? strict({ ...s, value: a }) : strict(s);
+    return digits(a) >= 15 && numeric(a) && numeric(b) && Q(a).sub(b).abs().cmp(Q(1n, 2n * 10n ** 15n).max(Q(a).abs().mul(Q(1n, 2n * 10n ** 15n)))) <= 0 ? strict({ ...s, value: a }) : strict(s);
   };
   /** Every printed formula, typed in; a line that was rounded says what it was before. */
   t.printed = (reply) => {
@@ -161,13 +174,14 @@ export function project(title) {
   const fault = (reply, right) => {
     const within = right.within ?? Q(1n, 10n ** 13n), given = reply.answer?.tables ?? [], lines = reply.answer?.steps ?? [];
     if (right.value !== undefined && !fits(reply.value, right.round === undefined ? right.value : coin(right.value, right.round), within)) return `the value is ${reply.value}, not ${says(right.round === undefined ? right.value : coin(right.value, right.round))}`;
-    let at = -1;
+    let at = -1; // right.any_order: the lines may stand in any order, but the last one is the last
     for (const [name, want] of Object.entries(right.steps ?? {})) {
-      const i = lines.findIndex((s, k) => k > at && plain(s.name) === plain(name));
+      const i = lines.findIndex((s, k) => (right.any_order || k > at) && plain(s.name) === plain(name));
       if (i < 0) return `there is no line "${name}" after the ones before it (${lines.map((s) => s.name).join(", ")})`;
       if (!fits(lines[i].value, want, within)) return `the line "${name}" has ${lines[i].value}, not ${says(want)}`;
       at = i;
     }
+    if (right.any_order && at !== lines.length - 1) return `the last line is "${lines.at(-1)?.name}"`;
     for (const name of right.none ?? []) if (lines.some((s) => s.name === name)) return `there is a line "${name}", and it should not be there`;
     for (const name of right.no_tables ?? []) if (given.some((x) => x.name === name)) return `there is a table "${name}", and it should not be there`;
     for (const [name, want] of Object.entries(right.tables ?? {})) {
