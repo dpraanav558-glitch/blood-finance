@@ -17,7 +17,7 @@ test "one day for several bills, whatever the base day" {
     let all: Vec<Dated> = [Dated { on: day("2026-04-10")?, amount: int(100) }, Dated { on: day("2026-04-11")?, amount: int(100) }]
     assert date_text(average_due_date(all, .None)?.on) == "2026-04-11" && date_text(average_due_date(all, .Some(day("2026-12-31")?))?.on) == "2026-04-11"
     let far: Vec<Dated> = [Dated { on: day("2026-04-01")?, amount: int(5) }, Dated { on: day("2026-12-31")?, amount: d("-4.99")? }]
-    assert why_not(try average_due_date(far, .None)).contains("almost cancel")
+    assert why_not(try average_due_date(far, .None)).contains("for the most part")
     // 300 on the 1st less 100 on the 11th: 5 days before the first one.
     let near: DatedStatement = average_due_date([Dated { on: day("2026-04-01")?, amount: int(300) }, Dated { on: day("2026-04-11")?, amount: int(-100) }], .Some(day("2026-06-01")?))?
     assert date_text(near.on) == "2026-03-27" && near.statement.worked.text(.Plain).contains("outside of the dates")

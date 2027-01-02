@@ -417,10 +417,14 @@ for (let i = 0; i < 250; i++) {
   const from = Math.min(...list.map((x) => x[0])), base = t.chance(40) ? undefined : t.pick(from - 200, from + 400), at = sum(list.map(([d, x]) => x.mul(d))).div(all), want = Number(at.add("0.5").floor().text(0));
   if (want > day("9999-12-31") || want < day("1600-01-01")) continue;
   const inputs = { amounts: list.map(([d, x]) => `${dayText(d)}=${x.text()}`).join(" "), base: base === undefined ? undefined : dayText(base) };
+  // With bills in both directions the day can lie far away. Further outside than the whole span of the dates it is refused.
+  const last = Math.max(...list.map((x) => x[0]));
+  if (at.sub(2 * from - last).sign < 0 || at.sub(2 * last - from).sign > 0) { t.refuses("average_due_date", inputs, /for the most part/); continue; }
   t.check("average_due_date", inputs, { test: (x) => (x.value === dayText(want) ? "" : `${x.value}, not ${dayText(want)}`) });
   if (i % 3 === 0) { const other = ask("average_due_date", { ...inputs, base: dayText(from - 77) }); t.holds("average_due_date", inputs, other.value === dayText(want), `from another base day it is ${other.value ?? other.error}, not ${dayText(want)}`); }
 }
 t.refuses("average_due_date", { amounts: "2026-04-01=5 2026-05-01=-5" }, /0/);
+t.refuses("average_due_date", { amounts: "2026-04-01=5 2026-12-31=-4.99" }, /for the most part/);
 t.refuses("average_due_date", { amounts: "" });
 
 for (let i = 0; i < 250; i++) {

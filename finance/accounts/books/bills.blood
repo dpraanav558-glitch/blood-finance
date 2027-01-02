@@ -135,10 +135,10 @@ pub fn average_due_date(amounts: [Dated], base: Option<std.time.Date>) -> DatedS
     book_put(mut w, "amounts", "all together", sum)
     book_put(mut w, "products", "amount x days, all together", products)
     let exact: decimal.Decimal = div(products, sum)?
-    // Amounts that almost cancel each other push the day far away, and then it means nothing.
+    // Amounts that cancel each other for the most part push the day far away, and then it means nothing.
     let low: i64 = std.time.days_from_civil(first) - zero
     let high: i64 = std.time.days_from_civil(last) - zero
-    if exact.lt(int(low - (high - low))) || exact.gt(int(high + (high - low))) { fail Trouble.Input("the amounts of the two sides almost cancel each other, and the day would lie far away from ${date_text(first)} to ${date_text(last)}; agree on a day for the ${plain(sum.abs())} that is left") }
+    if exact.lt(int(low - (high - low))) || exact.gt(int(high + (high - low))) { fail Trouble.Input("the amounts of the two sides cancel each other for the most part, and the day would lie far away from ${date_text(first)} to ${date_text(last)}; agree on a day for the ${plain(sum.abs())} that is left") }
     // Half a day goes up, before the base day as well, so that the base day changes nothing.
     let rounded: decimal.Decimal = settle(add(exact, div(int(1), int(2))?)?, Rounded { places: 0, how: .Floor })?
     put(mut w, "days", "${typed(products)} / ${typed(sum)}", kept(exact), never_0(kept(exact), 6))
