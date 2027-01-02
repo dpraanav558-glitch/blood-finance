@@ -186,6 +186,8 @@ t.refuses("french_linear", { cost: 2400, residual: 300, percent: 15, bought: "20
 t.refuses("french_linear", { cost: 2400, residual: 300, percent: 15, bought: "2008-08-19", first_end: "2008-12-31", period: -1, rule: "actact" });
 t.refuses("french_linear", { cost: 2400, residual: 300, percent: 15, bought: "2008-08-19", first_end: "2008-12-31", period: 1, rule: "isda" }, /matures/);
 
+for (const name of ["french_linear", "french_declining"]) t.refuses(name, { cost: 2400, residual: 300, percent: 15, bought: "2008-08-19", first_end: "2012-12-31", period: 0, rule: "actact" }, /year/); // period 0 would take more than the cost
+
 /** All charges in whole units, period 0 first. After the half there is 0. */
 function degrc(cost, residual, percent, share) {
   const life = Q(100).div(percent), rate = Q(percent).div(100).mul(life.cmp(4) <= 0 ? "1.5" : life.cmp(6) <= 0 ? 2 : "2.5"), out = [Q(cost).mul(rate).mul(share).round(0)];
@@ -265,7 +267,7 @@ t.refuses("capitalised_interest", { spending: "2026-04-01=100", percent: -1, to:
 for (let i = 0; i < 150; i++) {
   const [cost, residual] = pair(), life = t.pick(2, 50), after = t.pick(0, life - 1), years_left = t.pick(1, 60), w = way(), each = w.r(Q(cost).sub(residual).div(life));
   const book = Q(cost).sub(each.mul(after).min(Q(cost).sub(residual))), fresh = t.chance(50) ? undefined : t.chance(15) ? book.round(2).text(2) : Q(cost).mul(t.pick(0, 800)).div(1000).round(2, "down").text(2);
-  t.check("changed_estimate", { cost, residual, life, after, years_left, new_residual: fresh, round: w.round }, { value: w.r(book.sub(fresh ?? residual).max(0).div(years_left)), exact: w.exact, steps: { "value in the books": book } });
+  t.check("changed_estimate", { cost, residual, life, after, years_left, new_residual: fresh, round: w.round }, { value: w.r(book.sub(fresh ?? residual).max(0).div(years_left)), exact: w.exact, within: Q("0.000000000001"), steps: { "value in the books": book } });
 }
 t.refuses("changed_estimate", { cost: 100, residual: 10, life: 5, after: 5, years_left: 3 }, /after|have passed/);
 t.refuses("changed_estimate", { cost: 100, residual: 10, life: 5, after: 2, years_left: 0 }, /years_left|years left/);

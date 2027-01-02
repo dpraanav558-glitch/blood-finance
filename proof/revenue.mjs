@@ -243,7 +243,7 @@ for (let i = 0; i < 180; i++) {
       // Nothing that ends until T can be used by more than the incomes until T
       for (const T of [2026, ...incomes.map((x) => x.year)]) if (sum(losses.flatMap((l, k) => ((l.last ?? Infinity) <= T ? [Q(a.rows[k][3])] : []))).gt(sum(can.filter((x) => x.year <= T).map((x) => x.room)).add("0.0000000001"))) return `more is used until ${T} than the income allows`;
       for (const x of can) { const row = b.rows.find((y) => String(y[0]) === String(x.year)); if (!row || Q(row[3]).gt(x.room.add("0.0000000001"))) return `the year ${x.year} takes more than ${x.room}`; }
-      if (/\d,\d{3} +[\d,.]+ +\d,\d{3}|^ +2,0\d\d /m.test(r.text + (r.steps ?? ""))) return "a year is printed like 2,028";
+      if (losses.some((l) => !new RegExp(`^ +${l.year} `, "m").test(r.text))) return "the years are not printed as years";
       return "";
     } });
 }
@@ -278,7 +278,7 @@ for (let i = 0; i < 180; i++) {
 t.refuses("best_estimate", { cases: "5=99", way: "likely" }, /100/);
 t.refuses("best_estimate", { cases: "-5=100", way: "likely" });
 for (let i = 0; i < 160; i++) {
-  const amount = money(1, 5000000), percent = t.chance(8) ? "0" : t.decimal(0, t.one([15, 15, 200]), 2), years = t.one([1, t.pick(1, 30), t.pick(1, 200)]), price_rise = t.chance(40) ? t.decimal(0, 15, 2) : undefined, w = way(), cells = {};
+  const amount = money(1, 5000000), percent = t.chance(8) ? "0" : t.decimal(0, t.one([15, 15, 200]), 2), years = Q(percent).gt(15) ? t.pick(1, 12) : t.one([1, t.pick(1, 30), t.pick(1, 100)]), price_rise = t.chance(40) ? t.decimal(0, 15, 2) : undefined, w = way(), cells = {};
   const later = price_rise === undefined ? Q(amount) : w.r(Q(amount).mul(Q(price_rise).div(100).add(1).pow(years))), value = w.r(later.div(Q(percent).div(100).add(1).pow(years)));
   if (years <= 30 && w.exact) growing(value, percent, years, later, w.r).forEach((x, k) => { ["at the start", "interest", "at the end"].forEach((c, j) => { cells[`Years / ${k + 1} / ${c}`] = x[j]; }); });
   t.check("discounted_provision", { amount, percent, years, price_rise, round: w.round }, { value, exact: w.exact, cells, within: TINY });

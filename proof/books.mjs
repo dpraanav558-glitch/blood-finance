@@ -9,15 +9,18 @@ const WAYS = [["2", 2, "half-up"], ["2", 2, "half-up"], ["2", 2, "half-up"], ["0
 
 export function books(title) {
   const t = proof(title), strict = t.check;
-  /** A line that is rounded always up or always down may be off by one unit of its last place, and not by half of one. */
-  const loose = (step) => {
+  /**
+   * A printed line that is rounded always up or always down may be off by one unit of its last place, and by half of one
+   * otherwise. A number that is printed with 15 digits and used again may move an exact half by a hair.
+   */
+  const again = (step, units) => {
     const why = t.line(step), shown = String(step.shown).replace(/%$/, "");
     if (!why || !/^-?\d+(\.\d+)?$/.test(shown)) return why;
     const places = (shown.split(".")[1] ?? "").length;
-    try { return Q(evaluate(step.formula), ONE).sub(shown).abs().cmp(Q(1n, 10n ** BigInt(places))) <= 0 ? "" : why; } catch { return why; }
+    try { const typed = Q(evaluate(step.formula), ONE); return typed.sub(shown).abs().cmp(Q(units, 2n * 10n ** BigInt(places)).add(typed.abs().div(10n ** 13n))) <= 0 ? "" : why; } catch { return why; }
   };
-  t.check = (name, inputs, right) => strict(name, inputs, !/up|down/.test(inputs.round ?? "") || right.lines === false ? right
-    : { ...right, lines: false, test: (reply) => (right.test ? right.test(reply) : "") || (reply.answer?.steps ?? []).map(loose).find(Boolean) || "" });
+  t.check = (name, inputs, right) => strict(name, inputs, right.lines === false ? right : { ...right, lines: false,
+    test: (reply) => (right.test ? right.test(reply) : "") || (reply.answer?.steps ?? []).map((s) => again(s, /up|down/.test(inputs.round ?? "") ? 2n : 1n)).find(Boolean) || "" });
   return Object.assign(t, {
     /** A way of rounding: its text, the function, and whether the result must be right to the last digit. */
     way: () => { const [round, places, how] = t.one(WAYS); return { round, exact: places !== null, r: (x) => (places === null ? Q(x) : Q(x).round(places, how)) }; },

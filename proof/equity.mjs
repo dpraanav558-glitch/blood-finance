@@ -70,7 +70,8 @@ for (let i = 0; i < 180; i++) {
   }
   book.post({ premium: Q(costs ?? 0), bank: Q(costs ?? 0).neg() });
   t.check("share_issue", { shares, face, price, steps: steps.length ? rows(steps.map((x) => [x.name, x.amount, x.premium.sign ? x.premium : "", x.unpaid || ""])) : undefined, costs }, { value: book.debit("bank"), exact: true, cells,
-    steps: { "share capital": book.credit("capital"), "share premium": book.credit("premium"), ...(steps.length ? { arrears: book.debit("arrears") } : {}), equity: book.credit("capital").add(book.credit("premium")).sub(book.debit("arrears")) } });
+    steps: { "share capital": book.credit("capital"), "share premium": book.credit("premium").max(0), ...(steps.length ? { arrears: book.debit("arrears") } : {}), // Costs above the premium come off other reserves, so equity has them all.
+      equity: book.credit("capital").add(book.credit("premium")).sub(book.debit("arrears")) } });
 }
 t.refuses("share_issue", { shares: 100, face: 10, price: 9 }, /face/);
 t.refuses("share_issue", { shares: 100, face: 10, price: 12, steps: "A=5;B=8" }, /price|steps/);
