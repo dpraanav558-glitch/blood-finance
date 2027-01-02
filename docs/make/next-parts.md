@@ -2,9 +2,9 @@
 
 Each batch is the work of one builder and one tester for about an hour. The functions of an area stand in [`list.csv`](list.csv); these are the notes that the list has no room for. Read [working.md](working.md) first.
 
-1.2 to 1.5 were built in this way in one evening: eleven batches, three pairs at a time.
+1.2 to 1.6 were built in this way: fifteen batches, three pairs at a time.
 
-## Still owed from 1.2 to 1.5
+## Still owed from 1.2 to 1.6
 
 Nothing here is known to be wrong. It is what nobody has looked up yet.
 
@@ -14,22 +14,9 @@ Nothing here is known to be wrong. It is what nobody has looked up yet.
 - **Small and open:** in `loyalty_value` the highest coupon (`coupon_most`) is rounded like other amounts, so with "0 up" 400.5 becomes 401. Every other limit is never passed.
 - **Not tried:** most upper limits (1,200 payments, 5,000 rows), the real Excel and Google Sheets, groups with more than four subsidiaries.
 - **Size:** with 669 functions the core has 6.2 MB, and 2.0 MB packed. A free Cloudflare Worker may have 3 MB packed, so it must be cut by area before about 1,000 functions. The first call ever in Python needs some seconds to prepare the core; after that it is kept.
+- **Also from memory in 1.6:** the numbers of Hillier and Lieberman, Brealey and Myers, Ross and Westerfield, Lorie and Savage, Hull and Fabozzi (PSA); the guard rails of Guyton and Klinger; the way Indian banks count a recurring deposit; paragraph 5.4.3 of IFRS 9.
+- **Left out in 1.6:** caps and floors on floating loans, triggers that change the order of payment in a securitisation, floating sides of a currency swap, part payments in `dunning`, tax on the interest of deposits.
 - **Left out for now:** returns of goods, run rules in control charts, unused input in the efficiency frontier.
-
-## 1.6 Projects, loans and everyday money
-
-**Projects, planning methods, money that comes late.** Folder `finance/projects/`, descriptions `projects.blood` and `planning.blood`.
-- `project_cash_flow` (engine): investment, working capital, depreciation from `finance/accounts/depreciation.blood`, tax as an input, sale at the end; gives the flows, and net present value, rate of return, payback, profitability index. `decision_tree` (engine) with chances from `finance/statistics/chance.blood`. `project_simulation` (engine) on top of `simulate`.
-- Different lives: equal yearly cost and the common life. Limited money: choose the best set, whole projects or parts as a choice. Modified rate of return (`mirr`). Sensitivity, scenarios, certainty equivalents, risk-adjusted rate, real and nominal flows.
-- `linear_plan`: an exact simplex with fractions or decimals; there is one inside `efficiency_frontier` in `finance/business/making/`. `transport_plan` and `assignment_plan` must be proven best by their dual. `project_network`: critical path, floats, PERT with its chance, crashing.
-
-**Loans.** Folder `finance/loans/`, descriptions `more_loans.blood`.
-- What is there: `emi`, `payment`, `plan`, `plan_dates`, `prepay`, `apr`, late charges. New kinds: interest first, balloon, stepped payments, changing rates, pauses, moratorium, overdraft, gold loan, education loan, loan against property, refinancing, consolidation, rule of 78, flat rate against real rate.
-- `securitisation` (engine): a pool of loans, tranches, who gets what in which order.
-- Money from abroad: letters of credit, packing credit, forfaiting (there is one in `working_capital`), hedging a bill in foreign money, interest parity, comparing loans in two currencies.
-
-**Everyday money.** Folder `finance/everyday/`, descriptions `everyday.blood`.
-- Credit cards (daily balances, minimum payment, how long it takes), deposits (fixed, recurring, with a break before the end), rent or buy, car loan or lease, household budget, emergency fund, net worth, debts in the best order (avalanche and snowball), splitting a bill. `retirement_plan` (engine): saving, inflation, taking out, how long it lasts, with a table for each year.
 
 ## 1.7 The value of a company, and startups
 

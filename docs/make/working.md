@@ -41,6 +41,16 @@ Rules that are easy to forget:
 - Results that only differ by the noise of the last digits must not look different: 0 is 0.
 - Before you hand over: `blood check`, `blood lint` with 0 findings, `blood test finance`, `blood test tool`.
 
+### What the testers found again and again
+
+- **Noise.** A division leaves a rest near the 25th digit. Take it away (`tidy`, `settle`) before every rounding of a value, a line and a table cell, and before every comparison: equal costs, a cash flow of 0, a limit that is just reached. 850 "always up" is not 851.
+- **All digits go on.** What is cut or rounded for the page is never the input of the next step.
+- **The value is the last line** of the working, and a line has at least as many digits in its value as it prints.
+- **Typed amounts** are rounded like all others when they have more decimals than `round`, in tables too. One that becomes 0 is refused where the text says "above 0".
+- **A limit is never passed:** round first, then apply it.
+- **Inputs that do nothing are refused.** Who types one believes that it counts.
+- **Say it in the description:** every refusal and limit, exact borders and ties, when a line or a cell is left out, and the exact names of lines and tables.
+
 ## The tester
 
 1. Read the descriptions, never the code and never the tests of the builder:

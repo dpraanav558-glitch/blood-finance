@@ -30,7 +30,7 @@ node docs/make/list.mjs
 | 1.9 | Insurance, pensions and banks |
 | 2.0 | Finishing: see below |
 
-1.2 to 1.5 are built and proven. **1.6 is next.**
+1.2 to 1.6 are built and proven. **1.7 is next.**
 
 The work happens on the branch `next`. The branch `main` is what the website and the packages show, so it stays at 1.1 until 2.0. All of 1.2 to 2.0 is published together.
 

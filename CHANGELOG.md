@@ -4,12 +4,16 @@
 
 Everything from here to 2.0 is published together. [What is built and what is still to be built](docs/make/list.csv).
 
-**About 500 new functions**
+**More than 600 new functions**
 
 - **Base maths:** time value of money, returns, price indexes, working days and coupon dates, statistics, distributions, tests, regression, forecasts, simulation, goal seek, and taxes without any country.
 - **The accounts of a company:** journal, ledger, closing, correcting errors, partners, branches, consignments, financial statements from a trial balance, cash flow, stock, fixed and intangible assets, revenue from contracts, deferred tax, provisions, shares and debentures.
 - **Groups and markets for money:** goodwill, group accounts, associates, mergers, foreign money, high inflation, leases of the owner, financial instruments, more kinds of bonds, curves, swaps, caps and floors, and matching money with debts.
 - **Running a business:** cost of a product, process and activity costs, break-even for several products, make or buy, budgets, variances, divisions, order quantities, working capital, factoring, pay, demand and prices, plans of making, upkeep, discounts and bills.
+- **Projects and planning:** cash flows after tax, leases, decision trees, simulation, the best mix under limits with proof, transport, networks, waiting lines.
+- **Loans of every kind:** balloon, steps, holidays, floating rates, overdrafts, switching banks, restructuring, pools of loans, securitisation, co-lending, promises to the bank.
+- **Everyday money:** credit cards, deposits, rent or buy, a car, shared costs, goals, retirement, pensions, sharing out an estate.
+- **Money from abroad:** forward rates, parity, hedging, netting, currency swaps, export prices. And late bills, and interest on savings accounts.
 
 **For programs in Blood**
 
@@ -21,6 +25,7 @@ Everything from here to 2.0 is published together. [What is built and what is st
 - **You choose how much comes back**, with one switch called `show`: `answer` (the number), `steps` (the working as text) or `full` (every step as data). A program that says nothing gets the number. In 1.1 JavaScript and Python always gave everything, and so did the web API: write `show: "full"` for that. In the web API `show=value` and `show=text` still work.
 - **A link to the working** comes with `steps` and `full`. It opens the calculation on a page, and the numbers stay in the browser. `link: false` turns it off, for one call or for all.
 - **Short names** that people know from Excel and from work open the same functions: `pmt`, `wacc`, `roe`, `swp` and others.
+- Functions with tables say their answer first, below the title. It used to stand only in the working.
 - `week` and `fortnight` are no longer offered for bonds. They were always refused.
 - A result below 1 that is not rounded keeps 16 digits that count, and not 15 decimals, in the costs of a product and in decisions.
 - The licence is Apache 2.0. Versions up to 1.1.0 stay under the MIT licence.
