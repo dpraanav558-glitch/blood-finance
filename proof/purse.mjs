@@ -1,4 +1,4 @@
-// What the proofs of everyday money share (everyday.mjs and life_plans.mjs): numbers with 60 decimals that walk quickly through
+// What the proofs of everyday money share (everyday.mjs, life_plans.mjs, abroad.mjs and late_money.mjs): numbers with 60 decimals that walk quickly through
 // thousands of months, the rate of a period, and the numbers that people have in their purse. It is no proof itself.
 //
 //   const { purse, checkWhole } = purseTools(t, tableTools(t));
@@ -48,6 +48,17 @@ export const shareUnits = (units, parts) => {
   const order = exact.map((x, i) => [x.sub(cut[i]), i]).sort((a, b) => b[0].cmp(a[0]) || a[1] - b[1]);
   for (const [, i] of order) { if (rest <= 0) break; cut[i] = cut[i].add(1); rest -= 1; }
   return cut;
+};
+
+/** The smallest number of payments: everybody who is not even, less the most groups that are even among themselves. */
+export const fewestPayments = (units) => {
+  const open = units.filter((x) => x !== 0n), n = open.length, all = new Array(1 << n).fill(0n), groups = new Int8Array(1 << n);
+  for (let set = 1; set < 1 << n; set++) {
+    const low = 31 - Math.clz32(set & -set); all[set] = all[set & (set - 1)] + open[low]; let best = 0;
+    for (let k = 0; k < n; k++) if (set >> k & 1) best = Math.max(best, groups[set ^ (1 << k)]);
+    groups[set] = best + (all[set] === 0n ? 1 : 0);
+  }
+  return n - groups[(1 << n) - 1];
 };
 
 export function purseTools(t, tables_) {
