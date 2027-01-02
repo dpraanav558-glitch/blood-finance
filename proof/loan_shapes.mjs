@@ -132,7 +132,8 @@ for (let c = 0; c < 170; c++) {
     t.holds("flat_rate", o, closeTo(back, Q(o.percent), "0.00000001"), `there and back gives ${back}`);
   }
 }
-refuses("flat_rate", { ...PLAIN, given: "flat" }, ...LOANS, { given: "both" }, { given: undefined }, { after: -1 }, { after: 13 }, { after: "1.5" });
+// The rate that comes out has 15 decimals, and it can be put in again.
+refuses("flat_rate", { ...PLAIN, given: "flat" }, ...LOANS.filter((x) => x.percent !== "1.12345678901"), { percent: "1.1234567890123456" }, { given: "both" }, { given: undefined }, { after: -1 }, { after: 13 }, { after: "1.5" });
 
 // Plans of every shape ------------------------------------------------------------------------------------------------------
 for (let c = 0; c < 130; c++) {

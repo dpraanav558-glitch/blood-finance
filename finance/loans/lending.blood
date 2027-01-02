@@ -294,14 +294,14 @@ pub fn shared_loan(x: EvenLoan, percent: Option<decimal.Decimal>, lenders: [CoLe
             interests[i] = add(interests[i], interest)?
             over = sub(over, interest)?
         }
-        line.push(stock_cell(over, round))
+        line.push(shape_in_table(over, round))
         t.rows.push(move line)
         extra = add(extra, over)?
         owed = move after
     }
     let line: Vec<Cell> = [words_cell("total")]
     for i in 0..n { pool_cells(mut line, [lent[i], interests[i]], round) }
-    line.push(stock_cell(extra, round))
+    line.push(shape_in_table(extra, round))
     t.rows.push(move line)
     t.total = true
     let all: decimal.Decimal = shape_sum(p, 0)?
@@ -476,7 +476,7 @@ priv fn lending_table(c: LendingCash, back: Option<decimal.Decimal>, round: Roun
             sum = add(sum, worth)?
             line.push(number_cell(costing_kept(worth)))
         }
-        line.push(stock_cell(c.plan.rows[k].balance, round))
+        line.push(shape_in_table(c.plan.rows[k].balance, round))
         t.rows.push(move line)
     }
     let line: Vec<Cell> = [words_cell("total"), .Empty]
@@ -616,12 +616,12 @@ pub fn syndicated_loan(lenders: [NamedAmount], x: SyndicateTerms, round: Rounded
     let zero: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
     for i in 0..parts.len() {
         let more: decimal.Decimal = if i == 0 { lead } else { zero }
-        let line: Vec<Cell> = [words_cell(names[i]), stock_cell(parts[i], round), number_cell(costing_kept(div(mul(parts[i], hundred)?, whole)?))]
+        let line: Vec<Cell> = [words_cell(names[i]), shape_in_table(parts[i], round), number_cell(costing_kept(div(mul(parts[i], hundred)?, whole)?))]
         pool_cells(mut line, [useds[i], interests[i], commitments[i], upfronts[i], more, sum_of([interests[i], commitments[i], upfronts[i], more])?], round)
         t.rows.push(move line)
     }
     let cost: decimal.Decimal = sum_of([interest, commitment, upfront, lead])?
-    let line: Vec<Cell> = [words_cell("total"), stock_cell(whole, round), number_cell(hundred)]
+    let line: Vec<Cell> = [words_cell("total"), shape_in_table(whole, round), number_cell(hundred)]
     pool_cells(mut line, [used_now, interest, commitment, upfront, lead, cost], round)
     t.rows.push(move line)
     t.total = true

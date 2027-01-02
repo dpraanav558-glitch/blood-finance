@@ -137,6 +137,14 @@ priv fn pool_run(x: LoanPool, fails: [decimal.Decimal], loss_percent: decimal.De
     let owed: decimal.Decimal = x.loan
     let zero: decimal.Decimal = round_to(decimal.Decimal.ZERO, round)?
     let rate: decimal.Decimal = shape_rate(x.percent, x.every)?
+    // What payments of 1 for 1, 2, 3 ... periods are worth now.
+    let worths: Vec<decimal.Decimal> = [decimal.Decimal.ZERO]
+    let back_one: decimal.Decimal = shape_back(x.percent, x.every)?
+    let power_now: decimal.Decimal = decimal.Decimal.ONE
+    for k in 0..x.count.to_u64() {
+        power_now = mul(power_now, back_one)?
+        worths.push(add(worths[k], power_now)?)
+    }
     for t in 1..=x.count {
         if !owed.is_positive() { break }
         let at: u64 = t.to_u64() - 1
@@ -144,7 +152,7 @@ priv fn pool_run(x: LoanPool, fails: [decimal.Decimal], loss_percent: decimal.De
         let good: decimal.Decimal = sub(owed, failed)?
         let interest: decimal.Decimal = shape_interest(good, x.percent, x.every, round)?
         let left: u32 = x.count - t + 1
-        let principal: decimal.Decimal = if left == 1 { good } else { stock_round(sub(shape_even(good, x.percent, x.every, left)?, mul(good, rate)?)?.max(decimal.Decimal.ZERO), round)?.min(good) }
+        let principal: decimal.Decimal = if left == 1 { good } else { stock_round(sub(div(good, worths[left.to_u64()])?, mul(good, rate)?)?.max(decimal.Decimal.ZERO), round)?.min(good) }
         let rest: decimal.Decimal = sub(good, principal)?
         let ahead: decimal.Decimal = stock_round(mul(rest, early[at])?, round)?.min(rest)
         let back: decimal.Decimal = if failed.is_zero() { zero } else { stock_round(costing_hundred(failed, sub(decimal.Decimal.ONE_HUNDRED, loss_percent)?)?, round)?.min(failed) }
@@ -173,7 +181,7 @@ priv fn pool_total(rows: [PoolRow]) -> PoolPeriod fails { Trouble } {
 /// The cash that comes in.
 priv fn pool_cash(f: PoolPeriod) -> decimal.Decimal fails { Trouble } { add(add(f.interest, f.principal)?, add(f.early, f.back)?)? }
 
-priv fn pool_cells(mut line: Vec<Cell>, xs: [decimal.Decimal], round: Rounded) { for x in xs { line.push(stock_cell(x, round)) } }
+priv fn pool_cells(mut line: Vec<Cell>, xs: [decimal.Decimal], round: Rounded) { for x in xs { line.push(shape_in_table(x, round)) } }
 
 priv fn pool_table(rows: [PoolRow], round: Rounded) -> Table fails { Trouble } {
     let t: Table = new_table("Pool", ["number", "pool before", "failed", "interest", "principal", "early", "back", "lost", "pool after"])
@@ -271,7 +279,7 @@ pub fn pool_prepayment(x: LoanPool, pace: PoolPace, round: Rounded) -> Statement
     remark(mut w, "what comes back in each period x its number, added, / the periods of a year and the pool")
     let t: Table = new_table("Pool", ["number", "pool before", "early rate in percent", "interest", "principal", "early", "pool after"])
     for r in rows {
-        let line: Vec<Cell> = [number_cell(int(r.number.to_i64())), stock_cell(r.before, round), number_cell(costing_kept(mul(early[r.number.to_u64() - 1], decimal.Decimal.ONE_HUNDRED)?))]
+        let line: Vec<Cell> = [number_cell(int(r.number.to_i64())), shape_in_table(r.before, round), number_cell(costing_kept(mul(early[r.number.to_u64() - 1], decimal.Decimal.ONE_HUNDRED)?))]
         pool_cells(mut line, [r.flow.interest, r.flow.principal, r.flow.early, r.after], round)
         t.rows.push(move line)
     }
@@ -389,16 +397,16 @@ pub fn portfolio_at_risk(loans: [LateLoan], days: u32, bands: [u32], losses: [de
     let aside: decimal.Decimal = zero
     for i in 0..n {
         let name: str = if i == 0 { "not late" } else if i == n - 1 { "more than ${bands[i - 2]}" } else { "${if i == 1 { 1 } else { bands[i - 2] + 1 }}-${bands[i - 1]}" }
-        let line: Vec<Cell> = [words_cell(name), number_cell(int(counts[i])), stock_cell(owed[i], round), number_cell(costing_kept(div(mul(owed[i], hundred)?, all)?))]
+        let line: Vec<Cell> = [words_cell(name), number_cell(int(counts[i])), shape_in_table(owed[i], round), number_cell(costing_kept(div(mul(owed[i], hundred)?, all)?))]
         if losses.len() > 0 {
             let part: decimal.Decimal = stock_round(costing_hundred(owed[i], losses[i])?, round)?
             aside = add(aside, part)?
-            line.push(stock_cell(part, round))
+            line.push(shape_in_table(part, round))
         }
         t.rows.push(move line)
     }
-    let line: Vec<Cell> = [words_cell("total"), number_cell(int(loans.len().to_i64())), stock_cell(all, round), number_cell(hundred)]
-    if losses.len() > 0 { line.push(stock_cell(aside, round)) }
+    let line: Vec<Cell> = [words_cell("total"), number_cell(int(loans.len().to_i64())), shape_in_table(all, round), number_cell(hundred)]
+    if losses.len() > 0 { line.push(shape_in_table(aside, round)) }
     t.rows.push(move line)
     t.total = true
     let title: str = "Portfolio at risk: ${count_of(loans.len(), "loan")}, late for more than ${count_of(days.to_u64(), "day")}"
@@ -533,17 +541,17 @@ pub fn securitisation(x: LoanPool, tranches: [PoolTranche], deal: PoolDeal, roun
     let line: Vec<Cell> = [words_cell("total")]
     pool_cells(mut line, [cash_all, fee_all, interest_all, principal_all, written_all], round)
     line.push(.Empty)
-    line.push(stock_cell(rest_all, round))
+    line.push(shape_in_table(rest_all, round))
     flow.rows.push(move line)
     flow.total = true
     let t: Table = new_table("Tranches", ["name", "amount", "percent", "interest", "principal", "written off", "interest not paid", "average life in years"])
     for i in 0..n {
-        let line: Vec<Cell> = [words_cell(tranches[i].name), stock_cell(amounts[i], round), number_cell(tranches[i].percent.normalize())]
+        let line: Vec<Cell> = [words_cell(tranches[i].name), shape_in_table(amounts[i], round), number_cell(tranches[i].percent.normalize())]
         pool_cells(mut line, [got_interest[i], got_principal[i], written[i], open[i]], round)
         line.push(if got_principal[i].is_positive() { number_cell(costing_kept(div(weighted[i], mul(got_principal[i], int(pool.every.a_year().to_i64()))?)?)) } else { .Empty })
         t.rows.push(move line)
     }
-    let line: Vec<Cell> = [words_cell("total"), stock_cell(sold, round), .Empty]
+    let line: Vec<Cell> = [words_cell("total"), shape_in_table(sold, round), .Empty]
     pool_cells(mut line, [interest_all, principal_all, written_all, sum_of(open)?], round)
     line.push(.Empty)
     t.rows.push(move line)
@@ -639,5 +647,5 @@ priv fn pool_limit(limit: decimal.Decimal, name: str) fails { Trouble } {
 priv fn pool_test(name: str, ratio: Option<decimal.Decimal>, limit: decimal.Decimal, passed: bool, repair: decimal.Decimal, round: Rounded) -> Vec<Cell> fails { Trouble } {
     let shown: Cell = match ratio { .Some(r) => number_cell(costing_kept(r)), .None => .Empty }
     let room: Cell = match ratio { .Some(r) => number_cell(costing_kept(sub(costing_kept(r), limit)?)), .None => .Empty }
-    [words_cell(name), shown, number_cell(limit.normalize()), room, words_cell(if passed { "yes" } else { "no" }), stock_cell(repair, round)]
+    [words_cell(name), shown, number_cell(limit.normalize()), room, words_cell(if passed { "yes" } else { "no" }), shape_in_table(repair, round)]
 }

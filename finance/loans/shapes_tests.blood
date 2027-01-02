@@ -56,6 +56,9 @@ test "interest only, balloon and drop" {
     assert balloon_payment(int(1000), int(12), int(600), .Some(5), .Month, paise())?.worked.value.is_zero()
     assert drop_payment(int(1000), int(0), int(250), .Month, paise())?.worked.value.is_zero()
     assert (try drop_payment(int(1000), int(12), int(10), .Month, paise())) is .Err(_)
+    // The drop payment itself must lie within 100 years too.
+    assert drop_payment(int(199), int(0), int(2), .Year, paise())?.worked.value.to_str() == "1.00"
+    assert (try drop_payment(int(201), int(0), int(2), .Year, paise())) is .Err(t) && t.words().contains("100 years")
     assert (try balloon_payment(int(1000), int(12), int(1011), .None, .Month, paise())) is .Err(_)
 }
 
