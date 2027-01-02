@@ -80,6 +80,9 @@ for (const name of ["annuity", "growing_annuity", "stepped_annuity"]) {
   t.refuses(name, { ...base, count: "0" }); t.refuses(name, { ...base, count: "5201" }); t.refuses(name, { ...base, count: "2.5" });
   t.refuses(name, { ...base, percent: "-100", split: "root" }); t.refuses(name, { ...base, split: "half" }); t.refuses(name, { ...base, payment: "x" }); t.refuses(name, { ...base, split: undefined });
 }
+for (const [name, more] of [["annuity", { split: "divided", count: "5" }], ["growing_annuity", { split: "divided", count: "5", rise_percent: "1" }], ["perpetuity", { split: "divided" }], ["continuous_annuity", { years: "5", rate: "yearly" }], ["annuity_often", { count: "6", added: "quarter", between: "compound", at: "end" }]])
+  for (const payment of ["0", "-5"]) t.refuses(name, { payment, percent: "8", ...more }, /payment/);
+t.refuses("stepped_annuity", { payment: "-1", percent: "8", step: "5", count: "5", split: "divided" }, /payment/);
 // The longest plan, and a rate of 0.
 t.check("annuity", { payment: "100", percent: "5.2", count: "5200", split: "divided", every: "week" }, paid(worth(() => fx(100), Q("0.001"), 5200, "end").now));
 t.check("annuity", { payment: "100", percent: "0", count: "5200", split: "divided" }, { value: Q(520000), exact: true });
@@ -249,7 +252,7 @@ t.check("time_value", { payment: "-100", value_now: "-1000", value_later: "10000
 // RATE ------------------------------------------------------------------------------------------------------------------
 for (let n = 0; n < 220; n++) {
   const what = t.one(["loan", "saving"]), when = t.one(["end", "beginning"]), every = t.one(EVERY), count = t.one([2, 12, t.pick(1, 60), t.pick(1, 60), t.pick(1, 360)]);
-  const g = ONE + fx(Q(t.one([() => t.decimal(0.01, 3, 4), () => t.decimal(0.5, 15), () => "1", () => "0", () => t.decimal(-2, 0)])()).div(100));
+  const g = ONE + fx(Q(t.one([() => t.decimal(0.01, 3, 4), () => t.decimal(0.5, 15), () => "1", () => "0", () => t.decimal(-2, 0), () => t.decimal(20, 300), () => t.decimal(-60, -2)])()).div(100));
   const amount = what === "saving" && t.chance(50) ? "0" : cash();
   let payment, last;
   if (what === "loan") { last = t.chance(60) ? "0" : Q(amount).mul(Q(t.pick(1, 90), 100n)).round(2).text(); payment = back(ends(fx(amount), 0n, -fx(last), g, count, when)).div(back(ends(0n, ONE, 0n, g, count, when))).round(2).text(); }

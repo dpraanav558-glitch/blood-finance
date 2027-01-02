@@ -136,7 +136,7 @@ for (let n = 0; n < 150; n++) {
 t.refuses("minimum_tax", { tax: "-1", profit: "5", percent: "15" }); t.refuses("minimum_tax", { tax: "1", profit: "5", percent: "101" }); t.refuses("minimum_tax", { tax: "1", profit: "5", percent: "-1" });
 
 for (let n = 0; n < 150; n++) {
-  const tax = orNone(), round = way(), count = t.pick(1, 8), set = new Set(); while (set.size < count - 1) set.add(t.pick(1, 99)); const percents = [...set].sort((a, b) => a - b).concat(t.chance(85) ? 100 : 99.5).map(String);
+  const tax = orNone(), round = way(), count = t.pick(1, 8), set = new Set(); while (set.size < count - 1) set.add(t.pick(1, 99)); const percents = [...set].sort((a, b) => a - b).concat(t.chance(85) ? 100 : 99.5).map(String); if (t.chance(15)) percents.splice(t.pick(0, percents.length - 1), 0, percents[0]); percents.sort((a, b) => a - b);
   let d = day(t.date("2020-01-01", "2030-12-31")); const parts = percents.map((p) => [dayText(d += t.pick(1, 120)), p]);
   let before = Q(0); const table = parts.map(([date, p]) => { const all = money(Q(tax).percent(p), round), row = [date, Q(p), all, all.sub(before)]; before = all; return row; });
   t.check("advance_tax_plan", { tax, parts: parts.map((p) => p.join("=")).join(" "), ...maybe("round", round, "2") }, { value: before, exact: round !== "none", test: (r) => { const tb = r.answer.tables?.[0]; return tb ? rowsFault(r, table, { more: tb.rows.length - table.length }) : "there is no table"; } });
