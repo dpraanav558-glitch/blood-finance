@@ -73,7 +73,7 @@ fn rate_funs() -> Vec<Fun> {
                     quotes.push(finance.CurveQuote { kind, years: r.num("years")?, percent: r.pct("percent")?, price: r.maybe_num("price")? })
                 }
                 stated(finance.rate_curve(quotes, a.every("every")?, a.compounding()?, a.between()?)?, a)
-            } }).known_as("bootstrap"),
+            } }).known_as("zero_curve"),
         fun("forward_rate", "Which rate for a later time is hidden in the rates of today (forward rate)?",
             "the forward rate in percent a year from after years_from to after years_to, in the same compounding as the curve: with n = how often interest is added, ((factor at years_from / factor at years_to)^(1 / (n x (years_to - years_from))) - 1) x n x 100, or ln(factor at years_from / factor at years_to) / (years_to - years_from) x 100 with continuous. $FACTOR. The working also has the two spot rates and the two factors",
             [spot_curve_in(), num("years_from", "when the later loan starts, 0 or more"), num("years_to", "when it ends, after years_from and 100 at most"), compounding_in(), between_in()],
