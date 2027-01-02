@@ -17,4 +17,87 @@ pub struct MoneyNames {
     pub places: u8
 }
 
-pub fn amount_in_words(amount: decimal.Decimal, system: WordSystem, names: MoneyNames, with_and: bool) -> str fails { Trouble } { fail Trouble.Input("not built yet") }
+priv const WORDS_ONES: [str; 20] = [
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+]
+priv const WORDS_TENS: [str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+priv const WORDS_LARGE: [str; 6] = ["", "thousand", "million", "billion", "trillion", "quadrillion"]
+
+/// A number below 100: forty-two.
+priv fn words_below_100(n: u64) -> str {
+    if n < 20 { return WORDS_ONES[n].clone() }
+    let tens: str = WORDS_TENS[n / 10].clone()
+    if n % 10 == 0 { tens } else { "$tens-${WORDS_ONES[n % 10]}" }
+}
+
+/// A number from 1 to 999: three hundred forty-two, or three hundred and forty-two.
+priv fn words_below_1000(n: u64, with_and: bool) -> str {
+    if n < 100 { return words_below_100(n) }
+    let out: str = "${WORDS_ONES[n / 100]} hundred"
+    if n % 100 == 0 { return out }
+    out.push(if with_and { " and " } else { " " })
+    out.push(words_below_100(n % 100))
+    out
+}
+
+/// A whole number in words, below 10^18.
+priv fn words_of(n: u64, system: WordSystem, with_and: bool) -> str {
+    if n == 0 { return "zero" }
+    let parts: Vec<str> = []
+    let rest: u64 = n % 1000
+    match system {
+        .Indian => {
+            if n >= 10_000_000 { parts.push("${words_of(n / 10_000_000, system, with_and)} crore") }
+            let lakhs: u64 = n / 100_000 % 100
+            let thousands: u64 = n / 1000 % 100
+            if lakhs > 0 { parts.push("${words_below_100(lakhs)} lakh") }
+            if thousands > 0 { parts.push("${words_below_100(thousands)} thousand") }
+        },
+        .International => {
+            let unit: u64 = 1_000_000_000_000_000
+            for k in 0..5 {
+                let three: u64 = n / unit % 1000
+                if three > 0 { parts.push("${words_below_1000(three, with_and)} ${WORDS_LARGE[5 - k]}") }
+                unit = unit / 1000
+            }
+        },
+    }
+    if rest > 0 {
+        // Two thousand and five: the last two digits follow a larger number without hundreds between them.
+        let joined: bool = with_and && rest < 100 && parts.len() > 0
+        parts.push("${if joined { "and " } else { "" }}${words_below_1000(rest, with_and)}")
+    }
+    std.text.join(parts, " ")
+}
+
+/// The name for one, or the name for any other number.
+priv fn words_name(names: str, one: bool) -> str fails { Trouble } {
+    let two: Vec<str> = names.split("/")
+    if two.len() > 2 { fail Trouble.Input("\"$names\" has too many /; write a name as rupee/rupees") }
+    let name: str = two[if one { 0 } else { two.len() - 1 }].trim().clone()
+    if name == "" { fail Trouble.Input("a name of the currency is missing; write it as rupee/rupees") }
+    name
+}
+
+/// How is this amount written in words?
+pub fn amount_in_words(amount: decimal.Decimal, system: WordSystem, names: MoneyNames, with_and: bool) -> str fails { Trouble } {
+    if names.places > 6 { fail Trouble.Input("a small unit can have 6 decimals at most") }
+    let size: decimal.Decimal = amount.abs()
+    if !size.lt(int(1_000_000_000_000_000_000)) { fail Trouble.Input("the amount must be below 1000000000000000000") }
+    let scaled: decimal.Decimal = mul(size.fract(), power(decimal.Decimal.TEN, names.places.to_u32())?)?
+    if !scaled.is_integer() { fail Trouble.Input("the amount ${plain(amount)} has more than ${count_of(names.places.to_u64(), "decimal")}; round it first") }
+    let large: u64 = size.to_u64_trunc() catch { std.Overflow {} => 0 }
+    let small: u64 = scaled.to_u64_trunc() catch { std.Overflow {} => 0 }
+    let out: str = ""
+    if amount.is_negative() && !amount.is_zero() { out.push("minus ") }
+    if large > 0 || small == 0 { out.push("${words_of(large, system, with_and)} ${words_name(names.large, large == 1)?}") }
+    if small > 0 {
+        if names.small.trim() == "" { fail Trouble.Input("the amount has a small part, so the name of the small unit is needed, such as paisa/paise") }
+        if large > 0 { out.push(" and ") }
+        out.push("${words_of(small, system, with_and)} ${words_name(names.small, small == 1)?}")
+    }
+    // The first letter is a plain one, because every number begins with a word of this file.
+    let first: str = std.text.ascii_upper_str(out[0..1])
+    "$first${out[1..out.len()]}"
+}

@@ -25,18 +25,455 @@ pub struct SmoothingTerms {
 @derive(Copy)
 pub enum SeasonRule { Ratio, Simple }
 
-pub fn trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A season cannot be longer, and a forecast cannot go further.
+priv const CAST_SEASON: u32 = 366
+priv const CAST_AHEAD: u32 = 100
 
-pub fn growth_trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn cast_check(values: [decimal.Decimal], least: u64, ahead: u32) fails { Trouble } {
+    stat_check(values, least)?
+    if ahead == 0 || ahead > CAST_AHEAD { fail Trouble.Input("a forecast can go from 1 to $CAST_AHEAD periods ahead") }
+}
 
-pub fn moving_average(values: [decimal.Decimal], periods: u32, rule: MovingRule, weights: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn cast_check_positive(values: [decimal.Decimal], why: str) fails { Trouble } {
+    for v in values { if !v.is_positive() { fail Trouble.Input("every number must be above 0 $why") } }
+}
 
-pub fn smoothing(values: [decimal.Decimal], kind: SmoothingKind, terms: SmoothingTerms, ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn cast_check_season(values: [decimal.Decimal], season: u32) fails { Trouble } {
+    if season < 2 || season > CAST_SEASON { fail Trouble.Input("a round of seasons must have from 2 to $CAST_SEASON periods") }
+    if values.len() < 2 * season.to_u64() { fail Trouble.Input("two full rounds of $season periods are needed, which is ${2 * season} numbers, and there are ${values.len()}") }
+}
 
-pub fn seasonal_index(values: [decimal.Decimal], season: u32, rule: SeasonRule) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The periods 1, 2, 3, ... as numbers.
+priv fn cast_periods(n: u64) -> Vec<decimal.Decimal> {
+    let out: Vec<decimal.Decimal> = []
+    for i in 0..n { out.push(int(i.to_i64() + 1)) }
+    out
+}
 
-pub fn seasonal_forecast(values: [decimal.Decimal], season: u32, rule: SeasonRule, ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn cast_count(n: u64) -> Cell { number_cell(int(n.to_i64())) }
 
-pub fn autoregression(values: [decimal.Decimal], lags: u32, ahead: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+// Trends ------------------------------------------------------------------------------------------------------------
 
-pub fn forecast_errors(actual: [decimal.Decimal], forecast: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How do numbers go on that rise or fall by about the same amount each time? The line by least squares over 1, 2, 3, ...
+pub fn trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { Trouble } {
+    cast_check(values, 2, ahead)?
+    let n: u64 = values.len()
+    let w: Worked = start("Straight trend through $n periods")
+    let l: LineSums = line_put(mut w, cast_periods(n), values, ["period", "value"])?
+    let t: Table = new_table("Forecast", ["period", "forecast"])
+    for m in 1..ahead.to_u64() + 1 {
+        let value: decimal.Decimal = line_at(l.fit, [int((n + m).to_i64())])?
+        t.rows.push([cast_count(n + m), line_cell(value)])
+        if m == ahead.to_u64() { put_ratio(mut w, "forecast", "${l.constant} + ${in_brackets(l.slope)} x ${n + m}", value) }
+    }
+    Statement { title: "Straight trend from $n periods", tables: [t], worked: w }
+}
+
+/// How do numbers go on that grow by about the same percentage each time? The line runs through the logarithms.
+pub fn growth_trend(values: [decimal.Decimal], ahead: u32) -> Statement fails { Trouble } {
+    cast_check(values, 2, ahead)?
+    cast_check_positive(values, "for a growing trend")?
+    let n: u64 = values.len()
+    let w: Worked = start("Growing trend through $n periods")
+    let l: LineSums = line_put(mut w, cast_periods(n), line_logs(values, true, "a value")?, ["period", "ln(value)"])?
+    let begin: decimal.Decimal = exp(l.fit.constant)?
+    put(mut w, "start", "e^(${l.constant})", begin, used(begin, 18))
+    let growth: decimal.Decimal = mul(sub(exp(l.fit.slopes[0])?, decimal.Decimal.ONE)?, decimal.Decimal.ONE_HUNDRED)?
+    put_percent(mut w, "growth", "(e^(${l.slope}) - 1) x 100", growth)
+    let t: Table = new_table("Forecast", ["period", "forecast"])
+    for m in 1..ahead.to_u64() + 1 {
+        let value: decimal.Decimal = exp(line_at(l.fit, [int((n + m).to_i64())])?)?
+        t.rows.push([cast_count(n + m), line_cell(value)])
+        if m == ahead.to_u64() { put_ratio(mut w, "forecast", "e^(${l.constant} + ${in_brackets(l.slope)} x ${n + m})", value) }
+    }
+    Statement { title: "Growing trend from $n periods", tables: [t], worked: w }
+}
+
+// Averages that move ------------------------------------------------------------------------------------------------
+
+/// The average of a stretch of `periods` numbers around each place. For an even number it is the average of two
+/// stretches, so the first and the last number of both together count half. Places without enough neighbours are empty.
+priv fn cast_centred(values: [decimal.Decimal], periods: u64) -> Vec<Option<decimal.Decimal>> fails { Trouble } {
+    let n: u64 = values.len()
+    let half: u64 = periods / 2
+    let even: bool = periods % 2 == 0
+    let out: Vec<Option<decimal.Decimal>> = []
+    for i in 0..n {
+        if i < half || i + half >= n { out.push(.None); continue }
+        // Twice the sum, so that a half stays whole.
+        let twice: decimal.Decimal = decimal.Decimal.ZERO
+        for k in i - half..i + half + 1 {
+            let once: bool = even && (k == i - half || k == i + half)
+            twice = add(twice, if once { values[k] } else { mul(values[k], decimal.Decimal.TWO)? })?
+        }
+        out.push(.Some(div(twice, int(2 * periods.to_i64()))?))
+    }
+    out
+}
+
+/// What is the average of the last few periods? `weights` can be empty; otherwise the first one is for the oldest period.
+pub fn moving_average(values: [decimal.Decimal], periods: u32, rule: MovingRule, weights: [decimal.Decimal]) -> Statement fails { Trouble } {
+    stat_check(values, 1)?
+    let n: u64 = values.len()
+    let long: u64 = periods.to_u64()
+    if long == 0 || long > n { fail Trouble.Input("an average can take from 1 to $n periods here, as many as there are numbers") }
+    let centred: bool = rule is .Centred
+    let weighted: bool = weights.len() > 0
+    if weighted {
+        if centred { fail Trouble.Input("weights are only for the rule trailing") }
+        if weights.len() != long { fail Trouble.Input("there must be a weight for each of the $long periods, and there are ${weights.len()}") }
+        for x in weights { if x.is_negative() { fail Trouble.Input("a weight must not be below 0") } }
+        stat_check(weights, 1)?
+    }
+    if centred && long % 2 == 0 && long == n { fail Trouble.Input("a centred average of $long periods needs at least ${long + 1} numbers") }
+    let all: decimal.Decimal = if weighted { sum_of(weights)? } else { int(long.to_i64()) }
+    if all.is_zero() { fail Trouble.Input("at least one weight must be above 0") }
+    let averages: Vec<Option<decimal.Decimal>> = if centred { cast_centred(values, long)? } else { [] }
+    if !centred {
+        for i in 0..n {
+            if i + 1 < long { averages.push(.None); continue }
+            let sum: decimal.Decimal = decimal.Decimal.ZERO
+            for k in 0..long { sum = add(sum, if weighted { mul(weights[k], values[i + 1 - long + k])? } else { values[i + 1 - long + k] })? }
+            averages.push(.Some(div(sum, all)?))
+        }
+    }
+    let t: Table = new_table("Averages", ["period", "value", "average"])
+    let last: u64 = 0
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    for i in 0..n {
+        t.rows.push([cast_count(i + 1), number_cell(values[i].normalize()), match averages[i] { .Some(a) => line_cell(a), .None => .Empty }])
+        if averages[i] is .Some(a) {
+            last = i
+            value = a
+        }
+    }
+    let w: Worked = start("Moving average of $long periods, from $n")
+    let formula: str = if weighted {
+        "(${sum_text(long, { k => "${plain(weights[k])} x ${in_brackets(plain(values[last + 1 - long + k]))}" }, "the last $long numbers x their weights added")}) / ${plain(all)}"
+    } else if centred {
+        "the average of the $long periods around period ${last + 1}"
+    } else {
+        "(${sum_text(long, { k => in_brackets(plain(values[last + 1 - long + k])) }, "the last $long numbers added")}) / $long"
+    }
+    put_ratio(mut w, "moving average", formula, value)
+    remark(mut w, "it stands at period ${last + 1}")
+    Statement { title: "Moving average of $long periods", tables: [t], worked: w }
+}
+
+// Smoothing ---------------------------------------------------------------------------------------------------------
+
+priv fn cast_check_weight(x: decimal.Decimal, name: str) fails { Trouble } {
+    if x.is_negative() || x.gt(decimal.Decimal.ONE) { fail Trouble.Input("$name must be from 0 to 1, such as 0.3") }
+}
+
+/// A part of the new and the rest of the old: weight x new + (1 - weight) x old.
+priv fn cast_mix(weight: decimal.Decimal, new: decimal.Decimal, old: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    add(mul(weight, new)?, mul(sub(decimal.Decimal.ONE, weight)?, old)?)?
+}
+
+priv fn cast_mix_text(weight: decimal.Decimal, new: str, old: str) -> str fails { Trouble } { "${plain(weight)} x $new + ${plain(sub(decimal.Decimal.ONE, weight)?)} x $old" }
+
+/// A number on the way, in brackets when it is below 0.
+priv fn cast_text(x: decimal.Decimal) -> str { in_brackets(sharp(x, 20)) }
+
+/// What comes next when new numbers count more than old ones?
+///
+/// Simple smoothing (Brown), with a trend (Holt), and with a trend and seasons (Holt and Winters), in the form in which
+/// the season is taken from the new level: S(t) = gamma x (y(t) - L(t)) + (1 - gamma) x S(t-s). Nothing is rounded.
+pub fn smoothing(values: [decimal.Decimal], kind: SmoothingKind, terms: SmoothingTerms, ahead: u32) -> Statement fails { Trouble } {
+    let simple: bool = kind is .Simple
+    let seasonal: bool = kind is .Additive | .Multiplicative
+    let times: bool = kind is .Multiplicative
+    cast_check(values, if simple { 1 } else { 2 }, ahead)?
+    cast_check_weight(terms.alpha, "alpha")?
+    if !simple { cast_check_weight(terms.beta, "beta")? }
+    if seasonal {
+        cast_check_weight(terms.gamma, "gamma")?
+        cast_check_season(values, terms.season)?
+    }
+    if times { cast_check_positive(values, "when the seasons are multiplied")? }
+    if terms.first is .Some(f) { stat_check([f], 1)? }
+    let n: u64 = values.len()
+    let s: u64 = if seasonal { terms.season.to_u64() } else { 0 }
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let level: decimal.Decimal = values[0]
+    let slope: decimal.Decimal = zero
+    let seasons: Vec<decimal.Decimal> = []
+    let t: Table = new_table("Past", ["period", "value", "forecast", "error", "level", "trend", "season"])
+    let begin: u64 = 1
+    if simple {
+        let row: Vec<Cell> = [cast_count(1), number_cell(values[0].normalize())]
+        if terms.first is .Some(f) {
+            level = cast_mix(terms.alpha, values[0], f)?
+            row.push(line_cell(f))
+            row.push(line_cell(sub(values[0], f)?))
+        } else {
+            row.push(.Empty)
+            row.push(.Empty)
+        }
+        row.push(line_cell(level))
+        row.push(.Empty)
+        row.push(.Empty)
+        t.rows.push(row)
+    } else if !seasonal {
+        slope = sub(values[1], values[0])?
+        t.rows.push([cast_count(1), number_cell(values[0].normalize()), .Empty, .Empty, line_cell(level), line_cell(slope), .Empty])
+    } else {
+        level = mean_of(values[0..s])?
+        slope = div(sub(mean_of(values[s..2 * s])?, level)?, int(s.to_i64()))?
+        for i in 0..s {
+            seasons.push(if times { div(values[i], level)? } else { sub(values[i], level)? })
+            let at_end: bool = i + 1 == s
+            t.rows.push([cast_count(i + 1), number_cell(values[i].normalize()), .Empty, .Empty, if at_end { line_cell(level) } else { .Empty }, if at_end { line_cell(slope) } else { .Empty }, line_cell(seasons[i])])
+        }
+        begin = s
+    }
+    let w: Worked = start("Smoothing of $n periods, ${match kind { .Simple => "simple", .Trend => "with a trend", .Additive => "with a trend and seasons that are added", .Multiplicative => "with a trend and seasons that are multiplied" }}")
+    put(mut w, "first level", if seasonal { "the average of the first $s periods" } else if terms.first is .Some(_) { "alpha x the first number + (1 - alpha) x the forecast for it" } else { "the first number" }, level, used(level, 18))
+    if !simple { put(mut w, "first trend", if seasonal { "the change from the average of the first round to that of the second one, for one period" } else { "${plain(values[1])} - ${in_brackets(plain(values[0]))}" }, slope, used(slope, 18)) }
+    for i in begin..n {
+        let y: decimal.Decimal = values[i]
+        let base: decimal.Decimal = add(level, slope)?
+        let old: decimal.Decimal = if seasonal { seasons[i - s] } else { zero }
+        let forecast: decimal.Decimal = if times { mul(base, old)? } else { add(base, old)? }
+        let bare: decimal.Decimal = if times { div(y, old)? } else { sub(y, old)? }
+        let next: decimal.Decimal = cast_mix(terms.alpha, bare, base)?
+        let turn: decimal.Decimal = if simple { zero } else { cast_mix(terms.beta, sub(next, level)?, slope)? }
+        let last: bool = i + 1 == n
+        if last {
+            let bare_text: str = if times { "(${plain(y)} / ${cast_text(old)})" } else if seasonal { "(${plain(y)} - ${cast_text(old)})" } else { in_brackets(plain(y)) }
+            put(mut w, "last level", cast_mix_text(terms.alpha, bare_text, if simple { cast_text(level) } else { "(${cast_text(level)} + ${cast_text(slope)})" })?, next, used(next, 18))
+            if !simple { put(mut w, "last trend", cast_mix_text(terms.beta, "(${cast_text(next)} - ${cast_text(level)})", cast_text(slope))?, turn, used(turn, 18)) }
+        }
+        level = next
+        slope = turn
+        let season: decimal.Decimal = zero
+        if seasonal {
+            if times && !level.is_positive() { fail Trouble.Input("at period ${i + 1} the level falls to 0 or below, and seasons cannot be multiplied with that; take the kind additive, or smaller weights") }
+            season = cast_mix(terms.gamma, if times { div(y, level)? } else { sub(y, level)? }, old)?
+            if times && !season.is_positive() { fail Trouble.TooLarge }
+            seasons.push(season)
+        }
+        t.rows.push([
+            cast_count(i + 1), number_cell(y.normalize()), line_cell(forecast), line_cell(sub(y, forecast)?), line_cell(level),
+            if simple { .Empty } else { line_cell(slope) }, if seasonal { line_cell(season) } else { .Empty },
+        ])
+    }
+    let next_table: Table = new_table("Forecast", ["period", "forecast"])
+    for m in 1..ahead.to_u64() + 1 {
+        let base: decimal.Decimal = add(level, mul(slope, int(m.to_i64()))?)?
+        let formula: str = if simple { "the last level" } else { "${cast_text(level)} + $m x ${cast_text(slope)}" }
+        let value: decimal.Decimal = base
+        if seasonal {
+            let season: decimal.Decimal = seasons[n - s + (m - 1) % s]
+            value = if times { mul(base, season)? } else { add(base, season)? }
+            formula = if times { "($formula) x ${cast_text(season)}" } else { "$formula + ${cast_text(season)}" }
+        }
+        next_table.rows.push([cast_count(n + m), line_cell(value)])
+        if m == ahead.to_u64() { put_ratio(mut w, "forecast", formula, value) }
+    }
+    Statement { title: "Smoothing of $n periods", tables: [t, next_table], worked: w }
+}
+
+// Seasons -----------------------------------------------------------------------------------------------------------
+
+/// The index of each season in percent, with the averages that it is made from.
+priv struct CastSeasons {
+    averages: Vec<decimal.Decimal>
+    indices: Vec<decimal.Decimal>
+    /// The sum of the averages.
+    total: decimal.Decimal
+}
+
+priv fn cast_seasons(values: [decimal.Decimal], season: u32, rule: SeasonRule) -> CastSeasons fails { Trouble } {
+    stat_check(values, 1)?
+    cast_check_season(values, season)?
+    let s: u64 = season.to_u64()
+    let parts: Vec<Vec<decimal.Decimal>> = []
+    for _ in 0..s { parts.push([]) }
+    if rule is .Ratio {
+        cast_check_positive(values, "for the ratio to the moving average")?
+        let middle: Vec<Option<decimal.Decimal>> = cast_centred(values, s)?
+        for i in 0..values.len() {
+            if middle[i] is .Some(a) { parts[i % s].push(div(mul(values[i], decimal.Decimal.ONE_HUNDRED)?, a)?) }
+        }
+    } else {
+        for i in 0..values.len() { parts[i % s].push(values[i]) }
+    }
+    let averages: Vec<decimal.Decimal> = []
+    for p in parts { averages.push(mean_of(p)?) }
+    let total: decimal.Decimal = sum_of(averages)?
+    if !total.is_positive() { fail Trouble.Input("the average of all seasons must be above 0, so that a season can be measured against it") }
+    let indices: Vec<decimal.Decimal> = []
+    for a in averages { indices.push(div(mul(a, int(100 * s.to_i64()))?, total)?) }
+    CastSeasons { averages, indices, total }
+}
+
+/// Adds the lines with the sum of the averages and the number that every one is multiplied with.
+priv fn cast_put_seasons(mut w: Worked, c: CastSeasons) fails { Trouble } {
+    let s: u64 = c.averages.len()
+    let shown: Vec<str> = []
+    for a in c.averages { shown.push(in_brackets(sharp(a, 20))) }
+    put(mut w, "averages together", sum_text(s, { i => shown[i].clone() }, "the averages of all $s seasons added"), c.total, sharp(c.total, 20))
+    let factor: decimal.Decimal = div(int(100 * s.to_i64()), c.total)?
+    put(mut w, "factor", "100 x $s / ${sharp(c.total, 20)}", factor, sharp(factor, 20))
+    remark(mut w, "every average is multiplied with this, and so the indices have 100 as their average")
+}
+
+/// How strong is each season against the average?
+pub fn seasonal_index(values: [decimal.Decimal], season: u32, rule: SeasonRule) -> Statement fails { Trouble } {
+    let c: CastSeasons = cast_seasons(values, season, rule)?
+    let w: Worked = start("Index of $season seasons from ${values.len()} periods, ${if rule is .Ratio { "by the ratio to the moving average" } else { "by simple averages" }}")
+    cast_put_seasons(mut w, c)?
+    let t: Table = new_table("Index", ["season", "average", "index"])
+    for i in 0..c.indices.len() {
+        t.rows.push([cast_count(i + 1), line_cell(c.averages[i]), line_cell(c.indices[i])])
+        if c.indices.len() <= MOST_TERMS { put_ratio(mut w, "season ${i + 1}", "${in_brackets(sharp(c.averages[i], 20))} x 100 x $season / ${sharp(c.total, 20)}", c.indices[i]) }
+    }
+    Statement { title: "Seasonal index of $season seasons", tables: [t], worked: w }
+}
+
+/// How do numbers with seasons go on? The seasons are taken out, a straight trend is laid through the rest, and the
+/// season of the later period is put in again.
+pub fn seasonal_forecast(values: [decimal.Decimal], season: u32, rule: SeasonRule, ahead: u32) -> Statement fails { Trouble } {
+    cast_check(values, 2, ahead)?
+    cast_check_positive(values, "for a forecast with seasons")?
+    let c: CastSeasons = cast_seasons(values, season, rule)?
+    let n: u64 = values.len()
+    let s: u64 = season.to_u64()
+    let w: Worked = start("Forecast with $season seasons from $n periods")
+    cast_put_seasons(mut w, c)?
+    let bare: Vec<decimal.Decimal> = []
+    for i in 0..n { bare.push(cut(div(mul(values[i], decimal.Decimal.ONE_HUNDRED)?, c.indices[i % s])?, 20)) }
+    let l: LineSums = line_put(mut w, cast_periods(n), bare, ["period", "value without its season"])?
+    let t: Table = new_table("Forecast", ["period", "season", "trend", "index", "forecast"])
+    for m in 1..ahead.to_u64() + 1 {
+        let at: u64 = (n + m - 1) % s
+        let line: decimal.Decimal = line_at(l.fit, [int((n + m).to_i64())])?
+        let value: decimal.Decimal = div(mul(line, c.indices[at])?, decimal.Decimal.ONE_HUNDRED)?
+        t.rows.push([cast_count(n + m), cast_count(at + 1), line_cell(line), line_cell(c.indices[at]), line_cell(value)])
+        if m == ahead.to_u64() {
+            put(mut w, "trend", "${l.constant} + ${in_brackets(l.slope)} x ${n + m}", line, sharp(line, 20))
+            put_ratio(mut w, "forecast", "${in_brackets(sharp(line, 20))} x ${sharp(c.indices[at], 20)} / 100", value)
+            remark(mut w, "${sharp(c.indices[at], 20)} is the index of season ${at + 1}")
+        }
+    }
+    Statement { title: "Forecast with $season seasons", tables: [t], worked: w }
+}
+
+// From its own past -------------------------------------------------------------------------------------------------
+
+/// What comes next when each number depends on the ones before it? An equation by least squares over the own past.
+pub fn autoregression(values: [decimal.Decimal], lags: u32, ahead: u32) -> Statement fails { Trouble } {
+    if lags == 0 || lags.to_u64() > LINE_CAUSES { fail Trouble.Input("the equation can look from 1 to $LINE_CAUSES periods back") }
+    let p: u64 = lags.to_u64()
+    cast_check(values, 2 * p + 1, ahead)?
+    let n: u64 = values.len()
+    if all_alike(values) { fail Trouble.Input("the numbers never change, so nothing can be learned from them") }
+    let causes: Vec<Vec<decimal.Decimal>> = []
+    for j in 1..p + 1 {
+        let column: Vec<decimal.Decimal> = []
+        for i in p..n { column.push(values[i - j]) }
+        causes.push(column)
+    }
+    let f: Fitted = line_fit(causes, values[p..n], "lag")?
+    let digits: u8 = 20
+    let constant: str = sharp(f.constant, digits)
+    let w: Worked = start("Autoregression over $p ${if p == 1 { "period" } else { "periods" }} back, from $n periods")
+    put(mut w, "constant", "by least squares over the periods ${p + 1} to $n", f.constant, constant)
+    let t: Table = new_table("Equation", ["part", "coefficient"])
+    t.rows.push([words_cell("constant"), line_cell(f.constant)])
+    for j in 0..p {
+        put(mut w, "lag ${j + 1}", "what the number ${j + 1} ${if j == 0 { "period" } else { "periods" }} before counts", f.slopes[j], sharp(f.slopes[j], digits))
+        t.rows.push([words_cell("lag ${j + 1}"), line_cell(f.slopes[j])])
+    }
+    put_ratio(mut w, "R2", "1 - the squared errors / the squared distances from the average", line_r2(f)?)
+    let next_table: Table = new_table("Forecast", ["period", "forecast"])
+    let all: Vec<decimal.Decimal> = values.to_vec()
+    for m in 1..ahead.to_u64() + 1 {
+        let before: Vec<decimal.Decimal> = []
+        for j in 1..p + 1 { before.push(all[all.len() - j]) }
+        let value: decimal.Decimal = line_at(f, before)?
+        next_table.rows.push([cast_count(n + m), line_cell(value)])
+        if m == ahead.to_u64() {
+            let terms: str = sum_text(p, { j => "${in_brackets(sharp(f.slopes[j], digits))} x ${in_brackets(sharp(before[j], digits))}" }, "")
+            put_ratio(mut w, "forecast", "$constant + $terms", value)
+        }
+        all.push(value)
+    }
+    Statement { title: "Autoregression from $n periods", tables: [t, next_table], worked: w }
+}
+
+// How wrong the forecasts were --------------------------------------------------------------------------------------
+
+/// How wrong were my forecasts? An error is always what came less what was forecast.
+pub fn forecast_errors(actual: [decimal.Decimal], forecast: [decimal.Decimal]) -> Statement fails { Trouble } {
+    stat_check(actual, 1)?
+    stat_check(forecast, 1)?
+    if actual.len() != forecast.len() { fail Trouble.Input("there must be a forecast for each number that came, and there are ${forecast.len()} for ${actual.len()}") }
+    let n: u64 = actual.len()
+    let count: decimal.Decimal = int(n.to_i64())
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let sum: decimal.Decimal = zero
+    let sizes: decimal.Decimal = zero
+    let squares: decimal.Decimal = zero
+    let parts: decimal.Decimal = zero
+    let part_sizes: decimal.Decimal = zero
+    let of_actual: decimal.Decimal = zero
+    let of_forecast: decimal.Decimal = zero
+    let wrong: decimal.Decimal = zero
+    let moved: decimal.Decimal = zero
+    let no_parts: bool = false
+    let no_steps: bool = n < 2
+    for i in 0..n {
+        let error: decimal.Decimal = sub(actual[i], forecast[i])?
+        sum = add(sum, error)?
+        sizes = add(sizes, error.abs())?
+        squares = add(squares, mul(error, error)?)?
+        of_actual = add(of_actual, mul(actual[i], actual[i])?)?
+        of_forecast = add(of_forecast, mul(forecast[i], forecast[i])?)?
+        if actual[i].is_zero() { no_parts = true } else {
+            let part: decimal.Decimal = div(error, actual[i])?
+            parts = add(parts, part)?
+            part_sizes = add(part_sizes, part.abs())?
+        }
+        if i == 0 { continue }
+        if actual[i - 1].is_zero() { no_steps = true; continue }
+        let a: decimal.Decimal = div(error, actual[i - 1])?
+        let b: decimal.Decimal = div(sub(actual[i], actual[i - 1])?, actual[i - 1])?
+        wrong = add(wrong, mul(a, a)?)?
+        moved = add(moved, mul(b, b)?)?
+    }
+    let t: Table = new_table("Errors", ["measure", "value"])
+    let w: Worked = start("Errors of ${count_of(n, "forecast")}")
+    let digits: u8 = std.num.max(18u8, stat_digits([div(squares, count)?]))
+    let square: decimal.Decimal = div(squares, count)?
+    let rmse: decimal.Decimal = root(square, 2)?
+    cast_put_error(mut w, mut t, "ME", "${in_brackets(plain(sum))} / $n", div(sum, count)?)
+    remark(mut w, if sum.is_positive() { "above 0: the forecasts were too low on average" } else if sum.is_negative() { "below 0: the forecasts were too high on average" } else { "the forecasts were neither too low nor too high on average" })
+    cast_put_error(mut w, mut t, "MAE", "${plain(sizes)} / $n", div(sizes, count)?)
+    cast_put_error(mut w, mut t, "MSE", "${used(squares, digits)} / $n", square)
+    t.rows.push([words_cell("RMSE"), line_cell(rmse)])
+    if no_parts { cast_no_error(mut t, ["MPE", "MAPE"]) } else {
+        cast_put_error(mut w, mut t, "MPE", "${in_brackets(used(parts, 18))} / $n x 100", div(mul(parts, decimal.Decimal.ONE_HUNDRED)?, count)?)
+        cast_put_error(mut w, mut t, "MAPE", "${used(part_sizes, 18)} / $n x 100", div(mul(part_sizes, decimal.Decimal.ONE_HUNDRED)?, count)?)
+    }
+    let roots: decimal.Decimal = add(root(div(of_actual, count)?, 2)?, root(div(of_forecast, count)?, 2)?)?
+    if roots.is_zero() { cast_no_error(mut t, ["U1"]) } else {
+        cast_put_error(mut w, mut t, "U1", "(${used(squares, digits)} / $n)^(1/2) / ((${used(of_actual, 22)} / $n)^(1/2) + (${used(of_forecast, 22)} / $n)^(1/2))", div(rmse, roots)?)
+    }
+    if no_steps || moved.is_zero() { cast_no_error(mut t, ["U2"]) } else {
+        cast_put_error(mut w, mut t, "U2", "(${used(wrong, 18)} / ${used(moved, 18)})^(1/2)", root(div(wrong, moved)?, 2)?)
+        remark(mut w, "below 1: better than saying that nothing changes")
+    }
+    if sizes.is_zero() { cast_no_error(mut t, ["tracking signal"]) } else { cast_put_error(mut w, mut t, "tracking signal", "${in_brackets(plain(sum))} / (${plain(sizes)} / $n)", div(mul(sum, count)?, sizes)?) }
+    put_ratio(mut w, "RMSE", "(${used(squares, digits)} / $n)^(1/2)", rmse)
+    Statement { title: "Errors of ${count_of(n, "forecast")}", tables: [t], worked: w }
+}
+
+priv fn cast_put_error(mut w: Worked, mut t: Table, name: str, formula: str, value: decimal.Decimal) {
+    put_ratio(mut w, name, formula, value)
+    t.rows.push([words_cell(name), line_cell(value)])
+}
+
+priv fn cast_no_error(mut t: Table, names: [str]) { for name in names { t.rows.push([words_cell(name), .Empty]) } }

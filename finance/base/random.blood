@@ -14,4 +14,170 @@ pub enum Drawn {
     Own { values: Vec<decimal.Decimal> }
 }
 
-pub fn random_numbers(count: u32, seed: u64, drawn: Drawn) -> Vec<decimal.Decimal> fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The state of the generator SplitMix64 (Steele, Lea and Flood, 2014).
+priv struct Generator { state: u64 }
+
+/// The next 64 bits. Seed 0 gives 16294208416658607535 first.
+priv fn random_bits(mut g: Generator) -> u64 {
+    g.state = g.state.wrapping_add(0x9E3779B97F4A7C15u64)
+    let z: u64 = g.state
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9u64)
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EBu64)
+    z ^ (z >> 31)
+}
+
+/// The next draw: ((bits mod 10^12) + 0.5) / 10^12. It is never 0 and never 1, and it has 13 places.
+priv fn random_draw(mut g: Generator) -> decimal.Decimal {
+    decimal.Decimal.from_u64_scale(random_bits(mut g) % 1_000_000_000_000 * 10 + 5, 13) catch { decimal.InvalidScale { .. } => decimal.Decimal.ZERO }
+}
+
+/// The place in a list of `n` for a draw: the whole part of u x n.
+priv fn random_place(u: decimal.Decimal, n: u64) -> u64 fails { Trouble } {
+    let at: decimal.Decimal = mul(u, int(n.to_i64()))?
+    let place: u64 = at.to_u64_trunc() catch { std.Overflow {} => 0 }
+    std.num.min(place, n - 1)
+}
+
+/// The square root of a number that is not below 0, with Newton's steps from above: each one is smaller than the one
+/// before it, until the last digit stands. It is `root(x, 2)` to the last digits, and about thirty times as fast.
+priv fn random_root(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !x.is_positive() { return decimal.Decimal.ZERO }
+    // x = m x 100^k with m from 1 to 100.
+    let m: decimal.Decimal = x
+    let k: i64 = 0
+    while !m.lt(decimal.Decimal.ONE_HUNDRED) {
+        m = div(m, decimal.Decimal.ONE_HUNDRED)?
+        k += 1
+    }
+    while m.lt(decimal.Decimal.ONE) {
+        m = mul(m, decimal.Decimal.ONE_HUNDRED)?
+        k -= 1
+    }
+    let guess: decimal.Decimal = div(add(m, int(25))?, int(10))?
+    // (m + 25) / 10 is never below the root of m, because (root - 5)^2 is not below 0.
+    for _ in 0..60 {
+        let next: decimal.Decimal = div(add(guess, div(m, guess)?)?, decimal.Decimal.TWO)?
+        if !next.lt(guess) { break }
+        guess = next
+    }
+    for _ in 0..k { guess = mul(guess, decimal.Decimal.TEN)? }
+    for _ in k..0 { guess = div(guess, decimal.Decimal.TEN)? }
+    guess
+}
+
+/// The numbers of algorithm AS 241 (Wichura, 1988): above and below the line, for the middle, the sides and the far ends.
+priv const NORMAL_MIDDLE: [str; 16] = [
+    "3.3871328727963666080", "133.14166789178437745", "1971.5909503065514427", "13731.693765509461125", "45921.953931549871457", "67265.770927008700853", "33430.575583588128105", "2509.0809287301226727",
+    "1", "42.313330701600911252", "687.18700749205790830", "5394.1960214247511077", "21213.794301586595867", "39307.895800092710610", "28729.085735721942674", "5226.4952788528545610",
+]
+priv const NORMAL_SIDE: [str; 16] = [
+    "1.42343711074968357734", "4.63033784615654529590", "5.76949722146069140550", "3.64784832476320460504", "1.27045825245236838258", "0.241780725177450611770", "0.0227238449892691845833", "0.000774545014278341407640",
+    "1", "2.05319162663775882187", "1.67638483018380384940", "0.689767334985100004550", "0.148103976427480074590", "0.0151986665636164571966", "0.000547593808499534494600", "0.00000000105075007164441684324",
+]
+priv const NORMAL_END: [str; 16] = [
+    "6.65790464350110377720", "5.46378491116411436990", "1.78482653991729133580", "0.296560571828504891230", "0.0265321895265761230930", "0.00124266094738807843860", "0.0000271155556874348757815", "0.000000201033439929228813265",
+    "1", "0.599832206555887937690", "0.136929880922735805310", "0.0148753612908506148525", "0.000786869131145613259100", "0.0000184631831751005468180", "0.000000142151175831644588870", "0.00000000000000204426310338993978564",
+]
+
+/// The numbers of AS 241, read once for many draws.
+priv struct NormalParts {
+    middle: Vec<decimal.Decimal>
+    side: Vec<decimal.Decimal>
+    far: Vec<decimal.Decimal>
+}
+
+priv fn normal_parts() -> NormalParts {
+    let parts: NormalParts = NormalParts { middle: [], side: [], far: [] }
+    for t in NORMAL_MIDDLE { parts.middle.push(curve_number(t)) }
+    for t in NORMAL_SIDE { parts.side.push(curve_number(t)) }
+    for t in NORMAL_END { parts.far.push(curve_number(t)) }
+    parts
+}
+
+/// (a0 + a1 r + ... + a7 r^7) / (1 + b1 r + ... + b7 r^7)
+priv fn normal_part(all: [decimal.Decimal], r: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let top: decimal.Decimal = all[7]
+    let bottom: decimal.Decimal = all[15]
+    for i in 1..8 {
+        top = add(mul(top, r)?, all[7 - i])?
+        bottom = add(mul(bottom, r)?, all[15 - i])?
+    }
+    div(top, bottom)?
+}
+
+/// The number below which the part `u` of the normal distribution lies, rounded to 12 places.
+///
+/// AS 241 gives it to about 16 digits. Where that is not enough to know how the 12th place is rounded, one step of
+/// Newton with the exact distribution follows, which doubles the digits. So the result is the exact number, rounded.
+priv fn random_normal(u: decimal.Decimal, parts: NormalParts) -> decimal.Decimal fails { Trouble } {
+    let q: decimal.Decimal = sub(u, curve_number("0.5"))?
+    let x: decimal.Decimal = decimal.Decimal.ZERO
+    if !q.abs().gt(curve_number("0.425")) {
+        x = mul(q, normal_part(parts.middle, sub(curve_number("0.180625"), mul(q, q)?)?)?)?
+    } else {
+        let tail: decimal.Decimal = if q.is_negative() { u } else { sub(decimal.Decimal.ONE, u)? }
+        let r: decimal.Decimal = random_root(ln(tail)?.neg())?
+        x = if r.gt(int(5)) { normal_part(parts.far, sub(r, int(5))?)? } else { normal_part(parts.side, sub(r, curve_number("1.6"))?)? }
+        if q.is_negative() { x = x.neg() }
+    }
+    let low: decimal.Decimal = mul(x.abs(), int(1_000_000_000_000))?.fract()
+    if sub(low, curve_number("0.5"))?.abs().lt(one_at(2)) {
+        let height: decimal.Decimal = div(curve_peak(), exp(div(mul(x, x)?, decimal.Decimal.TWO)?)?)?
+        x = sub(x, div(sub(normal(x)?, u)?, height)?)?
+    }
+    cut(x, 12)
+}
+
+priv fn random_check(d: Drawn, name: str) fails { Trouble } {
+    let sizes: Vec<decimal.Decimal> = match d {
+        .Fixed(value) => [value],
+        .Uniform { low, high } => [low, high],
+        .Whole { low, high } => [low, high],
+        .Triangular { low, likely, high } => [low, likely, high],
+        .Normal { mean, deviation } => [mean, deviation],
+        .Own(values) => values.clone(),
+    }
+    if sizes.len() == 0 { fail Trouble.Input("${name}needs at least one number") }
+    stat_check(sizes, 1)?
+    match d {
+        .Uniform { low, high } => if high.lt(low) { fail Trouble.Input("${name}the upper end must not be below the lower end") },
+        .Whole { low, high } => {
+            if high.lt(low) { fail Trouble.Input("${name}the upper end must not be below the lower end") }
+            if !low.is_integer() || !high.is_integer() { fail Trouble.Input("${name}both ends must be whole numbers") }
+        },
+        .Triangular { low, likely, high } => {
+            if likely.lt(low) || high.lt(likely) { fail Trouble.Input("${name}the lowest, the most likely and the highest number must stand in this order") }
+        },
+        .Normal { deviation, .. } => if deviation.is_negative() { fail Trouble.Input("${name}the standard deviation must not be below 0") },
+        .Fixed(_) | .Own(_) => (),
+    }
+}
+
+/// The number that a draw stands for.
+priv fn random_from(d: Drawn, u: decimal.Decimal, parts: NormalParts) -> decimal.Decimal fails { Trouble } {
+    match d {
+        .Fixed(value) => value,
+        .Uniform { low, high } => add(low, mul(sub(high, low)?, u)?)?,
+        .Whole { low, high } => add(low, mul(u, add(sub(high, low)?, decimal.Decimal.ONE)?)?.trunc())?,
+        .Triangular { low, likely, high } => {
+            let wide: decimal.Decimal = sub(high, low)?
+            if wide.is_zero() { return low }
+            let up: decimal.Decimal = sub(likely, low)?
+            if !mul(u, wide)?.gt(up) { return add(low, random_root(mul(mul(u, wide)?, up)?)?)? }
+            sub(high, random_root(mul(mul(sub(decimal.Decimal.ONE, u)?, wide)?, sub(high, likely)?)?)?)?
+        },
+        .Normal { mean, deviation } => add(mean, mul(deviation, random_normal(u, parts)?)?)?,
+        .Own(values) => values[random_place(u, values.len())?],
+    }
+}
+
+/// Can I have random numbers that come out the same every time? One draw for each.
+pub fn random_numbers(count: u32, seed: u64, drawn: Drawn) -> Vec<decimal.Decimal> fails { Trouble } {
+    if count == 0 || count > 10_000 { fail Trouble.Input("from 1 to 10000 numbers can be drawn at once") }
+    random_check(drawn, "")?
+    let g: Generator = Generator { state: seed }
+    let parts: NormalParts = normal_parts()
+    let out: Vec<decimal.Decimal> = []
+    for _ in 0..count { out.push(random_from(drawn, random_draw(mut g), parts)?.normalize()) }
+    out
+}

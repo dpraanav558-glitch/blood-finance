@@ -1,0 +1,56 @@
+/// Chances without a curve: expected value, Bayes, trees, and the number of ways.
+namespace finance
+
+/// One outcome: what it brings, and its chance in percent.
+@derive(Copy)
+pub struct Outcome {
+    pub value: decimal.Decimal
+    pub percent: decimal.Decimal
+}
+
+/// One branch of a tree of chances.
+pub struct Branch {
+    /// From the start to this branch, with ` > ` between the names: `up > down`.
+    pub path: str
+    /// The chance in percent that this branch is taken by one who stands where it begins.
+    pub percent: decimal.Decimal
+    /// What it brings when the tree ends here.
+    pub value: Option<decimal.Decimal>
+}
+
+/// One end of a tree.
+pub struct TreeEnd {
+    pub path: str
+    /// In percent, all branches on the way multiplied.
+    pub percent: decimal.Decimal
+    pub value: Option<decimal.Decimal>
+}
+
+pub struct ChanceTree {
+    pub ends: Vec<TreeEnd>
+    /// The expected value, when every end has a value.
+    pub expected: Option<decimal.Decimal>
+    pub worked: Worked
+}
+
+pub fn ChanceTree.text(t: ChanceTree, style: Style) -> str { t.worked.text(style) }
+pub fn ChanceTree.steps_text(t: ChanceTree, style: Style) -> str { t.worked.text(style) }
+pub fn ChanceTree.json(t: ChanceTree) -> str { t.worked.json() }
+
+/// What a sample should tell.
+@derive(Copy)
+pub enum SampleFor {
+    /// An average, from numbers with this standard deviation.
+    Mean { deviation: decimal.Decimal }
+    /// A share in percent.
+    Share { percent: decimal.Decimal }
+}
+
+priv fn not_yet() -> Trouble { Trouble.Input("not built yet") }
+
+pub fn expected_value(outcomes: [Outcome]) -> Worked fails { Trouble } { fail not_yet() }
+pub fn bayes(before: decimal.Decimal, if_true: decimal.Decimal, if_false: decimal.Decimal) -> Worked fails { Trouble } { fail not_yet() }
+pub fn chance_tree(branches: [Branch]) -> ChanceTree fails { Trouble } { fail not_yet() }
+pub fn permutations(things: u32, taken: u32, again: bool) -> Worked fails { Trouble } { fail not_yet() }
+pub fn combinations(things: u32, taken: u32, again: bool) -> Worked fails { Trouble } { fail not_yet() }
+pub fn sample_size(of: SampleFor, margin: decimal.Decimal, confidence: decimal.Decimal, population: Option<u32>) -> Worked fails { Trouble } { fail not_yet() }

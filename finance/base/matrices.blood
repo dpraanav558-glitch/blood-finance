@@ -1,8 +1,173 @@
 /// Small matrices and equations.
 namespace finance
 
-pub fn solve_equations(rows: [Vec<decimal.Decimal>], right: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The largest matrix.
+priv const MATRIX_MOST: u64 = 20
 
-pub fn matrix_product(a: [Vec<decimal.Decimal>], b: [Vec<decimal.Decimal>]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Checks that a matrix has rows of equal length, and gives how wide it is.
+priv fn matrix_width(rows: [Vec<decimal.Decimal>], name: str) -> u64 fails { Trouble } {
+    if rows.len() == 0 { fail Trouble.Input("$name has no rows") }
+    let wide: u64 = rows[0].len()
+    if rows.len() > MATRIX_MOST || wide > MATRIX_MOST { fail Trouble.Input("$name can have $MATRIX_MOST rows and $MATRIX_MOST columns at most") }
+    for r in 0..rows.len() {
+        if rows[r].len() != wide { fail Trouble.Input("every row of $name must have as many numbers as the first one, and row ${r + 1} has ${rows[r].len()} and not $wide") }
+        stat_check(rows[r], 1)?
+    }
+    wide
+}
 
-pub fn matrix_inverse(rows: [Vec<decimal.Decimal>]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The numbers to the right of a square matrix after it was changed into the one with 1 on its diagonal.
+priv struct MatrixSolved {
+    right: Vec<Vec<decimal.Decimal>>
+    determinant: decimal.Decimal
+}
+
+/// Gauss and Jordan: each column takes the row with the largest number in it, measured against its row.
+priv fn matrix_solve(rows: [Vec<decimal.Decimal>], right: [Vec<decimal.Decimal>]) -> Option<MatrixSolved> fails { Trouble } {
+    let n: u64 = rows.len()
+    let wide: u64 = n + right[0].len()
+    let a: Vec<Vec<decimal.Decimal>> = []
+    let sizes: Vec<decimal.Decimal> = []
+    for r in 0..n {
+        let line: Vec<decimal.Decimal> = rows[r].clone()
+        let size: decimal.Decimal = decimal.Decimal.ZERO
+        for x in rows[r] { size = std.num.max(size, x.abs()) }
+        if size.is_zero() { return .None }
+        sizes.push(size)
+        for x in right[r] { line.push(x) }
+        a.push(line)
+    }
+    let determinant: Option<decimal.Decimal> = .Some(decimal.Decimal.ONE)
+    for p in 0..n {
+        let best: u64 = p
+        let most: decimal.Decimal = decimal.Decimal.ZERO
+        for r in p..n {
+            let share: decimal.Decimal = div(a[r][p].abs(), sizes[r])?
+            if share.gt(most) {
+                most = share
+                best = r
+            }
+        }
+        // What is left of a row that is made of others is only the noise of the last digits.
+        if !most.gt(one_at(20)) { return .None }
+        if best != p {
+            a.swap(p, best)
+            sizes.swap(p, best)
+            determinant = match determinant { .Some(d) => .Some(d.neg()), .None => .None }
+        }
+        let pivot: decimal.Decimal = a[p][p]
+        determinant = match determinant { .Some(d) => (try mul(d, pivot)).ok(), .None => .None }
+        for r in p + 1..n {
+            if a[r][p].is_zero() { continue }
+            let top: decimal.Decimal = a[r][p]
+            for c in p..wide {
+                // First the product and then the division, so that whole numbers stay whole as long as they can.
+                a[r][c] = sub(a[r][c], div(mul(a[p][c], top)?, pivot)?)?
+            }
+            a[r][p] = decimal.Decimal.ZERO
+        }
+    }
+    let out: Vec<Vec<decimal.Decimal>> = []
+    for _ in 0..n { out.push([]) }
+    for c in n..wide {
+        let column: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+        let size: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..n {
+            let r: u64 = n - 1 - i
+            let sum: decimal.Decimal = a[r][c]
+            for k in r + 1..n { sum = sub(sum, mul(a[r][k], column[k])?)? }
+            column[r] = div(sum, a[r][r])?
+            size = std.num.max(size, column[r].abs())
+        }
+        for r in 0..n { out[r].push(stat_clean(column[r], size)?) }
+    }
+    let .Some(d) = determinant else { fail Trouble.TooLarge }
+    .Some(MatrixSolved { right: out, determinant: d })
+}
+
+/// A number of a matrix: 15 places, or 15 digits that count when it is small.
+priv fn matrix_kept(x: decimal.Decimal) -> decimal.Decimal { cut(x, places_for(x, 15)).normalize() }
+
+priv fn matrix_table(name: str, rows: [Vec<decimal.Decimal>]) -> Table {
+    let heads: Vec<str> = ["row"]
+    for c in 0..rows[0].len() { heads.push("${c + 1}") }
+    let t: Table = new_table(name, heads)
+    for r in 0..rows.len() {
+        let line: Vec<Cell> = [number_cell(int(r.to_i64() + 1))]
+        for x in rows[r] { line.push(number_cell(matrix_kept(x))) }
+        t.rows.push(line)
+    }
+    t
+}
+
+/// `2 x 1 + 1 x 3`, the sum of the products of a row and a column.
+priv fn matrix_sum_text(a: [decimal.Decimal], b: [decimal.Decimal]) -> str {
+    sum_text(a.len(), { i => "${in_brackets(plain(a[i]))} x ${in_brackets(plain(matrix_kept(b[i])))}" }, "all ${a.len()} products added")
+}
+
+/// Which numbers fit several equations at once?
+pub fn solve_equations(rows: [Vec<decimal.Decimal>], right: [decimal.Decimal]) -> Statement fails { Trouble } {
+    let n: u64 = rows.len()
+    let wide: u64 = matrix_width(rows, "the matrix")?
+    if wide != n { fail Trouble.Input("there must be as many equations as unknown numbers, and there are $n equations with $wide") }
+    if right.len() != n { fail Trouble.Input("there must be a right side for each of the $n equations, and there are ${right.len()}") }
+    stat_check(right, 1)?
+    let sides: Vec<Vec<decimal.Decimal>> = []
+    for x in right { sides.push([x]) }
+    let .Some(s) = matrix_solve(rows, sides)? else { fail Trouble.Input("the equations have no solution, or more than one, because one of them is made of the others") }
+    let t: Table = new_table("Solution", ["unknown", "value"])
+    let found: Vec<decimal.Decimal> = []
+    for i in 0..n {
+        found.push(s.right[i][0])
+        t.rows.push([number_cell(int(i.to_i64() + 1)), number_cell(matrix_kept(found[i]))])
+    }
+    let w: Worked = start("${count_of(n, "equation")} with as many unknown numbers")
+    for r in 0..n { put(mut w, "equation ${r + 1}", matrix_sum_text(rows[r], found), right[r].normalize(), plain(right[r])) }
+    remark(mut w, "each line has the solution put in")
+    Statement { title: "Solution of ${count_of(n, "equation")}", tables: [t], worked: w }
+}
+
+/// What is the product of two matrices?
+pub fn matrix_product(a: [Vec<decimal.Decimal>], b: [Vec<decimal.Decimal>]) -> Statement fails { Trouble } {
+    let wide: u64 = matrix_width(a, "the first matrix")?
+    let columns: u64 = matrix_width(b, "the second matrix")?
+    if b.len() != wide { fail Trouble.Input("the second matrix must have as many rows as the first one has columns, which is $wide, and it has ${b.len()}") }
+    let out: Vec<Vec<decimal.Decimal>> = []
+    let w: Worked = start("A matrix of ${a.len()} x $wide times one of ${b.len()} x $columns")
+    for r in 0..a.len() {
+        let line: Vec<decimal.Decimal> = []
+        for c in 0..columns {
+            let column: Vec<decimal.Decimal> = []
+            let sum: decimal.Decimal = decimal.Decimal.ZERO
+            for k in 0..wide {
+                column.push(b[k][c])
+                sum = add(sum, mul(a[r][k], b[k][c])?)?
+            }
+            line.push(sum)
+            put(mut w, "row ${r + 1}, column ${c + 1}", matrix_sum_text(a[r], column), sum.normalize(), plain(sum))
+        }
+        out.push(line)
+    }
+    Statement { title: "Product of two matrices", tables: [matrix_table("Product", out)], worked: w }
+}
+
+/// What is the inverse of a matrix? The matrix times its inverse has 1 on its diagonal and 0 everywhere else.
+pub fn matrix_inverse(rows: [Vec<decimal.Decimal>]) -> Statement fails { Trouble } {
+    let n: u64 = rows.len()
+    let wide: u64 = matrix_width(rows, "the matrix")?
+    if wide != n { fail Trouble.Input("only a matrix with as many rows as columns has an inverse, and this one has $n rows and $wide columns") }
+    let ones: Vec<Vec<decimal.Decimal>> = []
+    for r in 0..n {
+        let line: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+        line[r] = decimal.Decimal.ONE
+        ones.push(line)
+    }
+    let .Some(s) = matrix_solve(rows, ones)? else { fail Trouble.Input("the determinant is 0, so the matrix has no inverse: one of its rows is made of the others") }
+    let w: Worked = start("Inverse of a matrix of $n x $n")
+    let d: decimal.Decimal = matrix_kept(s.determinant)
+    let formula: str = if n == 1 { in_brackets(plain(rows[0][0])) } else if n == 2 {
+        "${in_brackets(plain(rows[0][0]))} x ${in_brackets(plain(rows[1][1]))} - ${in_brackets(plain(rows[0][1]))} x ${in_brackets(plain(rows[1][0]))}"
+    } else { "the product of the numbers on the diagonal after elimination" }
+    put(mut w, "determinant", formula, d, plain(d))
+    Statement { title: "Inverse of a matrix", tables: [matrix_table("Inverse", s.right)], worked: w }
+}

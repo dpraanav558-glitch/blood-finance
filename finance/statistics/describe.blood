@@ -11,7 +11,7 @@ pub enum Middle { Mean, Median }
 
 /// What happens to the numbers at both ends.
 @derive(Copy)
-pub enum Tails { Leave, Cap }
+pub enum AtEnds { Leave, Cap }
 
 /// How two rankings are compared.
 @derive(Copy)
@@ -208,7 +208,7 @@ pub fn mode(values: [decimal.Decimal]) -> Worked fails { Trouble } {
 }
 
 /// What is the average without the extreme numbers? `percent` is the part of all numbers, both ends together.
-pub fn trimmed_mean(values: [decimal.Decimal], percent: decimal.Decimal, ends: Tails) -> Worked fails { Trouble } {
+pub fn trimmed_mean(values: [decimal.Decimal], percent: decimal.Decimal, ends: AtEnds) -> Worked fails { Trouble } {
     stat_check(values, 1)?
     if percent.is_negative() || !percent.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the part that is taken must be from 0% to below 100%") }
     let all: Vec<decimal.Decimal> = stat_sorted(values)

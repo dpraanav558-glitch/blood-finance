@@ -7,6 +7,170 @@ pub struct Unknown {
     pub drawn: Drawn
 }
 
-pub fn simulate(formula: str, inputs: [Unknown], runs: u32, seed: u64, limit: decimal.Decimal, groups: u32) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// No model is worked out more often than this, and no more numbers are drawn again from own data.
+priv const MODEL_RUNS: u32 = 100_000
+priv const MODEL_DRAWS: u64 = 5_000_000
+priv const MODEL_INPUTS: u64 = 20
 
-pub fn bootstrap(values: [decimal.Decimal], of: Middle, runs: u32, seed: u64, confidence: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The average and the standard deviation of many results. The distances are divided by a power of ten before they are
+/// squared, so that large results fit too.
+@derive(Copy)
+priv struct ModelSpread {
+    sum: decimal.Decimal
+    mean: decimal.Decimal
+    deviation: decimal.Decimal
+}
+
+priv fn model_spread(all: [decimal.Decimal]) -> ModelSpread fails { Trouble } {
+    let count: decimal.Decimal = int(all.len().to_i64())
+    let sum: decimal.Decimal = sum_of(all)?
+    let mean: decimal.Decimal = div(sum, count)?
+    let widest: decimal.Decimal = decimal.Decimal.ZERO
+    for x in all { widest = std.num.max(widest, sub(x, mean)?.abs()) }
+    if !widest.gt(mul(mean.abs(), one_at(24))?) { return ModelSpread { sum, mean, deviation: decimal.Decimal.ZERO } }
+    let unit: decimal.Decimal = decimal.Decimal.ONE
+    while unit.lt(widest) { unit = mul(unit, decimal.Decimal.TEN)? }
+    while mul(unit, one_at(1))?.gt(widest) { unit = mul(unit, one_at(1))? }
+    let squares: decimal.Decimal = decimal.Decimal.ZERO
+    for x in all {
+        let off: decimal.Decimal = div(sub(x, mean)?, unit)?
+        squares = add(squares, mul(off, off)?)?
+    }
+    ModelSpread { sum, mean, deviation: mul(root(div(squares, sub(count, decimal.Decimal.ONE)?)?, 2)?, unit)? }
+}
+
+/// What can come out when several things are uncertain? The formula is worked out `runs` times with new numbers.
+///
+/// Run after run, each input that is not fixed takes one draw, in the order of the inputs. So anybody who has the
+/// generator gets the same results.
+pub fn simulate(formula: str, inputs: [Unknown], runs: u32, seed: u64, limit: decimal.Decimal, groups: u32) -> Statement fails { Trouble } {
+    let f: Formula = read_formula(formula)?
+    if inputs.len() > MODEL_INPUTS { fail Trouble.Input("a model can have $MODEL_INPUTS inputs at most") }
+    if runs < 2 || runs > MODEL_RUNS { fail Trouble.Input("there can be from 2 to $MODEL_RUNS runs") }
+    if groups == 0 || groups > 100 { fail Trouble.Input("there can be from 1 to 100 groups") }
+    for i in 0..inputs.len() {
+        if !is_formula_name(inputs[i].name) { fail Trouble.Input("\"${inputs[i].name}\" is no name for a formula; a name begins with a letter, has letters, digits and _, and is not x alone") }
+        for k in 0..i { if inputs[k].name == inputs[i].name { fail Trouble.Input("there are two inputs with the name ${inputs[i].name}") } }
+        random_check(inputs[i].drawn, "${inputs[i].name}: ")?
+    }
+    // For each name of the formula the place of its input.
+    let places: Vec<u64> = []
+    for name in f.names {
+        let .Some(at) = model_place(inputs, name) else { fail Trouble.Input("the formula has the name $name, and there is no input for it") }
+        places.push(at)
+    }
+    let w: Worked = start("${formula_shown(f, { name => name.clone() })}, worked out $runs times from seed $seed")
+    let g: Generator = Generator { state: seed }
+    let parts: NormalParts = normal_parts()
+    let drawn: Vec<decimal.Decimal> = Vec.filled(inputs.len(), decimal.Decimal.ZERO)
+    let values: Vec<decimal.Decimal> = Vec.filled(places.len(), decimal.Decimal.ZERO)
+    let pile: Vec<decimal.Decimal> = []
+    let all: Vec<decimal.Decimal> = []
+    for run in 1..runs + 1 {
+        for i in 0..inputs.len() {
+            if inputs[i].drawn is .Fixed(value) { drawn[i] = value; continue }
+            drawn[i] = random_from(inputs[i].drawn, random_draw(mut g), parts)?
+        }
+        for i in 0..places.len() { values[i] = drawn[places[i]] }
+        match (try formula_value(f, values, mut pile)) {
+            .Ok(x) => all.push(x),
+            .Err(t) => fail Trouble.Input("run $run cannot be worked out: ${t.words()}, in ${model_numbers(f, values)}"),
+        }
+        if run <= 3 { put(mut w, "run $run", model_numbers(f, values), all[all.len() - 1], carried(all[all.len() - 1])) }
+    }
+    let s: ModelSpread = model_spread(all)?
+    all.sort_by { a, b => a.cmp(b) }
+    let count: decimal.Decimal = int(runs.to_i64())
+    let error: decimal.Decimal = div(s.deviation, root(count, 2)?)?
+    put(mut w, "sum", "all $runs results added", s.sum, carried(s.sum))
+    put(mut w, "standard deviation", "the squared distances from the average added, / ($runs - 1), and the root of it", s.deviation, carried(s.deviation))
+    put_ratio(mut w, "standard error", "${carried(s.deviation)} / $runs^(1/2)", error)
+    let t: Table = new_table("Results", ["measure", "value"])
+    t.rows.push([words_cell("average"), line_cell(s.mean)])
+    t.rows.push([words_cell("standard deviation"), line_cell(s.deviation)])
+    t.rows.push([words_cell("standard error"), line_cell(error)])
+    t.rows.push([words_cell("lowest"), line_cell(all[0])])
+    for p in [5i64, 10, 25, 50, 75, 90, 95] { t.rows.push([words_cell("$p%"), line_cell(stat_percentile(all, int(p), .Inclusive)?.value)]) }
+    t.rows.push([words_cell("highest"), line_cell(all[all.len() - 1])])
+    let n: u64 = all.len()
+    let below: u64 = model_below(all, decimal.Decimal.ZERO)
+    let under: u64 = model_below(all, limit)
+    t.rows.push([words_cell("chance below 0"), line_cell(stat_share(below, n)?)])
+    t.rows.push([words_cell("chance below the limit"), line_cell(stat_share(under, n)?)])
+    put_percent(mut w, "chance below 0", "$below / $runs x 100", stat_share(below, n)?)
+    if !limit.is_zero() { put_percent(mut w, "chance below ${plain(limit)}", "$under / $runs x 100", stat_share(under, n)?) }
+    put_ratio(mut w, "average", "${in_brackets(carried(s.sum))} / $runs", s.mean)
+    Statement { title: "$runs runs of ${formula_shown(f, { name => name.clone() })}", tables: [t, model_groups(all, groups)?], worked: w }
+}
+
+priv fn model_place(inputs: [Unknown], name: str) -> Option<u64> {
+    for i in 0..inputs.len() { if inputs[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// The formula with the numbers of a run.
+priv fn model_numbers(f: Formula, values: [decimal.Decimal]) -> str {
+    formula_shown(f, { name =>
+        let out: str = name.clone()
+        for i in 0..f.names.len() { if f.names[i] == name { out = in_brackets(plain(values[i])) } }
+        out
+    })
+}
+
+/// How many of the sorted results lie below a number.
+priv fn model_below(all: [decimal.Decimal], limit: decimal.Decimal) -> u64 {
+    let n: u64 = 0
+    while n < all.len() && all[n].lt(limit) { n += 1 }
+    n
+}
+
+/// The sorted results in groups of equal width. The lower edge belongs to a group, and the highest result to the last one.
+priv fn model_groups(all: [decimal.Decimal], groups: u32) -> Table fails { Trouble } {
+    let n: u64 = all.len()
+    let low: decimal.Decimal = all[0]
+    let high: decimal.Decimal = all[n - 1]
+    let wide: decimal.Decimal = sub(high, low)?
+    let many: i64 = if wide.is_zero() { 1 } else { groups.to_i64() }
+    let t: Table = new_table("Groups", ["group", "from", "to", "count", "percent"])
+    let at: u64 = 0
+    for k in 1..many + 1 {
+        let to: decimal.Decimal = if k == many { high } else { add(low, div(mul(wide, int(k))?, int(many))?)? }
+        let from: decimal.Decimal = add(low, div(mul(wide, int(k - 1))?, int(many))?)?
+        let before: u64 = at
+        while at < n && (k == many || all[at].lt(to)) { at += 1 }
+        t.rows.push([number_cell(int(k)), line_cell(from), line_cell(to), number_cell(int((at - before).to_i64())), number_cell(stat_share(at - before, n)?)])
+    }
+    t
+}
+
+/// How sure is my average or my median? New samples are drawn from the own numbers, and each one gives its own.
+pub fn bootstrap(values: [decimal.Decimal], of: Middle, runs: u32, seed: u64, confidence: decimal.Decimal) -> Worked fails { Trouble } {
+    stat_check(values, 2)?
+    if runs < 2 || runs > MODEL_RUNS { fail Trouble.Input("there can be from 2 to $MODEL_RUNS runs") }
+    if !confidence.is_positive() || !confidence.lt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the confidence must be above 0% and below 100%") }
+    let n: u64 = values.len()
+    if runs.to_u64() * n > MODEL_DRAWS { fail Trouble.Input("$runs runs with $n numbers each are more than $MODEL_DRAWS draws; take fewer runs") }
+    let mean: bool = of is .Mean
+    let name: str = if mean { "average" } else { "median" }
+    let own: decimal.Decimal = if mean { mean_of(values)? } else { stat_median(stat_sorted(values))? }
+    let w: Worked = start("Range of the $name of $n numbers, ${plain(confidence)}% sure, from $runs new samples with seed $seed")
+    put_ratio(mut w, "from your numbers", "the $name of the $n numbers", own)
+    let g: Generator = Generator { state: seed }
+    let noted: Vec<decimal.Decimal> = []
+    for _ in 0..runs {
+        let sample: Vec<decimal.Decimal> = Vec.with_capacity(n)
+        for _ in 0..n { sample.push(values[random_place(random_draw(mut g), n)?]) }
+        if mean { noted.push(div(sum_of(sample)?, int(n.to_i64()))?); continue }
+        sample.sort_by { a, b => a.cmp(b) }
+        noted.push(stat_median(sample)?)
+    }
+    let s: ModelSpread = model_spread(noted)?
+    noted.sort_by { a, b => a.cmp(b) }
+    put_ratio(mut w, "average of the runs", "the ${name}s of all $runs samples added, / $runs", s.mean)
+    put_ratio(mut w, "standard error", "the standard deviation of these $runs numbers", s.deviation)
+    let side: decimal.Decimal = div(sub(decimal.Decimal.ONE_HUNDRED, confidence)?, decimal.Decimal.TWO)?
+    put_ratio(mut w, "low", "the number with ${plain(side)}% of these $runs numbers below it", stat_percentile(noted, side, .Inclusive)?.value)
+    let rest: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, side)?
+    put_ratio(mut w, "high", "the number with ${plain(rest)}% of these $runs numbers below it", stat_percentile(noted, rest, .Inclusive)?.value)
+    w
+}
