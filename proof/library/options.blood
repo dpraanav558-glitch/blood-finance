@@ -1,7 +1,51 @@
 /// The requests of 0.6 about options.
 namespace proof
 
+priv fn option_kind_of(text: str) -> finance.OptionKind fails { finance.Trouble } {
+    if text == "call" { return .Call }
+    if text == "put" { return .Put }
+    fail unknown(text, "call, put")
+}
+
+priv fn option_yes(text: str) -> bool fails { finance.Trouble } {
+    if text == "yes" { return true }
+    if text == "no" { return false }
+    fail unknown(text, "yes, no")
+}
+
+/// `call|100|95|0.5`: kind, spot, strike and years.
+priv fn option_contract(a: [str]) -> finance.Contract fails { finance.Trouble } {
+    finance.Contract { kind: option_kind_of(w(a, 0))?, spot: n(a, 1)?, strike: n(a, 2)?, years: n(a, 3)? }
+}
+
+/// `5|0|20` after the contract: interest, dividend and volatility.
+priv fn option_market(a: [str]) -> finance.Market fails { finance.Trouble } {
+    finance.Market { percent: n(a, 4)?, dividend: n(a, 5)?, volatility: n(a, 6)? }
+}
+
+priv fn option_one(x: decimal.Decimal) -> str { "{\"value\":\"${x.to_str()}\"}" }
+
 /// The reply to a request about options, or nothing when the request is about something else.
 priv fn options_request(kind: str, a: [str], style: finance.Style) -> Option<str> fails { finance.Trouble } {
+    if kind == "exp" { return .Some(option_one(finance.exp(n(a, 0)?)?)) }
+    if kind == "ln" { return .Some(option_one(finance.ln(n(a, 0)?)?)) }
+    if kind == "normal" { return .Some(option_one(finance.normal(n(a, 0)?)?)) }
+    if kind == "continuous_rate" { return .Some(worked(finance.continuous_rate(n(a, 0)?)?, style)) }
+    if kind == "option_price" { return .Some(worked(finance.option_price(option_contract(a)?, option_market(a)?, rounded(w(a, 7))?)?, style)) }
+    if kind == "option_risks" {
+        let r: finance.OptionRisks = finance.option_risks(option_contract(a)?, option_market(a)?)?
+        return .Some("{\"delta\":\"${r.delta.to_str()}\",\"gamma\":\"${r.gamma.to_str()}\",\"vega\":\"${r.vega.to_str()}\",\"theta\":\"${r.theta.to_str()}\",\"rho\":\"${r.rho.to_str()}\",\"json\":${r.json()},\"text\":${std.json.encode(r.text(style))}}")
+    }
+    if kind == "implied_volatility" {
+        // The price stands before the two rates.
+        return .Some(worked(finance.implied_volatility(option_contract(a)?, n(a, 4)?, n(a, 5)?, n(a, 6)?)?, style))
+    }
+    if kind == "parity" { return .Some(worked(finance.parity(n(a, 0)?, n(a, 1)?, n(a, 2)?, n(a, 3)?, n(a, 4)?, n(a, 5)?, n(a, 6)?)?, style)) }
+    if kind == "option_tree" { return .Some(worked(finance.option_tree(option_contract(a)?, option_market(a)?, option_yes(w(a, 7))?, u(a, 8)?, rounded(w(a, 9))?)?, style)) }
+    if kind == "at_the_end" {
+        // Only the kind and the strike of the contract count here.
+        let c: finance.Contract = finance.Contract { kind: option_kind_of(w(a, 0))?, spot: n(a, 1)?, strike: n(a, 1)?, years: decimal.Decimal.ONE }
+        return .Some(worked(finance.at_the_end(c, n(a, 2)?, n(a, 3)?)?, style))
+    }
     .None
 }

@@ -1,0 +1,684 @@
+/// Options: the right, and not the duty, to buy a share (a call) or to sell it (a put) at an agreed price, the strike.
+///
+/// Every rate and the volatility are in percent a year. The volatility says how strongly the price of the share moves.
+/// `percent` and `dividend` are continuous rates: money grows by e^(rate x years). `continuous_rate` makes one from a
+/// rate a year. In the formulas r, q and s are the rate, the dividend and the volatility, T is the time in years,
+/// S the price of the share today and K the strike.
+namespace finance
+
+@derive(Copy)
+pub enum OptionKind {
+    /// The right to buy at the strike.
+    Call
+    /// The right to sell at the strike.
+    Put
+}
+
+/// What the option says: what it is, the share today, the strike, and how long it lasts.
+@derive(Copy)
+pub struct Contract {
+    pub kind: OptionKind
+    pub spot: decimal.Decimal
+    pub strike: decimal.Decimal
+    /// Years until the last day, such as 0.5.
+    pub years: decimal.Decimal
+}
+
+/// What the market says, all in percent a year.
+@derive(Copy)
+pub struct Market {
+    pub percent: decimal.Decimal
+    pub dividend: decimal.Decimal
+    pub volatility: decimal.Decimal
+}
+
+/// How the price of an option moves. Its value in `worked` is the delta.
+pub struct OptionRisks {
+    /// For 1 more in the share.
+    pub delta: decimal.Decimal
+    /// How much the delta changes for 1 more in the share.
+    pub gamma: decimal.Decimal
+    /// For one percentage point more volatility.
+    pub vega: decimal.Decimal
+    /// For one day that passes.
+    pub theta: decimal.Decimal
+    /// For one percentage point more interest.
+    pub rho: decimal.Decimal
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn OptionRisks.text(x: OptionRisks, style: Style) -> str { x.worked.text(style) }
+
+/// The workings as JSON.
+pub fn OptionRisks.json(x: OptionRisks) -> str { x.worked.json() }
+
+/// The longest time, in years.
+priv const OPTION_LONGEST: i64 = 100
+/// The most steps of a tree.
+priv const OPTION_MOST_STEPS: u32 = 500
+
+// Checks ------------------------------------------------------------------------------------------------------------
+
+priv fn option_check_contract(c: Contract) fails { Trouble } {
+    if !c.spot.is_positive() { fail Trouble.Input("the price of the share must be above 0") }
+    if !c.strike.is_positive() { fail Trouble.Input("the strike must be above 0") }
+    if !c.years.is_positive() || c.years.gt(int(OPTION_LONGEST)) { fail Trouble.Input("the years must be above 0, and $OPTION_LONGEST at most") }
+}
+
+priv fn option_check_rate(percent: decimal.Decimal, what: str) fails { Trouble } {
+    if !percent.gt(int(-100)) || percent.gt(int(1000)) { fail Trouble.Input("$what must be above -100% and 1000% at most") }
+}
+
+priv fn option_check_rates(percent: decimal.Decimal, dividend: decimal.Decimal) fails { Trouble } {
+    option_check_rate(percent, "the interest")?
+    option_check_rate(dividend, "the dividend")?
+}
+
+priv fn option_check_market(m: Market) fails { Trouble } {
+    option_check_rates(m.percent, m.dividend)?
+    if !m.volatility.is_positive() || m.volatility.gt(int(1000)) { fail Trouble.Input("the volatility must be above 0% and 1000% at most") }
+}
+
+// The parts of the formula ------------------------------------------------------------------------------------------
+
+priv fn option_part(percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } { div(percent, decimal.Decimal.ONE_HUNDRED)? }
+
+/// The share and the strike as they are worth today.
+priv struct OptionSides {
+    r: decimal.Decimal
+    q: decimal.Decimal
+    /// e^(-qT): what the share is worth without the dividends that the holder of an option does not get.
+    kept_share: decimal.Decimal
+    /// e^(-rT): what 1 that is paid at the end is worth today.
+    later: decimal.Decimal
+    /// S e^(-qT)
+    share: decimal.Decimal
+    /// K e^(-rT)
+    strike: decimal.Decimal
+    root_years: decimal.Decimal
+    /// ln(S / K) + (r - q) T
+    forward: decimal.Decimal
+}
+
+priv fn option_sides(c: Contract, percent: decimal.Decimal, dividend: decimal.Decimal) -> OptionSides fails { Trouble } {
+    let r: decimal.Decimal = option_part(percent)?
+    let q: decimal.Decimal = option_part(dividend)?
+    let kept_share: decimal.Decimal = exp(mul(q, c.years)?.neg())?
+    let later: decimal.Decimal = exp(mul(r, c.years)?.neg())?
+    // Two logarithms and not ln(S / K): a very small S / K has few digits left.
+    let forward: decimal.Decimal = add(sub(ln(c.spot)?, ln(c.strike)?)?, mul(sub(r, q)?, c.years)?)?
+    OptionSides {
+        r,
+        q,
+        kept_share,
+        later,
+        share: mul(c.spot, kept_share)?,
+        strike: mul(c.strike, later)?,
+        root_years: root(c.years, 2)?,
+        forward,
+    }
+}
+
+/// d1 and d2, and w = s T^(1/2), how far the share is likely to move in the whole time.
+@derive(Copy)
+priv struct OptionDs {
+    w: decimal.Decimal
+    d1: decimal.Decimal
+    d2: decimal.Decimal
+    /// ln(S / K) + (r - q) T is exactly 0, so d1 and d2 have no rounding in them.
+    level: bool
+}
+
+priv fn option_ds(x: OptionSides, s: decimal.Decimal) -> OptionDs fails { Trouble } {
+    let w: decimal.Decimal = mul(s, x.root_years)?
+    // With a smaller w the division below has not enough digits left.
+    if w.lt(one_at(12)) { fail Trouble.TooLarge }
+    let middle: decimal.Decimal = div(x.forward, w)?
+    let half: decimal.Decimal = div(w, decimal.Decimal.TWO)?
+    OptionDs { w, d1: option_clean(add(middle, half)?), d2: option_clean(sub(middle, half)?), level: x.forward.is_zero() }
+}
+
+/// What only the last digits make is 0.
+priv fn option_clean(x: decimal.Decimal) -> decimal.Decimal { if x.abs().lt(one_at(21)) { decimal.Decimal.ZERO } else { x } }
+
+/// A difference of two amounts of money. What only the last digits make of it is 0.
+priv fn option_difference(a: decimal.Decimal, b: decimal.Decimal, size: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let out: decimal.Decimal = sub(a, b)?
+    let largest: decimal.Decimal = std.num.max(a.abs(), b.abs())
+    let noise: decimal.Decimal = add(mul(largest, one_at(21))?, mul(size, one_at(25))?)?
+    if out.abs().le(noise) { decimal.Decimal.ZERO } else { out }
+}
+
+/// N(d1) and N(d2) for a call, N(-d1) and N(-d2) for a put.
+@derive(Copy)
+priv struct OptionChances {
+    first: decimal.Decimal
+    second: decimal.Decimal
+}
+
+priv fn option_chances(kind: OptionKind, d1: decimal.Decimal, d2: decimal.Decimal) -> OptionChances fails { Trouble } {
+    if kind is .Call { return OptionChances { first: normal(d1)?, second: normal(d2)? } }
+    OptionChances { first: normal(d1.neg())?, second: normal(d2.neg())? }
+}
+
+/// The price before any rounding. A price that the last digits make negative is 0, and so is one that is less than a
+/// millionth of a millionth of a millionth of the share or the strike: too few of its digits would be right.
+priv fn option_value(kind: OptionKind, x: OptionSides, n: OptionChances) -> decimal.Decimal fails { Trouble } {
+    let share: decimal.Decimal = mul(x.share, n.first)?
+    let strike: decimal.Decimal = mul(x.strike, n.second)?
+    let size: decimal.Decimal = std.num.max(x.share, x.strike)
+    let price: decimal.Decimal = if kind is .Call { option_difference(share, strike, size)? } else { option_difference(strike, share, size)? }
+    if price.le(mul(size, one_at(18))?) { decimal.Decimal.ZERO } else { price }
+}
+
+// Numbers as text ---------------------------------------------------------------------------------------------------
+
+/// How many digits stand before the point. A number below 1 has none.
+priv fn option_whole(x: decimal.Decimal) -> u8 {
+    let whole: decimal.Decimal = x.abs().trunc().normalize()
+    if whole.is_zero() { 0 } else { whole.to_str().len().to_u8() }
+}
+
+/// A number on the way, with `digits` decimals, or `digits` digits that count when it is below 1. A large number gets
+/// fewer, because a `Decimal` has 28 digits in all.
+priv fn option_long(x: decimal.Decimal, digits: u8) -> str {
+    let room: u8 = 24 - std.num.min(option_whole(x), 24)
+    show(x, std.num.min(places_for(x, digits), room))
+}
+
+/// A result: 6 places, or 6 digits that count when it would look like 0 otherwise.
+priv fn option_final(x: decimal.Decimal) -> str {
+    if x.is_zero() || !cut(x, 6).is_zero() { return show(x, 6) }
+    show(x, std.num.min(places_for(x, 6), 24))
+}
+
+/// How many digits the numbers on the way need, when they are multiplied with `largest` and the result is printed with
+/// `places` decimals.
+priv fn option_digits(largest: decimal.Decimal, places: u8) -> u8 fails { Trouble } {
+    let need: u64 = option_whole(largest).to_u64() + places.to_u64()
+    if need > 25 { fail Trouble.TooLarge }
+    std.num.clamp(need + 7, 16, 26).to_u8()
+}
+
+/// A printed number read again. The lines that follow are worked out from the print, as a reader does it.
+priv fn option_read(text: str) -> decimal.Decimal fails { Trouble } { number(text)? }
+
+/// A rate as it stands in a formula: `5 / 100`.
+priv fn option_rate_text(percent: decimal.Decimal) -> str { "${in_brackets(plain(percent))} / 100" }
+
+/// d1 and d2 as they are printed.
+priv struct OptionPrinted {
+    d1: str
+    d2: str
+}
+
+/// Adds the lines `d1` and `d2`.
+priv fn option_put_ds(mut w: Worked, c: Contract, m: Market, d: OptionDs, digits: u8) -> OptionPrinted fails { Trouble } {
+    // How many places of d1 the last digits leave: the smaller w is, the fewer.
+    let room: u8 = if d.level { 26 } else { 26 - std.num.min(places_for(d.w, 1), 14) }
+    let whole: u8 = std.num.max(option_whole(d.d1), option_whole(d.d2))
+    let places: u8 = std.num.min(digits, std.num.min(room, 24 - std.num.min(whole, 20)))
+    let first: str = show(d.d1, std.num.max(places, std.num.min(places_for(d.d1, 12), room)))
+    let s: str = option_rate_text(m.volatility)
+    let t: str = plain(c.years)
+    put(mut w, "d1", "(ln(${plain(c.spot)} / ${plain(c.strike)}) + (${option_rate_text(m.percent)} - ${option_rate_text(m.dividend)} + ($s)^2 / 2) x $t) / ($s x $t^(1/2))", d.d1, first)
+    // Worked out from the printed d1, so that this line comes out to its last place.
+    let from_print: decimal.Decimal = option_clean(sub(option_read(first)?, d.w)?)
+    let second: str = show(from_print, std.num.max(places, std.num.min(places_for(from_print, 12), room)))
+    put(mut w, "d2", "${in_brackets(first)} - $s x $t^(1/2)", d.d2, second)
+    OptionPrinted { d1: first, d2: second }
+}
+
+/// A number with the other sign, as text.
+priv fn option_negated(text: str) -> str {
+    if text == "0" { return "0" }
+    if text.starts_with("-") { text[1..text.len()].clone() } else { "-$text" }
+}
+
+/// The two N lines of a formula: their names and what is printed.
+priv struct OptionNs {
+    first: str
+    second: str
+}
+
+priv fn option_put_ns(mut w: Worked, kind: OptionKind, d: OptionPrinted, n: OptionChances, digits: u8) -> OptionNs fails { Trouble } {
+    let call: bool = kind is .Call
+    let in_first: str = if call { d.d1.clone() } else { option_negated(d.d1) }
+    let in_second: str = if call { d.d2.clone() } else { option_negated(d.d2) }
+    let first: str = option_long(normal(option_read(in_first)?)?, digits)
+    let second: str = option_long(normal(option_read(in_second)?)?, digits)
+    put(mut w, if call { "N(d1)" } else { "N(-d1)" }, "N($in_first)", n.first, first)
+    put(mut w, if call { "N(d2)" } else { "N(-d2)" }, "N($in_second)", n.second, second)
+    OptionNs { first, second }
+}
+
+/// The factors for the share and the strike as they are printed. Without a dividend there is no factor for the share.
+priv struct OptionFactors {
+    /// `100`, or `100 x 0.99`.
+    share: str
+    later: str
+}
+
+priv fn option_put_factors(mut w: Worked, c: Contract, dividend: decimal.Decimal, percent: decimal.Decimal, x: OptionSides, digits: u8) -> OptionFactors {
+    let share: str = plain(c.spot)
+    if !x.q.is_zero() {
+        let kept_text: str = option_long(x.kept_share, digits)
+        put(mut w, "kept of the share", "e^(-(${option_rate_text(dividend)}) x ${plain(c.years)})", x.kept_share, kept_text)
+        remark(mut w, "the holder of an option gets no dividends")
+        share.push(" x $kept_text")
+    }
+    let later: str = option_long(x.later, digits)
+    put(mut w, "worth of 1 later", "e^(-(${option_rate_text(percent)}) x ${plain(c.years)})", x.later, later)
+    remark(mut w, "what 1 that is paid on the last day is worth today")
+    OptionFactors { share, later }
+}
+
+priv fn option_kind_word(kind: OptionKind) -> str { if kind is .Call { "call" } else { "put" } }
+
+priv fn option_years_words(years: decimal.Decimal) -> str { if same(years, decimal.Decimal.ONE) { "1 year" } else { "${plain(years)} years" } }
+
+priv fn option_words(c: Contract) -> str { "${option_kind_word(c.kind)} at ${plain(c.strike)} on a share at ${plain(c.spot)}, ${option_years_words(c.years)}" }
+
+priv fn option_market_words(m: Market) -> str { "${plain(m.percent)}% interest, ${plain(m.dividend)}% dividend, ${plain(m.volatility)}% volatility" }
+
+/// How many places the line above the rounding shows. A tiny price gets 3 digits that count, and not 0.
+priv fn option_price_places(exact: decimal.Decimal, rounded: decimal.Decimal, round: Rounded) -> u8 {
+    let places: u8 = telling_places(exact, rounded, round)
+    if exact.is_zero() || !cut(exact, places).is_zero() { return places }
+    std.num.max(places, std.num.min(places_for(exact, 3), 24))
+}
+
+// A rate that grows without pause -----------------------------------------------------------------------------------
+
+/// The continuous rate that gives the same growth a year as `percent`: ln(1 + percent/100).
+pub fn continuous_rate(percent: decimal.Decimal) -> Worked fails { Trouble } {
+    if !percent.gt(int(-100)) { fail Trouble.Input("a rate must be above -100%") }
+    let growth: decimal.Decimal = as_growth(percent)?
+    let rate: decimal.Decimal = option_clean(mul(ln(growth)?, decimal.Decimal.ONE_HUNDRED)?)
+    let w: Worked = start("Continuous rate that gives the same as ${plain(percent)}% a year")
+    put(mut w, "growth", "1 + ${option_rate_text(percent)}", growth, plain(growth))
+    let value: decimal.Decimal = kept(rate)
+    put(mut w, "continuous rate", "ln(${plain(growth)}) x 100", value, "${option_final(value)}%")
+    remark(mut w, "a year; money that grows by e^(rate x years) with it grows as much")
+    w
+}
+
+// Black, Scholes and Merton -----------------------------------------------------------------------------------------
+
+/// The price of an option that can only be used on the last day, by Black, Scholes and Merton.
+pub fn option_price(c: Contract, m: Market, round: Rounded) -> Worked fails { Trouble } {
+    option_check_contract(c)?
+    option_check_market(m)?
+    let x: OptionSides = option_sides(c, m.percent, m.dividend)?
+    let d: OptionDs = option_ds(x, option_part(m.volatility)?)?
+    let n: OptionChances = option_chances(c.kind, d.d1, d.d2)?
+    let price: decimal.Decimal = option_value(c.kind, x, n)?
+    let rounded: decimal.Decimal = settle(price, round)?
+    let exact: decimal.Decimal = tidy(price)
+    let places: u8 = option_price_places(exact, rounded, round)
+    let digits: u8 = option_digits(std.num.max(c.spot, std.num.max(c.strike, std.num.max(x.share, x.strike))), places)?
+    let w: Worked = start("Price of a ${option_words(c)}, ${option_market_words(m)}")
+    let dp: OptionPrinted = option_put_ds(mut w, c, m, d, digits)?
+    let ns: OptionNs = option_put_ns(mut w, c.kind, dp, n, digits)?
+    let f: OptionFactors = option_put_factors(mut w, c, m.dividend, m.percent, x, digits)
+    let formula: str = if c.kind is .Call {
+        "${f.share} x ${ns.first} - ${plain(c.strike)} x ${f.later} x ${ns.second}"
+    } else {
+        "${plain(c.strike)} x ${f.later} x ${ns.second} - ${f.share} x ${ns.first}"
+    }
+    put(mut w, "price", formula, exact, show(exact, places))
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+// Risks -------------------------------------------------------------------------------------------------------------
+
+/// A result of the risks, or 0 when it is next to nothing. `factor` is what the small numbers are multiplied with to
+/// give it: the larger it is, the fewer places of the result are right.
+priv fn option_risk(x: decimal.Decimal, factor: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.abs().le(std.num.max(mul(factor, one_at(17))?, one_at(15))) { decimal.Decimal.ZERO } else { x }
+}
+
+/// The height of the normal curve at `d`: e^(-d^2/2) / (2 pi)^(1/2).
+priv fn option_height(d: decimal.Decimal, two_pi_root: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    // Far out nothing is left, and the square would not fit.
+    if d.abs().gt(int(12)) { return decimal.Decimal.ZERO }
+    div(exp(div(mul(d, d)?, decimal.Decimal.TWO)?.neg())?, two_pi_root)?
+}
+
+/// How the price moves when the share, the volatility, the day or the interest changes.
+pub fn option_risks(c: Contract, m: Market) -> OptionRisks fails { Trouble } {
+    option_check_contract(c)?
+    option_check_market(m)?
+    let x: OptionSides = option_sides(c, m.percent, m.dividend)?
+    let s: decimal.Decimal = option_part(m.volatility)?
+    let d: OptionDs = option_ds(x, s)?
+    let n: OptionChances = option_chances(c.kind, d.d1, d.d2)?
+    let call: bool = c.kind is .Call
+    let sign: decimal.Decimal = if call { decimal.Decimal.ONE } else { decimal.Decimal.NEG_ONE }
+    let two_pi: decimal.Decimal = option_read("6.283185307179586477")?
+    let two_pi_root: decimal.Decimal = root(two_pi, 2)?
+    let height: decimal.Decimal = option_height(d.d1, two_pi_root)?
+    // The gamma is divided by S w. So small a share has not enough digits for it.
+    if mul(c.spot, d.w)?.lt(one_at(20)) { fail Trouble.TooLarge }
+    // e^(-qT) n(d1)
+    let bell: decimal.Decimal = mul(x.kept_share, height)?
+    let delta: decimal.Decimal = option_risk(mul(sign, mul(x.kept_share, n.first)?)?, x.kept_share)?
+    let per_move: decimal.Decimal = div(div(x.kept_share, c.spot)?, d.w)?
+    let gamma: decimal.Decimal = option_risk(div(div(bell, c.spot)?, d.w)?, per_move)?
+    let for_vega: decimal.Decimal = div(mul(x.share, x.root_years)?, decimal.Decimal.ONE_HUNDRED)?
+    let vega: decimal.Decimal = option_risk(div(mul(mul(c.spot, bell)?, x.root_years)?, decimal.Decimal.ONE_HUNDRED)?, for_vega)?
+    let decay: decimal.Decimal = div(mul(mul(c.spot, bell)?, s)?, mul(decimal.Decimal.TWO, x.root_years)?)?
+    let interest: decimal.Decimal = mul(mul(x.r, x.strike)?, n.second)?
+    let paid_out: decimal.Decimal = mul(mul(x.q, x.share)?, n.first)?
+    let year: decimal.Decimal = add(decay.neg(), mul(sign, sub(paid_out, interest)?)?)?
+    let steepest: decimal.Decimal = div(mul(x.share, s)?, mul(decimal.Decimal.TWO, x.root_years)?)?
+    let for_theta: decimal.Decimal = div(add(add(steepest, mul(x.r.abs(), x.strike)?)?, mul(x.q.abs(), x.share)?)?, int(365))?
+    let theta: decimal.Decimal = option_risk(div(year, int(365))?, for_theta)?
+    let for_rho: decimal.Decimal = div(mul(x.strike, c.years)?, decimal.Decimal.ONE_HUNDRED)?
+    let rho: decimal.Decimal = option_risk(div(mul(mul(sign, mul(x.strike, c.years)?)?, n.second)?, decimal.Decimal.ONE_HUNDRED)?, for_rho)?
+
+    // The numbers on the way must be long enough for the largest factor and the smallest result.
+    let largest: decimal.Decimal = std.num.max(c.spot, std.num.max(x.share, mul(x.strike, std.num.max(c.years, decimal.Decimal.ONE))?))
+    largest = std.num.max(largest, decay)
+    if !d.w.is_zero() { largest = std.num.max(largest, div(x.kept_share, mul(c.spot, d.w)?)?) }
+    let places: u8 = 6
+    for v in [delta, gamma, vega, theta, rho] {
+        if !v.is_zero() && cut(v, 6).is_zero() { places = std.num.max(places, std.num.min(places_for(v, 6), 24)) }
+    }
+    let digits: u8 = std.num.clamp(option_whole(largest).to_u64() + places.to_u64() + 8, 16, 26).to_u8()
+    if option_whole(largest) > 18 { fail Trouble.TooLarge }
+
+    let w: Worked = start("Risks of a ${option_words(c)}, ${option_market_words(m)}")
+    let dp: OptionPrinted = option_put_ds(mut w, c, m, d, digits)?
+    let ns: OptionNs = option_put_ns(mut w, c.kind, dp, n, digits)?
+    let bell_text: str = option_long(option_height(option_read(dp.d1)?, two_pi_root)?, digits)
+    put(mut w, "height at d1", "e^(-(${dp.d1})^2 / 2) / 6.283185307179586477^(1/2)", height, bell_text)
+    remark(mut w, "how high the normal curve is there")
+    let f: OptionFactors = option_put_factors(mut w, c, m.dividend, m.percent, x, digits)
+    let kept_text: str = if x.q.is_zero() { "" } else { option_long(x.kept_share, digits) }
+    let times_kept: str = if x.q.is_zero() { "" } else { "$kept_text x " }
+    let spot: str = plain(c.spot)
+    let strike: str = plain(c.strike)
+    let vol: str = option_rate_text(m.volatility)
+    let t: str = plain(c.years)
+
+    let delta_formula: str = "$times_kept${ns.first}"
+    if !call { delta_formula = "-$delta_formula" }
+    put(mut w, "delta", delta_formula, kept(delta), option_final(delta))
+    remark(mut w, "what the price changes by when the share rises by 1")
+    let gamma_top: str = "$times_kept$bell_text"
+    put(mut w, "gamma", "$gamma_top / ($spot x $vol x $t^(1/2))", kept(gamma), option_final(gamma))
+    remark(mut w, "what the delta changes by when the share rises by 1")
+    put(mut w, "vega", "$spot x $times_kept$bell_text x $t^(1/2) / 100", kept(vega), option_final(vega))
+    remark(mut w, "what the price changes by when the volatility rises by 1 percentage point")
+
+    let theta_formula: str = "-($spot x $times_kept$bell_text x $vol / (2 x $t^(1/2)))"
+    theta_formula.push(" ${if call { "-" } else { "+" }} ${option_rate_text(m.percent)} x $strike x ${f.later} x ${ns.second}")
+    if !x.q.is_zero() { theta_formula.push(" ${if call { "+" } else { "-" }} ${option_rate_text(m.dividend)} x ${f.share} x ${ns.first}") }
+    put(mut w, "theta a day", "($theta_formula) / 365", kept(theta), option_final(theta))
+    remark(mut w, "what the price changes by when one day passes")
+    let rho_formula: str = "$strike x $t x ${f.later} x ${ns.second} / 100"
+    if !call { rho_formula = "-$rho_formula" }
+    put(mut w, "rho", rho_formula, kept(rho), option_final(rho))
+    remark(mut w, "what the price changes by when the interest rises by 1 percentage point")
+    w.value = kept(delta)
+    OptionRisks { delta: kept(delta), gamma: kept(gamma), vega: kept(vega), theta: kept(theta), rho: kept(rho), worked: w }
+}
+
+// The volatility that a price expects --------------------------------------------------------------------------------
+
+/// What an option is worth beyond the least that it can be worth, at volatility `s`. It is the price of the option on
+/// the other side of the strike, and the same for a call and a put. So it keeps its digits when it is small.
+priv fn option_chance_worth(x: OptionSides, s: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let w: decimal.Decimal = mul(s, x.root_years)?
+    // So far from the strike, compared with how far the share moves, that nothing is left. This also keeps the
+    // division below small.
+    let far: decimal.Decimal = mul(w, add(int(40), w)?)?
+    if !x.forward.is_zero() && !x.forward.abs().lt(far) { return decimal.Decimal.ZERO }
+    let middle: decimal.Decimal = div(x.forward, w)?
+    let half: decimal.Decimal = div(w, decimal.Decimal.TWO)?
+    let kind: OptionKind = if x.share.lt(x.strike) { .Call } else { .Put }
+    option_value(kind, x, option_chances(kind, add(middle, half)?, sub(middle, half)?)?)?
+}
+
+/// The volatility at which `option_price`, before rounding, gives this price. It is often called implied volatility.
+pub fn implied_volatility(c: Contract, price: decimal.Decimal, percent: decimal.Decimal, dividend: decimal.Decimal) -> Worked fails { Trouble } {
+    option_check_contract(c)?
+    option_check_rates(percent, dividend)?
+    let x: OptionSides = option_sides(c, percent, dividend)?
+    let call: bool = c.kind is .Call
+    let size: decimal.Decimal = std.num.max(x.share, x.strike)
+    let sure: decimal.Decimal = if call { option_difference(x.share, x.strike, size)? } else { option_difference(x.strike, x.share, size)? }
+    let lowest: decimal.Decimal = std.num.max(sure, decimal.Decimal.ZERO)
+    let highest: decimal.Decimal = if call { x.share } else { x.strike }
+    if !price.gt(lowest) { fail Trouble.Input("at this price nobody would pay for the chance, so there is no volatility") }
+    if !price.lt(highest) { fail Trouble.Input("the price is above what the option can ever be worth") }
+    let wanted: decimal.Decimal = sub(price, lowest)?
+    // 0.0001% and 1000%.
+    let low: decimal.Decimal = one_at(6)
+    let high: decimal.Decimal = int(10)
+    if option_chance_worth(x, low)?.gt(wanted) || option_chance_worth(x, high)?.lt(wanted) { fail Trouble.Input("the volatility is not between 0.0001% and 1000%") }
+    while sub(high, low)?.gt(one_at(22)) {
+        let middle: decimal.Decimal = div(add(low, high)?, decimal.Decimal.TWO)?
+        if option_chance_worth(x, middle)?.gt(wanted) { high = middle } else { low = middle }
+    }
+    let s: decimal.Decimal = div(add(low, high)?, decimal.Decimal.TWO)?
+
+    // Vega: what one percentage point of volatility changes the price by.
+    let w_at: decimal.Decimal = mul(s, x.root_years)?
+    let middle: decimal.Decimal = div(x.forward, w_at)?
+    let d1: decimal.Decimal = add(middle, div(w_at, decimal.Decimal.TWO)?)?
+    let two_pi_root: decimal.Decimal = root(option_read("6.283185307179586477")?, 2)?
+    let vega: decimal.Decimal = div(mul(mul(x.share, option_height(d1, two_pi_root)?)?, x.root_years)?, decimal.Decimal.ONE_HUNDRED)?
+    if vega.lt(std.num.max(one_at(12), mul(size, one_at(20))?)) { fail Trouble.Input("the price hardly depends on the volatility here, so it cannot be read from it") }
+
+    let found: decimal.Decimal = mul(s, decimal.Decimal.ONE_HUNDRED)?
+    let v: decimal.Decimal = cut(found, 8).normalize()
+    let w: Worked = start("Volatility that a price of ${plain(price)} expects for a ${option_words(c)}, ${plain(percent)}% interest, ${plain(dividend)}% dividend")
+    let t: str = plain(c.years)
+    let share: str = plain(c.spot)
+    if !x.q.is_zero() { share = "${plain(c.spot)} x e^(-(${option_rate_text(dividend)}) x $t)" }
+    let strike: str = "${plain(c.strike)} x e^(-(${option_rate_text(percent)}) x $t)"
+    let least: str = "0"
+    if lowest.is_positive() { least = if call { "$share - $strike" } else { "$strike - $share" } }
+    put(mut w, "lowest price", least, lowest, option_long(lowest, 16))
+    remark(mut w, if lowest.is_zero() { "the option can end up worth nothing, and never below 0" } else { "what it is worth even when the share does not move" })
+    let most: str = if call { share.clone() } else { strike.clone() }
+    put(mut w, "highest price", most, highest, option_long(highest, 16))
+    remark(mut w, "what it can never be worth more than")
+    put(mut w, "volatility", "found by halving", kept(found), "${show(v, 8)}%")
+    remark(mut w, "a year: the price grows with the volatility, and here it gives ${plain(price)}")
+
+    // The price once more, at the volatility as it is printed.
+    let m: Market = Market { percent, dividend, volatility: v }
+    let d: OptionDs = option_ds(x, option_part(v)?)?
+    let again: decimal.Decimal = option_value(c.kind, x, option_chances(c.kind, d.d1, d.d2)?)?
+    let vol: str = option_rate_text(m.volatility)
+    let first: str = "(ln(${plain(c.spot)} / ${plain(c.strike)}) + (${option_rate_text(percent)} - ${option_rate_text(dividend)} + ($vol)^2 / 2) x $t) / ($vol x $t^(1/2))"
+    let second: str = "$first - $vol x $t^(1/2)"
+    let check: str = if call {
+        "$share x N($first) - $strike x N($second)"
+    } else {
+        "$strike x N(-($second)) - $share x N(-($first))"
+    }
+    if option_whole(size) > 18 { fail Trouble.TooLarge }
+    put(mut w, "check", check, again, option_final(tidy(again)))
+    remark(mut w, "the price at the printed volatility")
+    w.value = kept(found)
+    w
+}
+
+// Do a call and a put fit together? ----------------------------------------------------------------------------------
+
+/// Put-call parity: a call less a put with the same strike and last day must be worth the share less the strike, both
+/// as they are worth today. The value is the gap. Above 0 the call is too dear against the put.
+pub fn parity(
+    call: decimal.Decimal,
+    put_price: decimal.Decimal,
+    spot: decimal.Decimal,
+    strike: decimal.Decimal,
+    years: decimal.Decimal,
+    percent: decimal.Decimal,
+    dividend: decimal.Decimal,
+) -> Worked fails { Trouble } {
+    let c: Contract = Contract { kind: .Call, spot, strike, years }
+    option_check_contract(c)?
+    option_check_rates(percent, dividend)?
+    if call.is_negative() || put_price.is_negative() { fail Trouble.Input("the price of an option must not be below 0") }
+    let x: OptionSides = option_sides(c, percent, dividend)?
+    let options: decimal.Decimal = sub(call, put_price)?
+    let shares: decimal.Decimal = sub(x.share, x.strike)?
+    let largest: decimal.Decimal = std.num.max(std.num.max(x.share, x.strike), std.num.max(call, put_price))
+    if option_whole(largest) > 16 { fail Trouble.TooLarge }
+    let gap: decimal.Decimal = option_difference(options, shares, largest)?
+    // A small gap gets 3 digits that count.
+    let places: u8 = 6
+    if !gap.is_zero() && cut(gap, 6).is_zero() { places = std.num.min(places_for(gap, 3), 20 - option_whole(largest)) }
+    let long: u8 = std.num.min(std.num.max(16, places + 8), 24 - option_whole(shares))
+    let w: Worked = start("Do a call at ${plain(call)} and a put at ${plain(put_price)} fit? Strike ${plain(strike)}, share ${plain(spot)}, ${option_years_words(years)}, ${plain(percent)}% interest, ${plain(dividend)}% dividend")
+    put(mut w, "call less put", "${plain(call)} - ${plain(put_price)}", options, plain(options))
+    let t: str = plain(years)
+    let share: str = plain(spot)
+    if !x.q.is_zero() { share = "$share x e^(-(${option_rate_text(dividend)}) x $t)" }
+    let shares_text: str = show(shares, long)
+    put(mut w, "share less strike", "$share - ${plain(strike)} x e^(-(${option_rate_text(percent)}) x $t)", shares, shares_text)
+    remark(mut w, "both as they are worth today")
+    let shown: decimal.Decimal = if gap.is_zero() { gap } else { sub(options, option_read(shares_text)?)? }
+    put(mut w, "gap", "${plain(options)} - ${in_brackets(shares_text)}", kept(gap), show(shown, places))
+    remark(mut w, if gap.is_zero() { "they fit" } else if gap.is_positive() { "above 0, so the call is too dear against the put" } else { "below 0, so the put is too dear against the call" })
+    w
+}
+
+// A tree of steps ---------------------------------------------------------------------------------------------------
+
+/// What using the option at a share price of `at` gives.
+priv fn option_worth_at(kind: OptionKind, strike: decimal.Decimal, at: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let gain: decimal.Decimal = if kind is .Call { sub(at, strike)? } else { sub(strike, at)? }
+    std.num.max(gain, decimal.Decimal.ZERO)
+}
+
+/// The share prices that a tree can reach: S up^k for k from -count to count, at the place k + count. A price that is
+/// too large for a `Decimal` is the largest one. That changes nothing for a put, which is worth 0 there.
+priv fn option_tree_prices(c: Contract, up: decimal.Decimal, down: decimal.Decimal, count: u64) -> Vec<decimal.Decimal> fails { Trouble } {
+    let prices: Vec<decimal.Decimal> = Vec.filled(2 * count + 1, c.spot)
+    let high: decimal.Decimal = c.spot
+    let low: decimal.Decimal = c.spot
+    for k in 1..=count {
+        high = match (try mul(high, up)).ok() {
+            .Some(next) => next,
+            .None => decimal.Decimal.MAX,
+        }
+        if high.cmp(decimal.Decimal.MAX) is .Equal && c.kind is .Call { fail Trouble.TooLarge }
+        low = mul(low, down)?
+        prices[count + k] = high
+        prices[count - k] = low
+    }
+    prices
+}
+
+/// The price of an option by the tree of Cox, Ross and Rubinstein: in each of `count` steps the share goes up or down.
+/// With `early` the option can be used after every step (often called American), and without it only on the last day.
+pub fn option_tree(c: Contract, m: Market, early: bool, count: u32, round: Rounded) -> Worked fails { Trouble } {
+    option_check_contract(c)?
+    option_check_market(m)?
+    if count == 0 || count > OPTION_MOST_STEPS { fail Trouble.Input("there must be from 1 to $OPTION_MOST_STEPS steps") }
+    let r: decimal.Decimal = option_part(m.percent)?
+    let q: decimal.Decimal = option_part(m.dividend)?
+    let s: decimal.Decimal = option_part(m.volatility)?
+    let dt: decimal.Decimal = div(c.years, int(count.to_i64()))?
+    let moved: decimal.Decimal = mul(s, root(dt, 2)?)?
+    if moved.lt(one_at(12)) { fail Trouble.TooLarge }
+    let drift: decimal.Decimal = mul(sub(r, q)?, dt)?
+    // The chance is between 0 and 1 only when the interest less the dividend does not move more than one step does.
+    if !drift.abs().lt(moved) { fail option_long_steps() }
+    let up: decimal.Decimal = exp(moved)?
+    let down: decimal.Decimal = div(decimal.Decimal.ONE, up)?
+    let chance: decimal.Decimal = div(sub(exp(drift)?, down)?, sub(up, down)?)?
+    if !chance.is_positive() || !chance.lt(decimal.Decimal.ONE) { fail option_long_steps() }
+    let later: decimal.Decimal = exp(mul(r, dt)?.neg())?
+    let rising: decimal.Decimal = mul(later, chance)?
+    let falling: decimal.Decimal = mul(later, sub(decimal.Decimal.ONE, chance)?)?
+
+    let n: u64 = count.to_u64()
+    let prices: Vec<decimal.Decimal> = option_tree_prices(c, up, down, n)?
+    // The worth at every end of the tree, from the lowest share price to the highest.
+    let values: Vec<decimal.Decimal> = []
+    for j in 0..=n { values.push(option_worth_at(c.kind, c.strike, prices[2 * j])?) }
+    // What waiting is worth at the very first point.
+    let waiting: decimal.Decimal = decimal.Decimal.ZERO
+    let i: u64 = n
+    while i > 0 {
+        i -= 1
+        for j in 0..=i {
+            let value: decimal.Decimal = add(mul(rising, values[j + 1])?, mul(falling, values[j])?)?
+            if i == 0 { waiting = value }
+            if early {
+                // After i steps, j of them up, the share is at S up^(2j - i).
+                value = std.num.max(value, option_worth_at(c.kind, c.strike, prices[n + 2 * j - i])?)
+            }
+            values[j] = value
+        }
+    }
+    let size: decimal.Decimal = std.num.max(c.spot, c.strike)
+    // As with `option_value`: less than this has too few right digits.
+    let noise: decimal.Decimal = mul(size, one_at(18))?
+    let price: decimal.Decimal = if values[0].le(noise) { decimal.Decimal.ZERO } else { values[0] }
+    let rounded: decimal.Decimal = settle(price, round)?
+    let exact: decimal.Decimal = tidy(price)
+
+    let w: Worked = start("Tree of ${count_of(n, "step")} for a ${option_words(c)}, ${option_market_words(m)}, ${if early { "can be used on any step" } else { "can only be used on the last day" }}")
+    let t: str = plain(c.years)
+    let dt_text: str = option_long(dt, 20)
+    put(mut w, "one step", "$t / $count", dt, dt_text)
+    remark(mut w, "in years")
+    // The lines that follow are worked out from the printed numbers, as a reader does it.
+    let step: decimal.Decimal = option_read(dt_text)?
+    let up_shown: decimal.Decimal = exp(mul(s, root(step, 2)?)?)?
+    let up_text: str = option_long(up_shown, 20)
+    put(mut w, "up", "e^(${option_rate_text(m.volatility)} x $dt_text^(1/2))", up, up_text)
+    remark(mut w, "what the share is multiplied with when it goes up")
+    let down_text: str = option_long(div(decimal.Decimal.ONE, option_read(up_text)?)?, 20)
+    put(mut w, "down", "1 / $up_text", down, down_text)
+    let growth: decimal.Decimal = exp(mul(sub(r, q)?, step)?)?
+    let bottom: decimal.Decimal = option_read(down_text)?
+    let chance_shown: decimal.Decimal = div(sub(growth, bottom)?, sub(option_read(up_text)?, bottom)?)?
+    put(mut w, "chance of up", "(e^((${option_rate_text(m.percent)} - ${option_rate_text(m.dividend)}) x $dt_text) - $down_text) / ($up_text - $down_text)", chance, option_long(chance_shown, 16))
+    remark(mut w, "the chance with which the share grows with the interest, less the dividend")
+    put(mut w, "worth of 1 a step later", "e^(-(${option_rate_text(m.percent)}) x $dt_text)", later, option_long(exp(mul(r, step)?.neg())?, 16))
+    let places: u8 = option_price_places(exact, rounded, round)
+    put(mut w, "price", "back through the tree from the last day, ${count_of(n, "step")}", exact, show(exact, places))
+    if early {
+        let now: decimal.Decimal = option_worth_at(c.kind, c.strike, c.spot)?
+        remark(mut w, if now.gt(add(waiting, noise)?) { "using it at once is best" } else { "waiting is worth at least as much as using it at once" })
+    }
+    put_rounded(mut w, rounded, round)
+    w
+}
+
+priv fn option_long_steps() -> Trouble { Trouble.Input("the steps are too long for this interest and volatility; take more of them") }
+
+// The last day ------------------------------------------------------------------------------------------------------
+
+/// The profit of a bought option when the share ends at `later` and the option cost `paid`. The price of the share
+/// today and the years of the contract do not count here.
+pub fn at_the_end(c: Contract, paid: decimal.Decimal, later: decimal.Decimal) -> Worked fails { Trouble } {
+    if !c.strike.is_positive() { fail Trouble.Input("the strike must be above 0") }
+    if paid.is_negative() { fail Trouble.Input("what was paid must not be below 0") }
+    if later.is_negative() { fail Trouble.Input("the price of the share must not be below 0") }
+    let call: bool = c.kind is .Call
+    let worth: decimal.Decimal = option_worth_at(c.kind, c.strike, later)?
+    let profit: decimal.Decimal = sub(worth, paid)?
+    let even: decimal.Decimal = if call { add(c.strike, paid)? } else { sub(c.strike, paid)? }
+    let w: Worked = start("A ${option_kind_word(c.kind)} at ${plain(c.strike)} bought for ${plain(paid)}, when the share ends at ${plain(later)}")
+    let difference: str = if call { "${plain(later)} - ${plain(c.strike)}" } else { "${plain(c.strike)} - ${plain(later)}" }
+    put(mut w, "worth on the last day", if worth.is_positive() { difference } else { "0" }, worth, plain(worth))
+    if !worth.is_positive() { remark(mut w, "the share ends ${if call { "at or below" } else { "at or above" }} the strike, so nobody would use the option") }
+    put(mut w, "profit", "${plain(worth)} - ${plain(paid)}", profit, plain(profit))
+    if profit.is_negative() { remark(mut w, "below 0, so this is a loss") }
+    put(mut w, "break-even", "${plain(c.strike)} ${if call { "+" } else { "-" }} ${plain(paid)}", even, plain(even))
+    remark(mut w, "where the share must end so that nothing is won or lost")
+    w.value = profit
+    w
+}

@@ -1,0 +1,122 @@
+/// Three curves that a `Decimal` does not have: e to a power, the natural logarithm, and the normal distribution.
+///
+/// Each is worked out afresh from a series or a continued fraction. The only numbers that are written down are e, the
+/// logarithm of 2 and 1 / (2 pi)^(1/2). The tests work each of them out a second time.
+namespace finance
+
+/// A number that is written down with all its digits.
+priv fn curve_number(text: str) -> decimal.Decimal {
+    decimal.Decimal.parse(text) catch {
+        std.Malformed { .. } => decimal.Decimal.ZERO,
+        std.Overflow {} => decimal.Decimal.ZERO,
+    }
+}
+
+priv fn curve_e() -> decimal.Decimal { curve_number("2.718281828459045235360287471") }
+priv fn curve_ln_2() -> decimal.Decimal { curve_number("0.6931471805599453094172321215") }
+/// 1 / (2 pi)^(1/2), the height of the normal curve at 0.
+priv fn curve_peak() -> decimal.Decimal { curve_number("0.3989422804014326779399460599") }
+
+/// e to the power of `x`, for `x` from 0 to 66. Beyond that a `Decimal` is full.
+///
+/// `x` is split into a whole number n and a rest f between -0.5 and 0.5. e^n is e multiplied n times. e^f is the series
+/// 1 + f + f^2/2 + f^3/6 + ..., until a term has no digit left: 25 terms at most. Both are right to about 26 digits.
+priv fn curve_exp_up(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let whole: decimal.Decimal = cut(x, 0)
+    let rest: decimal.Decimal = sub(x, whole)?
+    let term: decimal.Decimal = decimal.Decimal.ONE
+    let total: decimal.Decimal = decimal.Decimal.ONE
+    let k: i64 = 0
+    while !term.is_zero() {
+        k += 1
+        term = div(mul(term, rest)?, int(k))?
+        total = add(total, term)?
+    }
+    let times: u64 = whole.to_u64_trunc() catch { std.Overflow {} => 0 }
+    mul(raised(curve_e(), times.to_u32())?, total)?
+}
+
+/// e to the power of `x`. Below 0 it is 1 / e^(-x), which keeps all 28 places. Below -65 nothing is left of it.
+/// Above 60 there is no room for the 24 digits that count, and the answer is `TooLarge`.
+pub fn exp(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.gt(int(60)) { fail Trouble.TooLarge }
+    if x.lt(int(-65)) { return decimal.Decimal.ZERO }
+    if x.is_negative() { return div(decimal.Decimal.ONE, curve_exp_up(x.neg())?)? }
+    curve_exp_up(x)?
+}
+
+/// The natural logarithm of `x`: the power of e that gives `x`.
+///
+/// `x` is halved or doubled k times until it lies between 0.7 and 1.4. Then ln x = ln m + k ln 2. With
+/// z = (m - 1) / (m + 1), which is 0.18 at most, ln m = 2 (z + z^3/3 + z^5/5 + ...), until a term has no digit left:
+/// 20 terms at most. The answer is right to about 25 places.
+pub fn ln(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if !x.is_positive() { fail Trouble.Input("only a number above 0 has a logarithm") }
+    let m: decimal.Decimal = x
+    let k: i64 = 0
+    let low: decimal.Decimal = curve_number("0.7")
+    let high: decimal.Decimal = curve_number("1.4")
+    while m.gt(high) {
+        m = div(m, decimal.Decimal.TWO)?
+        k += 1
+    }
+    while m.lt(low) {
+        m = mul(m, decimal.Decimal.TWO)?
+        k -= 1
+    }
+    let z: decimal.Decimal = div(sub(m, decimal.Decimal.ONE)?, add(m, decimal.Decimal.ONE)?)?
+    let square: decimal.Decimal = mul(z, z)?
+    let raised_z: decimal.Decimal = z
+    let total: decimal.Decimal = z
+    let odd: i64 = 1
+    loop {
+        odd += 2
+        raised_z = mul(raised_z, square)?
+        let term: decimal.Decimal = div(raised_z, int(odd))?
+        if term.is_zero() { break }
+        total = add(total, term)?
+    }
+    add(mul(total, decimal.Decimal.TWO)?, mul(int(k), curve_ln_2())?)?
+}
+
+/// The part of the normal distribution below `x`, from 0 to 1. It is the chance that a normal number with average 0 and
+/// standard deviation 1 is below `x`.
+///
+/// With a = |x| and the height of the curve n(a) = e^(-a^2/2) / (2 pi)^(1/2):
+/// - up to 3: the part between 0 and a is n(a) (a + a^3/3 + a^5/(3 x 5) + a^7/(3 x 5 x 7) + ...). All terms are above 0.
+/// - above 3: the part beyond a is n(a) / (a + 1/(a + 2/(a + 3/(a + ...)))), with 12 + 1100 / a^2 levels.
+/// - above 11.5: what lies beyond is below 10^-28, so it is 0.
+/// The division by e^(a^2/2) comes last, so that a small part keeps its digits. The answer is right to about 27 places.
+pub fn normal(x: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let half: decimal.Decimal = curve_number("0.5")
+    if x.is_zero() { return half }
+    let a: decimal.Decimal = x.abs()
+    // What lies beyond a, on one side.
+    let beyond: decimal.Decimal = decimal.Decimal.ZERO
+    if !a.gt(curve_number("11.5")) {
+        let square: decimal.Decimal = mul(a, a)?
+        let bell: decimal.Decimal = curve_exp_up(mul(square, half)?)?
+        if !a.gt(int(3)) {
+            let term: decimal.Decimal = a
+            let total: decimal.Decimal = a
+            let odd: i64 = 1
+            while !term.is_zero() {
+                odd += 2
+                term = div(mul(term, square)?, int(odd))?
+                total = add(total, term)?
+            }
+            beyond = sub(half, div(mul(curve_peak(), total)?, bell)?)?
+        } else {
+            let more: decimal.Decimal = div(int(1100), square)?
+            let levels: i64 = 12 + (more.to_i64_trunc() catch { std.Overflow {} => 0 })
+            let below: decimal.Decimal = a
+            let k: i64 = levels
+            while k > 0 {
+                below = add(a, div(int(k), below)?)?
+                k -= 1
+            }
+            beyond = div(div(curve_peak(), below)?, bell)?
+        }
+    }
+    if x.is_negative() { beyond } else { sub(decimal.Decimal.ONE, beyond)? }
+}
