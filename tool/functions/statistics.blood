@@ -1,7 +1,7 @@
 /// Numbers about a list of numbers.
 namespace tool
 
-priv fn values_in() -> Input { list_in("values", "the numbers, in any order; 10000 at most") }
+priv fn values_in() -> Input { list_in("values", "the numbers, in any order; 10000 at most, and none larger than 10^12. Apart from equal ones they must not differ by less than 0.000001 where squares are taken") }
 
 /// Is a list a sample? The same words as for returns.
 priv fn sample_in() -> Input { pick("spread", "are the numbers a part of more numbers, or all there are?", "sample: a part of more numbers, divided by n - 1|population: all there are, divided by n") }
@@ -36,7 +36,7 @@ fn statistics_funs() -> Vec<Fun> {
             [values_in()], "values=8 5 9 5 8 5", "5",
             { a => try { worked(finance.mode(a.numbers("values")?)?, a) } }),
         fun("trimmed_mean", "What is the average without the extreme numbers?", "the average. From n numbers, k are taken at the lower end and k at the upper end, with k = n x percent / 200, cut off to a whole number",
-            [values_in(), pct("percent", "the part of all numbers that is taken, both ends together, from 0 to below 100; 20 takes the lowest tenth and the highest tenth, as TRIMMEAN in Excel does"),
+            [values_in(), pct("percent", "the part of all numbers that is taken, both ends together, from 0 to below 100; 20 takes the lowest tenth and the highest tenth, as TRIMMEAN in Excel does with 0.2"),
                 pick("ends", "what happens with the numbers at the ends", "leave: they are left out (trimmed)|cap: each one is replaced by the nearest number that stays (winsorized), and the average is taken of all n").or("leave")],
             "values=4 5 6 7 8 9 10 11 12 90|percent=20", "8.5",
             { a => try { worked(finance.trimmed_mean(a.numbers("values")?, a.pct("percent")?, if a.word("ends", "leave cap")? == 0 { .Leave } else { .Cap })?, a) } }).known_as("trimmean"),
