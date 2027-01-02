@@ -52,10 +52,157 @@ pub struct TimeTerms {
 }
 
 /// When must a bill be paid, and how much each time?
-pub fn payment_terms(amount: decimal.Decimal, on: std.time.Date, parts: [PaymentPart], early_percent: decimal.Decimal, early_days: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn payment_terms(amount: decimal.Decimal, on: std.time.Date, parts: [PaymentPart], early_percent: decimal.Decimal, early_days: u32, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(amount, "the amount")?
+    if amount.is_zero() { fail Trouble.Input("the amount must be above 0") }
+    if !same(stock_round(amount, round)?, amount) { fail Trouble.Input("the amount ${plain(amount)} has more decimals than the parts can have; round it first") }
+    accounts_count(parts.len(), 120, "parts")?
+    costing_margin(early_percent, .Price, "the discount")?
+    if early_days > 3650 { fail Trouble.Input("early_days must be 3650 at most") }
+    let whole: decimal.Decimal = decimal.Decimal.ZERO
+    for p in parts {
+        making_part(p.percent, 100, "a part")?
+        if p.days > 3650 { fail Trouble.Input("a part must be due after 3650 days at most") }
+        whole = add(whole, p.percent)?
+    }
+    if !same(whole, decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("the parts add up to ${plain(whole)}, and must be exactly 100 percent") }
+    let w: Worked = start("Payment of ${plain(amount)}, bill of ${date_text(on)}")
+    let t: Table = new_table("Dues", ["part", "due", "days", "percent", "amount"])
+    let month_end: std.time.Date = date_after(on, 0, .Month, .LastDay)?.on
+    let left: decimal.Decimal = amount
+    let weighted: decimal.Decimal = decimal.Decimal.ZERO
+    let terms: Vec<str> = []
+    for i in 0..parts.len() {
+        let p: PaymentPart = parts[i]
+        let due: std.time.Date = date_after(if p.month_end { month_end } else { on }, p.days.to_i64(), .Day, .SameDay)?.on
+        let days: i64 = std.time.days_from_civil(due) - std.time.days_from_civil(on)
+        let part: decimal.Decimal = if i + 1 == parts.len() { stock_round(left, round)? } else { stock_round(costing_hundred(amount, p.percent)?, round)? }
+        left = sub(left, part)?
+        if part.is_negative() { fail Trouble.Input("the amount is too small for so many parts, when each one is rounded") }
+        weighted = add(weighted, mul(part, int(days))?)?
+        terms.push("${plain(part)} x $days")
+        t.rows.push([number_cell(int((i + 1).to_i64())), words_cell(date_text(due)), number_cell(int(days)), number_cell(p.percent.normalize()), stock_cell(part, round)])
+    }
+    t.rows.push([words_cell("total"), .Empty, .Empty, number_cell(whole.normalize()), stock_cell(stock_round(amount, round)?, round)])
+    t.total = true
+    if early_percent.is_positive() {
+        let off: decimal.Decimal = stock_round(costing_hundred(amount, early_percent)?, round)?
+        let _ = accounts_put(mut w, "when all is paid early", [amount, minus(off)])?
+        remark(mut w, "until ${date_text(date_after(on, early_days.to_i64(), .Day, .SameDay)?.on)}; ${plain(early_percent)}% are taken off")
+    }
+    let _ = costing_put(mut w, "days on average", if terms.len() > TIME_MOST_WRITTEN { "amount x days of all ${terms.len()} parts, added, / ${plain(amount)}" } else { "(${std.text.join(terms, " + ")}) / ${plain(amount)}" }, div(weighted, amount)?)
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// What can I bill for a project now, and which work is not billed yet?
-pub fn progress_bill(stages: [ProjectStage], terms: ProgressTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// What is worked and not billed is an asset (a contract asset in IFRS 15), and what is billed ahead of the work is a debt.
+pub fn progress_bill(stages: [ProjectStage], terms: ProgressTerms, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(stages.len(), 500, "stages")?
+    costing_percent(terms.kept_percent, 100, "what is kept back")?
+    costing_percent(terms.advance_percent, 100, "the part paid out of the advance")?
+    if add(terms.kept_percent, terms.advance_percent)?.gt(int(100)) { fail Trouble.Input("what is kept back and what is paid out of the advance are more than the whole bill together") }
+    accounts_not_below_0(terms.advance_left, "the advance")?
+    costing_percent(terms.tax_percent, 100, "the tax")?
+    let names: Vec<str> = []
+    let amounts: Vec<decimal.Decimal> = []
+    let worths: Vec<decimal.Decimal> = []
+    let before: Vec<decimal.Decimal> = []
+    let bills: Vec<decimal.Decimal> = []
+    for s in stages {
+        names.push(s.name.clone())
+        accounts_not_below_0(s.amount, "the amount of ${s.name}")?
+        accounts_not_below_0(s.billed, "what was billed of ${s.name}")?
+        costing_percent(s.done, 100, "done of ${s.name}")?
+        if s.billed.gt(s.amount) { fail Trouble.Input("${plain(s.billed)} was billed for ${s.name}, and its whole price is ${plain(s.amount)}") }
+        let worth: decimal.Decimal = stock_round(costing_hundred(s.amount, s.done)?, round)?
+        let can: decimal.Decimal = if !terms.finished_only { sub(worth, s.billed)? } else if same(s.done, int(100)) { sub(worth, s.billed)? } else { decimal.Decimal.ZERO }
+        amounts.push(s.amount)
+        worths.push(worth)
+        before.push(s.billed)
+        bills.push(can.max(decimal.Decimal.ZERO))
+    }
+    accounts_once(names, "stage")?
+    let w: Worked = start("Bill for ${count_of(stages.len(), "stage")}")
+    let done: decimal.Decimal = accounts_put(mut w, "work done", worths)?
+    let bill: decimal.Decimal = accounts_put(mut w, "this bill", bills)?
+    let keep: decimal.Decimal = costing_part(mut w, "kept back", bill, terms.kept_percent, round)?
+    let part: decimal.Decimal = costing_hundred(bill, terms.advance_percent)?
+    let advance: decimal.Decimal = stock_put(mut w, "advance used", if part.gt(terms.advance_left) { plain(terms.advance_left) } else { "${plain(bill)} x ${plain(terms.advance_percent)} / 100" }, part.min(terms.advance_left), round)?
+    if part.gt(terms.advance_left) { remark(mut w, "all that is left of it") }
+    let rest: decimal.Decimal = sub(sub(bill, keep)?, advance)?
+    let base: str = if terms.tax_on_all { plain(bill) } else { "(${plain(bill)} - ${plain(keep)} - ${plain(advance)})" }
+    let tax: decimal.Decimal = stock_put(mut w, "tax", "$base x ${plain(terms.tax_percent)} / 100", costing_hundred(if terms.tax_on_all { bill } else { rest }, terms.tax_percent)?, round)?
+    let earlier: decimal.Decimal = sum_of(before)?
+    let open: decimal.Decimal = accounts_put(mut w, "work not billed", [done, minus(earlier), minus(bill)])?
+    if open.is_negative() { remark(mut w, "below 0: more was billed than the work that is done") }
+    let pay: decimal.Decimal = accounts_put(mut w, "to pay", [bill, minus(keep), minus(advance), tax])?
+    w.value = stock_round(pay, round)?
+    let t: Table = new_table("Stages", ["stage", "amount", "done in percent", "worth", "billed before", "this bill", "not billed"])
+    let places: u8 = std.num.max(accounts_places(amounts), std.num.max(accounts_places(before), if round.places > 4 { accounts_places(worths) } else { round.places }))
+    for i in 0..stages.len() { t.rows.push([words_cell(names[i]), accounts_cell(amounts[i], places), number_cell(stages[i].done.normalize()), accounts_cell(worths[i], places), accounts_cell(before[i], places), accounts_cell(bills[i], places), accounts_cell(sub(sub(worths[i], before[i])?, bills[i])?, places)]) }
+    t.rows.push([words_cell("total"), accounts_cell(sum_of(amounts)?, places), .Empty, accounts_cell(done, places), accounts_cell(earlier, places), accounts_cell(bill, places), accounts_cell(open, places)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
 /// What do I bill for a time sheet?
-pub fn time_bill(lines: [TimeLine], terms: TimeTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn time_bill(lines: [TimeLine], terms: TimeTerms, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(lines.len(), ACCOUNTS_MOST, "lines")?
+    stock_check(terms.minutes, "the minutes")?
+    if terms.minutes.gt(int(1440)) { fail Trouble.Input("minutes must be from 0 to 1440") }
+    accounts_not_below_0(terms.expenses, "the expenses")?
+    costing_percent(terms.discount_percent, 100, "the discount")?
+    costing_percent(terms.tax_percent, 100, "the tax")?
+    if terms.most is .Some(m) { accounts_not_below_0(m, "the highest amount")? }
+    let sixty: decimal.Decimal = int(60)
+    let given: Vec<decimal.Decimal> = []
+    let counted: Vec<decimal.Decimal> = []
+    let raised: Vec<decimal.Decimal> = []
+    let amounts: Vec<decimal.Decimal> = []
+    let t: Table = new_table("Lines", ["line", "hours", "billed hours", "rate", "amount"])
+    for l in lines {
+        stock_check(l.hours, "the hours of ${l.name}")?
+        stock_check(l.rate, "the rate of ${l.name}")?
+        given.push(l.hours)
+        // The time in minutes is exact, and a third of an hour is not. So the money comes from the minutes.
+        let minutes: decimal.Decimal = decimal.Decimal.ZERO
+        if l.billed {
+            counted.push(l.hours)
+            minutes = mul(l.hours, sixty)?
+            if terms.minutes.is_positive() { minutes = mul(making_steps(minutes, terms.minutes)?, terms.minutes)? }
+        }
+        let exact: decimal.Decimal = div(mul(minutes, l.rate)?, sixty)?
+        let amount: decimal.Decimal = if terms.round_lines { stock_round(exact, round)? } else { exact }
+        raised.push(minutes)
+        amounts.push(amount)
+        t.rows.push([words_cell(l.name), number_cell(l.hours.normalize()), number_cell(kept(div(minutes, sixty)?)), number_cell(l.rate.normalize()), if terms.round_lines { stock_cell(amount, round) } else { number_cell(kept(amount)) }])
+    }
+    let w: Worked = start("Bill for ${count_of(lines.len(), "line")} of time")
+    let hours: decimal.Decimal = accounts_put(mut w, "hours", given)?
+    let minutes: decimal.Decimal = sum_of(raised)?
+    let billed: decimal.Decimal = costing_put(mut w, "billed hours", "${plain(minutes)} / 60", div(minutes, sixty)?)
+    if terms.minutes.is_positive() { remark(mut w, "each line in full steps of ${plain(terms.minutes)} minutes") }
+    if hours.is_positive() {
+        let paid: decimal.Decimal = sum_of(counted)?
+        put_percent(mut w, "billed in percent", "${plain(paid)} / ${plain(hours)} x 100", div(mul(paid, decimal.Decimal.ONE_HUNDRED)?, hours)?)
+        remark(mut w, "of the hours as they were worked")
+    }
+    let time: decimal.Decimal = stock_put(mut w, "time", if terms.round_lines { accounts_terms(amounts) } else { "minutes x rate / 60 of all ${lines.len()} lines, added" }, sum_of(amounts)?, round)?
+    let parts: Vec<decimal.Decimal> = [time]
+    if terms.discount_percent.is_positive() { parts.push(minus(costing_part(mut w, "discount", time, terms.discount_percent, round)?)) }
+    if terms.most is .Some(m) {
+        let so_far: decimal.Decimal = sum_of(parts)?
+        let over: decimal.Decimal = stock_put(mut w, "limit", if so_far.gt(m) { "${plain(so_far)} - ${plain(m)}" } else { "0" }, sub(so_far, m)?.max(decimal.Decimal.ZERO), round)?
+        remark(mut w, if so_far.gt(m) { "so much is above the highest amount" } else { "the highest amount is not reached" })
+        parts.push(minus(over))
+    }
+    put(mut w, "expenses", plain(terms.expenses), terms.expenses.normalize(), plain(terms.expenses))
+    parts.push(terms.expenses)
+    if terms.tax_percent.is_positive() { parts.push(costing_part(mut w, "tax", sum_of(parts)?, terms.tax_percent, round)?) }
+    let pay: decimal.Decimal = accounts_put(mut w, "to pay", parts)?
+    w.value = if same(stock_round(pay, round)?, pay) { stock_round(pay, round)? } else { pay }
+    t.rows.push([words_cell("total"), number_cell(hours), number_cell(billed), .Empty, stock_cell(time, round)])
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}

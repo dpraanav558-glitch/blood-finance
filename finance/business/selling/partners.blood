@@ -32,10 +32,143 @@ pub struct SupplierOffer {
 }
 
 /// How much may a customer owe me?
-pub fn credit_limit(x: CreditBasis, open: decimal.Decimal, order: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// There is no standard for this. The two measures are those that sellers use most: what the customer needs for the
+/// usual time of payment, and a part of the customer's own capital.
+pub fn credit_limit(x: CreditBasis, open: decimal.Decimal, order: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    accounts_not_below_0(x.sales, "the sales")?
+    if x.sales.is_zero() { fail Trouble.Input("the sales must be above 0") }
+    costing_above_0(x.days, "the days")?
+    if x.days.gt(int(3650)) { fail Trouble.Input("the days must be 3650 at most") }
+    costing_above_0(x.a_year, "the days of a year")?
+    making_part(x.equity_percent, 100, "the part of the customer's capital")?
+    costing_percent(x.trust_percent, 200, "the trust")?
+    accounts_not_below_0(open, "what is open")?
+    accounts_not_below_0(order, "the order")?
+    let w: Worked = start("Credit limit")
+    let need: decimal.Decimal = costing_put(mut w, "what the customer needs", "${plain(x.sales)} x ${plain(x.days)} / ${plain(x.a_year)}", div(mul(x.sales, x.days)?, x.a_year)?)
+    let lowest: decimal.Decimal = need
+    if x.equity is .Some(own) {
+        accounts_not_below_0(own, "the customer's own capital")?
+        lowest = lowest.min(costing_put(mut w, "what the customer can bear", "${plain(own)} x ${plain(x.equity_percent)} / 100", costing_hundred(own, x.equity_percent)?))
+    }
+    if x.most is .Some(m) {
+        accounts_not_below_0(m, "the highest limit")?
+        if m.is_zero() { fail Trouble.Input("the highest limit must be above 0") }
+        lowest = lowest.min(m)
+    }
+    put(mut w, "lowest", "the lowest one of them${if x.most is .Some(m) { " and of ${plain(m)}" } else { "" }}", lowest.normalize(), carried(lowest))
+    let limit: decimal.Decimal = stock_put(mut w, "limit", "${carried(lowest)} x ${plain(x.trust_percent)} / 100", costing_hundred(lowest, x.trust_percent)?, round)?
+    let free: decimal.Decimal = accounts_put(mut w, "still free", [limit, minus(open)])?
+    if free.is_negative() { remark(mut w, "below 0: the customer owes more than the limit") }
+    if order.is_positive() {
+        let after: decimal.Decimal = accounts_put(mut w, "free after the order", [free, minus(order)])?
+        remark(mut w, if after.is_negative() { "the order does not fit; so much would have to be paid first" } else { "the order fits" })
+    }
+    w.value = limit
+    w
+}
 
 /// How much commission do I get when I am above or below my target?
-pub fn sales_target(sales: decimal.Decimal, target: decimal.Decimal, pay: decimal.Decimal, steps: [TargetStep], in_line: bool, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+pub fn sales_target(sales: decimal.Decimal, target: decimal.Decimal, pay: decimal.Decimal, steps: [TargetStep], in_line: bool, round: Rounded) -> Worked fails { Trouble } {
+    accounts_not_below_0(sales, "the sales")?
+    accounts_not_below_0(target, "the target")?
+    if target.is_zero() { fail Trouble.Input("the target must be above 0") }
+    accounts_not_below_0(pay, "the commission for the target")?
+    accounts_count(steps.len(), 50, "steps")?
+    for i in 0..steps.len() {
+        costing_percent(steps[i].reached, 10_000, "reached in row ${i + 1}")?
+        costing_percent(steps[i].paid, 10_000, "paid in row ${i + 1}")?
+        if i > 0 && !steps[i].reached.gt(steps[i - 1].reached) { fail Trouble.Input("reached must rise from step to step, and ${plain(steps[i].reached)} comes after ${plain(steps[i - 1].reached)}") }
+    }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let w: Worked = start("Commission for ${plain(sales)}, with a target of ${plain(target)}")
+    let scaled: decimal.Decimal = mul(sales, hundred)?
+    let reached: decimal.Decimal = div(scaled, target)?
+    put_percent(mut w, "reached in percent", "${plain(sales)} / ${plain(target)} x 100", reached)
+    let open: decimal.Decimal = sub(target, sales)?.max(decimal.Decimal.ZERO).normalize()
+    put(mut w, "still to sell", if open.is_zero() { "0" } else { "${plain(target)} - ${plain(sales)}" }, open, plain(open))
+    // Compared without a division: sales x 100 against the step x target.
+    let at: Option<u64> = .None
+    for i in 0..steps.len() { if !mul(steps[i].reached, target)?.gt(scaled) { at = .Some(i) } }
+    let paid: decimal.Decimal = decimal.Decimal.ZERO
+    let formula: str = "0, because the first step is at ${plain(steps[0].reached)}%"
+    if at is .Some(i) {
+        let here: TargetStep = steps[i]
+        paid = here.paid
+        formula = "the step from ${plain(here.reached)}% on"
+        if in_line && i + 1 < steps.len() {
+            let next: TargetStep = steps[i + 1]
+            let width: decimal.Decimal = sub(next.reached, here.reached)?
+            let rise: decimal.Decimal = sub(next.paid, here.paid)?
+            paid = add(here.paid, div(mul(sub(reached, here.reached)?, rise)?, width)?)?
+            formula = "${plain(here.paid)} + (${carried(kept(reached))} - ${plain(here.reached)}) x (${plain(next.paid)} - ${plain(here.paid)}) / (${plain(next.reached)} - ${plain(here.reached)})"
+        }
+    }
+    let _ = costing_put(mut w, "paid in percent", formula, paid)
+    let _ = stock_put(mut w, "commission", "${plain(pay)} x ${carried(kept(paid))} / 100", costing_hundred(pay, paid)?, round)?
+    w
+}
+
+/// What an offer comes to.
+@derive(Copy)
+priv struct OfferSum {
+    at: u64
+    goods: decimal.Decimal
+    tax: decimal.Decimal
+    pay: decimal.Decimal
+    waiting: decimal.Decimal
+    cost: decimal.Decimal
+    good: decimal.Decimal
+    one: decimal.Decimal
+}
 
 /// Which supplier is really the cheapest?
-pub fn compare_offers(quantity: decimal.Decimal, offers: [SupplierOffer], percent: decimal.Decimal, a_year: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+///
+/// The price is only the beginning: freight, a tax that is not paid back, the time until the payment and pieces that
+/// cannot be used all change the order. Quality and trust beyond that are not in the numbers.
+pub fn compare_offers(quantity: decimal.Decimal, offers: [SupplierOffer], percent: decimal.Decimal, a_year: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
+    costing_above_0(quantity, "the quantity")?
+    accounts_count(offers.len(), 200, "offers")?
+    costing_percent(percent, 100, "the cost of money")?
+    costing_above_0(a_year, "the days of a year")?
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let names: Vec<str> = []
+    let all: Vec<OfferSum> = []
+    for i in 0..offers.len() {
+        let o: SupplierOffer = offers[i].clone()
+        names.push(o.name.clone())
+        costing_above_0(o.price, "the price of ${o.name}")?
+        costing_margin(o.discount, .Price, "the discount of ${o.name}")?
+        accounts_not_below_0(o.costs, "the other costs of ${o.name}")?
+        costing_percent(o.tax, 100, "the tax of ${o.name}")?
+        stock_check(o.days, "the days of ${o.name}")?
+        if o.days.gt(int(3650)) { fail Trouble.Input("the days of ${o.name} must be 3650 at most") }
+        costing_margin(o.faulty, .Price, "the faulty part of ${o.name}")?
+        let goods: decimal.Decimal = stock_round(costing_hundred(mul(quantity, o.price)?, sub(hundred, o.discount)?)?, round)?
+        let base: decimal.Decimal = add(goods, o.costs)?
+        let tax: decimal.Decimal = stock_round(costing_hundred(base, o.tax)?, round)?
+        let pay: decimal.Decimal = add(base, tax)?
+        let waiting: decimal.Decimal = stock_round(div(mul(costing_hundred(pay, percent)?, o.days)?, a_year)?, round)?
+        let cost: decimal.Decimal = sub(pay, waiting)?
+        if !cost.is_positive() { fail Trouble.Input("the cost of ${o.name} is not above 0 after the worth of the later payment; look at percent and days") }
+        let good: decimal.Decimal = costing_hundred(quantity, sub(hundred, o.faulty)?)?.normalize()
+        all.push(OfferSum { at: i, goods, tax, pay, waiting, cost, good, one: kept(div(cost, good)?) })
+    }
+    accounts_once(names, "offer")?
+    all.sort_by { a, b => if same(a.one, b.one) { a.at.cmp(b.at) } else { a.one.cmp(b.one) } }
+    let best: OfferSum = all[0]
+    let t: Table = new_table("Offers", ["offer", "goods", "costs", "tax", "to pay", "waiting", "cost", "good pieces", "for one good piece", "more than the best in percent"])
+    let places: u8 = if round.places > 4 { 0 } else { round.places }
+    for o in offers { places = std.num.max(places, accounts_places([o.costs])) }
+    for x in all { t.rows.push([words_cell(names[x.at]), accounts_cell(x.goods, places), accounts_cell(offers[x.at].costs, places), accounts_cell(x.tax, places), accounts_cell(x.pay, places), accounts_cell(x.waiting, places), accounts_cell(x.cost, places), number_cell(x.good), costing_one(x.one), .Number { value: kept(div(mul(sub(x.one, best.one)?, hundred)?, best.one)?), places: .Some(2) }]) }
+    let w: Worked = start("${count_of(offers.len(), "offer")} for ${plain(quantity)}")
+    let parts: Vec<decimal.Decimal> = [best.goods]
+    for p in [offers[best.at].costs, best.tax, minus(best.waiting)] { if !p.is_zero() { parts.push(p) } }
+    let _ = accounts_put(mut w, "cost of the best offer", parts)?
+    if parts.len() > 1 { remark(mut w, "the goods, with the other costs and the tax, less what the later payment is worth") }
+    put(mut w, "good pieces of the best offer", "${plain(quantity)} x (1 - ${plain(offers[best.at].faulty)} / 100)", best.good, plain(best.good))
+    let _ = costing_put(mut w, "best for one good piece", "${plain(best.cost)} / ${plain(best.good)}", best.one)
+    remark(mut w, names[best.at])
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
