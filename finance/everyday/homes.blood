@@ -49,10 +49,234 @@ pub struct CarLease {
     pub when: When
 }
 
-pub fn rent_or_buy(home: HomeDeal, rent: decimal.Decimal, rent_rise: decimal.Decimal, return_percent: decimal.Decimal, years: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A loan that is paid back at the end of every month, in equal payments.
+@derive(Copy)
+priv struct HomeLoan {
+    r: SavingRate
+    months: u32
+    payment: decimal.Decimal
+}
 
-pub fn house_i_can_afford(budget: HomeBudget, percent: decimal.Decimal, years: u32, buying_percent: decimal.Decimal, loan_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn home_loan(loan: decimal.Decimal, percent: decimal.Decimal, months: u32) -> HomeLoan fails { Trouble } {
+    let r: SavingRate = saving_rate(percent, .Month, .Divided)?
+    HomeLoan { r, months, payment: if loan.is_zero() { decimal.Decimal.ZERO } else { instalment(loan, decimal.Decimal.ZERO, r.i, months, .End)? } }
+}
 
-pub fn rental_yield(price: decimal.Decimal, rent: decimal.Decimal, costs: decimal.Decimal, empty_percent: decimal.Decimal, buying_costs: decimal.Decimal, loan: decimal.Decimal, percent: decimal.Decimal) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How the payment of a loan is written.
+priv fn home_loan_text(loan: str, percent: decimal.Decimal, l: HomeLoan) -> str {
+    if l.r.i.is_zero() { return "$loan / ${l.months}" }
+    let i: str = rate_text(percent, 1200, l.r.i)
+    "$loan x $i x (1 + $i)^${l.months} / ((1 + $i)^${l.months} - 1)"
+}
 
-pub fn car_choice(car: CarPlan, loan: CarLoan, lease: CarLease, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Is it better to rent or to buy a home?
+///
+/// A fair comparison gives both the same money: the renter puts away what the buyer pays at the start, and in each year the
+/// one with the lower costs puts the difference away. Who has more at the end depends most on how long one stays and on the
+/// difference between the rise of prices and the return of savings.
+pub fn rent_or_buy(home: HomeDeal, rent: decimal.Decimal, rent_rise: decimal.Decimal, return_percent: decimal.Decimal, years: u32, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(home.price, "the price")?
+    if home.price.gt(stat_largest()) { fail Trouble.Input("the price is too high; 1000000000000 is the most") }
+    accounts_not_below_0(home.own_money, "your own money")?
+    if home.own_money.gt(home.price) { fail Trouble.Input("your own money of ${plain(home.own_money)} is more than the price; give the part that goes into the price") }
+    accounts_not_below_0(rent, "the rent")?
+    home_percent(home.percent, "the interest of the loan")?
+    for c in [(home.growth_percent, "the rise of house prices"), (rent_rise, "the rise of the rent"), (return_percent, "the return of savings")] { home_growth(c.0, c.1)? }
+    for c in [(home.buying_percent, "the costs of buying"), (home.selling_percent, "the costs of selling"), (home.upkeep_percent, "the upkeep")] { home_part(c.0, c.1)? }
+    home_count(years, 1, 100, "the number of years")?
+    home_count(home.loan_years, 1, 100, "the years of the loan")?
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    let twelve: decimal.Decimal = int(12)
+    let costs: decimal.Decimal = costing_hundred(home.price, home.buying_percent)?
+    let loan: decimal.Decimal = sub(home.price, home.own_money)?
+    let l: HomeLoan = home_loan(loan, home.percent, home.loan_years * 12)?
+    let loan_growth: decimal.Decimal = home_year_growth(l.r)?
+    let paid_off: decimal.Decimal = mul(l.payment, equal_payments(l.r.g, 12, .End)?)?
+    let grows: decimal.Decimal = as_growth(return_percent)?
+    let home_rises: decimal.Decimal = as_growth(home.growth_percent)?
+    let rises: decimal.Decimal = as_growth(rent_rise)?
+    let value: decimal.Decimal = home.price
+    let left: decimal.Decimal = loan
+    let year_rent: decimal.Decimal = mul(rent, twelve)?
+    let buyer_pot: decimal.Decimal = zero
+    let renter: decimal.Decimal = add(home.own_money, costs)?
+    let buyer: decimal.Decimal = zero
+    let wins: u32 = 0
+    let t: Table = new_table("Years", ["year", "home", "loan left", "cost of owning", "rent", "buyer has", "renter has"])
+    for y in 1..=years {
+        let owning: decimal.Decimal = costing_hundred(value, home.upkeep_percent)?
+        if y <= home.loan_years {
+            owning = add(owning, mul(l.payment, twelve)?)?
+            left = if y == home.loan_years { zero } else { sub(mul(left, loan_growth)?, paid_off)? }
+        }
+        if y > 1 { year_rent = mul(year_rent, rises)? }
+        value = mul(value, home_rises)?
+        buyer_pot = mul(buyer_pot, grows)?
+        renter = mul(renter, grows)?
+        let more: decimal.Decimal = sub(owning, year_rent)?
+        if more.is_negative() { buyer_pot = sub(buyer_pot, more)? } else { renter = add(renter, more)? }
+        buyer = add(sub(sub(value, costing_hundred(value, home.selling_percent)?)?, left)?, buyer_pot)?
+        if wins == 0 && home_clean(sub(buyer, renter)?, buyer.abs().max(renter)).is_positive() { wins = y }
+        t.rows.push([home_number(y), home_cell(value, round)?, home_cell(left, round)?, home_cell(owning, round)?, home_cell(year_rent, round)?, home_cell(buyer, round)?, home_cell(renter, round)?])
+    }
+    let w: Worked = start("A home for ${plain(home.price)}, or a rent of ${plain(rent)} a month, for ${count_of(years.to_u64(), "year")}")
+    let digits: u8 = home_digits(std.num.max(value, std.num.max(buyer.abs(), renter)), round)?
+    let _ = home_line(mut w, "buying costs", "${plain(home.price)} x ${plain(home.buying_percent)} / 100", costs, digits)
+    let _ = home_line(mut w, "loan", "${plain(home.price)} - ${plain(home.own_money)}", loan, digits)
+    let _ = home_line(mut w, "loan payment in a month", home_loan_text(plain(loan), home.percent, l), l.payment, digits)
+    remark(mut w, "for ${count_of(home.loan_years.to_u64(), "year")}")
+    let off: str = if home.selling_percent.is_zero() { "" } else { " x (1 - ${plain(home.selling_percent)} / 100)" }
+    let b: str = home_line(mut w, "buyer has", "${saving_text(tidy(value), digits)}$off - ${saving_text(tidy(left), digits)} + ${saving_text(tidy(buyer_pot), digits)}", buyer, digits)
+    remark(mut w, "the home at the end, less the loan that is left, and what the buyer put away")
+    let r: str = home_line(mut w, "renter has", "${plain(tidy(add(home.own_money, costs)?))} put away at the start, and the difference of each year in which owning costs more, with ${plain(return_percent)}% a year", renter, digits)
+    put(mut w, "first year in which buying wins", "the first year at the end of which the buyer has more", int(wins.to_i64()), "$wins")
+    if wins == 0 { remark(mut w, "not in these ${count_of(years.to_u64(), "year")}") }
+    let better: decimal.Decimal = stock_put(mut w, "buying is better by", "${in_brackets(b)} - $r", home_clean(sub(buyer, renter)?, buyer.abs().max(renter)), round)?
+    remark(mut w, if better.is_negative() { "below 0: the renter has more at the end" } else { "in the money of that time; small changes of the rises and returns change it a lot" })
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// How expensive a house can I afford?
+///
+/// Banks look at three things: the part of the income that goes into the house, the part that goes into all debts, and how
+/// much of the price they lend. The lowest limit counts.
+pub fn house_i_can_afford(budget: HomeBudget, percent: decimal.Decimal, years: u32, buying_percent: decimal.Decimal, loan_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    home_above_0(budget.income, "the income")?
+    for c in [(budget.income, "the income"), (budget.debts, "what you pay for debts"), (budget.upkeep, "the upkeep"), (budget.own_money, "your own money")] {
+        accounts_not_below_0(c.0, c.1)?
+        if c.0.gt(stat_largest()) { fail Trouble.Input("${c.1} is too much; 1000000000000 is the most") }
+    }
+    home_part(budget.housing_percent, "the part for housing")?
+    home_percent(percent, "the interest of the loan")?
+    home_count(years, 1, 100, "the years of the loan")?
+    home_part(buying_percent, "the costs of buying")?
+    home_part(loan_percent, "the part that the bank lends")?
+    let w: Worked = start("A house for an income of ${plain(budget.income)} a month")
+    let most: decimal.Decimal = costing_hundred(budget.income, budget.housing_percent)?
+    put(mut w, "for housing", "${plain(budget.income)} x ${plain(budget.housing_percent)} / 100", most.normalize(), plain(most))
+    if budget.all_percent is .Some(all) {
+        home_part(all, "the part for all debts")?
+        let other: decimal.Decimal = sub(costing_hundred(budget.income, all)?, budget.debts)?
+        put(mut w, "for all debts", "${plain(budget.income)} x ${plain(all)} / 100 - ${plain(budget.debts)}", other.normalize(), plain(other))
+        most = most.min(other)
+    }
+    let pays: decimal.Decimal = sub(most, budget.upkeep)?
+    let low: bool = pays.is_negative()
+    if low { pays = decimal.Decimal.ZERO }
+    put(mut w, "for the loan each month", "${typed(most)} - ${plain(budget.upkeep)}${if low { ", and at least 0" } else { "" }}", pays.normalize(), plain(pays))
+    if budget.all_percent is .Some(_) { remark(mut w, "the lower one of the two limits, less the upkeep") }
+    let n: u32 = years * 12
+    let r: SavingRate = saving_rate(percent, .Month, .Divided)?
+    let loan: decimal.Decimal = mul(pays, home_worth_of_1(r, n, .End)?)?
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let costs: decimal.Decimal = costing_hundred(one, buying_percent)?
+    let by_loan: decimal.Decimal = div(add(loan, budget.own_money)?, add(one, costs)?)?
+    let digits: u8 = home_digits(loan.max(by_loan), round)?
+    let i: str = rate_text(percent, 1200, r.i)
+    let loan_text: str = home_line(mut w, "loan for it", if r.i.is_zero() { "${plain(pays)} x $n" } else { "${plain(pays)} x ((1 + $i)^$n - 1) / ($i x (1 + $i)^$n)" }, loan, digits)
+    remark(mut w, "what ${plain(pays)} a month pays back in ${count_of(years.to_u64(), "year")}")
+    let shown: str = home_line(mut w, "price with this loan", "($loan_text + ${plain(budget.own_money)}) / (1 + ${plain(buying_percent)} / 100)", by_loan, digits)
+    let price: decimal.Decimal = by_loan
+    let part: decimal.Decimal = add(sub(one, costing_hundred(one, loan_percent)?)?, costs)?
+    let why: str = "the income is the limit"
+    if part.is_positive() {
+        let by_own: decimal.Decimal = div(budget.own_money, part)?
+        let own_text: str = home_line(mut w, "price with own money", "${plain(budget.own_money)} / (1 - ${plain(loan_percent)} / 100 + ${plain(buying_percent)} / 100)", by_own, home_digits(by_own, round)?)
+        remark(mut w, "the bank lends ${plain(loan_percent)}% of the price at most, and your own money pays the rest and the costs of buying")
+        if by_own.lt(by_loan) {
+            price = by_own
+            shown = own_text
+            why = "your own money is the limit"
+        }
+    }
+    let needed: decimal.Decimal = home_clean(sub(mul(price, add(one, costs)?)?, budget.own_money)?, loan.max(price))
+    let _ = home_line(mut w, "loan needed", "$shown x (1 + ${plain(buying_percent)} / 100) - ${plain(budget.own_money)}", needed, digits)
+    let _ = stock_put(mut w, "price", if part.is_positive() { "the lower one of the prices, $shown" } else { shown }, price, round)?
+    remark(mut w, why)
+    w
+}
+
+/// What does a flat that I rent out earn in percent?
+pub fn rental_yield(price: decimal.Decimal, rent: decimal.Decimal, costs: decimal.Decimal, empty_percent: decimal.Decimal, buying_costs: decimal.Decimal, loan: decimal.Decimal, percent: decimal.Decimal) -> Worked fails { Trouble } {
+    home_above_0(price, "the price")?
+    for c in [(rent, "the rent"), (costs, "the costs of a year"), (buying_costs, "the costs of buying"), (loan, "the loan")] { accounts_not_below_0(c.0, c.1)? }
+    home_part(empty_percent, "the part of the year without rent")?
+    home_percent(percent, "the interest of the loan")?
+    let all: decimal.Decimal = add(price, buying_costs)?
+    if loan.gt(all) { fail Trouble.Input("the loan is more than the price and the costs of buying, ${plain(all)} together") }
+    let hundred: decimal.Decimal = decimal.Decimal.ONE_HUNDRED
+    let year: decimal.Decimal = mul(rent, int(12))?
+    let w: Worked = start("A flat for ${plain(price)} that brings a rent of ${plain(rent)} a month")
+    put_percent(mut w, "gross yield in percent", "${plain(rent)} x 12 / ${plain(price)} x 100", div(mul(year, hundred)?, price)?)
+    remark(mut w, "before any costs; good for a first look only")
+    let income: decimal.Decimal = sub(sub(year, costing_hundred(year, empty_percent)?)?, costs)?.normalize()
+    put(mut w, "income of a year", "${plain(rent)} x 12 x (1 - ${plain(empty_percent)} / 100) - ${plain(costs)}", income, plain(income))
+    if !loan.is_zero() {
+        let interest: decimal.Decimal = costing_hundred(loan, percent)?.normalize()
+        put(mut w, "interest of a year", "${plain(loan)} x ${plain(percent)} / 100", interest, plain(interest))
+        let own: decimal.Decimal = sub(all, loan)?
+        if own.is_positive() {
+            put_percent(mut w, "on own money in percent", "(${plain(income)} - ${plain(interest)}) / (${plain(price)} + ${plain(buying_costs)} - ${plain(loan)}) x 100", div(mul(sub(income, interest)?, hundred)?, own)?)
+            remark(mut w, if interest.gt(income) { "below 0: the interest is more than the flat brings" } else { "after interest, and before the loan is paid back" })
+        }
+    }
+    put_percent(mut w, "net yield in percent", "${typed(income)} / (${plain(price)} + ${plain(buying_costs)}) x 100", div(mul(income, hundred)?, all)?)
+    w
+}
+
+/// Should I buy a car with my own money, take a loan, or lease it?
+///
+/// Money that is paid later costs less today, so all payments are brought to the first day with what own money would earn.
+pub fn car_choice(car: CarPlan, loan: CarLoan, lease: CarLease, round: Rounded) -> Statement fails { Trouble } {
+    home_above_0(car.price, "the price")?
+    for c in [(car.price, "the price"), (car.worth_at_end, "what it is worth at the end"), (loan.down, "what is paid at once"), (lease.payment, "the lease for a month"), (lease.first, "the first payment of the lease"), (lease.end, "the last payment of the lease")] {
+        accounts_not_below_0(c.0, c.1)?
+        if c.0.gt(stat_largest()) { fail Trouble.Input("${c.1} is too much; 1000000000000 is the most") }
+    }
+    if loan.down.gt(car.price) { fail Trouble.Input("more is paid at once than the price of ${plain(car.price)}") }
+    home_count(car.years, 1, 50, "the number of years")?
+    home_percent(car.return_percent, "the return of your money")?
+    home_percent(loan.percent, "the interest of the loan")?
+    let n: u32 = car.years * 12
+    home_count(loan.months, 1, n, "the months of the loan")?
+    let r: SavingRate = saving_rate(car.return_percent, .Month, car.split)?
+    let growth: decimal.Decimal = saving_raised(r.g, n)?
+    let borrowed: decimal.Decimal = sub(car.price, loan.down)?
+    let l: HomeLoan = home_loan(borrowed, loan.percent, loan.months)?
+    let worth: decimal.Decimal = div(car.worth_at_end, growth)?
+    let costs: [decimal.Decimal; 3] = [
+        sub(car.price, worth)?,
+        sub(add(loan.down, mul(l.payment, home_worth_of_1(r, loan.months, .End)?)?)?, worth)?,
+        add(add(lease.first, mul(lease.payment, home_worth_of_1(r, n, lease.when)?)?)?, div(lease.end, growth)?)?,
+    ]
+    let paid: [decimal.Decimal; 3] = [car.price, add(loan.down, mul(l.payment, int(loan.months.to_i64()))?)?, add(add(lease.first, mul(lease.payment, int(n.to_i64()))?)?, lease.end)?]
+    let w: Worked = start("A car for ${plain(car.price)}, kept for ${count_of(car.years.to_u64(), "year")}")
+    let digits: u8 = home_digits(std.num.max(paid[0], std.num.max(paid[1], paid[2])), round)?
+    let i: RateText = put_saving_rate(mut w, car.return_percent, r, digits, growth)?
+    remark(mut w, "what your own money would earn")
+    let pay_text: str = home_line(mut w, "loan payment", home_loan_text(if loan.down.is_zero() { plain(car.price) } else { "(${plain(car.price)} - ${plain(loan.down)})" }, loan.percent, l), l.payment, digits)
+    remark(mut w, "for a month")
+    let back: str = if car.worth_at_end.is_zero() { "" } else { " - ${plain(car.worth_at_end)} / (1 + ${i.value})^$n" }
+    let texts: Vec<str> = []
+    texts.push(home_line(mut w, "cost with cash", "${plain(car.price)}$back", costs[0], digits))
+    texts.push(home_line(mut w, "cost with the loan", "${plain(loan.down)} + $pay_text x ${home_worth_text(i, r, loan.months, .End)}$back", costs[1], digits))
+    texts.push(home_line(mut w, "cost with the lease", "${plain(lease.first)} + ${plain(lease.payment)} x ${home_worth_text(i, r, n, lease.when)}${if lease.end.is_zero() { "" } else { " + ${plain(lease.end)} / (1 + ${i.value})^$n" }}", costs[2], digits))
+    remark(mut w, "all three in the money of today")
+    let largest: decimal.Decimal = paid[0].max(paid[1]).max(paid[2])
+    let best: u64 = 0
+    for k in 1u64..3 { if home_clean(sub(costs[best], costs[k])?, largest).is_positive() { best = k } }
+    let names: [str; 3] = ["cash", "loan", "lease"]
+    let t: Table = new_table("Ways", ["way", "paid in all", "worth at the end", "cost in today's money", "more than the cheapest"])
+    for k in 0u64..3 {
+        t.rows.push([words_cell(names[k]), home_cell(paid[k], round)?, home_cell(if k == 2 { decimal.Decimal.ZERO } else { car.worth_at_end }, round)?, home_cell(costs[k], round)?, home_cell(home_clean(sub(costs[k], costs[best])?, largest), round)?])
+    }
+    let _ = stock_put(mut w, "cheapest", "the lowest one of the three, ${texts[best]}", costs[best], round)?
+    remark(mut w, ["with your own money", "with the loan", "with the lease"][best])
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What payments of 1 are worth on the first day, as a formula.
+priv fn home_worth_text(i: RateText, r: SavingRate, n: u32, when: When) -> str {
+    if r.i.is_zero() { return "$n" }
+    "(1 - 1 / (1 + ${i.value})^$n) / ${i.divisor}${if when is .End { "" } else { " x (1 + ${i.value})" }}"
+}
