@@ -4,7 +4,7 @@ namespace tool
 /// A curve: the choice, and the two inputs that it needs.
 priv fn of_curve() -> Input { pick("of", "what is asked", "below: the chance in percent of a number below x|above: the chance in percent of a number above x|density: the height of the curve at x, which is a plain number and no chance|value: the number that has the chance `chance` below it (the inverse)") }
 priv fn x_in() -> Input { num("x", "the number that is asked about; needed for below, above and density, and not used for value; 1000000000000 at most, above or below 0").opt() }
-priv fn chance_below() -> Input { pct("chance", "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999").opt() }
+priv fn chance_below() -> Input { pct("chance", "only for value: the chance below the wanted number in percent, such as 97.5; from 0.0000000001 to 99.9999999999. It is refused when the number would be below 10^-24 or would have more than 20 digits before the point").opt() }
 
 priv fn curve_in(move shape: Vec<Input>) -> Vec<Input> {
     let out: Vec<Input> = []
@@ -146,7 +146,7 @@ fn chance_funs() -> Vec<Fun> {
         fun("combinations", "In how many ways can things be chosen, whatever the order?", "the number of ways, exact; the order does not count",
             [count_in("things", "how many things there are; 1000000 at most"), count_in("taken", "how many of them are taken; 1000000 at most"), again_in()], "things=10|taken=3", "120",
             { a => try { worked(finance.combinations(a.count("things")?, a.count("taken")?, a.yes("again")?)?, a) } }).known_as("ncr"),
-        fun("sample_size", "How many must I ask or measure?", "the number, always rounded up. It is z^2 x deviation^2 / margin^2 for an average and z^2 x share x (1 - share) / margin^2 for a share, where z is the number of standard deviations for the confidence with all its digits and not 1.96. With a population that number n, before it is rounded, becomes n / (1 + (n - 1) / population)",
+        fun("sample_size", "How many must I ask or measure?", "the number, always rounded up. It is z^2 x deviation^2 / margin^2 for an average and z^2 x share x (1 - share) / margin^2 for a share, where z is the number of standard deviations for the confidence with all its digits and not 1.96. With a population that number n, before it is rounded, becomes n / (1 + (n - 1) / population). A number above 1000000000000 is refused, before the population counts",
             [pick("of", "what the sample should tell", "mean: the average of a number|share: how large a part of all is, such as the customers who pay late"),
                 num("margin", "how far the answer may be off on each side: in the unit of the number for an average, and in percentage points for a share, such as 5"),
                 num("deviation", "only for a mean: the standard deviation of the number").opt(),
