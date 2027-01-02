@@ -1,0 +1,29 @@
+/// The best plan under limits: linear programming, worked out with whole fractions, so that nothing is ever rounded.
+namespace finance
+
+/// Is the highest or the lowest result the best one?
+@derive(Copy, std.Eq)
+pub enum PlanGoal { Highest, Lowest }
+
+/// Something of which a plan says how much.
+pub struct PlanThing {
+    pub name: str
+    /// What one of it adds to the result.
+    pub gives: decimal.Decimal
+    pub whole: bool
+}
+
+/// How a sum stands to its limit.
+@derive(Copy, std.Eq)
+pub enum LimitSign { Most, Least, Equal }
+
+/// A limit: so much of it for one of each thing, all together at most, at least or exactly this amount.
+pub struct PlanLimit {
+    pub name: str
+    pub uses: Vec<decimal.Decimal>
+    pub sign: LimitSign
+    pub amount: decimal.Decimal
+}
+
+/// Which mix is the best one when there are limits?
+pub fn linear_plan(things: [PlanThing], limits: [PlanLimit], goal: PlanGoal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

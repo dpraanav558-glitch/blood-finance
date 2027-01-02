@@ -1,0 +1,27 @@
+/// Projects made of tasks: how long they take, which tasks must not be late, and what it costs to be faster.
+namespace finance
+
+/// A task of a project with its time, and the tasks that must be done before it.
+pub struct NetworkTask {
+    pub name: str
+    pub time: decimal.Decimal
+    pub after: Vec<str>
+    /// The time if everything goes well, and if everything goes badly.
+    pub range: Option<(decimal.Decimal, decimal.Decimal)>
+}
+
+/// How long does a project take, and which tasks must not be late?
+pub fn project_network(tasks: [NetworkTask], by: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+/// A task that can be made shorter at a cost.
+pub struct CrashTask {
+    pub name: str
+    pub time: decimal.Decimal
+    pub shortest: decimal.Decimal
+    /// For each unit of time that it gets shorter.
+    pub cost: decimal.Decimal
+    pub after: Vec<str>
+}
+
+/// What does it cost to finish a project earlier?
+pub fn crash_project(tasks: [CrashTask], length: Option<decimal.Decimal>, day_cost: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
