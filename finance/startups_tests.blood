@@ -1,0 +1,143 @@
+namespace finance
+
+priv fn startup_owner(name: str, shares: str) -> Holder fails { Trouble } { Holder { name: name.clone(), shares: d(shares)? } }
+
+priv fn startup_safe(name: str, amount: str, cap: str, discount: str, basis: Basis) -> Convertible fails { Trouble } {
+    let limit: Option<decimal.Decimal> = .None
+    if cap != "" { limit = .Some(d(cap)?) }
+    Convertible { name: name.clone(), amount: d(amount)?, cap: limit, discount: d(discount)?, basis }
+}
+
+priv fn startup_cut() -> Rounded { Rounded { places: 0, how: .TowardZero } }
+
+test "a cap table" {
+    let c: CapTable = cap_table([startup_owner("A", "60")?, startup_owner("B", "40")?])?
+    assert c.worked.value.to_str() == "100" && c.percents[0].to_str() == "60" && c.percents[1].to_str() == "40"
+    assert c.steps_text(.Plain).contains("60 / 100 x 100") && c.text(.Plain).contains("all     100   100.00")
+    let _ = std.json.format_pretty(c.json())?
+    assert why_not(try cap_table([])).contains("1 to 100")
+    assert why_not(try cap_table([startup_owner("A", "1")?, startup_owner("A", "2")?])).contains("only once")
+    assert why_not(try cap_table([startup_owner("", "1")?])).contains("empty")
+    assert why_not(try cap_table([startup_owner("A", "0")?])).contains("more than 0 shares")
+    assert why_not(try cap_table([startup_owner("A", "-1")?])).contains("below 0")
+}
+
+test "a round with a SAFE and a pool" {
+    // The cap counts: 5% of the 10,526,315.8 shares that count for it.
+    let r: Round = funding_round([startup_owner("Founders", "10000000")?], [startup_safe("SAFE", "500000", "10000000", "0", .PostMoney)?], d("15000000")?, d("5000000")?, "Series A", .Some(Pool { name: "Pool", percent: d("10")? }), startup_cut())?
+    assert r.converted[0].shares.to_str() == "526315" && r.converted[0].by == "cap"
+    assert is_about(r.converted[0].price, "0.950000")? && is_about(r.price, "1.235000")?
+    assert r.pool_shares.to_str() == "1619433" && r.new_shares.to_str() == "4048582" && r.post_money.to_str() == "20000000"
+    assert r.holders.len() == 4 && r.holders[2].name == "Pool" && r.holders[3].name == "Series A"
+    let text: str = r.steps_text(.Plain)
+    assert text.contains("shares that count for the caps") && text.contains("SAFE, cap price") && text.contains("Pool after")
+    let _ = std.json.format_pretty(r.json())?
+}
+
+test "a pool that is large enough, and which price counts" {
+    // 30% of the shares are in the pool already, and 10% are asked for.
+    let holders: Vec<Holder> = [startup_owner("F", "700")?, startup_owner("Pool", "300")?]
+    let pool: Pool = Pool { name: "Pool", percent: d("10")? }
+    let r: Round = funding_round(holders, [], d("1000")?, d("250")?, "New", .Some(pool), whole())?
+    assert r.pool_shares.is_zero() && r.price.to_str() == "1" && r.new_shares.to_str() == "250"
+    assert r.steps_text(.Plain).contains("large enough already")
+    // A cap before the money: 100 / 1,000 shares = 0.1 a share. A discount of 20% alone: 0.8 x the price.
+    let two: Vec<Convertible> = [startup_safe("A", "10", "100", "50", .PreMoney)?, startup_safe("B", "8", "", "20", .PostMoney)?]
+    let s: Round = funding_round(holders, two, d("1000")?, d("250")?, "New", .None, whole())?
+    assert s.converted[0].by == "cap" && s.converted[0].shares.to_str() == "100" && s.converted[0].price.to_str() == "0.1"
+    assert s.converted[1].by == "discount" && s.price.to_str() == "0.9" && s.converted[1].shares.to_str() == "11"
+    // A cap above the round price does not count, and equal prices count as the cap.
+    let high: Round = funding_round([startup_owner("F", "1000")?], [startup_safe("A", "10", "100000", "0", .PreMoney)?], d("1000")?, d("250")?, "New", .None, whole())?
+    assert high.converted[0].by == "round price"
+    let equal: Round = funding_round([startup_owner("F", "1000")?], [startup_safe("A", "10", "1000", "0", .PostMoney)?], d("1000")?, d("250")?, "New", .None, whole())?
+    assert equal.converted[0].by == "cap" && equal.converted[0].shares.to_str() == "10"
+}
+
+test "a round that has no price" {
+    let one: Vec<Holder> = [startup_owner("F", "1000")?]
+    let all: Vec<Convertible> = [startup_safe("A", "100", "100", "0", .PostMoney)?]
+    assert why_not(try funding_round(one, all, d("1000")?, d("10")?, "New", .None, whole())).contains("more than everything")
+    let thirds: Vec<Convertible> = [startup_safe("A", "1", "3", "0", .PostMoney)?, startup_safe("B", "1", "3", "0", .PostMoney)?, startup_safe("C", "1", "3", "0", .PostMoney)?]
+    assert why_not(try funding_round(one, thirds, d("1000")?, d("10")?, "New", .None, whole())).contains("more than everything")
+    assert why_not(try funding_round(one, [], d("100")?, d("900")?, "New", .Some(Pool { name: "P", percent: d("10")? }), whole())).contains("more than everything")
+    assert why_not(try funding_round(one, [], d("0")?, d("1")?, "New", .None, whole())).contains("before the new money")
+    assert why_not(try funding_round(one, [], d("1")?, d("1")?, "F", .None, whole())).contains("only once")
+    assert why_not(try funding_round(one, [startup_safe("A", "1", "3", "100", .PostMoney)?], d("10")?, d("1")?, "New", .None, whole())).contains("discount")
+}
+
+test "a share after several rounds" {
+    let w: Worked = diluted_share(d("60")?, list("20 15 20")?)?
+    assert w.value.to_str() == "32.64" && w.steps.len() == 3
+    assert w.text(.Plain).contains("48 x (1 - 15 / 100)")
+    assert why_not(try diluted_share(d("0")?, list("20")?)).contains("above 0%")
+    assert why_not(try diluted_share(d("50")?, list("100")?)).contains("below 100%")
+    assert why_not(try diluted_share(d("50")?, [])).contains("1 to 50")
+}
+
+test "who gets what in a sale" {
+    let common: Vec<Holder> = [startup_owner("Founders", "8000000")?]
+    let plain_class: Preferred = Preferred { name: "Series A", shares: d("2000000")?, invested: d("5000000")?, times: d("1")?, kind: .Plain }
+    // One share gets 0.625, and 2,000,000 of them are less than the money back.
+    let e: Exit = exit_payout(d("10000000")?, common, [plain_class.clone()], paise())?
+    assert e.per_share.to_str() == "0.625" && e.payouts[0].amount.to_str() == "5000000.00" && e.payouts[1].how == "preference"
+    assert e.steps_text(.Plain).contains("5000000 x 1") && e.payouts[0].percent.to_str() == "50"
+    // In a large sale it turns into common shares.
+    let big: Exit = exit_payout(d("100000000")?, common, [plain_class.clone()], paise())?
+    assert big.per_share.to_str() == "10" && big.payouts[1].how == "shares" && big.payouts[1].amount.to_str() == "20000000.00"
+    // Not enough for the preference.
+    let small: Exit = exit_payout(d("4000000")?, common, [plain_class.clone()], paise())?
+    assert small.per_share.is_zero() && small.payouts[1].amount.to_str() == "4000000.00" && small.payouts[0].amount.is_zero()
+    let _ = std.json.format_pretty(e.json())?
+}
+
+test "participating and capped classes" {
+    let common: Vec<Holder> = [startup_owner("F", "800")?]
+    let more: Preferred = Preferred { name: "P", shares: d("200")?, invested: d("100")?, times: d("1")?, kind: .Participating }
+    let e: Exit = exit_payout(d("1100")?, common, [more], whole())?
+    assert e.per_share.to_str() == "1" && e.payouts[1].how == "both" && e.payouts[1].amount.to_str() == "300"
+    let capped: Preferred = Preferred { name: "C", shares: d("200")?, invested: d("100")?, times: d("1")?, kind: .Capped(d("3")?) }
+    let at_cap: Exit = exit_payout(d("1300")?, common, [capped.clone()], whole())?
+    assert at_cap.per_share.to_str() == "1.25" && at_cap.payouts[1].how == "cap" && at_cap.payouts[1].amount.to_str() == "300"
+    let past: Exit = exit_payout(d("3000")?, common, [capped.clone()], whole())?
+    assert past.per_share.to_str() == "3" && past.payouts[1].how == "shares" && past.payouts[1].amount.to_str() == "600"
+}
+
+test "what rounding leaves goes to the largest payout" {
+    let common: Vec<Holder> = [startup_owner("A", "1")?, startup_owner("B", "1")?, startup_owner("C", "1")?]
+    let e: Exit = exit_payout(d("100")?, common, [], whole())?
+    assert e.payouts[0].amount.to_str() == "34" && e.payouts[1].amount.to_str() == "33"
+    assert e.steps_text(.Plain).contains("100 - 33 - 33") && e.steps_text(.Plain).contains("takes what rounding leaves")
+    assert why_not(try exit_payout(d("0")?, common, [], whole())).contains("above 0")
+    assert why_not(try exit_payout(d("1")?, [startup_owner("A", "0")?], [], whole())).contains("common owner")
+    let low: Preferred = Preferred { name: "P", shares: d("1")?, invested: d("1")?, times: d("2")?, kind: .Capped(d("1")?) }
+    assert why_not(try exit_payout(d("1")?, common, [low], whole())).contains("cap")
+}
+
+test "odd input to ownership gives a reason and never a crash" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = [decimal.Decimal.MAX, decimal.Decimal.MIN, decimal.Decimal.ZERO, one_at(28), int(1), int(-1), int(99), int(100), int(1_000_000_000_000_000), d("33.33333333333333333333333333")?, d("99999999999999.99999999999999")?]
+    let rounds: Vec<Rounded> = [paise(), whole(), unrounded(), Rounded { places: 28, how: .HalfEven }, Rounded { places: 200, how: .Floor }]
+    let results: u64 = 0
+    let reasons: u64 = 0
+    for k in 0u64..60 {
+        let n: u64 = (seed * 60 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 11]
+        let b: decimal.Decimal = odd[n / 11 % 11]
+        let c: decimal.Decimal = odd[n / 121 % 11]
+        let round: Rounded = rounds[n % 5]
+        let holders: Vec<Holder> = [Holder { name: "A", shares: a }, Holder { name: "B", shares: b }]
+        let basis: Basis = if n % 2 == 0 { .PostMoney } else { .PreMoney }
+        let safe: Convertible = Convertible { name: "S", amount: a, cap: .Some(b), discount: c, basis }
+        let kind: Preference = if n % 3 == 0 { .Plain } else if n % 3 == 1 { .Participating } else { .Capped(c) }
+        let class: Preferred = Preferred { name: "P", shares: a, invested: b, times: c, kind }
+        let answers: Vec<bool> = [
+            (try cap_table(holders)) is .Ok(_),
+            (try funding_round(holders, [safe], b, c, "N", .Some(Pool { name: "B", percent: c }), round)) is .Ok(_),
+            (try funding_round(holders, [], a, a, "N", .None, round)) is .Ok(_),
+            (try diluted_share(a, [b, c])) is .Ok(_),
+            (try exit_payout(a, holders, [class], round)) is .Ok(_),
+            (try exit_payout(c, holders, [], round)) is .Ok(_),
+        ]
+        for fine in answers { if fine { results += 1 } else { reasons += 1 } }
+    }
+    assert results > 0 && reasons > 0
+}

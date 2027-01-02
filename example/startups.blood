@@ -1,4 +1,43 @@
 namespace example
 
 priv fn startups(mut out: str) fails { finance.Trouble } {
+    // 1. A round of funding with one SAFE and a pool. The company and the people are invented.
+    let owners: Vec<finance.Holder> = [
+        finance.Holder { name: "Asha", shares: n("60,00,000")? },
+        finance.Holder { name: "Ravi", shares: n("40,00,000")? },
+    ]
+    let safe: finance.Convertible = finance.Convertible { name: "Angel SAFE", amount: n("1,00,00,000")?, cap: .Some(n("10,00,00,000")?), discount: n("20")?, basis: .PostMoney }
+    let pool: finance.Pool = finance.Pool { name: "Pool", percent: n("10")? }
+    let round: finance.Round = finance.funding_round(owners, [safe], n("16,00,00,000")?, n("4,00,00,000")?, "Series A fund", .Some(pool), finance.Rounded { places: 0, how: .TowardZero })?
+    out.push(round.text(.Indian))
+    out.push("\n")
+    out.push(round.steps_text(.Indian))
+    out.push("\n")
+
+    // 2. How long does the cash last?
+    let months: finance.Runway = finance.runway(n("50,00,000")?, n("2,00,000")?, n("6,00,000")?, n("8")?, n("2")?, finance.whole())?
+    out.push(months.text(.Indian))
+    out.push("\n")
+    out.push(months.table(.Indian, 0))
+    out.push("\n")
+
+    // 3. The company is sold for 30 crore.
+    let series: finance.Preferred = finance.Preferred { name: "Series A", shares: round.new_shares, invested: n("4,00,00,000")?, times: n("1")?, kind: .Plain }
+    let common: Vec<finance.Holder> = []
+    for h in round.holders { if h.name != "Series A fund" && h.name != "Pool" { common.push(finance.Holder { name: h.name.clone(), shares: h.shares }) } }
+    let sale: finance.Exit = finance.exit_payout(n("30,00,00,000")?, common, [series], finance.whole())?
+    out.push(sale.text(.Indian))
+    out.push("\n")
+    out.push(sale.steps_text(.Indian))
+    out.push("\n")
+
+    // 4. What is a customer worth, and what did it cost to win them?
+    let value: finance.Worked = finance.lifetime_value(n("2,000")?, n("70")?, n("4")?, finance.whole())?
+    out.push(value.text(.Indian))
+    out.push("\n")
+    let cost: finance.Worked = finance.acquisition_cost(n("6,00,000")?, n("50")?, finance.whole())?
+    out.push(cost.text(.Indian))
+    out.push("\n")
+    out.push(finance.value_to_cost(value.value, cost.value)?.text(.Indian))
+    out.push("\n")
 }

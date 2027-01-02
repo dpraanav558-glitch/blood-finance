@@ -1,0 +1,347 @@
+/// A young company's money and customers: how long the cash lasts, and what a customer costs and brings.
+///
+/// Runway is how many months the cash lasts. Churn is the part of the customers that leaves in a month.
+namespace finance
+
+/// No walk goes further than this: 50 years.
+priv const MOST_MONTHS: u32 = 600
+
+// Runway ------------------------------------------------------------------------------------------------------------
+
+/// One month. `cash` is what is left at its end.
+@derive(Copy)
+pub struct RunwayMonth {
+    pub month: u32
+    pub income: decimal.Decimal
+    pub costs: decimal.Decimal
+    pub cash: decimal.Decimal
+}
+
+/// How long the cash lasts.
+pub struct Runway {
+    /// The full months before the cash goes below 0. Nothing when it never runs out.
+    pub months: Option<u32>
+    pub lowest: decimal.Decimal
+    /// 0 is the start.
+    pub lowest_month: u32
+    /// The first month in which the income covers the costs.
+    pub pays_for_itself: Option<u32>
+    /// How much more cash at the start would just be enough.
+    pub missing: Option<decimal.Decimal>
+    pub rows: Vec<RunwayMonth>
+    /// Its value is the months, and 0 when the cash never runs out.
+    pub worked: Worked
+}
+
+/// The workings as text.
+pub fn Runway.text(r: Runway, style: Style) -> str { r.worked.text(style) }
+
+/// The months as a table with `places` decimals.
+pub fn Runway.table(r: Runway, style: Style, places: u8) -> str {
+    let cells: Vec<Vec<str>> = []
+    for row in r.rows {
+        cells.push(["${row.month}", group_text(fixed(row.income, places), style), group_text(fixed(row.costs, places), style), group_text(fixed(row.cash, places), style)])
+    }
+    let out: str = ""
+    let heads: Vec<str> = ["month", "income", "costs", "cash"]
+    let widths: Vec<u64> = []
+    for c in 0..heads.len() {
+        let widest: u64 = heads[c].len()
+        for line in cells { widest = std.num.max(widest, line[c].len()) }
+        widths.push(widest)
+    }
+    // There is no line of totals here, because cash is not added up.
+    push_line(mut out, heads, widths)
+    for line in cells { push_line(mut out, line, widths) }
+    out
+}
+
+/// The months and the workings as JSON. Amounts are strings.
+pub fn Runway.json(r: Runway) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let months: str = match r.months { .Some(m) => "$m", .None => "null" }
+    let pays: str = match r.pays_for_itself { .Some(m) => "$m", .None => "null" }
+    let missing: str = match r.missing { .Some(x) => "\"${x.to_str()}\"", .None => "null" }
+    out.push_str("{\"months\":$months,\"lowest\":\"${r.lowest.to_str()}\",\"lowest_month\":${r.lowest_month},\"pays_for_itself\":$pays,\"missing\":$missing,\"rows\":[")
+    for row in r.rows {
+        if row.month > 1 { out.push_str(",") }
+        out.push_str("{\"month\":${row.month},\"income\":\"${row.income.to_str()}\",\"costs\":\"${row.costs.to_str()}\",\"cash\":\"${row.cash.to_str()}\"}")
+    }
+    out.push_str("],\"steps\":")
+    push_steps(mut out, r.worked.steps)
+    out.push_str("}")
+    finished(out)
+}
+
+/// What the walk through the months finds.
+priv struct RunwayWalk {
+    months: Option<u32>
+    /// The cash at the end of the last full month, and after the next one.
+    last: decimal.Decimal
+    next: decimal.Decimal
+    never: bool
+    pays: Option<u32>
+    lowest: decimal.Decimal
+    lowest_month: u32
+    /// The lowest cash on the whole way, also after it is gone.
+    deepest: decimal.Decimal
+    rows: Vec<RunwayMonth>
+}
+
+/// Walks month by month. The cash is walked until it is clear how long it lasts, and the walk goes on after it is gone
+/// to see whether the business pays for itself later.
+priv fn runway_walk(cash: decimal.Decimal, income: decimal.Decimal, costs: decimal.Decimal, income_growth: decimal.Decimal, cost_growth: decimal.Decimal, round: Rounded) -> RunwayWalk fails { Trouble } {
+    let gi: decimal.Decimal = as_growth(income_growth)?
+    let gc: decimal.Decimal = as_growth(cost_growth)?
+    let keeps: bool = !income_growth.lt(cost_growth)
+    let catches_up: bool = income_growth.gt(cost_growth) && !income.is_zero()
+    let walk: RunwayWalk = RunwayWalk { months: .None, last: cash, next: cash, never: false, pays: .None, lowest: cash, lowest_month: 0, deepest: cash, rows: [] }
+    let earns: decimal.Decimal = income
+    let spends: decimal.Decimal = costs
+    // The income as it would be if the costs never changed. It stays a size that can be compared when both of the real
+    // numbers have shrunk to almost nothing.
+    let against: decimal.Decimal = income
+    let money_left: decimal.Decimal = cash
+    // False when a number has grown past 28 digits. The months after that are only looked at for `pays`.
+    let counting: bool = true
+    let rows_done: bool = false
+    for month in 1..=MOST_MONTHS {
+        if month > 1 {
+            if counting {
+                match (try mul(earns, gi)).ok() { .Some(v) => earns = v, .None => counting = false }
+                match (try mul(spends, gc)).ok() { .Some(v) => spends = v, .None => counting = false }
+            }
+            if catches_up && walk.pays.is_none() {
+                match (try startup_mul_div(against, gi, gc)).ok() { .Some(v) => against = v, .None => against = decimal.Decimal.MAX }
+            }
+        }
+        let covers: bool = if costs.is_zero() {
+            true
+        } else if income.is_zero() {
+            false
+        } else if month == 1 {
+            !income.lt(costs)
+        } else if !catches_up {
+            // The income never gains on the costs, so what was not covered in month 1 never is.
+            !income.lt(costs) && keeps
+        } else if counting && !spends.lt(decimal.Decimal.ONE) {
+            !tidy(earns).lt(tidy(spends))
+        } else {
+            !tidy(against).lt(costs)
+        }
+        if counting {
+            match (try add(money_left, sub(earns, spends)?)).ok() {
+                .Some(v) => {
+                    // What only the last digits make is 0.
+                    let size: decimal.Decimal = std.num.max(std.num.max(cash, decimal.Decimal.ONE), std.num.max(earns, spends))
+                    money_left = if v.abs().lt(mul(size, one_at(20))?) { decimal.Decimal.ZERO } else { v }
+                },
+                .None => counting = false,
+            }
+        }
+        if !counting && walk.months.is_none() && !walk.never { fail Trouble.TooLarge }
+        if counting {
+            if walk.months.is_none() && money_left.is_negative() {
+                walk.months = .Some(month - 1)
+                walk.next = money_left
+            }
+            if walk.months.is_none() { walk.last = money_left }
+            walk.deepest = std.num.min(walk.deepest, money_left)
+            if !rows_done {
+                if money_left.lt(walk.lowest) {
+                    walk.lowest = money_left
+                    walk.lowest_month = month
+                }
+                walk.rows.push(RunwayMonth { month, income: settle(earns, round)?, costs: settle(spends, round)?, cash: settle(money_left, round)? })
+            }
+        }
+        if covers && walk.pays.is_none() { walk.pays = .Some(month) }
+        if money_left.is_negative() && walk.months.is_some() { rows_done = true }
+        // From here on no month loses money.
+        if covers && keeps && walk.months.is_none() { walk.never = true }
+        if walk.never { break }
+        if walk.months.is_some() && walk.pays.is_some() { break }
+        // It will never pay for itself, and it is already known when the cash is gone.
+        if walk.months.is_some() && !catches_up && !costs.is_zero() { break }
+    }
+    if walk.months.is_none() && !walk.never { fail Trouble.Input("the cash lasts for more than $MOST_MONTHS months") }
+    // The way down to the lowest cash ends where the business pays for itself, and that must have been counted.
+    if !counting && walk.months.is_some() && walk.pays.is_some() && keeps { fail Trouble.TooLarge }
+    walk
+}
+
+/// How long the cash lasts when income and costs change by a percentage every month.
+pub fn runway(cash: decimal.Decimal, income: decimal.Decimal, costs: decimal.Decimal, income_growth: decimal.Decimal, cost_growth: decimal.Decimal, round: Rounded) -> Runway fails { Trouble } {
+    if cash.is_negative() || income.is_negative() || costs.is_negative() { fail Trouble.Input("cash, income and costs must not be below 0") }
+    if income.is_zero() && costs.is_zero() { fail Trouble.Input("with no income and no costs nothing happens") }
+    for g in [income_growth, cost_growth] {
+        if !g.gt(int(-100)) || g.gt(int(1000)) { fail Trouble.Input("a growth must be above -100% and 1000% at most") }
+    }
+    let walk: RunwayWalk = runway_walk(cash, income, costs, income_growth, cost_growth, round)?
+    let lowest: decimal.Decimal = settle(walk.lowest, round)?
+    let missing: Option<decimal.Decimal> = .None
+    if walk.months.is_some() && walk.pays.is_some() && !income_growth.lt(cost_growth) {
+        missing = .Some(settle(walk.deepest.neg(), Rounded { places: round.places, how: .Ceiling })?)
+    }
+
+    let w: Worked = start("Runway of ${plain(cash)}: income ${plain(income)} and costs ${plain(costs)} a month, changing by ${plain(income_growth)}% and ${plain(cost_growth)}% a month")
+    if income.lt(costs) {
+        let lost: decimal.Decimal = sub(costs, income)?
+        put(mut w, "lost in the first month", "${plain(costs)} - ${plain(income)}", lost, plain(lost))
+    } else {
+        let earned: decimal.Decimal = sub(income, costs)?
+        put(mut w, "earned in the first month", "${plain(income)} - ${plain(costs)}", earned, plain(earned))
+    }
+    match walk.months {
+        .Some(m) => {
+            let even: bool = income_growth.is_zero() && cost_growth.is_zero() && costs.gt(income)
+            let formula: str = if even { "${plain(cash)} / (${plain(costs)} - ${plain(income)})" } else { "month by month, as long as the cash is not below 0" }
+            put(mut w, "full months", formula, int(m.to_i64()), "$m")
+            let at: str = if m == 0 { "at the start" } else { "after month $m" }
+            let cut_off: str = if even { "cut off; " } else { "" }
+            remark(mut w, "${cut_off}cash $at: ${runway_cash(walk.last, round)?}; after month ${m + 1}: ${runway_cash(walk.next, round)?}")
+        },
+        .None => {
+            put(mut w, "full months", "the cash never runs out", decimal.Decimal.ZERO, "0")
+            remark(mut w, "0 stands for no end: once the income covers the costs, no later month loses money")
+        },
+    }
+    if walk.pays is .Some(m) {
+        put(mut w, "pays for itself", "the first month in which the income covers the costs", int(m.to_i64()), "$m")
+        remark(mut w, if income_growth.lt(cost_growth) { "only for a while, because the costs grow faster than the income" } else { "month $m" })
+    }
+    put(mut w, "lowest cash", "the lowest cash at the end of a month, up to where the table stops", lowest, money(lowest, round))
+    remark(mut w, if walk.lowest_month == 0 { "at the start" } else { "at the end of month ${walk.lowest_month}" })
+    if missing is .Some(more) {
+        put(mut w, "missing", "the lowest cash on the whole way, without its minus, rounded up", more, money(more, round))
+        remark(mut w, "this much more cash at the start would just be enough")
+    }
+    w.value = match walk.months { .Some(m) => int(m.to_i64()), .None => decimal.Decimal.ZERO }
+    Runway { months: walk.months, lowest, lowest_month: walk.lowest_month, pays_for_itself: walk.pays, missing, rows: walk.rows, worked: w }
+}
+
+/// Cash for a remark. A little below 0 is not shown as 0.
+priv fn runway_cash(x: decimal.Decimal, round: Rounded) -> str fails { Trouble } {
+    let rounded: decimal.Decimal = settle(x, round)?
+    if x.is_negative() && rounded.is_zero() { return never_0(tidy(x), 6) }
+    money(rounded, round)
+}
+
+// Customers ---------------------------------------------------------------------------------------------------------
+
+/// The money burned for each 1 of new yearly revenue. Burned is what went out and did not come back.
+pub fn burn_multiple(burned: decimal.Decimal, new_yearly_revenue: decimal.Decimal) -> Worked fails { Trouble } {
+    if !burned.is_positive() || !new_yearly_revenue.is_positive() { fail Trouble.Input("the money burned and the new revenue must be above 0") }
+    let multiple: decimal.Decimal = kept(div(burned, new_yearly_revenue)?)
+    let w: Worked = start("Burn multiple: ${plain(burned)} burned for ${plain(new_yearly_revenue)} of new yearly revenue")
+    put(mut w, "burn multiple", "${plain(burned)} / ${plain(new_yearly_revenue)}", multiple, never_0(multiple, 6))
+    remark(mut w, "burned for every 1 of new yearly revenue")
+    w
+}
+
+/// What it costs to win one customer (often called CAC).
+pub fn acquisition_cost(spent: decimal.Decimal, customers: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    if spent.is_negative() { fail Trouble.Input("what was spent must not be below 0") }
+    if !customers.is_positive() { fail Trouble.Input("there must be more than 0 customers") }
+    let cost: decimal.Decimal = div(spent, customers)?
+    let w: Worked = start("Cost of a customer: ${plain(spent)} spent for ${plain(customers)} customers")
+    let _ = put_money(mut w, "cost of a customer", "${plain(spent)} / ${plain(customers)}", cost, round)?
+    w
+}
+
+priv fn runway_check_margin(margin_percent: decimal.Decimal) fails { Trouble } {
+    if !margin_percent.is_positive() || margin_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("a margin must be above 0% and 100% at most") }
+}
+
+/// What one customer brings over the whole time that they stay (often called LTV). The margin is the part of the
+/// revenue that is left after the cost of serving the customer.
+pub fn lifetime_value(revenue: decimal.Decimal, margin_percent: decimal.Decimal, churn_percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    if !revenue.is_positive() { fail Trouble.Input("the revenue must be above 0") }
+    runway_check_margin(margin_percent)?
+    if !churn_percent.is_positive() || churn_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("churn must be above 0% and 100% at most") }
+    let earned: decimal.Decimal = startup_mul_div(revenue, margin_percent, decimal.Decimal.ONE_HUNDRED)?
+    let months: decimal.Decimal = div(decimal.Decimal.ONE_HUNDRED, churn_percent)?
+    // One division at the end, so that no digit of the months is lost.
+    let value: decimal.Decimal = startup_mul_div(revenue, margin_percent, churn_percent)?
+    let digits: u8 = saving_digits(std.num.max(value, std.num.max(earned, months)), saving_places(value, round)?)?
+    let w: Worked = start("Lifetime value of a customer who brings ${plain(revenue)} a month at a margin of ${plain(margin_percent)}%, with ${plain(churn_percent)}% churn a month")
+    let earned_text: str = saving_text(earned, digits)
+    put(mut w, "earned a month", "${plain(revenue)} x ${plain(margin_percent)} / 100", earned, earned_text)
+    // 100 / 3 has no end, and the line below multiplies with it. So it gets more digits than the rest.
+    let months_text: str = saving_text(months, std.num.max(digits, 22u8))
+    put(mut w, "months a customer stays", "100 / ${plain(churn_percent)}", months, months_text)
+    let _ = put_money(mut w, "lifetime value", "$earned_text x $months_text", value, round)?
+    w
+}
+
+/// What a customer brings for each 1 that it costs to win them.
+pub fn value_to_cost(lifetime_value: decimal.Decimal, acquisition_cost: decimal.Decimal) -> Worked fails { Trouble } {
+    if !lifetime_value.is_positive() || !acquisition_cost.is_positive() { fail Trouble.Input("the lifetime value and the cost of a customer must be above 0") }
+    let ratio: decimal.Decimal = kept(div(lifetime_value, acquisition_cost)?)
+    let w: Worked = start("Value to cost: ${plain(lifetime_value)} for ${plain(acquisition_cost)}")
+    put(mut w, "value to cost", "${plain(lifetime_value)} / ${plain(acquisition_cost)}", ratio, never_0(ratio, 6))
+    remark(mut w, "what a customer brings for every 1 spent to win them")
+    w
+}
+
+/// After how many months a customer has earned back what it cost to win them.
+pub fn cost_back(acquisition_cost: decimal.Decimal, revenue: decimal.Decimal, margin_percent: decimal.Decimal) -> Worked fails { Trouble } {
+    if !acquisition_cost.is_positive() || !revenue.is_positive() { fail Trouble.Input("the cost of a customer and the revenue must be above 0") }
+    runway_check_margin(margin_percent)?
+    let top: decimal.Decimal = mul(revenue, margin_percent)?
+    let earned: decimal.Decimal = div(top, decimal.Decimal.ONE_HUNDRED)?
+    if earned.lt(one_at(12)) { fail Trouble.TooLarge }
+    let months: decimal.Decimal = kept(startup_mul_div(acquisition_cost, decimal.Decimal.ONE_HUNDRED, top)?)
+    let w: Worked = start("Months to get back ${plain(acquisition_cost)} from ${plain(revenue)} a month at a margin of ${plain(margin_percent)}%")
+    let earned_text: str = saving_text(earned, 22)
+    put(mut w, "earned a month", "${plain(revenue)} x ${plain(margin_percent)} / 100", earned, earned_text)
+    put(mut w, "months until the cost is back", "${plain(acquisition_cost)} / $earned_text", months, never_0(months, 6))
+    w
+}
+
+/// How much of last period's revenue from the same customers is there now (often called net revenue retention). `more`
+/// is what they added, `less` what they cut, and `lost` what left with the customers who went.
+pub fn revenue_kept(start_revenue: decimal.Decimal, more: decimal.Decimal, less: decimal.Decimal, lost: decimal.Decimal) -> Worked fails { Trouble } {
+    if !start_revenue.is_positive() { fail Trouble.Input("the revenue at the start must be above 0") }
+    if more.is_negative() || less.is_negative() || lost.is_negative() { fail Trouble.Input("what was added, cut or lost must not be below 0") }
+    if add(less, lost)?.gt(start_revenue) { fail Trouble.Input("more cannot be cut and lost than there was at the start") }
+    let left: decimal.Decimal = sub(sub(add(start_revenue, more)?, less)?, lost)?
+    let share: decimal.Decimal = startup_mul_div(left, decimal.Decimal.ONE_HUNDRED, start_revenue)?
+    let w: Worked = start("Revenue kept from ${plain(start_revenue)}: ${plain(more)} more, ${plain(less)} less, ${plain(lost)} lost")
+    put(mut w, "left of it", "${plain(start_revenue)} + ${plain(more)} - ${plain(less)} - ${plain(lost)}", left, plain(left))
+    put(mut w, "revenue kept", "${plain(left)} / ${plain(start_revenue)} x 100", kept(share), "${never_0(kept(share), 6)}%")
+    w
+}
+
+/// The growth a month that leads from `before` to `now` in this many months.
+pub fn monthly_growth(before: decimal.Decimal, now: decimal.Decimal, months: u32) -> Worked fails { Trouble } {
+    if !before.is_positive() || !now.is_positive() { fail Trouble.Input("both numbers must be above 0") }
+    if months == 0 || months > MOST_MONTHS { fail Trouble.Input("there must be from 1 to $MOST_MONTHS months") }
+    let ratio: decimal.Decimal = div(now, before)?
+    // A growth this far from 1 has too few digits left.
+    if ratio.lt(one_at(10)) || saving_whole(ratio) > 18 { fail Trouble.TooLarge }
+    let one: decimal.Decimal = decimal.Decimal.ONE
+    let factor: decimal.Decimal = if ratio.lt(one) { div(one, root(div(before, now)?, months)?)? } else { root(ratio, months)? }
+    let growth: decimal.Decimal = mul(sub(factor, one)?, decimal.Decimal.ONE_HUNDRED)?
+    let w: Worked = start("Growth a month from ${plain(before)} to ${plain(now)} in ${count_of(months.to_u64(), "month")}")
+    // A ratio close to 1 has most of what counts far behind the point.
+    let less: decimal.Decimal = sub(ratio, one)?
+    let places: u8 = std.num.max(saving_places_of(ratio, 22), if less.is_zero() { 0u8 } else { places_for(less, 18) })
+    let ratio_text: str = show(ratio, places)
+    put(mut w, "growth in all", "${plain(now)} / ${plain(before)}", ratio, ratio_text)
+    let short: decimal.Decimal = kept(growth)
+    if same(short, int(-100)) { short = growth.normalize() }
+    put(mut w, "monthly growth", "($ratio_text^(1/$months) - 1) x 100", short, "${never_all(short, 6)}%")
+    w
+}
+
+/// Growth and margin in percent, added (often called the rule of 40).
+pub fn rule_of_40(growth_percent: decimal.Decimal, margin_percent: decimal.Decimal) -> Worked fails { Trouble } {
+    if !growth_percent.gt(int(-100)) { fail Trouble.Input("a growth must be above -100%") }
+    if margin_percent.gt(decimal.Decimal.ONE_HUNDRED) { fail Trouble.Input("a margin must be 100% at most") }
+    let together: decimal.Decimal = add(growth_percent, margin_percent)?
+    let w: Worked = start("Rule of 40: ${plain(growth_percent)}% growth and a margin of ${plain(margin_percent)}%")
+    put(mut w, "together", "${in_brackets(plain(growth_percent))} + ${in_brackets(plain(margin_percent))}", together, "${plain(together)}%")
+    remark(mut w, "40 or more is the usual mark")
+    w
+}
