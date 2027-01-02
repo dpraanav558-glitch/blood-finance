@@ -1,4 +1,23 @@
 namespace example
 
+/// Acme Tools is an invented company. All amounts are in lakhs.
+priv fn acme(before: bool) -> finance.Year fails { finance.Trouble } {
+    let x: Vec<decimal.Decimal> = list(if before { "8000 5200 960 240 180 585 5000 2200 800 900 250 1400 700 1500 2400" } else { "9450 6050 1180 270 165 760 5600 2600 950 1100 300 1500 780 1400 2900" })?
+    finance.Year {
+        revenue: x[0], cost_of_sales: x[1], operating_profit: x[2], depreciation: x[3], interest: x[4], profit: x[5],
+        assets: x[6], current_assets: x[7], inventory: x[8], receivables: x[9], cash: x[10],
+        current_liabilities: x[11], payables: x[12], debt: x[13], equity: x[14],
+    }
+}
+
 priv fn company(mut out: str) fails { finance.Trouble } {
+    let c: finance.Company = finance.read_company("Acme Tools", acme(true)?, acme(false)?, 365)?
+    out.push(c.text(.Indian))
+    out.push("\n")
+    out.push(c.explain("return on capital")?.text(.Indian))
+    out.push("\n")
+    out.push(finance.dupont(n("760")?, n("9450")?, .Average { before: n("5000")?, after: n("5600")? }, .Average { before: n("2400")?, after: n("2900")? })?.text(.Indian))
+    out.push("\n")
+    out.push(finance.quick_ratio(n("2600")?, n("950")?, n("1500")?)?.text(.Indian))
+    out.push("\n")
 }

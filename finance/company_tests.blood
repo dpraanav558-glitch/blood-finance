@@ -1,0 +1,115 @@
+namespace finance
+
+// An invented company, the same as in example/company.blood.
+priv fn acme_before() -> Year fails { Trouble } { year_of("8000 5200 960 240 180 585 5000 2200 800 900 250 1400 700 1500 2400")? }
+
+priv fn acme_now() -> Year fails { Trouble } { year_of("9450 6050 1180 270 165 760 5600 2600 950 1100 300 1500 780 1400 2900")? }
+
+priv fn year_of(text: str) -> Year fails { Trouble } {
+    let x: Vec<decimal.Decimal> = list(text)?
+    Year {
+        revenue: x[0], cost_of_sales: x[1], operating_profit: x[2], depreciation: x[3], interest: x[4], profit: x[5],
+        assets: x[6], current_assets: x[7], inventory: x[8], receivables: x[9], cash: x[10],
+        current_liabilities: x[11], payables: x[12], debt: x[13], equity: x[14],
+    }
+}
+
+priv fn reading(c: Company, name: str) -> Reading fails { Trouble } {
+    let .Some(r) = c.find(name) else { fail Trouble.Input("there is no reading $name") }
+    r.clone()
+}
+
+priv fn now_is(c: Company, name: str, value: str) -> bool fails { Trouble } {
+    let .Some(x) = reading(c, name)?.now else { return false }
+    is_about(x, value)?
+}
+
+priv fn refused_as_a_whole(before: Year, now: Year, days: u32, words: str) -> bool {
+    match try read_company("X", before, now, days) { .Ok(_) => false, .Err(t) => t.words().contains(words) }
+}
+
+test "a whole company" {
+    let c: Company = read_company("Acme Tools", acme_before()?, acme_now()?, 365)?
+    assert c.readings.len() == 20 && c.readings[0].name == "growth of revenue" && c.readings[19].name == "cash cycle"
+    // (9450 - 8000) / 8000 and (760 - 585) / 585
+    assert now_is(c, "growth of revenue", "18.125")? && now_is(c, "growth of profit", "29.914530")?
+    assert reading(c, "growth of profit")?.before.is_none() && reading(c, "growth of profit")?.why.len() == 0
+    assert now_is(c, "gross margin", "35.978836")? && now_is(c, "EBITDA margin", "15.343915")? && now_is(c, "operating margin", "12.486772")?
+    assert now_is(c, "net margin", "8.042328")? && now_is(c, "return on equity", "26.206897")? && now_is(c, "return on assets", "13.571429")?
+    // 1180 / (5600 - 1500)
+    assert now_is(c, "return on capital", "28.780488")? && now_is(c, "asset turnover", "1.6875")? && now_is(c, "debt to equity", "0.482759")?
+    // (1400 - 300) / (1180 + 270)
+    assert now_is(c, "net debt to EBITDA", "0.758621")? && now_is(c, "interest cover", "7.151515")? && now_is(c, "current ratio", "1.733333")?
+    assert now_is(c, "quick ratio", "1.1")? && now_is(c, "cash ratio", "0.2")? && now_is(c, "inventory days", "57.314050")?
+    assert now_is(c, "receivable days", "42.486772")? && now_is(c, "payable days", "47.057851")? && now_is(c, "cash cycle", "52.742971")?
+    let margin: Reading = reading(c, "gross margin")?
+    assert margin.percent && !reading(c, "cash ratio")?.percent && is_about(margin.before ?? int(0), "35")?
+    assert c.explain("return on capital")?.steps[0].formula == "1180 / 4100 x 100"
+    assert c.find("price") is .None
+    let _ = std.json.format_pretty(c.json())?
+    assert c.json().starts_with("{\"name\":\"Acme Tools\",\"readings\":[{\"name\":\"growth of revenue\",\"before\":null,\"now\":\"18.125\",\"percent\":true,\"why\":\"\"}")
+    let text: str = c.text(.Indian)
+    assert text.starts_with("Acme Tools\n\n                      year before  this year\n  growth of revenue             -     18.13%\n")
+    assert text.contains("  asset turnover             1.60       1.69\n")
+    assert text.ends_with("  both years use the balance at the end of the year, so that they can be compared\n")
+}
+
+test "a reading that has no meaning says why" {
+    // A loss the year before, and no equity and no interest in this year.
+    let before: Year = Year { profit: int(-50), ..acme_before()? }
+    let now: Year = Year { equity: int(-100), interest: int(0), profit: int(-80), ..acme_now()? }
+    let c: Company = read_company("Loss", before, now, 365)?
+    assert reading(c, "growth of profit")?.now.is_none() && reading(c, "growth of profit")?.why.contains("no meaning")
+    assert reading(c, "return on equity")?.now.is_none() && reading(c, "return on equity")?.before.is_some()
+    assert reading(c, "return on equity")?.why.contains("equity") && reading(c, "return on equity")?.worked is .None
+    assert now_is(c, "net margin", "-0.846561")?
+    assert c.text(.Plain).contains("  return on equity: equity must be above 0\n")
+    assert c.json().contains("\"now\":null")
+    match try c.explain("interest cover") { .Ok(_) => assert false, .Err(t) => assert t.words().contains("interest") }
+    match try c.explain("no such thing") { .Ok(_) => assert false, .Err(t) => assert t.words().contains("no such thing") }
+    // Only the year before fails.
+    let first: Company = read_company("New", Year { interest: int(0), ..acme_before()? }, acme_now()?, 365)?
+    assert reading(first, "interest cover")?.now.is_some() && reading(first, "interest cover")?.why.contains("interest")
+    assert first.text(.Plain).contains("  interest cover in the year before: interest must be above 0\n")
+    // No sales yet: the cash cycle needs all three parts.
+    let idle: Year = Year { revenue: int(0), ..acme_now()? }
+    let d: Company = read_company("Idle", idle, idle, 365)?
+    assert reading(d, "cash cycle")?.now.is_none() && reading(d, "cash cycle")?.why.contains("revenue")
+    assert reading(d, "inventory days")?.now.is_some()
+}
+
+test "numbers that cannot be true" {
+    let a: Year = acme_now()?
+    assert refused_as_a_whole(a, Year { revenue: int(-1), ..a }, 365, "this year: revenue")
+    assert refused_as_a_whole(Year { debt: int(-1), ..a }, a, 365, "the year before: debt")
+    assert refused_as_a_whole(a, Year { assets: int(-1), ..a }, 365, "all assets")
+    assert refused_as_a_whole(a, Year { current_assets: int(6000), ..a }, 365, "current assets of 6000 are more than all assets of 5600")
+    assert refused_as_a_whole(Year { cash: int(900), ..a }, a, 365, "the year before: inventory, receivables and cash of 2950")
+    assert refused_as_a_whole(a, Year { payables: int(1600), ..a }, 365, "payables of 1600")
+    assert refused_as_a_whole(a, a, 0, "days")
+    // Losses and negative equity are no mistake.
+    let _ = read_company("Down", Year { operating_profit: int(-5), profit: int(-9), equity: int(-1), ..a }, a, 360)?
+}
+
+// A company of odd numbers gives a table or a reason. A crash would end the test.
+test "a company of odd numbers never crashes" (seed: u64) {
+    let odd: Vec<decimal.Decimal> = odd_numbers()?
+    let normal: Year = acme_now()?
+    for k in 0u64..120 {
+        let n: u64 = (seed * 120 + k) * 7919 + k * k
+        let a: decimal.Decimal = odd[n % 11]
+        let b: decimal.Decimal = odd[n / 11 % 11]
+        let y: Year = match n % 3 {
+            0 => Year { revenue: a, operating_profit: b, profit: a, equity: b, ..normal },
+            1 => Year { assets: a, current_assets: a, inventory: b, receivables: int(0), cash: int(0), debt: b, ..normal },
+            _ => Year { cost_of_sales: a, depreciation: b, interest: a, current_liabilities: a, payables: b, ..normal },
+        }
+        match try read_company("Odd", normal, y, 365) {
+            .Ok(c) => {
+                let _ = c.text(.Western)
+                let _ = std.json.format_pretty(c.json())?
+            },
+            .Err(t) => assert !(t is .DividedByZero),
+        }
+    }
+}
