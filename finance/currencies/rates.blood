@@ -1,0 +1,81 @@
+/// Exchange rates: how they change, how they fit together, and what interest and prices have to do with them.
+///
+/// A rate is always how much of the second currency is paid for 1 of the first one. Nothing here guesses a direction.
+namespace finance
+
+/// The names of two currencies. They only stand in the text.
+pub struct CurrencyPair {
+    pub first: str
+    pub second: str
+}
+
+/// A rate against a currency in the middle. `turned` says that it is written the other way round.
+@derive(Copy)
+pub struct CrossLeg {
+    pub bid: decimal.Decimal
+    pub ask: Option<decimal.Decimal>
+    pub turned: bool
+}
+
+/// What a spread is compared with.
+@derive(Copy)
+pub enum SpreadOf { Middle, Ask, Bid }
+
+@derive(Copy)
+pub struct BidAsk {
+    pub bid: decimal.Decimal
+    pub ask: decimal.Decimal
+}
+
+/// A time in days, with the days that a year has for the interest of each currency.
+@derive(Copy)
+pub struct CurrencyTime {
+    pub days: u32
+    pub year_first: u32
+    pub year_second: u32
+    /// With interest on interest once a year, and otherwise simple interest.
+    pub yearly: bool
+}
+
+pub struct ParityRates {
+    pub spot_bid: decimal.Decimal
+    pub spot_ask: Option<decimal.Decimal>
+    pub later_bid: decimal.Decimal
+    pub later_ask: Option<decimal.Decimal>
+}
+
+/// What lending brings and borrowing costs. A loan costs what lending brings when nothing else is said.
+pub struct ParityInterest {
+    pub lend_first: decimal.Decimal
+    pub borrow_first: Option<decimal.Decimal>
+    pub lend_second: decimal.Decimal
+    pub borrow_second: Option<decimal.Decimal>
+}
+
+pub enum PriceParity {
+    /// One basket in both countries.
+    Prices { first: decimal.Decimal, second: decimal.Decimal, spot: Option<decimal.Decimal> }
+    /// How fast prices rise in both countries.
+    Inflation { spot: decimal.Decimal, first: decimal.Decimal, second: decimal.Decimal, years: u32 }
+}
+
+@derive(Copy, std.Eq)
+pub enum FisherFind { Nominal, Real, Inflation, Currency }
+
+pub fn currency_change(before: decimal.Decimal, after: decimal.Decimal, pair: CurrencyPair) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cross_rate(first: CrossLeg, second: CrossLeg, pair: CurrencyPair, middle: str) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn bid_ask_spread(bid: decimal.Decimal, ask: decimal.Decimal, of: SpreadOf, point: decimal.Decimal, amount: Option<decimal.Decimal>, pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn forward_currency_rate(spot: decimal.Decimal, percent_first: decimal.Decimal, percent_second: decimal.Decimal, time: CurrencyTime, point: decimal.Decimal, pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn real_exchange_rate(rate: decimal.Decimal, price_first: decimal.Decimal, price_second: decimal.Decimal, before: [decimal.Decimal], pair: CurrencyPair) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn interest_parity(rates: ParityRates, interest: ParityInterest, time: CurrencyTime, covered: bool, amount: Option<decimal.Decimal>, pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn purchasing_power_parity(by: PriceParity, pair: CurrencyPair) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn fisher_effect(find: FisherFind, a: decimal.Decimal, b: decimal.Decimal, exact: bool, spot: Option<decimal.Decimal>) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn triangular_gain(amount: decimal.Decimal, quotes: [BidAsk], fee_percent: decimal.Decimal, names: [str], round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }

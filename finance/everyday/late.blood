@@ -1,0 +1,30 @@
+/// Money that comes late: what a payment pays first, how late bills are, and what can be asked for on top.
+namespace finance
+
+/// Something that is open, in its three parts.
+pub struct LateItem {
+    pub name: str
+    pub charges: decimal.Decimal
+    pub interest: decimal.Decimal
+    pub principal: decimal.Decimal
+    pub due: Option<std.time.Date>
+}
+
+pub struct DueBill {
+    pub name: str
+    pub due: std.time.Date
+    pub amount: decimal.Decimal
+}
+
+/// What happens when a bill is late by this many days. Without a percentage the rate stays as it was.
+pub struct ReminderStep {
+    pub days: u32
+    pub fee: decimal.Decimal
+    pub percent: Option<decimal.Decimal>
+}
+
+pub fn payment_order(payment: decimal.Decimal, items: [LateItem], order: [u64; 3], by_item: bool, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn days_late(bills: [DueBill], on: std.time.Date, limits: [decimal.Decimal]) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn dunning(bills: [DueBill], on: std.time.Date, percent: decimal.Decimal, steps: [ReminderStep], rule: DayRule, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

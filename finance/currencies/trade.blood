@@ -1,0 +1,44 @@
+/// A business with other countries: debts inside a group, the price of an export, and what a new rate does to the profit.
+namespace finance
+
+/// What one company of a group owes another one. An empty currency is the own one.
+pub struct GroupDebt {
+    pub from: str
+    pub to: str
+    pub amount: decimal.Decimal
+    pub currency: str
+}
+
+/// What lies between the cost of goods and their price in another country.
+pub struct ExportCosts {
+    pub to_port: decimal.Decimal
+    pub refund: decimal.Decimal
+    pub commission_percent: decimal.Decimal
+    pub freight: decimal.Decimal
+    pub insurance_percent: decimal.Decimal
+    pub insured_percent: decimal.Decimal
+    pub duty_percent: Option<decimal.Decimal>
+}
+
+@derive(Copy)
+pub enum ExportGoal {
+    /// The price, with this profit in percent.
+    Price { profit_percent: decimal.Decimal }
+    /// The profit, at this price in the currency of the buyer.
+    Profit { wanted: decimal.Decimal }
+}
+
+/// Sales or costs of a year, and how a new rate changes their amount.
+pub struct BusinessLine {
+    pub name: str
+    pub income: bool
+    pub foreign: bool
+    pub amount: decimal.Decimal
+    pub change_percent: decimal.Decimal
+}
+
+pub fn netting(debts: [GroupDebt], rates: [CurrencyRate], centre: bool, cost_percent: Option<decimal.Decimal>, own: str, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn export_price(cost: decimal.Decimal, rate: decimal.Decimal, goal: ExportGoal, on_price: bool, costs: ExportCosts, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn operating_exposure(lines: [BusinessLine], rate_before: decimal.Decimal, rate_after: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

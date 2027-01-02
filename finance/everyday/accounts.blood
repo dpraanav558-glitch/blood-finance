@@ -1,0 +1,43 @@
+/// What savings bring: a fund for a large payment, interest on an account, rates by steps, and what a co-operative pays.
+namespace finance
+
+@derive(Copy)
+pub enum AccountYear { Days365, Days360, Actual }
+
+/// Which balance earns the interest.
+@derive(Copy)
+pub enum BalanceBy {
+    Daily { year: AccountYear }
+    /// The lowest one of a month, from this day on.
+    Lowest { from_day: u32 }
+    Average
+}
+
+/// When interest is paid into the account.
+@derive(Copy)
+pub enum InterestAdded { End, Month, Quarter, HalfYear, Year }
+
+/// A rate for balances up to a limit, or without one.
+pub struct BalanceStep {
+    pub up_to: Option<decimal.Decimal>
+    pub percent: decimal.Decimal
+}
+
+pub struct CoopMember {
+    pub name: str
+    pub shares: decimal.Decimal
+    pub months: decimal.Decimal
+    pub purchases: decimal.Decimal
+}
+
+/// What is given back on purchases: a percentage, or one amount for all.
+@derive(Copy)
+pub enum CoopRefund { Part { percent: decimal.Decimal }, Pool { amount: decimal.Decimal } }
+
+pub fn sinking_fund(goal: decimal.Decimal, start_amount: decimal.Decimal, percent: decimal.Decimal, count: u32, split: RateSplit, every: Every, when: When, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn savings_interest(balance: decimal.Decimal, moves: [Dated], percent: decimal.Decimal, from: std.time.Date, to: std.time.Date, by: BalanceBy, added: InterestAdded, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn tiered_interest(balance: decimal.Decimal, steps: [BalanceStep], whole: bool, days: u32, year_days: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn cooperative_dividend(members: [CoopMember], percent: decimal.Decimal, refund: CoopRefund, surplus: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }

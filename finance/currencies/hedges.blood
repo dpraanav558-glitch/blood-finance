@@ -1,0 +1,49 @@
+/// Protection against exchange rates: what is at risk, and forwards, loans, options, futures and swaps against it.
+namespace finance
+
+/// How much of the own currency is paid for 1 of a foreign one.
+pub struct CurrencyRate {
+    pub currency: str
+    pub rate: decimal.Decimal
+}
+
+/// Money in a foreign currency that will come in (above 0) or go out (below 0).
+pub struct ForeignItem {
+    pub name: str
+    pub currency: str
+    pub amount: decimal.Decimal
+    pub on: Option<std.time.Date>
+}
+
+pub struct HedgeTerms {
+    pub spot: decimal.Decimal
+    pub forward: decimal.Decimal
+    pub percent_first: decimal.Decimal
+    pub percent_second: decimal.Decimal
+    pub time: CurrencyTime
+}
+
+@derive(Copy)
+pub struct HedgeOption {
+    pub strike: decimal.Decimal
+    /// For 1 of the first currency, paid today.
+    pub premium: decimal.Decimal
+}
+
+pub struct CurrencySwap {
+    pub amount_first: decimal.Decimal
+    pub amount_second: decimal.Decimal
+    pub percent_first: decimal.Decimal
+    pub percent_second: decimal.Decimal
+    pub gets_first: bool
+}
+
+pub fn currency_exposure(items: [ForeignItem], rates: [CurrencyRate], change_percent: decimal.Decimal, own: str, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn currency_hedge(amount: decimal.Decimal, gets: bool, terms: HedgeTerms, option: Option<HedgeOption>, rates: [decimal.Decimal], pair: CurrencyPair, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn hedge_ratio(own: [decimal.Decimal], futures: [decimal.Decimal], amount: Option<decimal.Decimal>, contract_amount: Option<decimal.Decimal>, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn currency_futures_hedge(amount: decimal.Decimal, gets: bool, contract_amount: decimal.Decimal, ratio: decimal.Decimal, prices: [decimal.Decimal], pair: CurrencyPair, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+
+pub fn currency_swap(swap: CurrencySwap, spot: decimal.Decimal, years: decimal.Decimal, curve_first: RateCurve, curve_second: RateCurve, every: Every, pair: CurrencyPair, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
