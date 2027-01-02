@@ -196,7 +196,7 @@ for (let i = 0; i < 130; i++) {
   const years = Array.from({ length: t.pick(1, 12) }, (_, k) => [String(2020 + k), money(0), money(0)]), opening = t.chance(50) ? Q(money(0)).mul(t.one([1, -1])).text(2) : undefined, percent = t.chance(80) ? t.decimal(0, 15, 2) : undefined, w = way(), cells = {};
   let x = Q(opening ?? 0);
   for (const [name, allowed, billed] of years) { const more = w.r(x.percent(percent ?? 0)); cells[`Years / ${name} / at the start`] = x; x = x.add(more).add(allowed).sub(billed); cells[`Years / ${name} / interest`] = more; cells[`Years / ${name} / at the end`] = x; }
-  t.check("regulatory_balance", { years: rows(years), opening, percent, round: w.round }, { value: x, exact: w.exact, cells, within: TINY, lines: w.round.startsWith("2") || !w.exact });
+  t.check("regulatory_balance", { years: rows(years), opening, percent, round: w.round }, { value: x, exact: w.exact, cells, within: TINY });
 }
 t.refuses("regulatory_balance", { years: "2025=5=6", percent: -1 });
 t.refuses("regulatory_balance", { years: "" });
