@@ -22,7 +22,7 @@ import { tableTools } from "./tables.mjs";
 import { purseTools, UNIT, PERIODS, fix, back, times, over, biggest, least as lesser, periodRate, walkSavings, walkGrowth, loanPayment, shareUnits } from "./purse.mjs";
 
 const t = proof("everyday");
-const { ways: purseWays, roundAs: purseRound, checkAll: purseCheck, give: purseGive } = tableTools(t);
+const { ways: purseWays, roundAs: purseRound, checkAll: purseCheck, give: purseGive, stepsDiffer, linesDiffer } = tableTools(t);
 const { purse, rate: purseRate, maybe: purseMaybe, names: purseNames, split: purseSplit, every: purseEvery } = purseTools(t);
 const NIL = Q(0);
 const pursePart = (x, p) => Q(x).mul(p).div(100);
@@ -150,8 +150,8 @@ t.refuses("debt_order", { debts: Array.from({ length: 51 }, (_, i) => `D${i}=10=
 /** The rate at which a row of payments is worth `lent`: with v = 1 / (1 + rate) their worth only rises with v, and bends upwards, so steps
     from above come down to it and never pass it. */
 const purseRateOf = (lent, payment, count, first) => {
-  let v = biggest(UNIT, over(lent, payment)) + 1n;
-  if (first) while (count > 1 && walk(v) < 0n) v *= 2n;
+  const last = first ? count - 1 : count; // the last payment alone is worth all of it
+  let v = lent <= payment ? UNIT + 1n : fix(R.pow(back(over(lent, payment)), Q(1n, BigInt(last)))) + 10n ** 10n;
   function walk(x) { let s = 0n; for (let k = 0; k < count; k++) s = times(s, x) + payment; return (first ? s : times(s, x)) - lent; }
   function slope(x) { let s = 0n, d = 0n; for (let k = 0; k < count; k++) { d = times(d, x) + s; s = times(s, x) + payment; } return first ? d : times(d, x) + s; }
   for (let i = 0; i < 4000; i++) { const next = v - over(walk(v), slope(v)); if (next >= v) break; v = next; }
@@ -161,10 +161,10 @@ for (let i = 0; i < 170; i++) {
   const price = purse(90000), count = t.chance(5) ? t.pick(200, 1200) : t.pick(1, 36), every = purseEvery(), when = t.one([undefined, "end", "beginning"]), n = PERIODS[every ?? "month"];
   const fee = purseMaybe(50, () => pursePart(price, t.pick(0, 12)).round(2).text()), down = purseMaybe(40, () => pursePart(price, t.pick(0, 50)).round(2).text());
   const lent = Q(price).sub(fee ?? 0).sub(down ?? 0), payment = lent.mul(Q(t.chance(15) ? t.pick(60, 99) : t.pick(100, 140))).div(100).div(count).round(2, "up").text();
-  if (when === "beginning" && (count === 1 || Q(payment).cmp(lent) >= 0)) { t.refuses("pay_later", { price, payment, count, fee, down, every, when }, /payment|first|below/); continue; }
+  if (when === "beginning" && (count === 1 || Q(payment).cmp(lent) >= 0)) { t.refuses("pay_later", { price, payment, count, fee, down, every, when }, /first instalment|below/); continue; }
   const r = purseRateOf(fix(lent), fix(payment), count, when === "beginning");
   let owed = fix(lent); for (let k = 0; k < count; k++) owed = when === "beginning" ? times(owed - fix(payment), UNIT + r) : owed + times(owed, r) - fix(payment);
-  if ((owed < 0n ? -owed : owed) > 10n ** 40n) throw new Error(`the rate is wrong: ${owed}`);
+  if ((owed < 0n ? -owed : owed) / 10n ** 40n > walkGrowth(biggest(r, 0n), count) / UNIT) throw new Error(`the rate is wrong: ${owed}`);
   const all = Q(payment).mul(count), year = walkGrowth(r, n) - UNIT;
   purseCheck("pay_later", { price, payment, count, fee, down, every, when }, {
     value: back(year * 100n), steps: { "really lent": lent, "all payments": all, "extra cost": all.add(fee ?? 0).add(down ?? 0).sub(price), "rate per period": back(r * 100n), "rate a year": back(r * 100n).mul(n), "real rate a year": back(year * 100n) },
@@ -174,10 +174,10 @@ for (let i = 0; i < 170; i++) {
 purseCheck("pay_later", { price: 1000, payment: 1100, count: 1, every: "year" }, { value: Q(10) });
 purseCheck("pay_later", { price: 12000, payment: 1000, count: 12 }, { value: NIL });
 purseCheck("pay_later", { price: 1000, payment: 1100, count: 1, every: "half-year" }, { value: Q(21) });
-t.refuses("pay_later", { price: 1000, payment: 100, count: 12, fee: 600, down: 400 }, /fee|down|above 0/);
-t.refuses("pay_later", { price: 1000, payment: 0, count: 12 }, /payment/);
+t.refuses("pay_later", { price: 1000, payment: 100, count: 12, fee: 600, down: 400 }, /nothing is lent/);
+t.refuses("pay_later", { price: 1000, payment: 0, count: 12 }, /instalment/);
 t.refuses("pay_later", { price: 0, payment: 10, count: 12 }, /price/);
-t.refuses("pay_later", { price: 1000, payment: 1000, count: 2, when: "beginning" }, /payment|below/);
+t.refuses("pay_later", { price: 1000, payment: 1000, count: 2, when: "beginning" }, /first instalment|below/);
 t.refuses("pay_later", { price: 1000, payment: 10, count: 1201 }, /1200/);
 t.refuses("pay_later", { price: 1000, payment: 10, count: 0 }, /count|1/);
 
@@ -297,7 +297,7 @@ for (let i = 0; i < 160; i++) {
     rows.push([Q(y), m(home), m(left), m(owning), m(rent), m(has), m(renter)]); rent = grows(rent, input.rent_rise);
   }
   purseCheck("rent_or_buy", input, {
-    value: m(has - renter), steps: { "first year in which buying wins": Q(first), "buying is better by": m(has - renter), loan: loan },
+    value: m(has - renter), steps: { "buying costs": costs, "loan payment in a month": back(each), "buyer has": back(has), "renter has": back(renter), "first year in which buying wins": Q(first), "buying is better by": m(has - renter), loan: loan },
     tables: { Years: purseTable(["year", "home", "loan left", "cost of owning", "rent", "buyer has", "renter has"], rows) },
   });
 }
@@ -316,9 +316,8 @@ for (let i = 0; i < 180; i++) {
   // what is worth today: each payment goes back month by month
   const r = fix(Q(input.percent).div(1200)); let loan = 0n; for (let k = 0; k < N; k++) loan = over(loan + fix(month), UNIT + r);
   const withLoan = back(loan).add(input.own_money).div(costs.add(1)), rest = Q(1).sub(Q(input.loan_percent ?? 100).div(100)).add(costs), withOwn = rest.sign ? Q(input.own_money).div(rest) : null, price = withOwn ? withLoan.min(withOwn) : withLoan;
-  const reply = purseCheck("house_i_can_afford", input, {
-    value: m(price), steps: { "for housing": housing, "for all debts": all_percent ? every : null, "for the loan each month": month, "loan for it": back(loan), "price with this loan": withLoan, "price with own money": withOwn, "loan needed": price.mul(costs.add(1)).sub(input.own_money), price: m(price) },
-  });
+  const wanted = { "for housing": housing, "for all debts": all_percent ? every : null, "for the loan each month": month, "loan for it": back(loan), "price with this loan": withLoan, "price with own money": withOwn, "loan needed": price.mul(costs.add(1)).sub(input.own_money), price: m(price) };
+  const free = round === "none", reply = t.check("house_i_can_afford", input, { value: m(price), exact: !free, within: Q(1n, 10n ** 12n), lines: false, test: (r) => stepsDiffer(r, wanted) || linesDiffer(r, round ?? "0 down") });
   if (!reply || round) continue;
   const need = (p) => p.mul(costs.add(1)).sub(input.own_money).max(0), can = (p) => need(p).cmp(pursePart(p, input.loan_percent ?? 100).add(Q(1n, 10n ** 20n))) <= 0 && back(loanPayment(fix(need(p)), input.percent, N)).cmp(month.add(Q(1n, 10n ** 20n))) <= 0, P = Q(reply.value);
   t.holds("house_i_can_afford", input, can(P) && !can(P.add(2)), "this price is not the highest one that can be paid");
@@ -350,7 +349,7 @@ for (let i = 0; i < 160; i++) {
   cash += fix(price); loan += fix(input.down); lease += fix(input.lease_first ?? 0);
   const best = [cash, loan, lease].reduce(lesser), row = (name, all, end, x) => [name, m(all), m(end), m(x), m(back(x - best).round(40))];
   purseCheck("car_choice", input, {
-    value: m(best), steps: { "cost with cash": m(cash), "cost with the loan": m(loan), "cost with the lease": m(lease), cheapest: m(best) },
+    value: m(best), steps: { "rate per month": back(r), "loan payment": back(each), "cost with cash": back(cash), "cost with the loan": back(loan), "cost with the lease": back(lease), cheapest: m(best) },
     tables: { Ways: purseTable(["way", "paid in all", "worth at the end", "cost in today's money", "more than the cheapest"], [row("cash", Q(price), worth, cash), row("loan", fix(input.down) + each * BigInt(input.loan_months), worth, loan), row("lease", L * BigInt(N) + fix(Q(input.lease_first ?? 0).add(input.lease_end ?? 0)), NIL, lease)]) },
   });
 }
