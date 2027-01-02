@@ -101,6 +101,8 @@ function periods(every, most, least = 1) {
   return { m, n, years: Q(n).div(m) };
 }
 const everyOne = () => t.one(["month", "quarter", "half-year", "half-year", "year"]);
+/** Exactly between two rates with 8 decimals, such as 7.189474845: the printed formula, with its shorter numbers, can lie a hair on the other side. */
+const between8 = (x) => { const y = Q(x).abs().mul(100000000); return y.sub(y.floor()).sub("0.5").abs().cmp("0.00001") < 0; };
 /** Where f is 0, with the secant method and 60 decimals. */
 function secant(f, a, b) {
   let [x0, x1] = [Q(a), Q(b)], [y0, y1] = [f(x0), f(x1)];
@@ -128,7 +130,7 @@ for (let i = 0; i < 160; i++) {
   const every = everyOne(), { m, n, years } = periods(every, 24);
   const coupon = Array.from({ length: n }, (_, k) => c.factor(Q(k + 1).div(m)));
   const par = div(Q(1).sub(coupon.at(-1)).mul(100 * m), sum(coupon));
-  check("par_rate", { ...c.asked, years, every }, { value: par });
+  check("par_rate", { ...c.asked, years, every }, { value: par, lines: !between8(par) });
   if (every === "half-year" && i < 40) {
     // A bond with this coupon costs 100.
     const r = ask("par_rate", { ...c.asked, years, every }).value, flows = coupon.map((_, k) => `${Q(k + 1).div(m).text()}=${Q(r).div(m).add(k + 1 === n ? 100 : 0).text()}`).join(";");
@@ -278,7 +280,7 @@ for (let i = 0; i < 150; i++) {
   }
   const asked = { ...c.asked, amount, percent, side, years, every, float_percent: known, round };
   check("interest_swap", asked, { value: money(worth, round), exact: exact(round), within: HAIR,
-    steps: { "fixed side": mul(amount, fixedBond.sub(f.at(-1))), "floating side": mul(amount, noteToday.sub(f.at(-1))), "fair rate": fair }, cells });
+    steps: { "fixed side": mul(amount, fixedBond.sub(f.at(-1))), "floating side": mul(amount, noteToday.sub(f.at(-1))), "fair rate": fair }, cells, lines: !between8(fair) });
   if (i < 50) {
     // With the fair rate it is worth nothing.
     const r = ask("interest_swap", asked), line = r.ok && r.answer.steps.find((s) => s.name === "fair rate"), zero = line && ask("interest_swap", { ...asked, percent: Q(line.value).text(18), round: "4" });
@@ -487,6 +489,11 @@ t.refuses("rate_shock", { lines: "a=asset=5=1=-1", points: "1" }, /months|new ra
 // Options on a currency, forwards -------------------------------------------------------------------------------------------------------------------
 // Hull, Options, Futures and Other Derivatives: a pound at 1.6000, strike 1.6000, 8% and 11%, four months: a call at a volatility of 14.1% costs 0.0430.
 check("currency_option", { kind: "call", spot: "1.6", strike: "1.6", years: "0.333333333333333333", percent: "8", foreign_percent: "11", volatility: "14.1", round: "4" }, { value: Q("0.0430"), exact: true });
+// A large amount shows whether the price of one unit was rounded before it was multiplied.
+for (const [spot, amount] of [["83.1", "1000000000000"], ["92.8", "100000000000"], ["85", "1000000000000"]]) {
+  const s = mul("0.08", R.sqrt("0.5")), away = R.exp(Q("-0.0225")), own = R.exp(Q("-0.0325")), d1 = div(R.ln(div(mul(spot, away), mul(87, own))), s).add(s.div(2));
+  check("currency_option", { kind: "call", spot, strike: "87", years: "0.5", percent: "6.5", foreign_percent: "4.5", volatility: "8", amount }, { value: money(mul(spot, mul(away, R.normal(d1))).sub(mul(87, mul(own, R.normal(d1.sub(s))))).mul(amount)), exact: true });
+}
 for (let i = 0; i < 160; i++) {
   const spot = Q(t.decimal("0.5", t.one([2, 150]), 3)).max("0.5"), strike = t.chance(15) ? spot : spot.mul(t.decimal("0.7", "1.4", 2)).round(3), years = Q(t.decimal("0.02", 5, 2)).max("0.02");
   const r = Q(t.decimal(-1, 12, 2)), f = Q(t.decimal(-1, 12, 2)), volatility = Q(t.decimal(2, 50, 1)).max(2), amount = t.one([undefined, "1", "100000", "2500.5"]), round = t.one(["2", "4", "none", "0 up"]);
