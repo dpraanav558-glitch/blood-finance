@@ -35,7 +35,7 @@ priv fn reserve_bank(mut out: str) fails { finance.Trouble, std.Overflow } {
     out.push(plan.text(.Indian, 0, 6))
     out.push("\n")
     let printed: Vec<decimal.Decimal> = []
-    for row in plan.rows { printed.push(row.principal.round_dp_with(0, .HalfAwayFromZero)?) }
+    for row in plan.rows { printed.push(row.principal.round_dp(0, .HalfAwayFromZero)?) }
     out.push(finance.adds_up(printed, n("20,000")?, n("1")?)?.text(.Indian))
     out.push("\n")
     out.push(finance.apr(n("19,600")?, Vec.filled(24, emi))?.text(.Indian))

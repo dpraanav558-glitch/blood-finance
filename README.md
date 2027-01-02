@@ -17,7 +17,7 @@ A finance library for the language [Blood](https://github.com/anomalyco/blood). 
 ```sh
 blood new trial
 cd trial
-blood pkg add github:dpraanav558-glitch/blood-finance@v0.2.0 --path finance --name finance
+blood pkg add github:dpraanav558-glitch/blood-finance@v0.2.1 --path finance --name finance
 ```
 
 **3. Put this into `main.blood`**, in place of what is there:
@@ -107,7 +107,7 @@ Don't trust it, check it. That is the idea.
 - **It says "not certain"** when it isn't, and never guesses.
 - It is about [as fast as the same work in Rust](docs/guide.md#speed).
 
-It is young, and so is Blood. It is a calculator and not advice, so check what matters before you rely on it.
+It needs Blood 0.0.29 or newer. Version 0.2.0 is for Blood 0.0.28 and older. It is young, and so is Blood. It is a calculator and not advice, so check what matters before you rely on it.
 
 ## What comes next
 

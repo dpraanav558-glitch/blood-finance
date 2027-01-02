@@ -58,7 +58,7 @@ priv fn tidy(x: decimal.Decimal) -> decimal.Decimal {
 
 /// `x` with this many places at most.
 priv fn cut(x: decimal.Decimal, places: u8) -> decimal.Decimal {
-    try { x.round_dp_with(places, .HalfAwayFromZero)? } catch { std.Overflow {} => x }
+    try { x.round_dp(places, .HalfAwayFromZero)? } catch { std.Overflow {} => x }
 }
 
 priv fn same(a: decimal.Decimal, b: decimal.Decimal) -> bool { a.cmp(b) is .Equal }

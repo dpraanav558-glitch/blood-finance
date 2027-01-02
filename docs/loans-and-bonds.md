@@ -181,4 +181,4 @@ KWD 12,34,567.892
 - **Leases:** less space or a shorter time is refused, because it needs a split into asset and profit. The Indian standard was read as a copy.
 - **Late fees:** the rules were read in the circular of 2023 and in the directions for finance companies. The tax board's circular was read as a copy. This is no legal advice.
 - **Currencies:** a short list and not all of ISO 4217.
-- **Similar projects:** no other finance library in Blood was found. [finmath](https://github.com/ZhijieGears/finmath) for Rust covers more ground.
+- **Similar projects:** [BloodFin](https://github.com/hass-nation/BloodFin) is a Blood library for quantitative research, with options, risk and portfolios. It counts with floating point and has no loans, leases or late fees. [finmath](https://github.com/ZhijieGears/finmath) for Rust covers more ground. The organisation [blood-finance](https://github.com/blood-finance) makes ledgers and exchanges, and has nothing to do with this library.

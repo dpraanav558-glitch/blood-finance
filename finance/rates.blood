@@ -247,14 +247,14 @@ priv fn exact_times(flows: [Flow], growth: decimal.Decimal) -> u32 {
 /// Rounding down and rounding up give the same number only when there was nothing to round.
 priv fn exact_product(a: decimal.Decimal, b: decimal.Decimal) -> Option<decimal.Decimal> {
     try {
-        let low: decimal.Decimal = a.mul_with(b, .Floor)?
-        if same(low, a.mul_with(b, .Ceiling)?) { .Some(low) } else { .None }
+        let low: decimal.Decimal = a.checked_mul(b, .Floor)?
+        if same(low, a.checked_mul(b, .Ceiling)?) { .Some(low) } else { .None }
     } catch { std.Overflow {} => .None }
 }
 
 priv fn exact_sum(a: decimal.Decimal, b: decimal.Decimal) -> Option<decimal.Decimal> {
     try {
-        let low: decimal.Decimal = a.add_with(b, .Floor)?
-        if same(low, a.add_with(b, .Ceiling)?) { .Some(low) } else { .None }
+        let low: decimal.Decimal = a.checked_add(b, .Floor)?
+        if same(low, a.checked_add(b, .Ceiling)?) { .Some(low) } else { .None }
     } catch { std.Overflow {} => .None }
 }

@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.24
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
       - name: The linker for the browser build
         run: sudo apt-get install -qq -y --no-install-recommends clang lld > /dev/null
       - run: blood pkg fetch
@@ -57,9 +57,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.24
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
         with:
-          version: 0.0.24
+          version: 0.0.30
       - run: |
           blood new trial && cd trial
           blood pkg add "github:${{ github.repository }}@${{ github.sha }}" --path finance --name finance
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/checkout@v7
       - id: blood
         run: echo "version=$(gh release view --repo anomalyco/blood --json tagName --jq '.tagName | ltrimstr("v")')" >> "$GITHUB_OUTPUT"
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.24
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
         with:
           version: ${{ steps.blood.outputs.version }}
       - run: |

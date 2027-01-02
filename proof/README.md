@@ -26,7 +26,7 @@ The [runs on GitHub](https://github.com/dpraanav558-glitch/blood-finance/actions
 
 ## Repeat it
 
-You need [Blood](https://github.com/anomalyco/blood) 0.0.24, clang with `wasm-ld`, and Node 20 or newer.
+You need [Blood](https://github.com/anomalyco/blood) 0.0.30, clang with `wasm-ld`, and Node 20 or newer.
 
 ```sh
 blood build proof.run --target wasm32-unknown-unknown --emit cdylib --release -o proof/library.wasm
