@@ -20,10 +20,120 @@ pub struct WageHours {
 @derive(Copy, std.Eq)
 pub enum TurnoverBy { Separation, Replacement, Joining, Flux, FluxAll }
 
-pub fn wage_cost(h: WageHours, premium_to: WageTo, idle_to: WageTo, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What do wages cost with overtime and idle time, and who bears it?
+///
+/// The usual rules of cost accounting: idle time that cannot be avoided is a cost of all work, and idle time that should
+/// not be is a loss. The extra pay for overtime belongs to who caused it.
+pub fn wage_cost(h: WageHours, premium_to: WageTo, idle_to: WageTo, round: Rounded) -> Statement fails { Trouble } {
+    costing_above_0(h.hours, "the number of hours")?
+    stock_check(h.normal_hours, "the number of normal hours")?
+    stock_check(h.rate, "the pay for an hour")?
+    stock_check(h.idle_normal, "the normal idle time")?
+    stock_check(h.idle_abnormal, "the abnormal idle time")?
+    costing_percent(h.premium_percent, 1000, "the extra pay for overtime")?
+    let worked_hours: decimal.Decimal = sub(sub(h.hours, h.idle_normal)?, h.idle_abnormal)?
+    if !worked_hours.is_positive() { fail Trouble.Input("the idle hours must be fewer than all hours, and they are ${plain(add(h.idle_normal, h.idle_abnormal)?)} of ${plain(h.hours)}") }
+    let over: decimal.Decimal = sub(h.hours, h.normal_hours)?.max(decimal.Decimal.ZERO)
+    let extra: decimal.Decimal = costing_hundred(mul(over, h.rate)?, h.premium_percent)?
+    let w: Worked = start("Wages for ${plain(h.hours)} hours")
+    put(mut w, "overtime", if over.is_zero() { "0" } else { "${plain(h.hours)} - ${plain(h.normal_hours)}" }, over.normalize(), plain(over))
+    let pay: str = "${plain(over)} x ${plain(h.rate)} x ${plain(h.premium_percent)} / 100"
+    let _ = stock_put(mut w, "extra pay for overtime", pay, extra, round)?
+    put(mut w, "hours worked", accounts_terms([h.hours, minus(h.idle_normal), minus(h.idle_abnormal)]), worked_hours.normalize(), plain(worked_hours))
+    let exact: decimal.Decimal = add(mul(h.hours, h.rate)?, extra)?
+    let all: decimal.Decimal = stock_put(mut w, "all wages", "${plain(h.hours)} x ${plain(h.rate)} + $pay", exact, round)?
+    let sums: Vec<decimal.Decimal> = []
+    for part in [(WageTo.Overhead, "factory overhead"), (WageTo.Loss, "loss")] {
+        let sum: decimal.Decimal = decimal.Decimal.ZERO
+        let terms: Vec<str> = []
+        let idle: decimal.Decimal = if part.0 == WageTo.Loss { h.idle_abnormal } else if idle_to == WageTo.Overhead { h.idle_normal } else { decimal.Decimal.ZERO }
+        if !idle.is_zero() {
+            sum = mul(idle, h.rate)?
+            terms.push("${plain(idle)} x ${plain(h.rate)}")
+        }
+        if premium_to == part.0 && !extra.is_zero() {
+            sum = add(sum, extra)?
+            terms.push(pay.clone())
+        }
+        sums.push(stock_put(mut w, part.1, if terms.len() == 0 { "0" } else { std.text.join(terms, " + ") }, sum, round)?)
+    }
+    let direct: decimal.Decimal = accounts_put(mut w, "direct wages", [all, minus(sums[0]), minus(sums[1])])?
+    let _ = costing_put(mut w, "one hour worked", "${plain(all)} / ${plain(worked_hours)}", div(all, worked_hours)?)
+    let t: Table = new_table("Wages", ["part", "amount"])
+    for x in [("direct wages", direct), ("factory overhead", sums[0]), ("loss", sums[1]), ("total", all)] { t.rows.push([words_cell(x.0), stock_cell(x.1, round)]) }
+    t.total = true
+    w.value = all
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn halsey_bonus(allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal, share: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// The lines that both bonus plans have.
+priv fn bonus_lines(mut w: Worked, allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal, formula: str, exact: decimal.Decimal, round: Rounded) fails { Trouble } {
+    let wages: decimal.Decimal = stock_put(mut w, "time wages", "${plain(taken)} x ${plain(rate)}", mul(taken, rate)?, round)?
+    let saved: decimal.Decimal = sub(allowed, taken)?
+    let bonus: decimal.Decimal = if saved.is_positive() { stock_round(exact, round)? } else { stock_round(decimal.Decimal.ZERO, round)? }
+    put(mut w, "time saved", if saved.is_positive() { "${plain(allowed)} - ${plain(taken)}" } else { "0" }, saved.max(decimal.Decimal.ZERO).normalize(), plain(saved.max(decimal.Decimal.ZERO)))
+    if !saved.is_positive() { remark(mut w, "no time was saved, so there is no bonus; the time wages stay") }
+    let earnings: decimal.Decimal = accounts_put(mut w, "earnings", [wages, bonus])?
+    let _ = costing_put(mut w, "earnings of one hour", "${plain(earnings)} / ${plain(taken)}", div(earnings, taken)?)
+    let _ = stock_put(mut w, "bonus", if saved.is_positive() { formula.clone() } else { "0" }, if saved.is_positive() { exact } else { decimal.Decimal.ZERO }, round)?
+}
 
-pub fn rowan_bonus(allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn bonus_check(allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal) fails { Trouble } {
+    costing_above_0(allowed, "the time allowed")?
+    costing_above_0(taken, "the time taken")?
+    stock_check(rate, "the pay for an hour")?
+}
 
-pub fn staff_turnover(start_count: decimal.Decimal, joined: decimal.Decimal, left: decimal.Decimal, replaced: decimal.Decimal, by: TurnoverBy, months: decimal.Decimal) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What bonus does a worker get for saved time by the plan of Halsey? A share, usually half, of the wages for the time
+/// that was saved.
+pub fn halsey_bonus(allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal, share: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    bonus_check(allowed, taken, rate)?
+    costing_percent(share, 100, "the share of the worker")?
+    let w: Worked = start("Bonus by Halsey for ${plain(taken)} hours where ${plain(allowed)} are allowed")
+    let saved: decimal.Decimal = sub(allowed, taken)?
+    bonus_lines(mut w, allowed, taken, rate, "${plain(saved)} x ${plain(rate)} x ${plain(share)} / 100", costing_hundred(mul(saved, rate)?, share)?, round)?
+    w
+}
+
+/// What bonus does a worker get for saved time by the plan of Rowan? The time wages rise by the same percentage as the time
+/// was cut.
+pub fn rowan_bonus(allowed: decimal.Decimal, taken: decimal.Decimal, rate: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    bonus_check(allowed, taken, rate)?
+    let w: Worked = start("Bonus by Rowan for ${plain(taken)} hours where ${plain(allowed)} are allowed")
+    let saved: decimal.Decimal = sub(allowed, taken)?
+    bonus_lines(mut w, allowed, taken, rate, "${plain(saved)} / ${plain(allowed)} x ${plain(taken)} x ${plain(rate)}", div(mul(mul(saved, taken)?, rate)?, allowed)?, round)?
+    w
+}
+
+/// How many of my people leave?
+pub fn staff_turnover(start_count: decimal.Decimal, joined: decimal.Decimal, left: decimal.Decimal, replaced: decimal.Decimal, by: TurnoverBy, months: decimal.Decimal) -> Statement fails { Trouble } {
+    for x in [(start_count, "the people at the start"), (joined, "the people who came"), (left, "the people who left"), (replaced, "the people who were replaced")] {
+        stock_check(x.0, "the number of ${x.1}")?
+        if !x.0.is_integer() { fail Trouble.Input("the number of ${x.1} must be a whole number") }
+    }
+    costing_above_0(months, "the number of months")?
+    if months.gt(int(1200)) { fail Trouble.Input("a period can have 1200 months at most") }
+    if replaced.gt(joined) || replaced.gt(left) { fail Trouble.Input("the people who were replaced are a part of those who came and not more than those who left") }
+    let end: decimal.Decimal = sub(add(start_count, joined)?, left)?
+    if end.is_negative() { fail Trouble.Input("more people left than there were") }
+    let w: Worked = start("Staff turnover")
+    put(mut w, "people at the end", "${plain(start_count)} + ${plain(joined)} - ${plain(left)}", end.normalize(), plain(end))
+    let both: decimal.Decimal = add(start_count, end)?
+    let mean: decimal.Decimal = div(both, decimal.Decimal.TWO)?
+    if mean.is_zero() { fail Trouble.Input("there were no people at the start and none at the end, so there is no average") }
+    put(mut w, "average staff", "(${plain(start_count)} + ${plain(end)}) / 2", mean.normalize(), plain(mean))
+    let t: Table = new_table("Turnover", ["method", "people", "percent", "percent a year"])
+    let value: decimal.Decimal = decimal.Decimal.ZERO
+    for m in [(TurnoverBy.Separation, "separation", left), (TurnoverBy.Replacement, "replacement", replaced), (TurnoverBy.Joining, "joining", joined), (TurnoverBy.Flux, "flux", add(left, replaced)?), (TurnoverBy.FluxAll, "flux-all", add(left, joined)?)] {
+        let rate: decimal.Decimal = kept(div(mul(m.2, decimal.Decimal.ONE_HUNDRED)?, mean)?)
+        let yearly: decimal.Decimal = kept(div(mul(mul(m.2, int(1200))?, decimal.Decimal.ONE)?, mul(mean, months)?)?)
+        t.rows.push([words_cell(m.1), number_cell(m.2.normalize()), .Number { value: rate, places: .Some(2) }, .Number { value: yearly, places: .Some(2) }])
+        if m.0 == by {
+            value = rate
+            put_percent(mut w, m.1, "${plain(m.2)} / ${plain(mean)} x 100", rate)
+            if !same(months, int(12)) { put_percent(mut w, "for a year", "${plain(m.2)} / ${plain(mean)} x 100 x 12 / ${plain(months)}", yearly) }
+        }
+    }
+    w.value = value
+    Statement { title: "Staff turnover", tables: [t], worked: w }
+}

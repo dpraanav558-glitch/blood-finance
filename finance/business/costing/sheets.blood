@@ -68,12 +68,348 @@ pub struct ContractWork {
     pub to_complete: Option<decimal.Decimal>
 }
 
-pub fn cost_sheet(lines: [AccountLine<CostGroup>], sales: Option<decimal.Decimal>, units: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+// What the files of this folder share -------------------------------------------------------------------------------
 
-pub fn job_cost(lines: [AccountLine<JobGroup>], terms: JobTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A quantity or a price for one: not below 0, and not too large.
+priv fn costing_above_0(x: decimal.Decimal, what: str) fails { Trouble } {
+    stock_check(x, what)?
+    if x.is_zero() { fail Trouble.Input("$what must be above 0") }
+}
 
-pub fn service_cost(costs: [AccountLine<ServiceGroup>], trips: [Trip], by: ServiceBy, profit_percent: decimal.Decimal, profit_on: ProfitOn, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A percentage from 0 to `most`.
+priv fn costing_percent(x: decimal.Decimal, most: i64, what: str) fails { Trouble } {
+    if x.is_negative() || x.gt(int(most)) { fail Trouble.Input("$what must be from 0 to $most percent; 20 means 20%") }
+    if x.normalize().scale() > 10 { fail Trouble.Input("$what has more than 10 decimals; round it first") }
+}
 
-pub fn cost_reconciliation(profit: decimal.Decimal, gaps: [BookGap], from_cost: bool, other: Option<decimal.Decimal>) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A percentage that is counted on a price: below 100.
+priv fn costing_margin(x: decimal.Decimal, on: ProfitOn, what: str) fails { Trouble } {
+    costing_percent(x, 10_000, what)?
+    if on == ProfitOn.Price && !x.lt(int(100)) { fail Trouble.Input("$what on the price must be below 100 percent, because something must be left for the cost") }
+}
 
-pub fn contract_cost_account(costs: [NamedAmount], work: ContractWork, rule: ContractRule, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// A result that is not rounded: fifteen decimals are kept.
+priv fn costing_put(mut w: Worked, name: str, formula: str, x: decimal.Decimal) -> decimal.Decimal {
+    put(mut w, name, formula, kept(x), carried(x))
+    kept(x)
+}
+
+/// An amount for one unit in a table: four decimals are printed, and the data has fifteen.
+priv fn costing_one(x: decimal.Decimal) -> Cell { .Number { value: kept(x), places: .Some(4) } }
+
+priv fn costing_hundred(x: decimal.Decimal, percent: decimal.Decimal) -> decimal.Decimal fails { Trouble } { div(mul(x, percent)?, decimal.Decimal.ONE_HUNDRED)? }
+
+/// `percent` of an amount, rounded.
+priv fn costing_part(mut w: Worked, name: str, amount: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    stock_put(mut w, name, "${typed(amount)} x ${plain(percent)} / 100", costing_hundred(amount, percent)?, round)?
+}
+
+/// A profit on the cost or on the price, rounded.
+priv fn costing_profit(mut w: Worked, cost: decimal.Decimal, percent: decimal.Decimal, on: ProfitOn, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    if on == ProfitOn.Cost { return costing_part(mut w, "profit", cost, percent, round)? }
+    let rest: decimal.Decimal = sub(decimal.Decimal.ONE_HUNDRED, percent)?
+    let profit: decimal.Decimal = stock_put(mut w, "profit", "${typed(cost)} x ${plain(percent)} / (100 - ${plain(percent)})", div(mul(cost, percent)?, rest)?, round)?
+    remark(mut w, "${plain(percent)}% of the price is ${plain(percent)} for every ${plain(rest)} of cost")
+    profit
+}
+
+/// Checks amounts with a name that must not be below 0, and gives their decimals.
+priv fn costing_lines<G>(lines: [AccountLine<G>]) -> u8 fails { Trouble } {
+    for l in lines { accounts_not_below_0(l.amount, l.name)? }
+    accounts_lines(lines)?
+}
+
+/// Checks a list of named amounts, each name once.
+priv fn costing_named(xs: [NamedAmount], most: u64, what: str) -> Vec<str> fails { Trouble } {
+    accounts_count(xs.len(), most, "${what}s")?
+    let names: Vec<str> = []
+    for x in xs {
+        accounts_not_below_0(x.amount, x.name)?
+        names.push(x.name.clone())
+    }
+    accounts_once(names, what)?
+    names
+}
+
+/// A table of amounts that are only shown, and not counted.
+priv fn costing_not_counted(name: str, amount: decimal.Decimal) -> Table {
+    let t: Table = new_table("Not counted", ["line", "amount"])
+    t.rows.push([words_cell(name), number_cell(amount.normalize())])
+    t
+}
+
+// Cost sheets ---------------------------------------------------------------------------------------------------------
+
+/// Adds the lines of a group, or takes them off. The lines go into the table.
+priv fn sheet_add(mut s: AccountSheet, lines: [AccountLine<CostGroup>], group: CostGroup, off: bool, mut sum: Vec<decimal.Decimal>) {
+    for l in lines {
+        if l.group != group { continue }
+        let x: decimal.Decimal = if off { minus(l.amount) } else { l.amount }
+        sum.push(x)
+        accounts_line(mut s, l.name, x)
+    }
+}
+
+/// What did my goods cost, step by step?
+///
+/// The cost sheet of textbooks of cost accounting. Under IAS 2, paragraph 16, general administration and selling are no
+/// part of the cost of stock, so they come after the cost of goods sold.
+pub fn cost_sheet(lines: [AccountLine<CostGroup>], sales: Option<decimal.Decimal>, units: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    let places: u8 = costing_lines(lines)?
+    if sales is .Some(x) {
+        accounts_not_below_0(x, "the sales")?
+        places = std.num.max(places, accounts_places([x]))
+    }
+    if units is .Some(x) { costing_above_0(x, "the units")? }
+    let s: AccountSheet = accounts_sheet("Cost sheet", places)
+    let w: Worked = start("Cost sheet")
+    let sum: Vec<decimal.Decimal> = []
+    sheet_add(mut s, lines, .MaterialStart, false, mut sum)
+    sheet_add(mut s, lines, .Material, false, mut sum)
+    sheet_add(mut s, lines, .MaterialEnd, true, mut sum)
+    let x: decimal.Decimal = accounts_total(mut s, mut w, "material used", sum)?
+    if x.is_negative() { fail Trouble.Input("more material is left at the end than there ever was; look at material-start, material and material-end") }
+    sum = [x]
+    sheet_add(mut s, lines, .Wages, false, mut sum)
+    sheet_add(mut s, lines, .Direct, false, mut sum)
+    sum = [accounts_total(mut s, mut w, "prime cost", sum)?]
+    sheet_add(mut s, lines, .Works, false, mut sum)
+    sheet_add(mut s, lines, .WorkStart, false, mut sum)
+    sheet_add(mut s, lines, .WorkEnd, true, mut sum)
+    sheet_add(mut s, lines, .Scrap, true, mut sum)
+    sum = [accounts_total(mut s, mut w, "works cost", sum)?]
+    sheet_add(mut s, lines, .Admin, false, mut sum)
+    let made: decimal.Decimal = accounts_total(mut s, mut w, "cost of production", sum)?
+    if made.is_negative() { remark(mut w, "below 0: what is taken off is more than all costs, so look at the stocks at the end") }
+    sum = [made]
+    sheet_add(mut s, lines, .FinishedStart, false, mut sum)
+    sheet_add(mut s, lines, .FinishedEnd, true, mut sum)
+    sum = [accounts_total(mut s, mut w, "cost of goods sold", sum)?]
+    sheet_add(mut s, lines, .Office, false, mut sum)
+    sheet_add(mut s, lines, .Selling, false, mut sum)
+    let cost: decimal.Decimal = accounts_total(mut s, mut w, "cost of sales", sum)?
+    if sales is .Some(all) {
+        accounts_line(mut s, "sales", all)
+        let profit: decimal.Decimal = accounts_total(mut s, mut w, "profit", [all, minus(cost)])?
+        if all.is_positive() { put_percent(mut w, "profit in percent of sales", "${typed(profit)} / ${plain(all)} x 100", div(mul(profit, decimal.Decimal.ONE_HUNDRED)?, all)?) }
+    }
+    if units is .Some(n) { let _ = stock_put(mut w, "cost of one unit made", "${typed(made)} / ${plain(n)}", div(made, n)?, round)? }
+    w.value = round_to(cost, round)?
+    Statement { title: "Cost sheet", tables: [s.table], worked: w }
+}
+
+/// What does a job cost, and what should it be sold for?
+///
+/// Overheads come on top as a percentage of wages, by the hour, or both; offices and selling as a percentage of the works
+/// cost.
+pub fn job_cost(lines: [AccountLine<JobGroup>], terms: JobTerms, round: Rounded) -> Statement fails { Trouble } {
+    let places: u8 = std.num.max(costing_lines(lines)?, if round.places > 4 { 0 } else { round.places })
+    costing_percent(terms.wages_percent, 10_000, "the overhead on wages")?
+    costing_percent(terms.office_percent, 10_000, "the overhead of the office")?
+    costing_margin(terms.profit_percent, terms.profit_on, "a profit")?
+    stock_check(terms.hours, "the number of hours")?
+    stock_check(terms.hour_rate, "the overhead of an hour")?
+    costing_above_0(terms.units, "the number of units")?
+    let s: AccountSheet = accounts_sheet("Job", places)
+    let w: Worked = start("Cost of a job")
+    let wages: Vec<decimal.Decimal> = []
+    let all: Vec<decimal.Decimal> = []
+    for l in lines {
+        accounts_line(mut s, l.name, l.amount)
+        all.push(l.amount)
+        if l.group == JobGroup.Wages { wages.push(l.amount) }
+    }
+    let works: Vec<decimal.Decimal> = [accounts_total(mut s, mut w, "prime cost", all)?]
+    if !terms.wages_percent.is_zero() {
+        let pay: decimal.Decimal = accounts_put(mut w, "wages", wages)?
+        works.push(costing_part(mut w, "overhead on wages", pay, terms.wages_percent, round)?)
+        accounts_line(mut s, "overhead on wages", works[works.len() - 1])
+    }
+    if !terms.hours.is_zero() && !terms.hour_rate.is_zero() {
+        works.push(stock_put(mut w, "overhead by the hour", "${plain(terms.hours)} x ${plain(terms.hour_rate)}", mul(terms.hours, terms.hour_rate)?, round)?)
+        accounts_line(mut s, "overhead by the hour", works[works.len() - 1])
+    }
+    let total: Vec<decimal.Decimal> = [accounts_total(mut s, mut w, "works cost", works)?]
+    if !terms.office_percent.is_zero() {
+        total.push(costing_part(mut w, "office overhead", total[0], terms.office_percent, round)?)
+        accounts_line(mut s, "office overhead", total[1])
+    }
+    let cost: decimal.Decimal = accounts_total(mut s, mut w, "total cost", total)?
+    let price: decimal.Decimal = cost
+    if !terms.profit_percent.is_zero() {
+        let profit: decimal.Decimal = costing_profit(mut w, cost, terms.profit_percent, terms.profit_on, round)?
+        accounts_line(mut s, "profit", profit)
+        price = accounts_total(mut s, mut w, "price", [cost, profit])?
+    }
+    let _ = costing_put(mut w, "cost of one", "${plain(cost)} / ${plain(terms.units)}", div(cost, terms.units)?)
+    let _ = costing_put(mut w, "price of one", "${plain(price)} / ${plain(terms.units)}", div(price, terms.units)?)
+    w.value = round_to(cost, round)?
+    Statement { title: "Cost of a job", tables: [s.table], worked: w }
+}
+
+/// What does one unit of a service cost, such as a tonne carried for one kilometre?
+///
+/// Operating costing. Counted for every trip by itself, the units are absolute; with the average load and the whole
+/// distance, they are commercial. The two are the same when all loads are the same.
+pub fn service_cost(costs: [AccountLine<ServiceGroup>], trips: [Trip], by: ServiceBy, profit_percent: decimal.Decimal, profit_on: ProfitOn, round: Rounded) -> Statement fails { Trouble } {
+    let places: u8 = std.num.max(costing_lines(costs)?, if round.places > 4 { 0 } else { round.places })
+    accounts_count(trips.len(), ACCOUNTS_MOST, "trips")?
+    costing_margin(profit_percent, profit_on, "a profit")?
+    let w: Worked = start("Cost of a service")
+    let sums: Vec<decimal.Decimal> = []
+    for g in [(ServiceGroup.Fixed, "fixed costs"), (ServiceGroup.Upkeep, "upkeep"), (ServiceGroup.Running, "running costs")] {
+        let xs: Vec<decimal.Decimal> = []
+        for l in costs { if l.group == g.0 { xs.push(l.amount) } }
+        sums.push(accounts_put(mut w, g.1, xs)?)
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "all costs", sums)?
+    let units: decimal.Decimal = decimal.Decimal.ZERO
+    let loads: decimal.Decimal = decimal.Decimal.ZERO
+    let way: decimal.Decimal = decimal.Decimal.ZERO
+    let times: decimal.Decimal = decimal.Decimal.ZERO
+    let terms: Vec<str> = []
+    for t in trips {
+        stock_check(t.load, "a load")?
+        stock_check(t.distance, "a distance")?
+        costing_above_0(t.times, "how often a trip was made")?
+        units = add(units, mul(mul(t.load, t.distance)?, t.times)?)?
+        loads = add(loads, mul(t.load, t.times)?)?
+        way = add(way, mul(t.distance, t.times)?)?
+        times = add(times, t.times)?
+        terms.push("${plain(t.load)} x ${plain(t.distance)} x ${plain(t.times)}")
+    }
+    if by == ServiceBy.Commercial {
+        units = div(mul(loads, way)?, times)?
+        put(mut w, "average load", "${plain(loads)} / ${plain(times)}", kept(div(loads, times)?), carried(div(loads, times)?))
+        put(mut w, "all distance", "distance x times of all trips, added", way.normalize(), plain(way))
+        put(mut w, "units of service", "${plain(loads)} x ${plain(way)} / ${plain(times)}", kept(units), carried(units))
+        remark(mut w, "the average load x all distance")
+    } else {
+        put(mut w, "units of service", if terms.len() > TIME_MOST_WRITTEN { "load x distance x times of all ${terms.len()} trips, added" } else { std.text.join(terms, " + ") }, units.normalize(), plain(units))
+    }
+    if !units.is_positive() { fail Trouble.Input("there is no service in these trips, so nothing can bear the costs; at least one needs a load and a distance above 0") }
+    let t: Table = new_table("Service", ["line", "amount", "for one"])
+    for l in costs { t.rows.push([words_cell(l.name), accounts_cell(l.amount, places), costing_one(div(l.amount, units)?)]) }
+    let lines: Vec<(str, decimal.Decimal)> = [("fixed costs", sums[0]), ("upkeep", sums[1]), ("running costs", sums[2]), ("all costs", all)]
+    if !profit_percent.is_zero() {
+        let profit: decimal.Decimal = costing_profit(mut w, all, profit_percent, profit_on, round)?
+        let charge: decimal.Decimal = accounts_put(mut w, "to charge", [all, profit])?
+        let _ = costing_put(mut w, "price of one", "${plain(charge)} / ${carried(units)}", div(charge, units)?)
+        lines.push(("profit", profit))
+        lines.push(("to charge", charge))
+    }
+    for l in lines { t.rows.push([words_cell(l.0), accounts_cell(l.1, places), costing_one(div(l.1, units)?)]) }
+    let _ = costing_put(mut w, "cost of one", "${plain(all)} / ${carried(units)}", div(all, units)?)
+    Statement { title: "Cost of a service", tables: [t], worked: w }
+}
+
+/// Why do my cost books and my financial books show different profits?
+pub fn cost_reconciliation(profit: decimal.Decimal, gaps: [BookGap], from_cost: bool, other: Option<decimal.Decimal>) -> Statement fails { Trouble } {
+    accounts_check(profit, "the profit")?
+    accounts_count(gaps.len(), ACCOUNTS_MOST, "lines")?
+    let places: u8 = accounts_places([profit, other.unwrap_or(decimal.Decimal.ZERO)])
+    if other is .Some(x) { accounts_check(x, "the other profit")? }
+    let names: (str, str) = if from_cost { ("cost", "financial") } else { ("financial", "cost") }
+    let higher: Vec<decimal.Decimal> = []
+    let lower: Vec<decimal.Decimal> = []
+    let rows: Vec<(u64, decimal.Decimal)> = []
+    for i in 0..gaps.len() {
+        let g: BookGap = gaps[i].clone()
+        accounts_not_below_0(g.cost_books, g.name)?
+        accounts_not_below_0(g.financial_books, g.name)?
+        places = std.num.max(places, accounts_places([g.cost_books, g.financial_books]))
+        let change: decimal.Decimal = if g.kind == BookLine.Expense || g.kind == BookLine.OpeningStock { sub(g.cost_books, g.financial_books)? } else { sub(g.financial_books, g.cost_books)? }
+        if !from_cost { change = minus(change) }
+        if change.is_negative() { lower.push(change) } else if change.is_positive() { higher.push(change) }
+        rows.push((i, change))
+    }
+    let t: Table = new_table("Reconciliation", ["line", "in the cost books", "in the financial books", "change"])
+    t.rows.push([words_cell("profit by the ${names.0} books"), .Empty, .Empty, accounts_cell(profit, places)])
+    for r in rows { t.rows.push([words_cell(gaps[r.0].name), accounts_cell(gaps[r.0].cost_books, places), accounts_cell(gaps[r.0].financial_books, places), accounts_cell(r.1, places)]) }
+    let w: Worked = start("From the profit of the ${names.0} books to that of the ${names.1} books")
+    let up: decimal.Decimal = accounts_put(mut w, "what makes it higher", higher)?
+    let down: decimal.Decimal = accounts_put(mut w, "what makes it lower", lower)?
+    let found: decimal.Decimal = accounts_put(mut w, "profit by the ${names.1} books", [profit, up, down])?
+    t.rows.push([words_cell("profit by the ${names.1} books"), .Empty, .Empty, accounts_cell(found, places)])
+    t.total = true
+    if other is .Some(x) {
+        let open: decimal.Decimal = accounts_put(mut w, "not explained", [x, minus(found)])?
+        remark(mut w, if open.is_zero() { "the lines explain all of it" } else { "a line is missing or wrong" })
+        w.value = found
+    }
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
+
+/// What did I earn so far on a contract that is not finished?
+///
+/// The parts of one third and two thirds are a custom of textbooks of cost accounting and stand in no standard. For the
+/// published accounts IFRS 15 wants the profit to follow the progress, and IAS 37 wants a loss that is foreseen at once.
+pub fn contract_cost_account(costs: [NamedAmount], work: ContractWork, rule: ContractRule, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(costs.len(), ACCOUNTS_MOST, "costs")?
+    let all: Vec<decimal.Decimal> = []
+    for c in costs {
+        accounts_not_below_0(c.amount, c.name)?
+        all.push(c.amount)
+    }
+    for x in [(work.price, "the price"), (work.left, "what is still on the site"), (work.certified, "the certified work"), (work.uncertified, "the work that is not certified"), (work.cash, "the cash received")] {
+        accounts_not_below_0(x.0, x.1)?
+        all.push(x.0)
+    }
+    if !work.price.is_positive() { fail Trouble.Input("the price must be above 0") }
+    if work.certified.gt(work.price) { fail Trouble.Input("the certified work must not be more than the price of the contract") }
+    if work.to_complete is .Some(x) {
+        accounts_not_below_0(x, "the costs until the end")?
+        all.push(x)
+    }
+    let places: u8 = std.num.max(accounts_places(all), if round.places > 4 { 0 } else { round.places })
+    let s: AccountSheet = accounts_sheet("Contract", places)
+    let w: Worked = start("Contract for ${plain(work.price)}")
+    let spent: Vec<decimal.Decimal> = []
+    for c in costs {
+        accounts_line(mut s, c.name, c.amount)
+        spent.push(c.amount)
+    }
+    if !work.left.is_zero() { accounts_line(mut s, "still on the site", minus(work.left)); spent.push(minus(work.left)) }
+    let cost: decimal.Decimal = accounts_total(mut s, mut w, "cost of the work", spent)?
+    if cost.is_negative() { fail Trouble.Input("what is still on the site must not be more than all costs") }
+    let value: decimal.Decimal = accounts_total(mut s, mut w, "value of the work", [work.certified, work.uncertified])?
+    let so_far: decimal.Decimal = accounts_total(mut s, mut w, "profit so far", [value, minus(cost)])?
+    let share: decimal.Decimal = div(mul(work.certified, decimal.Decimal.ONE_HUNDRED)?, work.price)?
+    put_percent(mut w, "certified in percent", "${plain(work.certified)} / ${plain(work.price)} x 100", share)
+    let in_the_end: Option<decimal.Decimal> = .None
+    if work.to_complete is .Some(x) {
+        let whole_cost: decimal.Decimal = accounts_total(mut s, mut w, "cost in the end", [cost, x])?
+        in_the_end = .Some(accounts_total(mut s, mut w, "profit in the end", [work.price, minus(whole_cost)])?)
+    }
+    let taken: decimal.Decimal = decimal.Decimal.ZERO
+    let name: str = "profit taken"
+    let quarters: decimal.Decimal = mul(work.certified, int(4))?
+    let near_end: bool = !mul(work.certified, decimal.Decimal.TEN)?.lt(mul(work.price, int(9))?)
+    if in_the_end.unwrap_or(decimal.Decimal.ZERO).is_negative() {
+        let loss: decimal.Decimal = in_the_end.unwrap_or(decimal.Decimal.ZERO)
+        taken = stock_put(mut w, name, "all of ${typed(loss)}", loss, round)?
+        remark(mut w, "a loss that is foreseen is taken at once")
+    } else if rule == ContractRule.Stage || (near_end && !so_far.is_negative()) {
+        let .Some(end) = in_the_end else { fail Trouble.Input(if rule == ContractRule.Stage { "the rule stage needs to_complete, the costs that are still to come" } else { "90% or more is certified, so the profit follows from the profit in the end; that needs to_complete, the costs that are still to come" }) }
+        taken = stock_put(mut w, name, "${plain(end)} x ${plain(work.certified)} / ${plain(work.price)}", div(mul(end, work.certified)?, work.price)?, round)?
+        remark(mut w, "profit in the end x the part that is certified")
+    } else if so_far.is_negative() {
+        taken = stock_put(mut w, name, "all of ${typed(so_far)}", so_far, round)?
+        remark(mut w, "a loss is taken at once")
+    } else if quarters.lt(work.price) {
+        put(mut w, name, "0", decimal.Decimal.ZERO, "0")
+        remark(mut w, "less than 25% is certified, and that is too early for a profit")
+    } else {
+        if work.cash.gt(work.certified) { fail Trouble.Input("the cash must not be more than the certified work, because the profit is taken in the ratio of the two") }
+        let thirds: i64 = if quarters.lt(mul(work.price, decimal.Decimal.TWO)?) { 1 } else { 2 }
+        taken = stock_put(mut w, name, "${plain(so_far)} x $thirds / 3 x ${plain(work.cash)} / ${plain(work.certified)}", div(mul(mul(so_far, int(thirds))?, work.cash)?, mul(work.certified, int(3))?)?, round)?
+        remark(mut w, if thirds == 1 { "from 25% to below 50% certified: one third, as far as it was paid" } else { "from 50% to below 90% certified: two thirds, as far as it was paid" })
+    }
+    accounts_line(mut s, name, taken)
+    let back: decimal.Decimal = accounts_total(mut s, mut w, "kept back", [so_far, minus(taken)])?
+    let progress: decimal.Decimal = accounts_total(mut s, mut w, "work in progress", [value, minus(back)])?
+    let open: decimal.Decimal = accounts_total(mut s, mut w, "still to get", [progress, minus(work.cash)])?
+    if open.is_negative() { remark(mut w, "below 0: more was paid than the work is worth until now") }
+    w.value = round_to(taken, round)?
+    Statement { title: w.title.clone(), tables: [s.table], worked: w }
+}
