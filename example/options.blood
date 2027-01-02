@@ -1,4 +1,18 @@
 namespace example
 
 priv fn options(mut out: str) fails { finance.Trouble } {
+    // 1. A call: the right to buy at 95 in half a year a share that stands at 100 today.
+    let call: finance.Contract = finance.Contract { kind: .Call, spot: n("100")?, strike: n("95")?, years: n("0.5")? }
+    let market: finance.Market = finance.Market { percent: n("5")?, dividend: n("0")?, volatility: n("20")? }
+    out.push(finance.option_price(call, market, finance.paise())?.text(.Indian))
+    out.push("\n")
+
+    // 2. Somebody asks 11 for it. Which volatility does that price expect?
+    out.push(finance.implied_volatility(call, n("11")?, n("5")?, n("0")?)?.text(.Indian))
+    out.push("\n")
+
+    // 3. A put that can be used on any day.
+    let put: finance.Contract = finance.Contract { kind: .Put, spot: n("100")?, strike: n("110")?, years: n("1")? }
+    out.push(finance.option_tree(put, market, true, 100, finance.paise())?.text(.Indian))
+    out.push("\n")
 }

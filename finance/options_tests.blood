@@ -1,0 +1,146 @@
+namespace finance
+
+priv fn option_of(kind: OptionKind, spot: i64, strike: i64, years: str) -> Contract fails { Trouble } {
+    Contract { kind, spot: int(spot), strike: int(strike), years: number(years)? }
+}
+
+priv fn option_market_of(percent: i64, dividend: i64, volatility: i64) -> Market {
+    Market { percent: int(percent), dividend: int(dividend), volatility: int(volatility) }
+}
+
+priv fn option_near(x: decimal.Decimal, text: str, places: u8) -> bool fails { Trouble } {
+    x.saturating_sub(number(text)?).abs().le(one_at(places))
+}
+
+priv fn option_step(w: Worked, name: str) -> str {
+    match w.find(name) { .Some(s) => s.shown.clone(), .None => "" }
+}
+
+test "a continuous rate" {
+    let w: Worked = continuous_rate(int(6))?
+    assert option_near(w.value, "5.8268908123975776", 14)? && option_step(w, "growth") == "1.06"
+    assert w.text(.Plain).contains("ln(1.06) x 100")
+    assert continuous_rate(int(0))?.value.is_zero()
+    assert why_not(try continuous_rate(int(-100))).contains("above -100%")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "the price of a call and of a put" {
+    let m: Market = option_market_of(5, 0, 20)
+    let call: Worked = option_price(option_of(.Call, 100, 95, "0.5")?, m, paise())?
+    assert call.value.to_str() == "9.87"
+    assert option_price(option_of(.Call, 100, 95, "0.5")?, m, unrounded())?.value.cmp(number("9.872742400408965")?) is .Equal
+    assert call.find("kept of the share").is_none() && call.find("N(d2)").is_some()
+    let put: Worked = option_price(option_of(.Put, 100, 95, "0.5")?, option_market_of(5, 2, 20), unrounded())?
+    assert option_near(put.value, "2.808498696160875", 14)?
+    assert put.find("N(-d1)").is_some() && put.find("kept of the share").is_some()
+    // A call far from the strike is worth next to nothing, and never less.
+    assert option_price(option_of(.Call, 1, 1000, "1")?, m, paise())?.value.is_zero()
+    // Far in the money it is the share less the strike as it is worth today.
+    let sure: Worked = option_price(option_of(.Put, 1, 1000, "1")?, option_market_of(0, 0, 20), paise())?
+    assert sure.value.to_str() == "999.00"
+    let _ = std.json.format_pretty(call.json())?
+}
+
+test "a negative rate stands in brackets" {
+    let w: Worked = option_price(option_of(.Call, 100, 100, "1")?, option_market_of(-1, -2, 20), paise())?
+    assert w.text(.Plain).contains("(-1) / 100") && w.text(.Plain).contains("e^(-((-2) / 100) x 1)")
+}
+
+test "what an option refuses" {
+    let m: Market = option_market_of(5, 0, 20)
+    let c: Contract = option_of(.Call, 100, 95, "0.5")?
+    assert why_not(try option_price(option_of(.Call, 0, 95, "0.5")?, m, paise())).contains("share must be above 0")
+    assert why_not(try option_price(option_of(.Call, 100, 0, "0.5")?, m, paise())).contains("strike")
+    assert why_not(try option_price(option_of(.Call, 100, 95, "0")?, m, paise())).contains("years")
+    assert why_not(try option_price(option_of(.Call, 100, 95, "101")?, m, paise())).contains("years")
+    assert why_not(try option_price(c, option_market_of(-100, 0, 20), paise())).contains("interest")
+    assert why_not(try option_price(c, option_market_of(0, 1001, 20), paise())).contains("dividend")
+    assert why_not(try option_price(c, option_market_of(5, 0, 0), paise())).contains("volatility")
+    assert why_not(try option_price(c, option_market_of(5, 0, 1001), paise())).contains("volatility")
+    // e^(-qT) with q = -99% over 100 years does not fit.
+    assert why_not(try option_price(option_of(.Call, 1, 1, "100")?, option_market_of(0, -99, 20), paise())).contains("28 digits")
+}
+
+test "the risks" {
+    let x: OptionRisks = option_risks(option_of(.Call, 100, 95, "0.5")?, option_market_of(5, 0, 20))?
+    assert option_near(x.delta, "0.729130611328804", 14)?
+    assert option_near(x.gamma, "0.023417760872307", 14)?
+    assert option_near(x.vega, "0.234177608723067", 14)?
+    assert option_near(x.theta, "-0.021467309893383", 14)?
+    assert option_near(x.rho, "0.315201593662357", 14)?
+    assert x.worked.value.cmp(x.delta) is .Equal
+    let put: OptionRisks = option_risks(option_of(.Put, 100, 95, "0.5")?, option_market_of(5, 2, 20))?
+    assert put.delta.is_negative() && put.rho.is_negative() && put.text(.Plain).contains("N(-d1)")
+    // So far from the strike that nothing moves.
+    let still: OptionRisks = option_risks(option_of(.Call, 1, 1000, "1")?, option_market_of(5, 0, 20))?
+    assert still.delta.is_zero() && still.gamma.is_zero() && still.vega.is_zero() && still.theta.is_zero() && still.rho.is_zero()
+    let tiny: Contract = Contract { kind: .Call, spot: one_at(28), strike: int(95), years: int(1) }
+    assert why_not(try option_risks(tiny, option_market_of(5, 0, 20))).contains("28 digits")
+    let _ = std.json.format_pretty(x.json())?
+}
+
+test "the volatility that a price expects" {
+    let c: Contract = option_of(.Call, 100, 95, "0.5")?
+    // The price at 20%, and back.
+    let price: decimal.Decimal = option_price(c, option_market_of(5, 0, 20), unrounded())?.value
+    let w: Worked = implied_volatility(c, price, int(5), int(0))?
+    assert option_near(w.value, "20", 10)? && option_step(w, "volatility") == "20%"
+    assert option_step(w, "highest price") == "100"
+    assert why_not(try implied_volatility(c, int(7), int(5), int(0))).contains("nobody would pay")
+    assert why_not(try implied_volatility(c, int(100), int(5), int(0))).contains("ever be worth")
+    assert why_not(try implied_volatility(option_of(.Put, 100, 95, "1")?, d("94.9999999999999999999")?, int(0), int(0))).contains("between 0.0001% and 1000%")
+    assert why_not(try implied_volatility(option_of(.Call, 100, 100, "1")?, d("0.00001")?, int(0), int(0))).contains("between 0.0001% and 1000%")
+    assert why_not(try implied_volatility(option_of(.Call, 100, 200, "1")?, d("0.00000000000000001")?, int(0), int(0))).contains("hardly depends")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "do a call and a put fit" {
+    let w: Worked = parity(int(9), int(3), int(100), int(95), d("0.5")?, int(5), int(0))?
+    assert option_near(w.value, "-1.345558357308397", 14)? && w.text(.Plain).contains("the put is too dear")
+    let c: Contract = option_of(.Call, 100, 95, "0.5")?
+    let m: Market = option_market_of(5, 2, 20)
+    let call: decimal.Decimal = option_price(c, m, unrounded())?.value
+    let put: decimal.Decimal = option_price(Contract { kind: .Put, spot: c.spot, strike: c.strike, years: c.years }, m, unrounded())?.value
+    assert parity(call, put, c.spot, c.strike, c.years, m.percent, m.dividend)?.value.abs().le(one_at(13))
+    assert parity(int(5), int(0), int(100), int(95), int(1), int(0), int(0))?.value.is_zero()
+    assert why_not(try parity(int(-1), int(0), int(100), int(95), int(1), int(0), int(0))).contains("below 0")
+    let _ = std.json.format_pretty(w.json())?
+}
+
+test "a tree of one step by hand" {
+    // ln 2 as volatility for one year: up 2, down 0.5, and without interest the chance is (1 - 0.5) / 1.5 = 1/3.
+    let m: Market = Market { percent: int(0), dividend: int(0), volatility: mul(ln(int(2))?, int(100))? }
+    let w: Worked = option_tree(option_of(.Call, 100, 100, "1")?, m, false, 1, paise())?
+    assert w.value.to_str() == "33.33" && w.find("up").is_some()
+}
+
+test "the tree comes close to the formula, and early use can be worth more" {
+    let m: Market = option_market_of(5, 0, 20)
+    let c: Contract = option_of(.Put, 100, 110, "1")?
+    let formula: decimal.Decimal = option_price(c, m, unrounded())?.value
+    let late: Worked = option_tree(c, m, false, 500, unrounded())?
+    let early: Worked = option_tree(c, m, true, 500, paise())?
+    assert sub(late.value, formula)?.abs().lt(d("0.01")?)
+    assert early.value.to_str() == "11.97" && early.value.gt(late.value)
+    assert early.text(.Plain).contains("waiting is worth at least as much") && !late.text(.Plain).contains("at once")
+    let now: Worked = option_tree(option_of(.Put, 100, 300, "1")?, m, true, 3, paise())?
+    assert now.value.to_str() == "200.00" && now.text(.Plain).contains("using it at once is best")
+    assert why_not(try option_tree(c, m, true, 0, paise())).contains("1 to 500 steps")
+    assert why_not(try option_tree(c, m, true, 501, paise())).contains("1 to 500 steps")
+    assert why_not(try option_tree(c, option_market_of(30, 0, 5), true, 1, paise())).contains("take more of them")
+    // Share prices that do not fit: fine for a put, refused for a call.
+    assert option_tree(c, option_market_of(5, 0, 1000), true, 500, paise())?.value.gt(int(100))
+    assert why_not(try option_tree(option_of(.Call, 100, 95, "1")?, option_market_of(5, 0, 900), true, 500, paise())).contains("28 digits")
+    let _ = std.json.format_pretty(early.json())?
+}
+
+test "at the end" {
+    let call: Worked = at_the_end(option_of(.Call, 100, 95, "1")?, int(7), int(110))?
+    assert call.value.to_str() == "8" && option_step(call, "break-even") == "102"
+    let put: Worked = at_the_end(option_of(.Put, 100, 95, "1")?, int(7), int(110))?
+    assert put.value.to_str() == "-7" && option_step(put, "worth on the last day") == "0" && option_step(put, "break-even") == "88"
+    assert why_not(try at_the_end(option_of(.Put, 100, 95, "1")?, int(-1), int(110))).contains("paid")
+    assert why_not(try at_the_end(option_of(.Put, 100, 95, "1")?, int(1), int(-1))).contains("below 0")
+    let _ = std.json.format_pretty(call.json())?
+}
