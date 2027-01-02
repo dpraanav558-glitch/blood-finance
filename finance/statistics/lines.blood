@@ -62,8 +62,13 @@ priv fn line_fit(causes: [Vec<decimal.Decimal>], y: [decimal.Decimal], what: str
     let slopes: Vec<decimal.Decimal> = []
     for j in 0..k {
         let sum: decimal.Decimal = decimal.Decimal.ZERO
-        for i in 0..k { sum = add(sum, mul(inverse[j][i], right[i])?)? }
-        slopes.push(div(sum, lengths[j])?)
+        let parts: decimal.Decimal = decimal.Decimal.ZERO
+        for i in 0..k {
+            let one: decimal.Decimal = mul(inverse[j][i], right[i])?
+            sum = add(sum, one)?
+            parts = add(parts, one.abs())?
+        }
+        slopes.push(div(stat_clean(sum, parts)?, lengths[j])?)
     }
     let constant: decimal.Decimal = goal.mean
     let size: decimal.Decimal = goal.mean.abs()
@@ -140,8 +145,13 @@ priv fn line_error(f: Fitted, which: u64) -> decimal.Decimal fails { Trouble } {
 /// y at the values of the causes.
 priv fn line_at(f: Fitted, causes: [decimal.Decimal]) -> decimal.Decimal fails { Trouble } {
     let sum: decimal.Decimal = f.constant
-    for j in 0..causes.len() { sum = add(sum, mul(f.slopes[j], causes[j])?)? }
-    sum
+    let size: decimal.Decimal = f.constant.abs()
+    for j in 0..causes.len() {
+        let one: decimal.Decimal = mul(f.slopes[j], causes[j])?
+        sum = add(sum, one)?
+        size = add(size, one.abs())?
+    }
+    stat_clean(sum, size)?
 }
 
 priv fn line_check(x: [decimal.Decimal], y: [decimal.Decimal], least: u64) fails { Trouble } {
@@ -149,6 +159,8 @@ priv fn line_check(x: [decimal.Decimal], y: [decimal.Decimal], least: u64) fails
     stat_check(y, least)?
     if x.len() != y.len() { fail Trouble.Input("x and y must have as many numbers as each other, and they have ${x.len()} and ${y.len()}") }
 }
+
+priv fn line_degrees(n: u64) -> str { if n == 1 { "1 degree of freedom" } else { "$n degrees of freedom" } }
 
 /// A chance from 0 to 1 as it is printed.
 priv fn line_chance(x: decimal.Decimal) -> str { never_0(x, 6) }
@@ -233,7 +245,7 @@ pub fn regression(x: [decimal.Decimal], y: [decimal.Decimal]) -> Worked fails { 
 
 priv fn line_put_p(mut w: Worked, name: str, t: decimal.Decimal, degrees: u64) fails { Trouble } {
     let p: decimal.Decimal = line_p_of_t(t, degrees)?
-    put(mut w, name, "the chance of a t at least this far from 0 with $degrees degrees of freedom", p, line_chance(p))
+    put(mut w, name, "the chance of a t at least this far from 0 with ${line_degrees(degrees)}", p, line_chance(p))
 }
 
 /// The chance, from 0 to 1, that Student's t is at least this far from 0 on either side.
@@ -412,7 +424,7 @@ pub fn prediction_range(x: [decimal.Decimal], y: [decimal.Decimal], at: decimal.
     put(mut w, "forecast", "${l.constant} + ${in_brackets(l.slope)} x ${in_brackets(plain(at))}", forecast, middle)
     let t: decimal.Decimal = line_t_for(confidence, l.fit.rest)?
     let t_text: str = sharp(t, std.num.max(18u8, l.digits))
-    put(mut w, "t", "Student's t with ${l.fit.rest} degrees of freedom that leaves ${plain(div(sub(decimal.Decimal.ONE_HUNDRED, confidence)?, decimal.Decimal.TWO)?)}% on each side", t, t_text)
+    put(mut w, "t", "Student's t with ${line_degrees(l.fit.rest)} that leaves ${plain(div(sub(decimal.Decimal.ONE_HUNDRED, confidence)?, decimal.Decimal.TWO)?)}% on each side", t, t_text)
     let gap: decimal.Decimal = sub(at, l.x.mean)?
     let part: decimal.Decimal = add(div(decimal.Decimal.ONE, int(n.to_i64()))?, div(mul(gap, gap)?, l.x.squares)?)?
     let single: bool = range_for is .Single
@@ -440,15 +452,20 @@ pub fn curve_fit(x: [decimal.Decimal], y: [decimal.Decimal], curve: Curve, at: O
     let least: u8 = 0
     if log_y {
         let first: Fitted = line_fit([u.clone()], v, "x")?
-        least = digits_for(exp(first.constant)?) + 2
+        if (try exp(first.constant)).ok() is .Some(a) { least = digits_for(a) + 2 }
         if at is .Some(p) { if !log_x || p.is_positive() { least = std.num.max(least, digits_for(exp(line_at(first, line_logs([p], log_x, "x")?)?)?) + 2) } }
     }
     let l: LineSums = line_put(mut w, u, v, [if log_x { "ln(x)" } else { "x" }, if log_y { "ln(y)" } else { "y" }], least)?
     let b: decimal.Decimal = l.fit.slopes[0]
     let b_text: str = in_brackets(l.slope)
     if log_y {
-        let a: decimal.Decimal = exp(l.fit.constant)?
-        put(mut w, "a", "e^(${l.constant})", a, used(a, 18))
+        match (try exp(l.fit.constant)).ok() {
+            .Some(a) => {
+                put(mut w, "a", "e^(${l.constant})", a, used(a, 18))
+                if a.lt(one_at(12)) { remark(mut w, "a is above 0: about ${line_power_of_ten(l.fit.constant)?}") }
+            },
+            .None => remark(mut w, "there is no line for a, because it needs more than 28 digits: it is e^(${l.constant}), about ${line_power_of_ten(l.fit.constant)?}"),
+        }
     } else {
         put(mut w, "a", "the intercept", l.fit.constant, l.constant)
     }
@@ -462,6 +479,13 @@ pub fn curve_fit(x: [decimal.Decimal], y: [decimal.Decimal], curve: Curve, at: O
     put(mut w, "b", "the slope", b, l.slope)
     w.value = kept(b)
     w
+}
+
+/// e^x for an x that is far from 0, such as `3.215 x 10^-33`.
+priv fn line_power_of_ten(x: decimal.Decimal) -> str fails { Trouble } {
+    let ten: decimal.Decimal = ln(decimal.Decimal.TEN)?
+    let tens: decimal.Decimal = round_to(div(x, ten)?, Rounded { places: 0, how: .Floor })?
+    "${show(exp(sub(x, mul(tens, ten)?)?)?, 3)} x 10^${plain(tens)}"
 }
 
 /// The natural logarithms, or the numbers as they are.

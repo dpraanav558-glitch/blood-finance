@@ -32,8 +32,8 @@ priv fn seek_at(f: Formula, values: [decimal.Decimal], hidden: u64, place: decim
 /// Which input makes the result what I want? The place between `low` and `high` where the formula goes through the goal.
 ///
 /// The stretch is looked at in 200 equal steps, and where the formula is below the goal at one end of a step and above it
-/// at the other, the step is halved until its ends meet. A formula that only touches the goal is not found that way, and
-/// neither is one that goes through it twice inside of one step.
+/// at the other, the step is halved until its ends meet. A formula that only touches the goal does not go through it. At
+/// `low` and `high` themselves it is enough that the goal is reached.
 pub fn goal_seek(formula: str, goal: decimal.Decimal, find: str, low: decimal.Decimal, high: decimal.Decimal, others: [Named]) -> Worked fails { Trouble } {
     let f: Formula = read_formula(formula)?
     stat_check([goal, low, high], 1)?
@@ -57,24 +57,41 @@ pub fn goal_seek(formula: str, goal: decimal.Decimal, find: str, low: decimal.De
     }
     let .Some(at) = hidden else { fail Trouble.Input("the formula has no name \"$find\"") }
     let wide: decimal.Decimal = sub(high, low)?
-    let found: Vec<decimal.Decimal> = []
+    let places: Vec<decimal.Decimal> = []
+    let results: Vec<Option<decimal.Decimal>> = []
     let least: Option<decimal.Decimal> = .None
     let most: Option<decimal.Decimal> = .None
-    let before: decimal.Decimal = low
-    let last: Option<decimal.Decimal> = .None
     for k in 0..SEEK_STEPS + 1 {
-        let place: decimal.Decimal = if k == SEEK_STEPS { high } else { add(low, div(mul(wide, int(k))?, int(SEEK_STEPS))?)? }
-        let here: Option<decimal.Decimal> = seek_at(f, values, at, place, goal)
-        if here is .Some(h) {
+        places.push(if k == SEEK_STEPS { high } else { add(low, div(mul(wide, int(k))?, int(SEEK_STEPS))?)? })
+        results.push(seek_at(f, values, at, places[places.len() - 1], goal))
+        if results[results.len() - 1] is .Some(h) {
             least = .Some(match least { .Some(x) => std.num.min(x, h), .None => h })
             most = .Some(match most { .Some(x) => std.num.max(x, h), .None => h })
-            if h.is_zero() { found.push(place) }
-            if last is .Some(l) {
-                if l.signum() * h.signum() < 0 { if seek_halve(f, values, at, goal, before, place, l, h)? is .Some(x) { found.push(x) } }
-            }
         }
-        last = here
-        before = place
+    }
+    let found: Vec<decimal.Decimal> = []
+    let touched: Option<decimal.Decimal> = .None
+    let n: u64 = places.len()
+    for k in 0..n {
+        let .Some(h) = results[k] else { continue }
+        let left: Option<decimal.Decimal> = if k == 0 { .None } else { results[k - 1] }
+        let .Some(l) = left else {
+            if h.is_zero() { found.push(places[k]) }
+            continue
+        }
+        if h.is_zero() {
+            // The signs on both sides say whether it goes through. At an end, or beside a place without a result, or when
+            // it stays at the goal, the place counts as it is.
+            let next: Option<decimal.Decimal> = if k + 1 < n { results[k + 1] } else { .None }
+            if next is .Some(r) && !r.is_zero() && !l.is_zero() {
+                if l.signum() == r.signum() { touched = .Some(places[k]); continue }
+                found.push(seek_middle(f, values, at, goal, places[k - 1], places[k], places[k + 1])?)
+            } else {
+                found.push(places[k])
+            }
+        } else if l.signum() * h.signum() < 0 {
+            if seek_halve(f, values, at, goal, places[k - 1], places[k], l, h)? is .Some(x) { found.push(x) }
+        }
     }
     if found.len() > 1 {
         fail Trouble.Input("the goal is reached at more than one place, such as $find = ${show(found[0], 6)} and $find = ${show(found[1], 6)}; take a narrower stretch")
@@ -82,6 +99,7 @@ pub fn goal_seek(formula: str, goal: decimal.Decimal, find: str, low: decimal.De
     if found.len() == 0 {
         let .Some(a) = least else { fail Trouble.Input("the formula cannot be worked out between ${plain(low)} and ${plain(high)}") }
         let .Some(b) = most else { fail Trouble.DividedByZero }
+        if touched is .Some(x) { fail Trouble.Input("the formula only touches ${plain(goal)} near $find = ${show(x, 6)} and does not go through it") }
         fail Trouble.Input("between ${plain(low)} and ${plain(high)} the formula does not go through ${plain(goal)}; it gives about ${show(add(a, goal)?, 6)} to ${show(add(b, goal)?, 6)} there")
     }
     let answer: decimal.Decimal = kept(found[0])
@@ -105,7 +123,7 @@ priv fn seek_halve(f: Formula, values: [decimal.Decimal], at: u64, goal: decimal
         if !middle.gt(a) || !middle.lt(b) { break }
         // A place without a result lies on a jump to no end.
         let .Some(fm) = seek_at(f, values, at, middle, goal) else { return .None }
-        if fm.is_zero() { return .Some(middle) }
+        if fm.is_zero() { return .Some(seek_middle(f, values, at, goal, a, middle, b)?) }
         if fm.signum() == at_low.signum() {
             a = middle
             fa = fm
@@ -117,6 +135,24 @@ priv fn seek_halve(f: Formula, values: [decimal.Decimal], at: u64, goal: decimal
     // At a jump the values grow while the ends meet; at a goal they become small.
     if fa.abs().gt(at_low.abs()) || fb.abs().gt(at_high.abs()) { return .None }
     .Some(if fa.abs().lt(fb.abs()) { a } else { b })
+}
+
+/// The middle of the places where the formula is at the goal for 28 digits, between two places where it is not. A formula
+/// that is flat there, such as (a - 5) ^ 3, has many of them.
+priv fn seek_middle(f: Formula, values: [decimal.Decimal], at: u64, goal: decimal.Decimal, low: decimal.Decimal, inside: decimal.Decimal, high: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    let ends: Vec<decimal.Decimal> = []
+    for far in [low, high] {
+        let out: decimal.Decimal = far
+        let edge: decimal.Decimal = inside
+        for _ in 0..120 {
+            let middle: decimal.Decimal = div(add(out, edge)?, decimal.Decimal.TWO)?
+            if same(middle, out) || same(middle, edge) { break }
+            let there: bool = match seek_at(f, values, at, middle, goal) { .Some(x) => x.is_zero(), .None => false }
+            if there { edge = middle } else { out = middle }
+        }
+        ends.push(edge)
+    }
+    div(add(ends[0], ends[1])?, decimal.Decimal.TWO)?
 }
 
 /// A known point.

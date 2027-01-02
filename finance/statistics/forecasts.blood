@@ -233,14 +233,19 @@ pub fn smoothing(values: [decimal.Decimal], kind: SmoothingKind, terms: Smoothin
     let w: Worked = start("Smoothing of $n periods, ${match kind { .Simple => "simple", .Trend => "with a trend", .Additive => "with a trend and seasons that are added", .Multiplicative => "with a trend and seasons that are multiplied" }}")
     put(mut w, "first level", if seasonal { "the average of the first $s periods" } else if terms.first is .Some(_) { "alpha x the first number + (1 - alpha) x the forecast for it" } else { "the first number" }, level, used(level, 18))
     if !simple { put(mut w, "first trend", if seasonal { "the change from the average of the first round to that of the second one, for one period" } else { "${plain(values[1])} - ${in_brackets(plain(values[0]))}" }, slope, used(slope, 18)) }
+    // The largest number so far. What is smaller than its last digits is 0.
+    let size: decimal.Decimal = decimal.Decimal.ONE
+    for v in values { size = std.num.max(size, v.abs()) }
+    slope = stat_clean(slope, size)?
     for i in begin..n {
         let y: decimal.Decimal = values[i]
-        let base: decimal.Decimal = add(level, slope)?
+        let base: decimal.Decimal = stat_clean(add(level, slope)?, size)?
         let old: decimal.Decimal = if seasonal { seasons[i - s] } else { zero }
-        let forecast: decimal.Decimal = if times { mul(base, old)? } else { add(base, old)? }
+        let forecast: decimal.Decimal = stat_clean(if times { mul(base, old)? } else { add(base, old)? }, size)?
         let bare: decimal.Decimal = if times { div(y, old)? } else { sub(y, old)? }
-        let next: decimal.Decimal = cast_mix(terms.alpha, bare, base)?
-        let turn: decimal.Decimal = if simple { zero } else { cast_mix(terms.beta, sub(next, level)?, slope)? }
+        size = std.num.max(size, bare.abs())
+        let next: decimal.Decimal = stat_clean(cast_mix(terms.alpha, bare, base)?, size)?
+        let turn: decimal.Decimal = if simple { zero } else { stat_clean(cast_mix(terms.beta, sub(next, level)?, slope)?, size)? }
         let last: bool = i + 1 == n
         if last {
             let bare_text: str = if times { "(${plain(y)} / ${cast_text(old)})" } else if seasonal { "(${plain(y)} - ${cast_text(old)})" } else { in_brackets(plain(y)) }
@@ -253,22 +258,23 @@ pub fn smoothing(values: [decimal.Decimal], kind: SmoothingKind, terms: Smoothin
         if seasonal {
             if times && !level.is_positive() { fail Trouble.Input("at period ${i + 1} the level falls to 0 or below, and seasons cannot be multiplied with that; take the kind additive, or smaller weights") }
             season = cast_mix(terms.gamma, if times { div(y, level)? } else { sub(y, level)? }, old)?
+            if !times { season = stat_clean(season, size)? }
             if times && !season.is_positive() { fail Trouble.TooLarge }
             seasons.push(season)
         }
         t.rows.push([
-            cast_count(i + 1), number_cell(y.normalize()), line_cell(forecast), line_cell(sub(y, forecast)?), line_cell(level),
+            cast_count(i + 1), number_cell(y.normalize()), line_cell(forecast), line_cell(stat_clean(sub(y, forecast)?, size)?), line_cell(level),
             if simple { .Empty } else { line_cell(slope) }, if seasonal { line_cell(season) } else { .Empty },
         ])
     }
     let next_table: Table = new_table("Forecast", ["period", "forecast"])
     for m in 1..ahead.to_u64() + 1 {
-        let base: decimal.Decimal = add(level, mul(slope, int(m.to_i64()))?)?
+        let base: decimal.Decimal = stat_clean(add(level, mul(slope, int(m.to_i64()))?)?, mul(size, int(m.to_i64()))?)?
         let formula: str = if simple { "the last level" } else { "${cast_text(level)} + $m x ${cast_text(slope)}" }
         let value: decimal.Decimal = base
         if seasonal {
             let season: decimal.Decimal = seasons[n - s + (m - 1) % s]
-            value = if times { mul(base, season)? } else { add(base, season)? }
+            value = if times { mul(base, season)? } else { stat_clean(add(base, season)?, mul(size, int(m.to_i64()))?)? }
             formula = if times { "($formula) x ${cast_text(season)}" } else { "$formula + ${cast_text(season)}" }
         }
         next_table.rows.push([cast_count(n + m), line_cell(value)])

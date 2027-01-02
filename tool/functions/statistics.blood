@@ -17,7 +17,7 @@ fn Args.percentile_rule(a: Args) -> finance.PercentileRule fails { finance.Troub
 fn Args.numbers_or_none(a: Args, name: str) -> Vec<decimal.Decimal> fails { finance.Trouble } { if a.has(name) { a.numbers(name)? } else { [] } }
 
 /// An engine or a table that has no single value.
-fn stated_without(s: finance.Statement, a: Args) -> Out { tabled(.None, s.text(a.style), s.steps_text(a.style), s.json()) }
+fn stated_without(s: finance.Statement, a: Args) -> Out { tabled(.None, s.text(a.style), s.steps_text(a.style), s.json_without_value()) }
 
 fn statistics_funs() -> Vec<Fun> {
     [
@@ -80,7 +80,7 @@ fn statistics_funs() -> Vec<Fun> {
         fun("z_score", "How many standard deviations is a number away from the average (z-score)?", "(value - mean) / deviation: above 0 when the number is above the average, below 0 when it is below",
             [num("value", "the number"), num("mean", "the average"), num("deviation", "the standard deviation, above 0")], "value=42|mean=40|deviation=1.5", "1.333333333333333",
             { a => try { worked(finance.z_score(a.num("value")?, a.num("mean")?, a.num("deviation")?)?, a) } }).known_as("standardize"),
-        fun("outliers", "Which numbers do not fit in with the others?", "how many outliers there are. The working has both limits, and a line \"outlier\" for each one, in the order of the list. A number that lies exactly on a limit is no outlier",
+        fun("outliers", "Which numbers do not fit in with the others?", "how many outliers there are. The working has the lines \"low limit\" and \"high limit\", and a line \"outlier\" for each one, in the order of the list. A number that lies exactly on a limit is no outlier",
             [values_in(), pick("how", "where the limits are", "fences: quartile 1 - times x (quartile 3 - quartile 1), and quartile 3 + times x (quartile 3 - quartile 1) (Tukey)|deviations: the average - times x the standard deviation, and the average + times x the standard deviation").or("fences"),
                 num("times", "how far the limits are, above 0; left out, 1.5 for fences and 3 for deviations").opt(),
                 pick("rule", "only for fences: how a quartile is found in the sorted list", PLACES).or("inclusive"),

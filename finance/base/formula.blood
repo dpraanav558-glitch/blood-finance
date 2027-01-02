@@ -175,8 +175,9 @@ priv fn formula_value(f: Formula, values: [decimal.Decimal], mut pile: Vec<decim
         let b: decimal.Decimal = pile[n - 1]
         pile.truncate(n - 1)
         pile[n - 2] = match s {
-            .Plus => add(a, b)?,
-            .Minus => sub(a, b)?,
+            // What only the last digits leave of two equal numbers is 0.
+            .Plus => formula_clean(add(a, b)?, a)?,
+            .Minus => formula_clean(sub(a, b)?, a)?,
             .Times => mul(a, b)?,
             .Over => div(a, b)?,
             _ => formula_power(a, b)?,
@@ -185,11 +186,17 @@ priv fn formula_value(f: Formula, values: [decimal.Decimal], mut pile: Vec<decim
     pile[0]
 }
 
-/// A power with a whole number up to 1000 is multiplied out. Any other one is e^(b ln a), and a must be above 0.
+/// A sum or a difference that is smaller than the 24th digit of its first number is noise.
+priv fn formula_clean(x: decimal.Decimal, first: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
+    if x.is_zero() || x.abs().gt(mul(first.abs(), one_at(24))?) { x } else { decimal.Decimal.ZERO }
+}
+
+/// A power with a whole number up to 1000 is multiplied out, and one that falls below the 28th place is 0. Any other one is e^(b ln a), and a must be above 0.
 priv fn formula_power(a: decimal.Decimal, b: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     if b.is_integer() && !b.abs().gt(int(1000)) {
         let times: u64 = b.abs().to_u64_trunc() catch { std.Overflow {} => 0 }
-        let up: decimal.Decimal = power(a, times.to_u32())?
+        let up: decimal.Decimal = raised(a, times.to_u32())?
+        if up.is_zero() && !a.is_zero() && b.is_negative() { fail Trouble.TooLarge }
         return if b.is_negative() { div(decimal.Decimal.ONE, up)? } else { up }
     }
     if a.is_zero() && b.is_positive() { return a }
