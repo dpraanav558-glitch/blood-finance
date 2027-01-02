@@ -117,7 +117,7 @@ priv fn curve_factor(percent: decimal.Decimal, years: decimal.Decimal, c: Compou
 priv fn curve_growth_text(percent: str, years: str, c: Compounding) -> str {
     match c {
         .Continuous => "e^($percent / 100 x $years)",
-        .Times(n) => if n == 1 { "(1 + $percent / 100)^($years)" } else { "(1 + $percent / 100 / $n)^($n x $years)" },
+        .Times(n) => if n == 1 { "(1 + $percent / 100)^$years" } else { "(1 + $percent / 100 / $n)^($n x $years)" },
     }
 }
 
@@ -221,6 +221,7 @@ priv fn curve_factors(c: RateCurve, count: u32, every: Every) -> Vec<decimal.Dec
 /// Adds the lines with the rate and the factor at a time, and gives the factor back with its text.
 priv fn curve_put(mut w: Worked, c: RateCurve, years: decimal.Decimal) -> (decimal.Decimal, str) fails { Trouble } {
     let at: str = plain(years)
+    let time: str = option_years_words(years)
     if years.is_zero() { return (decimal.Decimal.ONE, "1") }
     let (i, k) = curve_around(c.points, years)
     let a: CurvePoint = c.points[i]
@@ -228,19 +229,19 @@ priv fn curve_put(mut w: Worked, c: RateCurve, years: decimal.Decimal) -> (decim
     let percent: decimal.Decimal = curve_percent_at(c, years)?
     let way: str = "($at - ${plain(a.years)}) / (${plain(b.years)} - ${plain(a.years)})"
     if i == k {
-        put(mut w, "rate after $at years", "the point after ${plain(a.years)} years", percent, "${plain(percent)}%")
+        put(mut w, "rate after $time", "the point after ${plain(a.years)} years", percent, "${plain(percent)}%")
         if !same(a.years, years) { remark(mut w, "outside of the curve, so the rate of the nearest point") }
     } else if c.between is .Rates {
-        put(mut w, "rate after $at years", "${plain(a.percent)} + (${plain(b.percent)} - ${typed(a.percent)}) x $way", kept(percent), "${carried(kept(percent))}%")
+        put(mut w, "rate after $time", "${plain(a.percent)} + (${plain(b.percent)} - ${typed(a.percent)}) x $way", kept(percent), "${carried(kept(percent))}%")
     } else {
         let first: str = curve_growth_text(typed(a.percent), plain(a.years), c.compounding)
         let last: str = curve_growth_text(typed(b.percent), plain(b.years), c.compounding)
         let growth: decimal.Decimal = curve_growth(percent, years, c.compounding)?
-        put(mut w, "growth until $at years", "$first x ($last / $first)^($way)", growth, show(growth, 16))
-        put(mut w, "rate after $at years", curve_rate_text(show(growth, 16), at, c.compounding), kept(percent), "${show(percent, 10)}%")
+        put(mut w, "growth until $time", "$first x ($last / $first)^($way)", growth, show(growth, 16))
+        put(mut w, "rate after $time", curve_rate_text(show(growth, 16), at, c.compounding), kept(percent), "${show(percent, 10)}%")
     }
     let factor: decimal.Decimal = curve_factor(percent, years, c.compounding)?
-    put(mut w, "factor after $at years", "1 / ${curve_growth_text(in_brackets(show(percent, 16)), at, c.compounding)}", factor, show(factor, 16))
+    put(mut w, "factor after $time", "1 / ${curve_growth_text(in_brackets(show(percent, 16)), at, c.compounding)}", factor, show(factor, 16))
     (factor, show(factor, 16))
 }
 
@@ -307,13 +308,6 @@ priv fn curve_check_flows(flows: [TimedAmount]) fails { Trouble } {
     for f in flows { curve_check_years(f.years, "the years of an amount", true)? }
 }
 
-/// The largest amount, without its sign.
-priv fn curve_largest(flows: [TimedAmount]) -> decimal.Decimal {
-    let out: decimal.Decimal = decimal.Decimal.ONE
-    for f in flows { out = std.num.max(out, f.amount.abs()) }
-    out
-}
-
 /// What payments are worth on a curve, with `spread` on top of every rate.
 priv fn curve_worth(flows: [TimedAmount], c: RateCurve, rates_there: [decimal.Decimal], spread: decimal.Decimal) -> decimal.Decimal fails { Trouble } {
     let total: decimal.Decimal = decimal.Decimal.ZERO
@@ -334,7 +328,6 @@ priv fn curve_percents(flows: [TimedAmount], c: RateCurve) -> Vec<decimal.Decima
 pub fn price_on_curve(flows: [TimedAmount], c: RateCurve, spread: decimal.Decimal, round: Rounded) -> Statement fails { Trouble } {
     curve_check_flows(flows)?
     let title: str = "Worth today of ${count_of(flows.len(), "payment")} on a curve of rates${if spread.is_zero() { "" } else { ", with ${plain(spread)} points on top" }}"
-    let largest: decimal.Decimal = curve_largest(flows)
     let t: Table = new_table("Payments", ["years", "amount", "rate", "factor", "worth today"])
     let w: Worked = start(title)
     let total: decimal.Decimal = decimal.Decimal.ZERO
@@ -345,7 +338,7 @@ pub fn price_on_curve(flows: [TimedAmount], c: RateCurve, spread: decimal.Decima
         let worth: decimal.Decimal = mul(f.amount, factor)?
         total = add(total, worth)?
         t.rows.push([number_cell(f.years), number_cell(f.amount), .Number { value: kept(percent), places: .None }, .Number { value: kept(factor), places: .Some(8) }, curve_cell(worth, 4)])
-        put(mut w, "after ${plain(f.years)} years", if f.years.is_zero() { typed(f.amount) } else { "${typed(f.amount)} / ${curve_growth_text(in_brackets(show(percent, 20)), plain(f.years), c.compounding)}" }, tidy(worth), never_0(tidy(worth), 8))
+        put(mut w, "after ${option_years_words(f.years)}", if f.years.is_zero() { typed(f.amount) } else { "${typed(f.amount)} / ${curve_growth_text(in_brackets(show(percent, 20)), plain(f.years), c.compounding)}" }, tidy(worth), never_0(tidy(worth), 8))
     }
     let _ = put_money(mut w, "worth today", if flows.len() == 1 { "the only payment" } else { "all ${flows.len()} payments added" }, total, round)?
     Statement { title, tables: [t], worked: w }
@@ -436,14 +429,14 @@ pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, 
             .Spot => {
                 curve_check_percent(percent, compounding)?
                 growth = curve_growth(percent, q.years, compounding)?
-                put(mut w, "factor after $at years", "1 / ${curve_growth_text(typed(percent), at, compounding)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
+                put(mut w, "factor after ${option_years_words(q.years)}", "1 / ${curve_growth_text(typed(percent), at, compounding)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
             },
             .Deposit => {
                 let end: decimal.Decimal = mul(int(100), add(decimal.Decimal.ONE, div(mul(percent, q.years)?, int(100))?)?)?
                 if !end.is_positive() { fail Trouble.Input("the deposit for $at years pays nothing back") }
                 growth = div(end, price)?
                 percent = curve_rate_from(growth, q.years, compounding)?
-                put(mut w, "factor after $at years", "${plain(price)} / (100 x (1 + ${typed(q.percent)} / 100 x $at))", div(price, end)?, show(div(price, end)?, 16))
+                put(mut w, "factor after ${option_years_words(q.years)}", "${plain(price)} / (100 x (1 + ${typed(q.percent)} / 100 x $at))", div(price, end)?, show(div(price, end)?, 16))
                 remark(mut w, "a deposit with simple interest")
             },
             .Bond => {
@@ -462,7 +455,7 @@ pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, 
                     if !factor.is_positive() { fail Trouble.Input("the price of the bond for $at years is less than its coupons alone are worth") }
                     growth = div(decimal.Decimal.ONE, factor)?
                     percent = curve_rate_from(growth, q.years, compounding)?
-                    put(mut w, "factor after $at years", if count == 1 { "${plain(price)} / (100 + ${plain(each)})" } else { "(${plain(price)} - ${carried(each)} x ${curve_text(sum, int(100))}) / (100 + ${carried(each)})" }, factor, show(factor, 16))
+                    put(mut w, "factor after ${option_years_words(q.years)}", if count == 1 { "${plain(price)} / (100 + ${plain(each)})" } else { "(${plain(price)} - ${carried(each)} x ${curve_text(sum, int(100))}) / (100 + ${carried(each)})" }, factor, show(factor, 16))
                     if count > 1 { remark(mut w, "a bond: ${curve_text(sum, int(100))} are the factors of its earlier coupons together") }
                 } else {
                     let low: decimal.Decimal = int(-50)
@@ -472,7 +465,7 @@ pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, 
                     if !dear || cheap { fail Trouble.Input("no spot rate for $at years between -50% and 1000% gives the bond there a price of ${plain(price)}") }
                     percent = curve_halve(low, high, { x => match (try curve_bond_worth(points, q, x, each, sum, times, compounding, between)) { .Ok(worth) => worth.gt(price), .Err(_) => x.is_negative() } })?
                     growth = curve_growth(percent, q.years, compounding)?
-                    put(mut w, "factor after $at years", "so that all payments of the bond are worth ${plain(price)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
+                    put(mut w, "factor after ${option_years_words(q.years)}", "so that all payments of the bond are worth ${plain(price)}", div(decimal.Decimal.ONE, growth)?, show(div(decimal.Decimal.ONE, growth)?, 16))
                     remark(mut w, "${count_of(times.len(), "coupon")} before its end ${if times.len() == 1 { "comes" } else { "come" }} after the last known point, so ${if times.len() == 1 { "it uses" } else { "they use" }} the curve that leads to the new one")
                     put_check(mut w, "the price of this bond with the new curve", price, curve_bond_worth(points, q, percent, each, sum, times, compounding, between)?)?
                 }
@@ -481,7 +474,7 @@ pub fn rate_curve(quotes: [CurveQuote], every: Every, compounding: Compounding, 
         let factor: decimal.Decimal = div(decimal.Decimal.ONE, growth)?
         if factor.lt(one_at(14)) { fail Trouble.Input("the quote for $at years leaves nothing of an amount") }
         let spot: decimal.Decimal = kept(percent)
-        put(mut w, "spot rate after $at years", curve_rate_text("1 / ${show(factor, 16)}", at, compounding), spot, "${show(spot, 8)}%")
+        put(mut w, "spot rate after ${option_years_words(q.years)}", curve_rate_text("1 / ${show(factor, 16)}", at, compounding), spot, "${show(spot, 8)}%")
         points.push(CurvePoint { years: q.years, percent })
         let forward: decimal.Decimal = kept(curve_rate_from(div(before, factor)?, sub(q.years, begin)?, compounding)?)
         let par: Cell = .Empty

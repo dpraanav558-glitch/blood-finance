@@ -158,7 +158,7 @@ pub fn immunise(assets: [MatchAsset], debts: [TimedAmount], percent: decimal.Dec
             if !part.is_positive() { fail Trouble.Input("the duration of the debts, ${show(duration, 6)} years, must lie between the two assets; otherwise one of them would have to be below 0") }
             let growth: decimal.Decimal = curve_growth(percent, here, compounding)?
             let amount: decimal.Decimal = tidy(mul(mul(owed.worth, part)?, growth)?)
-            put(mut w, "asset after ${plain(here)} years", "${show(owed.worth, 10)} x (${plain(other)} - ${carried(duration)}) / (${plain(other)} - ${plain(here)}) x ${curve_growth_text(typed(percent), plain(here), compounding)}", amount, show(amount, 8))
+            put(mut w, "asset after ${option_years_words(here)}", "${show(owed.worth, 10)} x (${plain(other)} - ${carried(duration)}) / (${plain(other)} - ${plain(here)}) x ${curve_growth_text(typed(percent), plain(here), compounding)}", amount, show(amount, 8))
             remark(mut w, "so that worth and duration are those of the debts")
             flows.push(TimedAmount { years: here, amount })
         }
@@ -180,7 +180,7 @@ pub fn immunise(assets: [MatchAsset], debts: [TimedAmount], percent: decimal.Dec
         tests.rows.push([words_cell(name), words_cell(if good { "yes" } else { "no" })])
     }
     put(mut w, "duration of the assets", "their years, weighted with their worth", kept(div(owned.timed, owned.worth)?), carried(kept(div(owned.timed, owned.worth)?)))
-    put(mut w, "worth of the assets", "all ${flows.len()} assets, each one discounted", tidy(owned.worth), show(owned.worth, 10))
+    put(mut w, "worth of the assets", "all ${flows.len()} assets, each one discounted", kept(owned.worth), show(owned.worth, 10))
     remark(mut w, if worth_fits && timed_fits && (bent || one_day) { "protected, as long as rates move by the same for all years" } else { "not protected; the table Tests says what does not fit" })
     Statement { title, tables: [sides, list_of, tests], worked: w }
 }
@@ -253,7 +253,7 @@ pub fn rate_shock(lines: [ShockLine], points: decimal.Decimal, round: Rounded) -
         }
         let bend: decimal.Decimal = div(mul(mul(mul(signed, x.convexity)?, points)?, points)?, int(20_000))?
         let worth: decimal.Decimal = settle(sub(bend, div(mul(mul(signed, x.duration)?, points)?, int(100))?)?, round)?
-        put(mut w, "worth of ${x.name}", "-(${typed(signed)}) x ${plain(x.duration)} x ${typed(points)} / 100${if x.convexity.is_zero() { "" } else { " + ${typed(signed)} x ${typed(x.convexity)} x ${typed(points)} x ${typed(points)} / 20000" }}, rounded", worth, money(worth, round))
+        put(mut w, "worth of ${x.name}", "-(${plain(signed)}) x ${plain(x.duration)} x ${typed(points)} / 100${if x.convexity.is_zero() { "" } else { " + ${typed(signed)} x ${typed(x.convexity)} x ${typed(points)} x ${typed(points)} / 20000" }}, rounded", worth, money(worth, round))
         incomes.push(income)
         worths.push(worth)
         t.rows.push([words_cell(x.name), words_cell(if x.asset { "asset" } else { "debt" }), number_cell(x.amount), money_cell(income, round), money_cell(worth, round)])

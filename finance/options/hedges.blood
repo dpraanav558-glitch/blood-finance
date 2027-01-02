@@ -39,7 +39,7 @@ pub fn forward_price(spot: decimal.Decimal, percent: decimal.Decimal, years: dec
         if f.amount.abs().gt(stat_largest()) { fail Trouble.Input("an income must not be larger than 1000000000000") }
         let one: decimal.Decimal = mul(f.amount, curve_factor(percent, f.years, compounding)?)?
         worth = add(worth, one)?
-        put(mut w, "income after ${plain(f.years)} years", if f.years.is_zero() { typed(f.amount) } else { "${typed(f.amount)} / ${curve_growth_text(typed(percent), plain(f.years), compounding)}" }, tidy(one), show(one, 12))
+        put(mut w, "income after ${option_years_words(f.years)}", if f.years.is_zero() { typed(f.amount) } else { "${typed(f.amount)} / ${curve_growth_text(typed(percent), plain(f.years), compounding)}" }, tidy(one), show(one, 12))
     }
     if incomes.len() > 0 { put(mut w, "worth of the incomes", if incomes.len() == 1 { "the only one" } else { "all ${incomes.len()} added" }, tidy(worth), show(worth, 12)) }
     let rest: decimal.Decimal = sub(spot, worth)?

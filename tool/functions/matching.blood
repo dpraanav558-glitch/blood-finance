@@ -10,7 +10,7 @@ fn matching_funs() -> Vec<Fun> {
                 rows_in("bonds", "the bonds that can be bought; not two that end in the same period", [text_in("name", "what it is; each name once"), num("price", "its price now for a face value of 100, above 0"), pct("coupon", "its interest in percent a year, 0 or more"), count_in("ends", "after how many periods it is paid back, from 1 on")]),
                 pick("every", "how long a period is; the coupons are paid at the end of each", "month: 12 a year|quarter: 4 a year|half-year: 2 a year|year: one a year").or("year"), money_round(),
             ],
-            "debts=50000 60000 70000|bonds=A=99=5=1;B=98=5.5=2;C=97=6=3", "0",
+            "debts=50000 60000 70000|bonds=A=99=5=1;B=98=5.5=2;C=97=6=3", "156763.16",
             { a => try {
                 let bonds: Vec<finance.MatchBond> = []
                 for r in a.rows("bonds", "name price coupon ends")? { bonds.push(finance.MatchBond { name: r.str_of("name")?, price: r.num("price")?, coupon: r.pct("coupon")?, ends: r.count("ends")? }) }
@@ -23,7 +23,7 @@ fn matching_funs() -> Vec<Fun> {
                 rows_in("debts", "what must be paid; 1200 at most", [num("years", "after how many years, 0 or more and 100 at most"), num("amount", "how much it is, above 0")]),
                 pct("percent", "the rate in percent a year, the same for all years"), compounding_in(),
             ],
-            "assets=2;8|debts=5=1000000|percent=7", "0",
+            "assets=2;8|debts=5=1000000|percent=7", "712986.179483668437928",
             { a => try {
                 let assets: Vec<finance.MatchAsset> = []
                 for r in a.rows("assets", "years amount")? { assets.push(finance.MatchAsset { years: r.num("years")?, amount: r.maybe_num("amount")? }) }
@@ -44,7 +44,7 @@ fn matching_funs() -> Vec<Fun> {
                 rows_in("lines", "the assets and debts, from 1 to 1000", [text_in("name", "what it is"), pick("kind", "what it is", "asset: money that is owned or lent|debt: money that is owed"), num("amount", "what it is worth now, 0 or more"), num("duration", "its modified duration, 0 or more"), num("reset_months", "after how many months it gets a new rate, 0 or more; leave it out for a rate that stays").opt(), num("convexity", "its convexity").or("0")]),
                 num("points", "the move of all rates in percentage points, such as 2 or -2"), money_round(),
             ],
-            "lines=Loans=asset=8000000=3.2=3;Bonds=asset=2000000=5.5;Deposits=debt=9000000=1.1=1|points=2", "0",
+            "lines=Loans=asset=8000000=3.2=3;Bonds=asset=2000000=5.5;Deposits=debt=9000000=1.1=1|points=2", "-534000.00",
             { a => try {
                 let lines: Vec<finance.ShockLine> = []
                 for r in a.rows("lines", "name kind amount duration reset_months convexity")? {

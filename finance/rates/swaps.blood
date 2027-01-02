@@ -126,7 +126,7 @@ priv fn swap_cap(cap: bool, amount: decimal.Decimal, strike: decimal.Decimal, vo
         let half: decimal.Decimal = div(wide, decimal.Decimal.TWO)?
         let d1: decimal.Decimal = option_clean(add(middle, half)?)
         let d2: decimal.Decimal = option_clean(sub(middle, half)?)
-        let time_text: str = if same(time, decimal.Decimal.ONE) { "1" } else { "($i / $m)" }
+        let time_text: str = if m == 1 { "$i" } else { "($i / $m)" }
         let f_text: str = curve_text(f, amount)
         let place: str = "period $number_text"
         put(mut w, "forward rate of $place", "$m x (${curve_text(factors[i - 1], amount)} / ${curve_text(factors[i], amount)} - 1)", f, f_text)

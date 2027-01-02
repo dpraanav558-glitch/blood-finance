@@ -17,7 +17,7 @@ pub fn bond_price_change(duration: decimal.Decimal, convexity: decimal.Decimal, 
     if !price.is_positive() { fail Trouble.Input("the price must be above 0") }
     let w: Worked = start("Change of a price when the yield moves by ${plain(points)} points")
     let first: decimal.Decimal = minus(mul(duration, points)?)
-    put(mut w, "from duration", "-(${typed(duration)}) x ${typed(points)}", first, "${plain(first)}%")
+    put(mut w, "from duration", "-${typed(duration)} x ${typed(points)}", first, "${plain(first)}%")
     let second: decimal.Decimal = div(mul(mul(convexity, points)?, points)?, int(200))?
     put(mut w, "from convexity", "${typed(convexity)} x ${typed(points)} x ${typed(points)} / 200", tidy(second), "${plain(tidy(second))}%")
     let change: decimal.Decimal = kept(add(first, second)?)
@@ -45,7 +45,7 @@ pub fn duration_of_flows(flows: [TimedAmount], percent: decimal.Decimal, compoun
     for f in flows {
         let worth: decimal.Decimal = mul(f.amount, curve_factor(percent, f.years, compounding)?)?
         worths.push(worth)
-        put(mut w, "after ${plain(f.years)} years", "${typed(f.amount)} / ${curve_growth_text(typed(percent), plain(f.years), compounding)}", tidy(worth), show(worth, 12))
+        put(mut w, "after ${option_years_words(f.years)}", "${typed(f.amount)} / ${curve_growth_text(typed(percent), plain(f.years), compounding)}", tidy(worth), show(worth, 12))
         sum.push("${if sum.len() > 0 { " + " } else { "" }}${plain(f.years)} x ${in_brackets(show(worth, 12))}")
         total = add(total, worth)?
         timed = add(timed, mul(worth, f.years)?)?
@@ -85,6 +85,7 @@ pub fn basis_point_value(amount: decimal.Decimal, duration: decimal.Decimal, poi
     put(mut w, "money duration", "${plain(amount)} x ${typed(duration)}", whole_money.normalize(), plain(whole_money))
     let _ = put_money(mut w, "for ${plain(points)} points", "${typed(whole_money)} x ${typed(points)} / 100", div(mul(whole_money, points)?, int(100))?, round)?
     remark(mut w, "lost when the yield rises, won when it falls")
+    if round.places > 4 { w.value = w.value.normalize() }
     w
 }
 
@@ -177,7 +178,7 @@ pub fn key_rate_duration(flows: [TimedAmount], c: RateCurve, points: decimal.Dec
         total = add(total, duration)?
         found.push(kept(duration))
         t.rows.push([number_cell(c.points[i].years), number_cell(c.points[i].percent), curve_cell(moved[0], 6), curve_cell(moved[1], 6), .Number { value: kept(duration), places: .Some(6) }])
-        put(mut w, "duration at ${plain(c.points[i].years)} years", "(${show(moved[0], 18)} - ${show(moved[1], 18)}) / (2 x ${show(price, 18)} x ${plain(points)} / 100)", kept(duration), never_0(kept(duration), 6))
+        put(mut w, "duration at ${option_years_words(c.points[i].years)}", "(${show(moved[0], 18)} - ${show(moved[1], 18)}) / (2 x ${show(price, 18)} x ${plain(points)} / 100)", kept(duration), never_0(kept(duration), 6))
     }
     let sum: decimal.Decimal = kept(total)
     put(mut w, "sum of all", if n > TIME_MOST_WRITTEN { "all $n durations added" } else { "the key rate durations added" }, sum, never_0(sum, 6))
