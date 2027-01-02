@@ -74,7 +74,7 @@ Cap table of 2 owners
   https://blood-finance.pranavdhabale.workers.dev/see#cap_table?holders=Asha%3D6000000%3BRavi%3D4000000
 ```
 
-Numbers are grouped as 10,00,000. For 1,000,000 add `--style international`.
+Numbers are grouped as 10,00,000. For 1,000,000 add `--style international`. There are also `european` (1.000.000,50), `spaced` (1 000 000,50), `swiss` (1'000'000.50) and `plain`. You always type an input with a point for its decimals.
 
 ```console
 $ blood-finance irr "-1000 400 400 400" --style international

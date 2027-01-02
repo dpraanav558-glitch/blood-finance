@@ -26,7 +26,7 @@ def ask(path, request):
     exports = wasmtime.Instance(store, wasmtime.Module.from_file(store.engine, path), []).exports(store)
     data = json.dumps(request).encode("utf-8")
     alloc, memory = exports["blood_alloc"], exports["memory"]
-    start, room = alloc(store, len(data), 16), 1 << 21
+    start, room = alloc(store, len(data), 16), 1 << 24
     memory.write(store, data, start)
     reply = alloc(store, room, 16)
     length = exports["finance_run"](store, start, len(data), reply, room)
@@ -94,7 +94,7 @@ Date = Union[str, datetime.date]
 Numbers = Union[str, Sequence[Number]]
 Dated = Union[str, Sequence[Union[str, Tuple[Date, Number], List[Any], Mapping[str, Any]]]]
 Rows = Union[str, Sequence[Union[Sequence[Any], Mapping[str, Any]]]]
-Style = Literal["indian", "international"]
+Style = Literal["indian", "international", "european", "spaced", "swiss", "plain"]
 Show = Literal["answer", "steps", "full"]
 Link = Union[bool, str, None]
 

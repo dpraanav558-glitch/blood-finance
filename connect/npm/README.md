@@ -63,7 +63,7 @@ const quiet = await finance.emi({ loan: 1000000, percent: 9, months: 12 }, { sho
 console.log(quiet.link); // prints null
 ```
 
-`link: "https://your-site.com/working"` puts your own page there. `style: "international"` gives 1,000,000 in place of 10,00,000. Both work in a call and in `configure`.
+`link: "https://your-site.com/working"` puts your own page there. `style` says how numbers look in the working: `"indian"` (10,00,000.50, when you say nothing), `"international"` (1,000,000.50), `"european"` (1.000.000,50), `"spaced"` (1 000 000,50), `"swiss"` (1'000'000.50) or `"plain"`. The answer itself is always plain. Both work in a call and in `configure`.
 
 Give large or very exact numbers as text. A JavaScript number cannot hold all of them.
 

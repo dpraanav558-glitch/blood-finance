@@ -56,7 +56,7 @@ fn tool_result(tool: str, arguments: str) -> mcp.Tool.Result fails { mcp.Error }
     let .Some((g, i)) = find(groups, name) else { return tool_refused(no_such(groups, name)) }
     if tool == "finance_help" { return tool_said(help_text(groups[g].name, groups[g].funs[i], false)) }
     let style_name: str = text_of(fields, "style")
-    let .Some(style) = style_of(if style_name == "" { "indian" } else { style_name }) else { return tool_refused("style must be indian or international") }
+    let .Some(style) = style_of(if style_name == "" { "indian" } else { style_name }) else { return tool_refused("style must be indian, international, european, spaced, swiss or plain") }
     let .Some(site) = site_of(option_of(fields, "link", "yes")) else { return tool_refused("link must be yes, no, or the address of a page that starts with https://") }
     let inputs: str = field(fields, "inputs") ?? "{}"
     // Some send the object as text.

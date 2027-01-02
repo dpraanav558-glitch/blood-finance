@@ -129,8 +129,8 @@ export interface Options<S extends Show = Show> {
   show?: S;
   /** The link to the working on the website, with "steps" and "full". false: none. An address: your own page. */
   link?: boolean | string;
-  /** How large numbers are grouped in the text: 10,00,000 (the default) or 1,000,000. */
-  style?: "indian" | "international";
+  /** How numbers look in the text: 10,00,000.50 (the default), 1,000,000.50, 1.000.000,50, 1 000 000,50, 1'000'000.50 or 1000000.50. */
+  style?: "indian" | "international" | "european" | "spaced" | "swiss" | "plain";
 }
 
 export interface Working {

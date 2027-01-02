@@ -185,8 +185,8 @@ export function openapi(version, functions) {
           name: "style",
           in: "query",
           required: false,
-          description: "How large numbers are grouped in the text: indian is 10,00,000, international is 1,000,000.",
-          schema: { type: "string", enum: ["indian", "international"], default: "indian" },
+          description: "How numbers look in the text: indian 10,00,000.50, international 1,000,000.50, european 1.000.000,50, spaced 1 000 000,50, swiss 1'000'000.50, plain 1000000.50.",
+          schema: { type: "string", enum: ["indian", "international", "european", "spaced", "swiss", "plain"], default: "indian" },
         },
       },
       schemas: {

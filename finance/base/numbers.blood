@@ -204,6 +204,12 @@ priv fn group_text(text: str, style: Style) -> str {
     while i < n {
         let c: u8 = text.byte(i)
         if !is_digit(c) {
+            // The point of a decimal, and not the one at the end of a sentence.
+            if c == '.' && (style is .European || style is .Spaced) && i > 0 && is_digit(text.byte(i - 1)) && i + 1 < n && is_digit(text.byte(i + 1)) {
+                out.push_byte(',')
+                i += 1
+                continue
+            }
             if c == '^' { in_power = true } else if c == ' ' || c == ')' { in_power = false }
             out.push_byte(c)
             i += 1
@@ -217,7 +223,7 @@ priv fn group_text(text: str, style: Style) -> str {
         for k in 0..long {
             // How many digits still follow this one, itself included.
             let left: u64 = long - k
-            if k > 0 && !after_point && !in_a_date && !in_power && starts_group(left, style) { out.push_byte(',') }
+            if k > 0 && !after_point && !in_a_date && !in_power && starts_group(left, style) { out.push_str(group_sign(style)) }
             out.push_byte(text.byte(i + k))
         }
         i = end
@@ -228,9 +234,13 @@ priv fn group_text(text: str, style: Style) -> str {
 priv fn starts_group(left: u64, style: Style) -> bool {
     match style {
         .Plain => false,
-        .Western => left % 3 == 0,
         .Indian => left == 3 || (left > 3 && (left - 3) % 2 == 0),
+        _ => left % 3 == 0,
     }
+}
+
+priv fn group_sign(style: Style) -> str {
+    match style { .Plain => "", .Indian => ",", .Western => ",", .European => ".", .Spaced => "\u{a0}", .Swiss => "'" }
 }
 
 /// Reads a number as people write it: `87451.48`, `10,00,000`, `1,000,000` or `-12.5`.

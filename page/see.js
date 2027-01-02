@@ -71,12 +71,13 @@ function show() {
   return { f, given, style };
 }
 
-/** 1000000.5 as 10,00,000.5 or 1,000,000.5. Words stay words. */
+/** 1000000.5 in the chosen way: 10,00,000.5 or 1.000.000,5. Words stay words. */
 function grouped(text, style) {
-  const m = /^(-?)(\d+)(\.\d+)?$/.exec(text);
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  const [sign, point] = { indian: [",", "."], international: [",", "."], european: [".", ","], spaced: ["\u00a0", ","], swiss: ["'", "."], plain: ["", "."] }[style] ?? [",", "."];
   if (!m) return text;
-  const cut = style === "international" ? /\B(?=(\d{3})+$)/g : /\B(?=(\d\d)*\d{3}$)/g;
-  return m[1] + m[2].replace(cut, ",") + (m[3] ?? "");
+  const cut = style === "indian" ? /\B(?=(\d\d)*\d{3}$)/g : /\B(?=(\d{3})+$)/g;
+  return m[1] + m[2].replace(cut, sign) + (m[3] === undefined ? "" : point + m[3]);
 }
 
 /** One field for each input, so that a reader can try other numbers. */

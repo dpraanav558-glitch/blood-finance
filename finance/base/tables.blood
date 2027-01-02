@@ -8,8 +8,8 @@ pub fn cell(x: decimal.Decimal, style: Style, places: u8) -> str { group_text(fi
 pub fn table_text(heads: [str], cells: [Vec<str>]) -> str {
     let widths: Vec<u64> = []
     for c in 0..heads.len() {
-        let widest: u64 = heads[c].len()
-        for line in cells { widest = std.num.max(widest, line[c].len()) }
+        let widest: u64 = width_of(heads[c])
+        for line in cells { widest = std.num.max(widest, width_of(line[c])) }
         widths.push(widest)
     }
     let out: str = ""

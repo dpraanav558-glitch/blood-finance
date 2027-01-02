@@ -8,7 +8,7 @@ Date = Union[str, datetime.date]
 Numbers = Union[str, Sequence[Number]]
 Dated = Union[str, Sequence[Union[str, Tuple[Date, Number], List[Any], Mapping[str, Any]]]]
 Rows = Union[str, Sequence[Union[Sequence[Any], Mapping[str, Any]]]]
-Style = Literal["indian", "international"]
+Style = Literal["indian", "international", "european", "spaced", "swiss", "plain"]
 Show = Literal["answer", "steps", "full"]
 Link = Union[bool, str, None]
 

@@ -22,7 +22,7 @@ pub fn answer(request: [u8]) -> str {
         if f.0 != "do" && f.0 != "with" && f.0 != "style" && f.0 != "show" && f.0 != "link" { return failed(name, "a request has no \"${f.0}\"; it has do, with, show, link and style", "") }
     }
     let style_name: str = match field(fields, "style") { .Some(s) => scalar(std.json.Cursor.new(s)) ?? s.clone(), .None => "indian" }
-    let .Some(style) = style_of(style_name) else { return failed(name, "style must be indian or international, and not \"$style_name\"", "style") }
+    let .Some(style) = style_of(style_name) else { return failed(name, "style must be indian, international, european, spaced, swiss or plain, and not \"$style_name\"", "style") }
     let show_name: str = option_of(fields, "show", "full")
     let .Some(show) = show_of(show_name) else { return failed(name, "show must be answer, steps or full, and not \"$show_name\"", "show") }
     let .Some(site) = site_of(option_of(fields, "link", "no")) else { return failed(name, "link must be yes, no, or the address of a page that starts with https://", "link") }
@@ -66,7 +66,7 @@ fn option_of(fields: Vec<(str, str)>, name: str, otherwise: str) -> str {
 fn style_of(name: str) -> Option<finance.Style> {
     if name == "indian" { return .Some(.Indian) }
     if name == "international" { return .Some(.Western) }
-    .None
+    match name { "european" => .Some(.European), "spaced" => .Some(.Spaced), "swiss" => .Some(.Swiss), "plain" => .Some(.Plain), _ => .None }
 }
 
 fn failed(name: str, why: str, input: str) -> str {
