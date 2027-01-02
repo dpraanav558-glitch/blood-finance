@@ -15,7 +15,7 @@
 //   node statistics.mjs 7           other cases
 //   node statistics.mjs --spoil     changes a number in some replies, and must find all of these
 import { proof, Q, R, sum, mean } from "./kit.mjs";
-import { tables } from "./chance.mjs";
+import { tables } from "./draws.mjs";
 
 const t = tables(proof("statistics"));
 

@@ -18,7 +18,7 @@
 //   node tools.mjs 7           other cases
 //   node tools.mjs --spoil     changes a number in some replies, and must find all of these
 import { proof, Q, R, sum, mean } from "./kit.mjs";
-import { tables, solve, determinant, normalPlace, Draws } from "./chance.mjs";
+import { tables, solve, determinant, normalPlace, Draws } from "./draws.mjs";
 
 const t = tables(proof("tools"));
 const maybe = (object, key, value, standard) => { if (value !== standard || t.chance(50)) object[key] = value; return object; };

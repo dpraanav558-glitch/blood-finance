@@ -17,7 +17,7 @@
 //   node forecasts.mjs 7           other cases
 //   node forecasts.mjs --spoil     changes a number in some replies, and must find all of these
 import { proof, ask, Q, R, sum, mean } from "./kit.mjs";
-import { tables, solve, tChance, tPlace, fChance } from "./chance.mjs";
+import { tables, solve, tChance, tPlace, fChance } from "./draws.mjs";
 
 const t = tables(proof("forecasts"));
 const QS = (list) => list.map((x) => Q(x));
