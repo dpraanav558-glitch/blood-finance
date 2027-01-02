@@ -16,10 +16,10 @@
 //   node bonds_more.mjs             the same cases for everybody
 //   node bonds_more.mjs 7           other cases
 //   node bonds_more.mjs --spoil     changes every 50th reply, and must find all of these
-import { proof, ask, Q, R, sum, day, dayText } from "./kit.mjs";
+import { proof, ask, catalogue, Q, R, sum, day, dayText } from "./kit.mjs";
 
 const t = proof("bonds_more");
-const A_YEAR = { week: 52, fortnight: 26, month: 12, quarter: 4, "half-year": 2, year: 1 };
+const A_YEAR = { month: 12, quarter: 4, "half-year": 2, year: 1 };
 const HAIR = Q(1n, 10n ** 12n), TINY = Q(1n, 10n ** 15n);
 const mul = (a, b) => R.trim(Q(a).mul(b)), div = (a, b) => R.trim(Q(a).div(b));
 const ROUNDS = ["2", "0", "4", "2 half even", "2 up", "2 down", "3 half down", "none", "1 up", "6"];
@@ -120,7 +120,7 @@ for (let i = 0; i < 210; i++) {
     t.refuses(name, { ...good, to: "2026-01-01" }, /later|after/);
     t.refuses(name, { ...good, amount: "0" }, /amount/);
     t.refuses(name, { ...good, rule: "isda" }, /matures|ends/);
-    t.refuses(name, { ...good, percent: "-1" }, /percent|below 0|0 or more/);
+    t.refuses(name, { ...good, percent: "-1" }, /from 0%/);
   }
   t.refuses("received_at_maturity", { ...good, percent: "300" });
   t.refuses("invested_rate", { ...good, percent: undefined, received: "0" }, /received|above 0/);
@@ -150,8 +150,6 @@ t.refuses("bill_bond_yield", { percent: "400", days_left: "200" });
 // Coupon days -----------------------------------------------------------------------------------------------------------------------------
 /** k periods after this date (before it when k is below 0). */
 function shift(date, every, k, end) {
-  const step = { week: 7, fortnight: 14 }[every];
-  if (step) return dayText(day(date) + k * step);
   const [y, m, d] = parts(date), months = y * 12 + m - 1 + (k * 12) / A_YEAR[every], year = Math.floor(months / 12), month = (((months % 12) + 12) % 12) + 1;
   return dayText(Date.UTC(year, month - 1, end === "last" ? length(year, month) : Math.min(d, length(year, month))) / 864e5);
 }
@@ -167,7 +165,7 @@ function someBond(every) {
   const b = { maturity, end: last ? "last" : "same", coupon: Q(t.one(["0", "6.33", "8", "0.125", t.decimal(0, 15, 3)])), accrued: t.chance(70) ? undefined : t.one(["4", "6", "2 half even", "3 down"]) };
   if (kind === "indian") Object.assign(b, { every: "half-year", days: "euro", part: "end" });
   if (kind === "treasury") Object.assign(b, { every: "half-year", days: "actual", part: t.one(["compound", "end", "simple"]) });
-  if (kind === "own") { b.every = every ?? t.one(["month", "quarter", "half-year", "half-year", "year", "week", "fortnight"]); b.days = /week|fort/.test(b.every) ? "actual" : t.one(["euro", "bond", "actual"]); b.part = t.one(["compound", "end", "simple"]); }
+  if (kind === "own") { b.every = every ?? t.one(["month", "quarter", "half-year", "half-year", "year"]); b.days = t.one(["euro", "bond", "actual"]); b.part = t.one(["compound", "end", "simple"]); }
   b.m = A_YEAR[b.every];
   b.asked = { bond: kind, maturity, coupon: b.coupon, day: last ? "last" : t.one([undefined, "same"]), accrued: b.accrued, ...(kind === "indian" ? {} : { part_period: b.part }), ...(kind === "own" ? { every: b.every, days: b.days } : {}) };
   return b;
@@ -180,6 +178,8 @@ function place(b, settle, end = b.maturity) {
   while (shift(b.maturity, b.every, -n, b.end) > settle) n += 1;
   return { n: n - from, gone: over(b, shift(b.maturity, b.every, -n, b.end), shift(b.maturity, b.every, 1 - n, b.end), settle) };
 }
+/** The lines of the accrued interest: as it is, and rounded when the caller wants that. */
+const accruedLines = (b, periods) => { const x = b.coupon.div(b.m).mul(periods); return { "accrued interest": x, ...(b.accrued ? { "accrued rounded": money(x, b.accrued) } : {}) }; };
 const accruedOf = (b, gone) => money(b.coupon.div(b.m).mul(gone), b.accrued ?? "none");
 /** All payments of a bond, each one discounted: the worth with accrued interest. */
 function worth(b, at, y, back = 100) {
@@ -211,13 +211,13 @@ function oddFirst(b, { issued, settle, first }, y) {
   const firstCoupon = c.mul(periodsBetween(b, start, issued, first)), accrued = money(c.mul(periodsBetween(b, start, issued, settle)), b.accrued ?? "none");
   let all = Q(0);
   for (let j = 0; j <= n; j++) all = all.add(div((j ? c : firstCoupon).add(j === n ? 100 : 0), mul(part, R.trim(g.pow(whole + j)))));
-  return { all: R.trim(all), accrued, firstCoupon };
+  return { all: R.trim(all), accrued, firstCoupon, lines: accruedLines(b, periodsBetween(b, start, issued, settle)) };
 }
 function oddLast(b, { settle, last }, y) {
   const start = (k) => shift(last, b.every, k, b.end), i = Q(y).div(100 * b.m), c = b.coupon.div(b.m);
   const whole = periodsBetween(b, start, last, b.maturity), gone = periodsBetween(b, start, last, settle), p = whole.sub(gone);
   const end = c.mul(whole).add(100), all = b.part === "compound" ? div(end, R.pow(i.add(1), p)) : div(end, i.mul(p).add(1));
-  return { all, end, accrued: money(c.mul(gone), b.accrued ?? "none"), p };
+  return { all, end, accrued: money(c.mul(gone), b.accrued ?? "none"), p, lines: accruedLines(b, gone) };
 }
 {
   const own = (coupon, maturity, days, part) => ({ maturity, end: "same", coupon: Q(coupon), every: "half-year", m: 2, days, part, asked: { bond: "own", maturity, coupon, every: "half-year", days, part_period: part } });
@@ -236,7 +236,7 @@ for (let i = 0; i < 220; i++) {
   // First: n normal coupons after the first one, and an issue up to three periods before it.
   const n = t.pick(1, 40), first = start(-n), low = start(-n - t.one([1, 1, 2, 3])), issued = t.chance(12) ? start(-n - 1) : dayText(t.pick(day(low), day(first) - 1)), settle = t.chance(15) ? issued : dayText(t.pick(day(issued), day(first) - 1));
   const dates = { issued, settle, first }, o = oddFirst(b, dates, y), asked = { ...b.asked, settle, issued, first_coupon: first };
-  check("odd_first_price", { ...asked, percent: y, round }, { value: money(o.all.sub(o.accrued), round), exact: exact(round), within: HAIR, steps: { "first coupon": o.firstCoupon, "accrued interest": o.accrued, "with interest": o.all } });
+  check("odd_first_price", { ...asked, percent: y, round }, { value: money(o.all.sub(o.accrued), round), exact: exact(round), within: HAIR, steps: { "first coupon": o.firstCoupon, ...o.lines, "with interest": o.all } });
   const clean = o.all.sub(o.accrued).round(4);
   if (clean.gt(1)) check("odd_first_yield", { ...asked, clean }, { value: yieldOf((x) => oddFirst(b, dates, x).all, clean.add(o.accrued), y), within: HAIR });
   if (issued === start(-n - 1)) {
@@ -245,11 +245,11 @@ for (let i = 0; i < 220; i++) {
     t.holds("odd_first_price", asked, a.ok && c.ok && Q(a.value).eq(c.value), `${a.value ?? a.error}, and bond_price gives ${c.value ?? c.error}`);
   }
   // Last: the maturity lies up to three periods after the last normal coupon.
-  const last = (() => { const d = dayText(day(b.maturity) - t.pick(3, Math.round(1095 / b.m))), [yy, mm] = parts(d); return b.end === "last" && !/week|fort/.test(b.every) ? dayText(Date.UTC(yy, mm - 1, length(yy, mm)) / 864e5) : d; })();
+  const last = (() => { const d = dayText(day(b.maturity) - t.pick(3, Math.round(1095 / b.m))), [yy, mm] = parts(d); return b.end === "last" ? dayText(Date.UTC(yy, mm - 1, length(yy, mm)) / 864e5) : d; })();
   if (last >= dayText(day(b.maturity) - 1)) continue;
   const when = { last, settle: t.chance(15) ? last : dayText(t.pick(day(last), day(b.maturity) - 1)) }, e = oddLast(b, when, y), askedLast = { ...b.asked, settle: when.settle, last_coupon: last };
   if (e.p.sign <= 0) { t.refuses("odd_last_yield", { ...askedLast, clean: "99" }); continue; }
-  check("odd_last_price", { ...askedLast, percent: y, round }, { value: money(e.all.sub(e.accrued), round), exact: exact(round), within: HAIR, steps: { "last payment": e.end, "accrued interest": e.accrued, "with interest": e.all } });
+  check("odd_last_price", { ...askedLast, percent: y, round }, { value: money(e.all.sub(e.accrued), round), exact: exact(round), within: HAIR, steps: { "last payment": e.end, ...e.lines, "with interest": e.all } });
   const quoted = e.all.sub(e.accrued).round(4), dirty = quoted.add(e.accrued);
   check("odd_last_yield", { ...askedLast, clean: quoted }, { value: (b.part === "compound" ? R.pow(div(e.end, dirty), Q(1).div(e.p)).sub(1) : e.end.div(dirty).sub(1).div(e.p)).mul(100 * b.m), within: e.p.lt("0.05") ? Q(1n, 10n ** 11n) : HAIR });
 }
@@ -268,6 +268,14 @@ for (let i = 0; i < 220; i++) {
     t.refuses(name, { ...last, ...x, settle: "2026-09-10" }, /maturity/);
     t.refuses(name, { ...last, ...x, bond: "own" });
   }
+}
+
+// Coupons of a week or a fortnight are not there for bonds.
+for (const every of ["week", "fortnight"]) t.refuses("odd_first_price", { bond: "own", every, days: "actual", part_period: "end", maturity: "2036-03-01", coupon: "7", settle: "2035-02-01", issued: "2035-01-10", first_coupon: "2035-03-04", percent: "7" }, /every month/);
+// The short names of spreadsheets ask the same question.
+for (const [short, name] of Object.entries({ accrintm: "interest_at_maturity", pricemat: "price_at_maturity", yieldmat: "yield_at_maturity", oddfprice: "odd_first_price", oddfyield: "odd_first_yield", oddlprice: "odd_last_price", oddlyield: "odd_last_yield", tbilleq: "bill_bond_yield", received: "received_at_maturity", intrate: "invested_rate", ytc: "yield_to_call", ytw: "yield_to_worst", dv01: "basis_point_value", pvbp: "basis_point_value" })) {
+  const known = catalogue().find((f) => f.name === name), a = ask(short, known.example), b = ask(name, known.example);
+  t.holds(name, known.example, a.ok && b.ok && a.value === b.value, `${short} gives ${a.value ?? a.error}, and ${name} gives ${b.value ?? b.error}`);
 }
 
 // Bonds that can be called ------------------------------------------------------------------------------------------------------------------------
@@ -321,7 +329,7 @@ for (let i = 0; i < 160; i++) {
   const index_begin = Q(t.decimal(50, 400, 3)), index_now = index_begin.mul(t.decimal("0.9", "2.5", 3)).round(5), ratio_round = t.one([undefined, "5", "none", "3 down"]), ratio = money(index_now.div(index_begin), ratio_round ?? "none");
   const real = all.sub(accrued);
   check("inflation_bond", { ...b.asked, settle, percent: y, index_begin, index_now, round, ratio_round }, { value: money(all.mul(ratio), round), exact: exact(round), within: HAIR,
-    steps: { "index ratio": ratio, "real price": real, "accrued interest": accrued, "quoted price with inflation": real.mul(ratio), "face value now": ratio.mul(100), "next coupon now": b.coupon.div(b.m).mul(ratio) } });
+    steps: { "index ratio": index_now.div(index_begin), ...(ratio_round && ratio_round !== "none" ? { "index ratio rounded": ratio } : {}), "real price": real, ...accruedLines(b, at.gone), "quoted price with inflation": real.mul(ratio), "face value now": ratio.mul(100), "next coupon now": b.coupon.div(b.m).mul(ratio) } });
 }
 t.refuses("inflation_bond", { bond: "indian", maturity: "2036-03-01", coupon: "7", settle: "2026-02-01", percent: "1", index_begin: "0", index_now: "5" }, /index/);
 t.refuses("inflation_bond", { bond: "indian", maturity: "2036-03-01", coupon: "7", settle: "2026-02-01", percent: "1", index_begin: "5", index_now: "-5" }, /index/);
@@ -448,7 +456,7 @@ for (let i = 0; i < 170; i++) {
   for (let k = 0; k < count; k++) account = mul(account, g).add(pays);
   const end = account.add(sold), rate = R.pow(div(end, price), Q(1n, BigInt(count))).sub(1);
   const asked = { price, coupon, reinvest_percent: reinvest, sold, count, every: often };
-  check("bond_total_return", asked, { value: rate.mul(100 * m), within: HAIR, steps: { "coupons at the end": account, "money at the end": end, "once a year": R.trim(rate.add(1).pow(m)).sub(1).mul(100) } });
+  check("bond_total_return", asked, { value: rate.mul(100 * m), within: HAIR, steps: { "coupons at the end": account, "money at the end": end, ...(m > 1 ? { "once a year": R.trim(rate.add(1).pow(m)).sub(1).mul(100) } : {}) } });
   const money3 = { coupons: money(pays.mul(count), round), "interest on coupons": money(account.sub(pays.mul(count)), round), price: money(sold.sub(price), round) }, gain = sum(Object.values(money3)), cells = { "Sources / total / money": gain };
   for (const [name, x] of Object.entries(money3)) { cells[`Sources / ${name} / money`] = x; cells[`Sources / ${name} / share`] = gain.gt(0) ? x.div(gain).mul(100) : ""; }
   check("bond_return_sources", { ...asked, round }, { value: gain, exact: exact(round), cells, within: HAIR });

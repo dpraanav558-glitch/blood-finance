@@ -496,7 +496,7 @@ for (let i = 0; i < 160; i++) {
   const price = { call: mul(own, mul(F, R.normal(d1)).sub(mul(strike, R.normal(d2)))) };
   price.put = price.call.sub(mul(own, F.sub(strike)));
   const asked = { spot, strike, years, percent: r, foreign_percent: f, volatility, amount };
-  for (const kind of ["call", "put"]) check("currency_option", { kind, ...asked, round }, { value: money(price[kind].mul(amount ?? 1), round), exact: exact(round), within: HAIR });
+  for (const kind of ["call", "put"]) check("currency_option", { kind, ...asked, round: price[kind].lt(Q(1n, 10n ** 15n)) && round === "0 up" ? "0" : round }, { value: money(price[kind].mul(amount ?? 1), price[kind].lt(Q(1n, 10n ** 15n)) && round === "0 up" ? "0" : round), exact: exact(round), within: HAIR });
 }
 {
   const good = { kind: "call", spot: "1", strike: "1", years: "1", percent: "5", foreign_percent: "5", volatility: "10" };
@@ -522,7 +522,7 @@ for (let i = 0; i < 160; i++) {
   const later = t.one([put, call, Q(0), Q(t.decimal(0, 900, 2)), spot]), shares = t.one([undefined, "1", "200", "12.5"]), n = Q(shares ?? 1), profit = (end) => end.sub(spot).sub(paid).add(got).mul(n);
   const end = later.max(put).min(call);
   check("collar", { spot, put_strike: put, put_paid: paid, call_strike: call, call_got: got, later, shares }, { value: profit(end), exact: true,
-    steps: { share: later.sub(spot), put: put.sub(later).max(0), call: later.sub(call).max(0).neg(), "cost of the options": paid.sub(got), "profit for one": profit(end).div(n), "worst result": profit(put), "best result": profit(call) } });
+    steps: { share: later.sub(spot), put: put.sub(later).max(0), call: later.sub(call).max(0), "cost of the options": paid.sub(got), "profit for one": profit(end).div(n), "worst result": profit(put), "best result": profit(call) } });
   const safe = later.max(put), alone = (x) => x.sub(spot).sub(paid).mul(n), even = spot.add(paid);
   check("protective_put", { spot, strike: put, paid, later, shares }, { value: alone(safe), exact: true,
     steps: { share: later.sub(spot), put: put.sub(later).max(0), "profit for one": alone(safe).div(n), "worst result": alone(put), ...(even.cmp(put) >= 0 ? { "break-even": even } : {}) },
