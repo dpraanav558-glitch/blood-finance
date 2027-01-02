@@ -69,14 +69,312 @@ pub struct CreditTerms {
 @derive(Copy, std.Eq)
 pub enum CreditAt { Cost, Variable, Sales }
 
-pub fn working_capital_need(x: WorkingNeed, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// `amount x days / year`, rounded.
+priv fn credit_days(mut w: Worked, name: str, amount: str, exact: decimal.Decimal, days: decimal.Decimal, year_days: u32, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    stock_put(mut w, name, "$amount x ${plain(days)} / $year_days", div(mul(exact, days)?, int(year_days.to_i64()))?, round)?
+}
 
-pub fn drawing_power(pledged: [Pledged], limit: Option<decimal.Decimal>, used_already: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much money does my business tie up, from paying for material to being paid by customers?
+///
+/// The method of the operating cycle. Each part of the business ties up as many days of its yearly cost as it takes, and
+/// what others wait for is taken off. Depreciation is no cash and does not belong into the costs.
+pub fn working_capital_need(x: WorkingNeed, round: Rounded) -> Statement fails { Trouble } {
+    for c in [(x.materials, "the material"), (x.wages, "the wages"), (x.overheads, "the overheads"), (x.sales, "the sales"), (x.cash, "the cash")] { accounts_not_below_0(c.0, c.1)? }
+    for c in [(x.material_days, "material_days"), (x.process_days, "process_days"), (x.finished_days, "finished_days"), (x.customer_days, "customer_days"), (x.supplier_days, "supplier_days"), (x.wage_days, "wage_days"), (x.overhead_days, "overhead_days")] { stock_check(c.0, c.1)? }
+    budget_percent(x.done_percent, 100, "done_percent")?
+    budget_percent(x.safety_percent, 100, "safety_percent")?
+    budget_year_days(x.year_days)?
+    let w: Worked = start("Need for working capital")
+    let t: Table = new_table("Need", ["line", "a year", "days", "amount"])
+    let work: decimal.Decimal = accounts_put(mut w, "wages and overheads", [x.wages, x.overheads])?
+    let cost: decimal.Decimal = accounts_put(mut w, "cost of a year", [x.materials, work])?
+    let in_work: decimal.Decimal = budget_exact(mut w, "cost in work in process", "${plain(x.materials)} + ${plain(work)} x ${plain(x.done_percent)} / 100", add(x.materials, budget_of(work, x.done_percent)?)?)
+    let sold: decimal.Decimal = if x.at_sales { x.sales } else { cost }
+    let tied: Vec<decimal.Decimal> = []
+    let owed: Vec<decimal.Decimal> = []
+    for c in [("material in store", x.materials, x.material_days, false), ("work in process", in_work, x.process_days, false), ("finished goods", cost, x.finished_days, false), ("customers", sold, x.customer_days, false), ("suppliers", x.materials, x.supplier_days, true), ("wages owed", x.wages, x.wage_days, true), ("overheads owed", x.overheads, x.overhead_days, true)] {
+        let amount: decimal.Decimal = credit_days(mut w, c.0, carried(c.1), c.1, c.2, x.year_days, round)?
+        if c.3 { owed.push(amount) } else { tied.push(amount) }
+        t.rows.push([words_cell(c.0), budget_cell(c.1, round), number_cell(c.2.normalize()), budget_cell(if c.3 { minus(amount) } else { amount }, round)])
+    }
+    let up: decimal.Decimal = accounts_put(mut w, "tied up", tied)?
+    let less: decimal.Decimal = accounts_put(mut w, "owed", owed)?
+    let before: decimal.Decimal = accounts_put(mut w, "before safety", [up, minus(less), x.cash])?
+    let safety: decimal.Decimal = budget_part(mut w, "safety", before, x.safety_percent, round)?
+    let cycle: decimal.Decimal = accounts_put(mut w, "days from paying to being paid", [x.material_days, x.process_days, x.finished_days, x.customer_days, minus(x.supplier_days)])?
+    if cycle.is_negative() { remark(mut w, "customers pay before the suppliers have to be paid") }
+    let all: decimal.Decimal = accounts_put(mut w, "working capital", [before, safety])?
+    if all.is_negative() { remark(mut w, "below 0: others pay for more than the business ties up") }
+    t.rows.push([words_cell("cash"), .Empty, .Empty, budget_cell(x.cash, round)])
+    t.rows.push([words_cell("safety"), .Empty, .Empty, budget_cell(safety, round)])
+    t.rows.push([words_cell("working capital"), .Empty, .Empty, budget_cell(all, round)])
+    t.total = true
+    Statement { title: "Need for working capital", tables: [t], worked: w }
+}
 
-pub fn bank_finance_limit(x: LimitBasis, by: LimitMethod, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much may I draw from the bank against my stock and the bills of my customers?
+///
+/// What suppliers are still owed for the stock is taken off before the margin, because the bank would lend on goods that
+/// somebody else has paid for.
+pub fn drawing_power(pledged: [Pledged], limit: Option<decimal.Decimal>, used_already: Option<decimal.Decimal>, round: Rounded) -> Statement fails { Trouble } {
+    let _ = budget_names(pledged, { p => p.name.clone() }, 100, "security")?
+    if limit is .Some(l) { accounts_not_below_0(l, "the limit")? }
+    if used_already is .Some(u) { accounts_not_below_0(u, "what is drawn already")? }
+    let t: Table = new_table("Security", ["what", "amount", "not counted", "owed", "counted", "margin in percent", "drawing power"])
+    let w: Worked = start("Drawing power")
+    let sums: Vec<Vec<decimal.Decimal>> = [[], [], [], [], []]
+    for p in pledged {
+        for c in [(p.amount, "amount"), (p.not_counted, "part that is not counted"), (p.owed, "part that is owed")] { accounts_not_below_0(c.0, "the ${c.1} of ${p.name}")? }
+        if p.not_counted.gt(p.amount) { fail Trouble.Input("more of ${p.name} is not counted than there is") }
+        budget_percent(p.margin_percent, 100, "the margin of ${p.name}")?
+        let counted: decimal.Decimal = accounts_put(mut w, "${p.name} that counts", [p.amount, minus(p.not_counted), minus(p.owed)])?
+        if counted.is_negative() {
+            remark(mut w, "more is owed than is there, so it counts as 0")
+            counted = decimal.Decimal.ZERO
+        }
+        let power_of: decimal.Decimal = stock_put(mut w, p.name, "${plain(counted)} x (100 - ${plain(p.margin_percent)}) / 100", budget_of(counted, sub(int(100), p.margin_percent)?)?, round)?
+        let xs: Vec<decimal.Decimal> = [p.amount, p.not_counted, p.owed, counted, power_of]
+        for k in 0..5 { sums[k].push(xs[k]) }
+        t.rows.push([words_cell(p.name), budget_cell(p.amount, round), budget_cell(p.not_counted, round), budget_cell(p.owed, round), budget_cell(counted, round), number_cell(p.margin_percent.normalize()), budget_cell(power_of, round)])
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "security", sums[4])?
+    let last: Vec<Cell> = [words_cell("total")]
+    for k in 0..4 { last.push(budget_cell(sum_of(sums[k])?, round)) }
+    last.push(.Empty)
+    last.push(budget_cell(all, round))
+    t.rows.push(last)
+    t.total = true
+    let most: decimal.Decimal = all
+    if limit is .Some(l) { most = all.min(l).normalize() }
+    if used_already is .Some(u) {
+        let free: decimal.Decimal = accounts_put(mut w, "still free", [most, minus(u)])?
+        if free.is_negative() { remark(mut w, "more is drawn than is allowed, and the difference must be paid back") }
+    }
+    put(mut w, "drawing power", if limit is .Some(l) { "the lower one of ${plain(all)} and the limit of ${plain(l)}" } else { plain(all) }, most, plain(most))
+    Statement { title: "Drawing power", tables: [t], worked: w }
+}
 
-pub fn receivables_age(bills: [CustomerBill], on: std.time.Date, bands: [decimal.Decimal], losses: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much will a bank lend for working capital, by the usual methods?
+///
+/// The three methods of the Tandon committee (India, 1975) and the turnover method of the Nayak committee (1992). Banks in
+/// many countries work in such a way, with percentages of their own.
+pub fn bank_finance_limit(x: LimitBasis, by: LimitMethod, round: Rounded) -> Statement fails { Trouble } {
+    accounts_not_below_0(x.current_assets, "the current assets")?
+    accounts_not_below_0(x.liabilities, "the current liabilities")?
+    accounts_not_below_0(x.core_assets, "the core assets")?
+    if x.core_assets.gt(x.current_assets) { fail Trouble.Input("the core assets are more than all current assets") }
+    budget_percent(x.margin_percent, 100, "margin_percent")?
+    budget_percent(x.need_percent, 100, "need_percent")?
+    budget_percent(x.own_percent, 100, "own_percent")?
+    if x.own_percent.gt(x.need_percent) { fail Trouble.Input("own_percent must not be above need_percent, because the owner cannot bring more than is needed") }
+    if x.sales is .Some(s) { accounts_not_below_0(s, "the sales")? }
+    if by == LimitMethod.Turnover && x.sales is .None { fail Trouble.Input("the turnover method needs the sales of a year") }
+    let t: Table = new_table("Methods", ["method", "needed", "own money", "liabilities", "limit"])
+    let chosen: Worked = start("Bank limit for working capital")
+    for m in [(LimitMethod.First, "first"), (LimitMethod.Second, "second"), (LimitMethod.Third, "third"), (LimitMethod.Turnover, "turnover")] {
+        let w: Worked = start("Bank limit for working capital, ${m.1} method")
+        let needed: decimal.Decimal = decimal.Decimal.ZERO
+        let own: decimal.Decimal = decimal.Decimal.ZERO
+        let less: decimal.Decimal = decimal.Decimal.ZERO
+        match m.0 {
+            .First => needed = accounts_put(mut w, "needed", [x.current_assets, minus(x.liabilities)])?,
+            .Second => {
+                needed = accounts_put(mut w, "needed", [x.current_assets])?
+                less = x.liabilities
+            }
+            .Third => {
+                needed = accounts_put(mut w, "needed", [x.current_assets, minus(x.core_assets)])?
+                less = x.liabilities
+            }
+            .Turnover => {
+                let .Some(sales) = x.sales else { continue }
+                needed = budget_part(mut w, "needed", sales, x.need_percent, round)?
+                let least: decimal.Decimal = budget_part(mut w, "own money at least", sales, x.own_percent, round)?
+                let gap: decimal.Decimal = accounts_put(mut w, "own money in the plan", [x.current_assets, minus(x.liabilities)])?
+                own = least.max(gap).normalize()
+                put(mut w, "own money", "the larger one of ${plain(least)} and ${plain(gap)}", own, plain(own))
+            }
+        }
+        if m.0 != LimitMethod.Turnover { own = if needed.is_positive() { budget_part(mut w, "own money", needed, x.margin_percent, round)? } else { decimal.Decimal.ZERO } }
+        let limit: decimal.Decimal = accounts_put(mut w, "what is left", [needed, minus(own), minus(less)])?
+        if limit.is_negative() {
+            remark(mut w, "below 0, so nothing is lent")
+            limit = decimal.Decimal.ZERO
+        }
+        t.rows.push([words_cell(m.1), budget_cell(needed, round), budget_cell(own, round), budget_cell(less, round), budget_cell(limit, round)])
+        if m.0 != by { continue }
+        let due: decimal.Decimal = add(x.liabilities, limit)?
+        if due.is_positive() { let _ = budget_exact(mut w, "current ratio with it", "${plain(x.current_assets)} / (${plain(x.liabilities)} + ${plain(limit)})", div(x.current_assets, due)?) }
+        put(mut w, "limit", if limit.is_zero() { "0, when what is left is not above 0" } else { plain(limit) }, limit, plain(limit))
+        chosen = w
+    }
+    Statement { title: "Bank limit for working capital", tables: [t], worked: chosen }
+}
 
-pub fn credit_policy(terms: [CreditTerms], variable_percent: decimal.Decimal, percent: decimal.Decimal, fixed: decimal.Decimal, at: CreditAt, year_days: u32, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Who owes me money for how long, and how much of it may never come?
+///
+/// The table of expected losses by age is the simple way of IFRS 9 for bills of customers. The percentages come from
+/// what was lost in the past.
+pub fn receivables_age(bills: [CustomerBill], on: std.time.Date, bands: [decimal.Decimal], losses: [decimal.Decimal], round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(bills.len(), 5000, "bills")?
+    accounts_count(bands.len(), 12, "bands")?
+    for i in 0..bands.len() {
+        if !bands[i].is_integer() || !bands[i].is_positive() || bands[i].gt(int(10000)) { fail Trouble.Input("a band ends after a whole number of days, from 1 to 10000") }
+        if i > 0 && !bands[i].gt(bands[i - 1]) { fail Trouble.Input("each band must end later than the one before, such as 30 60 90") }
+    }
+    if losses.len() != 0 && losses.len() != bands.len() + 2 { fail Trouble.Input("losses needs ${bands.len() + 2} percentages: for not due, for each of the ${count_of(bands.len(), "band")}, and for what is older; there are ${losses.len()}") }
+    for l in losses { budget_percent(l, 100, "a loss")? }
+    let n: u64 = bands.len() + 2
+    let heads: Vec<str> = ["not due"]
+    for i in 0..bands.len() { heads.push("${if i == 0 { "1" } else { plain(add(bands[i - 1], decimal.Decimal.ONE)?) }} to ${plain(bands[i])}") }
+    heads.push("over ${plain(bands[bands.len() - 1])}")
+    let today: i64 = std.time.days_from_civil(on)
+    let names: Vec<str> = []
+    let places_of: Map<str, u64> = Map.new()
+    let cells: Vec<Vec<decimal.Decimal>> = []
+    let sums: Vec<decimal.Decimal> = Vec.filled(n, decimal.Decimal.ZERO)
+    let amounts: Vec<decimal.Decimal> = []
+    let weighted: decimal.Decimal = decimal.Decimal.ZERO
+    let late_bills: decimal.Decimal = decimal.Decimal.ZERO
+    for b in bills {
+        accounts_check(b.amount, b.customer)?
+        amounts.push(b.amount)
+        let at: u64 = names.len()
+        if places_of.get_view(b.customer) is .Some(k) { at = k } else {
+            places_of.insert(b.customer.clone(), at)
+            names.push(b.customer.clone())
+            cells.push(Vec.filled(n, decimal.Decimal.ZERO))
+        }
+        let days: i64 = today - std.time.days_from_civil(b.due)
+        let band: u64 = 0
+        if days > 0 {
+            band = 1
+            while band <= bands.len() && int(days).gt(bands[band - 1]) { band += 1 }
+            weighted = add(weighted, mul(b.amount, int(days))?)?
+            late_bills = add(late_bills, b.amount)?
+        }
+        cells[at][band] = add(cells[at][band], b.amount)?
+        sums[band] = add(sums[band], b.amount)?
+    }
+    let places: u8 = accounts_places(amounts)
+    let columns: Vec<str> = ["customer"]
+    for h in heads { columns.push(h.clone()) }
+    columns.push("total")
+    let t: Table = new_table("Customers", columns)
+    for i in 0..names.len() { t.rows.push(age_row(names[i], cells[i], places)?) }
+    t.rows.push(age_row("total", sums, places)?)
+    let all: decimal.Decimal = sum_of(sums)?
+    let shares: Vec<Cell> = [words_cell("percent")]
+    for x in sums { shares.push(accounts_percent(x, all)?) }
+    shares.push(accounts_percent(all, all)?)
+    t.rows.push(shares)
+    t.total = true
+    let w: Worked = start("Open bills on ${date_text(on)}")
+    for k in 1..n { let _ = accounts_put(mut w, "${heads[k]} days", [sums[k]])? }
+    put(mut w, "not due", "all bills that are due on ${date_text(on)} or later", sums[0].normalize(), plain(sums[0]))
+    let late: decimal.Decimal = accounts_put(mut w, "late", sums.slice(1, n))?
+    if late_bills.is_positive() {
+        let _ = budget_exact(mut w, "average days late", "${plain(weighted)} / ${plain(late_bills)}", div(weighted, late_bills)?)
+        remark(mut w, "each late bill times its days, added, and divided by all late bills")
+    }
+    let tables: Vec<Table> = [t]
+    if losses.len() > 0 {
+        let e: Table = new_table("Expected loss", ["days", "amount", "percent", "loss"])
+        let parts: Vec<decimal.Decimal> = []
+        for k in 0..n {
+            let part: decimal.Decimal = budget_part(mut w, "loss, ${heads[k]}", sums[k], losses[k], round)?
+            parts.push(part)
+            e.rows.push([words_cell(heads[k]), accounts_cell(sums[k], places), number_cell(losses[k].normalize()), budget_cell(part, round)])
+        }
+        let loss: decimal.Decimal = accounts_put(mut w, "expected loss", parts)?
+        e.rows.push([words_cell("total"), accounts_cell(all, places), .Empty, budget_cell(loss, round)])
+        e.total = true
+        tables.push(e)
+    }
+    let _ = accounts_put(mut w, "open bills", [sums[0], late])?
+    Statement { title: w.title.clone(), tables, worked: w }
+}
 
-pub fn cash_discount_cost(percent: decimal.Decimal, discount_days: u32, days: u32, compound: bool, loan_percent: Option<decimal.Decimal>, year_days: u32) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn age_row(name: str, xs: [decimal.Decimal], places: u8) -> Vec<Cell> fails { Trouble } {
+    let row: Vec<Cell> = [words_cell(name)]
+    for x in xs { row.push(accounts_cell(x, places)) }
+    row.push(accounts_cell(sum_of(xs)?, places))
+    row
+}
+
+/// Is it worth giving customers more time to pay, or a discount for paying early?
+///
+/// More time brings more sales, and costs bad debts, work and the money that waits. All of it is for a year and before tax.
+pub fn credit_policy(terms: [CreditTerms], variable_percent: decimal.Decimal, percent: decimal.Decimal, fixed: decimal.Decimal, at: CreditAt, year_days: u32, round: Rounded) -> Statement fails { Trouble } {
+    let _ = budget_names(terms, { x => x.name.clone() }, 20, "row")?
+    budget_percent(variable_percent, 1000, "variable_percent")?
+    budget_percent(percent, 1000, "percent")?
+    accounts_not_below_0(fixed, "the fixed costs")?
+    budget_year_days(year_days)?
+    let t: Table = new_table("Terms", ["terms", "sales", "variable costs", "fixed costs", "discount", "bad debts", "collection", "tied up", "cost of money", "gain", "against the first"])
+    let w: Worked = start("Credit terms")
+    let gains: Vec<decimal.Decimal> = []
+    let best: u64 = 0
+    for x in terms {
+        let n: str = x.name.clone()
+        accounts_not_below_0(x.sales, "the sales with $n")?
+        accounts_not_below_0(x.collection, "the cost of collection with $n")?
+        stock_check(x.days, "the days with $n")?
+        if x.days.gt(int(3650)) { fail Trouble.Input("the days with $n must not be above 3650") }
+        for c in [(x.bad_percent, "bad debts"), (x.discount_percent, "discount"), (x.discount_share, "part that takes the discount")] { budget_percent(c.0, 100, "the ${c.1} with $n")? }
+        let variable: decimal.Decimal = budget_part(mut w, "$n, variable costs", x.sales, variable_percent, round)?
+        let discount: decimal.Decimal = stock_put(mut w, "$n, discount", "${plain(x.sales)} x ${plain(x.discount_share)} / 100 x ${plain(x.discount_percent)} / 100", budget_of(budget_of(x.sales, x.discount_share)?, x.discount_percent)?, round)?
+        let bad: decimal.Decimal = budget_part(mut w, "$n, bad debts", x.sales, x.bad_percent, round)?
+        let invested: decimal.Decimal = match at { .Cost => add(variable, fixed)?, .Variable => variable, .Sales => x.sales }
+        let held: decimal.Decimal = div(mul(invested, x.days)?, int(year_days.to_i64()))?
+        let tied: decimal.Decimal = credit_days(mut w, "$n, tied up", plain(invested), invested, x.days, year_days, round)?
+        let money_cost: decimal.Decimal = stock_put(mut w, "$n, cost of money", "${plain(invested)} x ${plain(x.days)} / $year_days x ${plain(percent)} / 100", budget_of(held, percent)?, round)?
+        let gain: decimal.Decimal = accounts_put(mut w, n, [x.sales, minus(variable), minus(fixed), minus(discount), minus(bad), minus(x.collection), minus(money_cost)])?
+        gains.push(gain)
+        if gain.gt(gains[best]) { best = gains.len() - 1 }
+        let row: Vec<Cell> = [words_cell(n)]
+        for c in [x.sales, variable, fixed, discount, bad, x.collection, tied, money_cost, gain, sub(gain, gains[0])?] { row.push(budget_cell(c, round)) }
+        t.rows.push(row)
+    }
+    let _ = accounts_put(mut w, "best against the first", [gains[best], minus(gains[0])])?
+    remark(mut w, if best == 0 { "the first terms, ${terms[0].name}, are the best" } else { "the best terms are ${terms[best].name}" })
+    Statement { title: "Credit terms", tables: [t], worked: w }
+}
+
+/// What does it cost a year not to take a cash discount?
+///
+/// Who does not take it pays the full price and has the money some days longer: an expensive loan from the supplier.
+pub fn cash_discount_cost(percent: decimal.Decimal, discount_days: u32, days: u32, compound: bool, loan_percent: Option<decimal.Decimal>, year_days: u32) -> Worked fails { Trouble } {
+    budget_above_0(percent, "the discount")?
+    if !percent.lt(int(100)) { fail Trouble.Input("the discount must be below 100 percent; 2 means 2%") }
+    if days > 3650 { fail Trouble.Input("days must not be above 3650") }
+    if days <= discount_days { fail Trouble.Input("days must be later than discount_days; for 2/10 net 30 they are 30 and 10") }
+    budget_year_days(year_days)?
+    let w: Worked = start("Cost of a cash discount that is not taken")
+    let time: u32 = days - discount_days
+    let rest: decimal.Decimal = sub(int(100), percent)?
+    let part: decimal.Decimal = div(percent, rest)?
+    let _ = budget_share(mut w, "cost for the time", percent, rest)?
+    remark(mut w, "for ${count_of(time.to_u64(), "day")} of longer credit")
+    let year: decimal.Decimal = decimal.Decimal.ZERO
+    let formula: str = ""
+    if compound {
+        // (1 + part)^(year_days / time)
+        let growth: decimal.Decimal = add(decimal.Decimal.ONE, part)?
+        year = mul(sub(exp(mul(ln(growth)?, div(int(year_days.to_i64()), int(time.to_i64()))?)?)?, decimal.Decimal.ONE)?, int(100))?
+        if year_days % time == 0 { year = mul(sub(power(growth, year_days / time)?, decimal.Decimal.ONE)?, int(100))? }
+        formula = "((1 + ${plain(percent)} / ${plain(rest)})^($year_days / $time) - 1) x 100"
+    } else {
+        year = div(mul(mul(percent, int(100))?, int(year_days.to_i64()))?, mul(rest, int(time.to_i64()))?)?
+        formula = "${plain(percent)} / ${plain(rest)} x $year_days / $time x 100"
+    }
+    let value: decimal.Decimal = kept(year)
+    if loan_percent is .Some(l) {
+        stock_check(l, "the rate of the loan")?
+        let gap: decimal.Decimal = kept(sub(value, l)?)
+        put(mut w, "against a loan", "${carried(value)} - ${plain(l)}", gap, "${never_0(gap, 6)}%")
+        remark(mut w, if gap.is_positive() { "take the discount, even with borrowed money" } else { "borrowed money costs as much or more, so pay late" })
+    }
+    put(mut w, "cost a year", formula, value, "${never_0(value, 6)}%")
+    w
+}

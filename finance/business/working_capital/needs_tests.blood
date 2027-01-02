@@ -1,0 +1,48 @@
+namespace finance
+
+test "the need for working capital" {
+    let x: WorkingNeed = WorkingNeed { materials: int(1200000), wages: int(600000), overheads: int(300000), sales: int(0), material_days: int(30), process_days: int(15), finished_days: int(20), customer_days: int(45), supplier_days: int(30), wage_days: int(15), overhead_days: int(0), done_percent: int(50), at_sales: false, cash: int(50000), safety_percent: int(10), year_days: 360 }
+    let s: Statement = working_capital_need(x, paise())?
+    // 100000 + 68750 + 116666.67 + 262500 = 547916.67, less 100000 and 25000, with cash 472916.67, and 10%.
+    assert has_step(s, "tied up", "547916.67")? && has_step(s, "before safety", "472916.67")? && is_value(s, "520208.34")? && has_step(s, "days from paying to being paid", "80")? && has_cell(s, "Need", "suppliers", "amount", "-100000")?
+}
+
+test "what a bank lends" {
+    let stock: Pledged = Pledged { name: "Stock", amount: int(1000000), not_counted: int(50000), owed: int(300000), margin_percent: int(25) }
+    let bills: Pledged = Pledged { name: "Bills", amount: int(800000), not_counted: int(100000), owed: int(0), margin_percent: int(40) }
+    let s: Statement = drawing_power([stock.clone(), bills], .Some(int(850000)), .Some(int(900000)), paise())?
+    assert is_value(s, "850000")? && has_step(s, "security", "907500")? && has_step(s, "still free", "-50000")?
+    stock.owed = int(2000000)
+    assert is_value(drawing_power([stock], .None, .None, paise())?, "0")?
+    let x: LimitBasis = LimitBasis { current_assets: int(2000000), liabilities: int(600000), core_assets: int(400000), sales: .Some(int(8000000)), margin_percent: int(25), need_percent: int(25), own_percent: int(5) }
+    let b: Statement = bank_finance_limit(x, .Second, paise())?
+    assert is_value(b, "900000")? && has_cell(b, "Methods", "first", "limit", "1050000")? && has_cell(b, "Methods", "third", "limit", "600000")?
+    // 25% of the sales are 2000000, and the owner has 1400000 already, which is more than 5%.
+    assert has_cell(b, "Methods", "turnover", "limit", "600000")? && is_value(bank_finance_limit(x, .Turnover, paise())?, "600000")?
+    x.sales = .None
+    assert why_not(try bank_finance_limit(x, .Turnover, paise())).contains("needs the sales")
+}
+
+test "the age of bills, and expected losses" {
+    let bills: Vec<CustomerBill> = []
+    for x in [("Asha", "2026-06-20", 40000i64), ("Asha", "2026-04-10", 15000i64), ("Ravi", "2026-03-01", 22000i64), ("Meena", "2026-05-25", 30000i64), ("Ravi", "2026-05-02", 8000i64)] { bills.push(CustomerBill { customer: x.0.clone(), due: day(x.1)?, amount: int(x.2) }) }
+    let bands: Vec<decimal.Decimal> = [int(30), int(60), int(90)]
+    let s: Statement = receivables_age(bills, day("2026-06-01")?, bands, list("1 3 8 20 50")?, paise())?
+    // 2 May is 30 days ago, 10 April 52, 1 March 92 and 25 May 7.
+    assert is_value(s, "115000")? && has_cell(s, "Customers", "total", "1 to 30", "38000")? && has_cell(s, "Customers", "Ravi", "over 90", "22000")? && has_cell(s, "Customers", "Asha", "not due", "40000")?
+    assert has_step(s, "expected loss", "13740")? && is_about(s.worked.find("average days late").unwrap_or(s.worked.steps[0].clone()).value, "43.39")?
+    assert why_not(try receivables_age(bills, day("2026-06-01")?, bands, list("1 3")?, paise())).contains("needs 5 percentages")
+}
+
+test "credit terms and cash discounts" {
+    let now: CreditTerms = CreditTerms { name: "Now", sales: int(6000000), days: int(30), bad_percent: int(1), collection: int(20000), discount_percent: int(0), discount_share: int(0) }
+    let long: CreditTerms = CreditTerms { name: "Long", sales: int(7000000), days: int(60), bad_percent: int(3), collection: int(45000), discount_percent: int(2), discount_share: int(50) }
+    let s: Statement = credit_policy([now.clone(), long], int(75), int(18), int(600000), .Cost, 360, paise())?
+    // Now: 1500000 - 600000 - 60000 - 20000 - 5100000 / 12 x 18% (76500). Long: 1750000 - 600000 - 70000 - 210000 - 45000 - 175500.
+    assert has_step(s, "Now", "743500")? && has_step(s, "Long", "649500")? && is_value(s, "0")? && has_cell(s, "Terms", "Long", "tied up", "975000")?
+    // 2/10 net 30 is 37.24% a year of 365 days, and 44.59% with interest on interest.
+    let w: Worked = cash_discount_cost(int(2), 10, 30, false, .Some(int(14)), 365)?
+    assert is_about(w.value, "37.244898")? && is_about(w.find("against a loan").unwrap_or(w.steps[0].clone()).value, "23.244898")?
+    assert is_about(cash_discount_cost(int(2), 10, 30, true, .None, 365)?.value, "44.59")? && is_about(cash_discount_cost(int(2), 10, 30, true, .None, 360)?.value, "43.86")?
+    assert why_not(try cash_discount_cost(int(2), 30, 30, true, .None, 365)).contains("later than")
+}

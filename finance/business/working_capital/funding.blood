@@ -91,18 +91,261 @@ pub struct EarlySupplier {
     pub year_days: u32
 }
 
-pub fn bill_discounting(x: SoldBill, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+priv fn bill_days_check(days: u32, most: u32) fails { Trouble } { if days == 0 || days > most { fail Trouble.Input("days must be from 1 to $most") } }
 
-pub fn factoring(x: FactorOffer, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// `percent` a year for some days, as a plain number.
+priv fn bill_part_of_year(percent: decimal.Decimal, days: u32, year_days: u32) -> decimal.Decimal fails { Trouble } { div(mul(percent, int(days.to_i64()))?, int(100 * year_days.to_i64()))? }
 
-pub fn forfaiting(bills: [ForfaitBill], x: ForfaitTerms, round: Rounded) -> Statement fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Simple interest for some days, rounded.
+priv fn bill_interest(mut w: Worked, name: str, amount: decimal.Decimal, percent: decimal.Decimal, days: u32, year_days: u32, round: Rounded) -> decimal.Decimal fails { Trouble } {
+    stock_put(mut w, name, "${plain(amount)} x ${plain(percent)} / 100 x $days / $year_days", div(mul(budget_of(amount, percent)?, int(days.to_i64()))?, int(year_days.to_i64()))?, round)?
+}
 
-pub fn cash_balance_baumol(need: decimal.Decimal, trade_cost: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// What something costs in percent a year, with simple interest.
+priv fn bill_year_cost(mut w: Worked, name: str, cost: decimal.Decimal, got: decimal.Decimal, days: u32, year_days: u32) -> decimal.Decimal fails { Trouble } {
+    let x: decimal.Decimal = kept(div(mul(mul(cost, int(100))?, int(year_days.to_i64()))?, mul(got, int(days.to_i64()))?)?)
+    put(mut w, name, "${typed(cost)} / ${plain(got)} x $year_days / $days x 100", x, "${never_0(x, 6)}%")
+    x
+}
 
-pub fn cash_balance_miller_orr(trade_cost: decimal.Decimal, deviation: decimal.Decimal, percent: decimal.Decimal, lowest: decimal.Decimal, year_days: u32, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much do I get now, when a bank buys a bill or an invoice that is paid later?
+///
+/// Banks count the interest on the amount of the bill and take it at once, so the real cost is above the rate that they name.
+pub fn bill_discounting(x: SoldBill, round: Rounded) -> Worked fails { Trouble } {
+    budget_money_above_0(x.amount, "the amount")?
+    budget_percent(x.percent, 1000, "the rate")?
+    budget_percent(x.margin_percent, 100, "the margin")?
+    if !x.margin_percent.lt(int(100)) { fail Trouble.Input("the margin must be below 100 percent, or nothing is financed") }
+    budget_percent(x.fee_percent, 100, "the commission")?
+    accounts_not_below_0(x.fee, "the other charges")?
+    bill_days_check(x.days, 3650)?
+    budget_year_days(x.year_days)?
+    let w: Worked = start("Discounting a bill of ${plain(x.amount)}")
+    let financed: decimal.Decimal = stock_put(mut w, "financed", "${plain(x.amount)} x (100 - ${plain(x.margin_percent)}) / 100", budget_of(x.amount, sub(int(100), x.margin_percent)?)?, round)?
+    let part: decimal.Decimal = bill_part_of_year(x.percent, x.days, x.year_days)?
+    let discount: decimal.Decimal = decimal.Decimal.ZERO
+    if x.true_discount {
+        let t: str = "${plain(x.percent)} x ${x.days} / (100 x ${x.year_days})"
+        discount = stock_put(mut w, "discount", "${plain(financed)} x $t / (1 + $t)", div(mul(financed, part)?, add(decimal.Decimal.ONE, part)?)?, round)?
+        remark(mut w, "true discount: interest on the money that is paid out")
+    } else {
+        discount = bill_interest(mut w, "discount", financed, x.percent, x.days, x.year_days, round)?
+        remark(mut w, "bank discount: interest on the amount that is financed")
+    }
+    let charges: decimal.Decimal = stock_put(mut w, "charges", "${plain(x.amount)} x ${plain(x.fee_percent)} / 100 + ${plain(x.fee)}", add(budget_of(x.amount, x.fee_percent)?, x.fee)?, round)?
+    let later: decimal.Decimal = accounts_put(mut w, "margin that comes later", [x.amount, minus(financed)])?
+    let now: decimal.Decimal = sub(sub(financed, discount)?, charges)?
+    if !now.is_positive() { fail Trouble.Input("discount and charges take all of the bill; look at the rate, the days and the charges again") }
+    if later.is_positive() { remark(mut w, "when the bill is paid") }
+    let _ = bill_year_cost(mut w, "real cost a year", add(discount, charges)?, now, x.days, x.year_days)?
+    let _ = accounts_put(mut w, "money now", [financed, minus(discount), minus(charges)])?
+    w
+}
 
-pub fn commercial_paper(x: ShortPaper, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// Is it cheaper to sell my bills to a factor, or to wait for my customers?
+pub fn factoring(x: FactorOffer, round: Rounded) -> Statement fails { Trouble } {
+    budget_money_above_0(x.sales, "the sales")?
+    for d in [x.days_now, x.days_then] {
+        stock_check(d, "the days")?
+        if d.gt(int(3650)) { fail Trouble.Input("the days must not be above 3650") }
+    }
+    for p in [(x.commission_percent, 100i64, "the commission"), (x.advance_percent, 100i64, "the advance"), (x.advance_rate, 1000i64, "the interest of the factor"), (x.own_rate, 1000i64, "the cost of other money"), (x.bad_percent, 100i64, "the bad debts")] { budget_percent(p.0, p.1, p.2)? }
+    accounts_not_below_0(x.saved, "the cost of my own work")?
+    budget_year_days(x.year_days)?
+    let w: Worked = start("Factoring ${if x.without_risk { "without" } else { "with" }} recourse")
+    let open_now: decimal.Decimal = credit_days(mut w, "open bills now", plain(x.sales), x.sales, x.days_now, x.year_days, round)?
+    let own_now: decimal.Decimal = budget_part(mut w, "cost of own money now", open_now, x.own_rate, round)?
+    let bad: decimal.Decimal = budget_part(mut w, "bad debts", x.sales, x.bad_percent, round)?
+    let now: decimal.Decimal = accounts_put(mut w, "cost now", [own_now, bad, x.saved])?
+    let open: decimal.Decimal = credit_days(mut w, "open bills with the factor", plain(x.sales), x.sales, x.days_then, x.year_days, round)?
+    let advance: decimal.Decimal = budget_part(mut w, "advance", open, x.advance_percent, round)?
+    let commission: decimal.Decimal = budget_part(mut w, "commission", x.sales, x.commission_percent, round)?
+    let interest: decimal.Decimal = budget_part(mut w, "interest to the factor", advance, x.advance_rate, round)?
+    let rest: decimal.Decimal = accounts_put(mut w, "open bills without the advance", [open, minus(advance)])?
+    let own: decimal.Decimal = budget_part(mut w, "cost of own money with the factor", rest, x.own_rate, round)?
+    let bad_then: decimal.Decimal = if x.without_risk { decimal.Decimal.ZERO } else { bad }
+    let then: decimal.Decimal = accounts_put(mut w, "cost with the factor", [commission, interest, own, bad_then])?
+    remark(mut w, if x.without_risk { "the factor bears the bad debts" } else { "the bad debts stay with the seller" })
+    let _ = accounts_put(mut w, "saved by factoring", [now, minus(then)])?
+    let t: Table = new_table("Costs", ["what", "now", "with the factor"])
+    let zero: decimal.Decimal = decimal.Decimal.ZERO
+    for r in [("open bills", open_now, open), ("advance", zero, advance), ("cost of own money", own_now, own), ("interest to the factor", zero, interest), ("commission", zero, commission), ("bad debts", bad, bad_then), ("own work with the bills", x.saved, zero), ("cost of a year", now, then)] { t.rows.push([words_cell(r.0), budget_cell(r.1, round), budget_cell(r.2, round)]) }
+    t.total = true
+    Statement { title: w.title.clone(), tables: [t], worked: w }
+}
 
-pub fn credit_letter_cost(x: BankPromise, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+/// How much do I get now for bills of an export that are paid in the years to come?
+pub fn forfaiting(bills: [ForfaitBill], x: ForfaitTerms, round: Rounded) -> Statement fails { Trouble } {
+    accounts_count(bills.len(), 100, "bills")?
+    budget_percent(x.percent, 1000, "the rate")?
+    budget_percent(x.commitment_percent, 100, "the commitment fee")?
+    accounts_not_below_0(x.fee, "the other fees")?
+    budget_above_0(x.exchange_rate, "the exchange rate")?
+    budget_year_days(x.year_days)?
+    if x.grace_days > 365 { fail Trouble.Input("the days of grace must not be above 365") }
+    if x.commitment_days > 3650 { fail Trouble.Input("the commitment must not be for more than 3650 days") }
+    let t: Table = new_table("Bills", ["bill", "amount", "days", "discount", "money now"])
+    let w: Worked = start("Forfaiting")
+    let amounts: Vec<decimal.Decimal> = []
+    let discounts: Vec<decimal.Decimal> = []
+    for i in 0..bills.len() {
+        let b: ForfaitBill = ForfaitBill { amount: bills[i].amount, days: bills[i].days }
+        budget_money_above_0(b.amount, "the amount of bill ${i + 1}")?
+        bill_days_check(b.days, 7300)?
+        let days: u32 = b.days + x.grace_days
+        let discount: decimal.Decimal = decimal.Decimal.ZERO
+        if x.to_yield {
+            let growth: decimal.Decimal = add(decimal.Decimal.ONE, bill_part_of_year(x.percent, days, x.year_days)?)?
+            let now: decimal.Decimal = stock_put(mut w, "bill ${i + 1}", "${plain(b.amount)} / (1 + ${plain(x.percent)} / 100 x $days / ${x.year_days})", div(b.amount, growth)?, round)?
+            discount = accounts_put(mut w, "discount ${i + 1}", [b.amount, minus(now)])?
+        } else {
+            discount = bill_interest(mut w, "discount ${i + 1}", b.amount, x.percent, days, x.year_days, round)?
+        }
+        amounts.push(b.amount)
+        discounts.push(discount)
+        t.rows.push([number_cell(int(i.to_i64() + 1)), budget_cell(b.amount, round), number_cell(int(days.to_i64())), budget_cell(discount, round), budget_cell(sub(b.amount, discount)?, round)])
+    }
+    let all: decimal.Decimal = accounts_put(mut w, "bills", amounts)?
+    let discount: decimal.Decimal = accounts_put(mut w, "discount", discounts)?
+    t.rows.push([words_cell("total"), budget_cell(all, round), .Empty, budget_cell(discount, round), budget_cell(sub(all, discount)?, round)])
+    t.total = true
+    let commitment: decimal.Decimal = bill_interest(mut w, "commitment fee", all, x.commitment_percent, x.commitment_days, x.year_days, round)?
+    let taken: decimal.Decimal = add(add(discount, commitment)?, x.fee)?
+    let left: decimal.Decimal = accounts_put(mut w, "money in the currency of the bills", [all, minus(discount), minus(commitment), minus(x.fee)])?
+    if !left.is_positive() { fail Trouble.Input("discount and fees take all of the bills; look at the rate and the days again") }
+    let _ = budget_share(mut w, "cost in percent", taken, all)?
+    let _ = stock_put(mut w, "money now", "${plain(left)} x ${plain(x.exchange_rate)}", mul(left, x.exchange_rate)?, round)?
+    Statement { title: "Forfaiting", tables: [t], worked: w }
+}
 
-pub fn supply_chain_finance(x: EarlySupplier, round: Rounded) -> Worked fails { Trouble } { fail Trouble.Input("not built yet") }
+// How much cash to keep ---------------------------------------------------------------------------------------------
+
+/// How much money should I take out of my investments each time, when I spend evenly?
+///
+/// Baumol (1952) uses the formula of the economic order quantity, with cash as the goods.
+pub fn cash_balance_baumol(need: decimal.Decimal, trade_cost: decimal.Decimal, percent: decimal.Decimal, round: Rounded) -> Worked fails { Trouble } {
+    budget_money_above_0(need, "the need")?
+    budget_above_0(trade_cost, "the cost of one sale")?
+    budget_above_0(percent, "the interest")?
+    budget_percent(percent, 1000, "the interest")?
+    let w: Worked = start("Best cash balance, Baumol")
+    let exact: decimal.Decimal = root(div(mul(mul(int(200), need)?, trade_cost)?, percent)?, 2)?
+    let best: decimal.Decimal = stock_put(mut w, "best amount", "(2 x ${plain(need)} x ${plain(trade_cost)} / (${plain(percent)} / 100))^(1/2)", exact, round)?
+    let times: decimal.Decimal = div(need, exact)?
+    let _ = budget_exact(mut w, "withdrawals a year", "${plain(need)} / ${carried(kept(exact))}", times)
+    let _ = stock_put(mut w, "average cash", "${carried(kept(exact))} / 2", div(exact, int(2))?, round)?
+    let trading: decimal.Decimal = stock_put(mut w, "cost of withdrawals", "${carried(times)} x ${plain(trade_cost)}", mul(times, trade_cost)?, round)?
+    let lost: decimal.Decimal = stock_put(mut w, "interest lost", "${carried(kept(exact))} / 2 x ${plain(percent)} / 100", budget_of(div(exact, int(2))?, percent)?, round)?
+    let _ = accounts_put(mut w, "both costs", [trading, lost])?
+    w.value = best
+    w
+}
+
+/// Between which limits should my cash move, when payments come and go by chance?
+///
+/// Miller and Orr (1966). Cash goes up and down with the same chance, and nothing is done until it reaches a limit.
+pub fn cash_balance_miller_orr(trade_cost: decimal.Decimal, deviation: decimal.Decimal, percent: decimal.Decimal, lowest: decimal.Decimal, year_days: u32, round: Rounded) -> Worked fails { Trouble } {
+    budget_above_0(trade_cost, "the cost of one sale")?
+    budget_above_0(deviation, "the deviation")?
+    budget_above_0(percent, "the interest")?
+    budget_percent(percent, 1000, "the interest")?
+    accounts_not_below_0(lowest, "the lowest cash")?
+    budget_year_days(year_days)?
+    let w: Worked = start("Limits for cash, Miller and Orr")
+    let _ = budget_exact(mut w, "interest of a day", "${plain(percent)} / 100 / $year_days", div(percent, int(100 * year_days.to_i64()))?)
+    remark(mut w, "as a plain number")
+    let variance: decimal.Decimal = mul(deviation, deviation)?
+    put(mut w, "variance", "${plain(deviation)}^2", variance.normalize(), plain(variance))
+    // 3/4 x b x s^2 / (p / 100 / days)
+    let inside: decimal.Decimal = div(mul(mul(variance, trade_cost)?, int(75 * year_days.to_i64()))?, percent)?
+    let spread: decimal.Decimal = mul(int(3), root(inside, 3)?)?
+    let s: decimal.Decimal = budget_exact(mut w, "spread", "3 x (3 / 4 x ${plain(trade_cost)} x ${plain(variance)} / (${plain(percent)} / 100 / $year_days))^(1/3)", spread)
+    let _ = stock_put(mut w, "upper limit", "${plain(lowest)} + ${carried(s)}", add(lowest, spread)?, round)?
+    let _ = stock_put(mut w, "average cash", "${plain(lowest)} + 4 / 9 x ${carried(s)}", add(lowest, div(mul(spread, int(4))?, int(9))?)?, round)?
+    let _ = stock_put(mut w, "return point", "${plain(lowest)} + ${carried(s)} / 3", add(lowest, div(spread, int(3))?)?, round)?
+    w
+}
+
+// Papers and promises -----------------------------------------------------------------------------------------------
+
+/// What does a commercial paper bring me now, and what does it cost a year with all fees?
+pub fn commercial_paper(x: ShortPaper, round: Rounded) -> Worked fails { Trouble } {
+    budget_money_above_0(x.amount, "the amount")?
+    budget_percent(x.percent, 1000, "the rate")?
+    bill_days_check(x.days, 3650)?
+    budget_percent(x.fee_percent, 100, "the fees")?
+    accounts_not_below_0(x.fee, "the other fees")?
+    budget_year_days(x.year_days)?
+    let w: Worked = start("Commercial paper of ${plain(x.amount)} for ${count_of(x.days.to_u64(), "day")}")
+    let part: decimal.Decimal = bill_part_of_year(x.percent, x.days, x.year_days)?
+    let t: str = "${plain(x.percent)} / 100 x ${x.days} / ${x.year_days}"
+    let price: decimal.Decimal = if x.on_face { stock_put(mut w, "issue price", "${plain(x.amount)} x (1 - $t)", mul(x.amount, sub(decimal.Decimal.ONE, part)?)?, round)? } else { stock_put(mut w, "issue price", "${plain(x.amount)} / (1 + $t)", div(x.amount, add(decimal.Decimal.ONE, part)?)?, round)? }
+    let share: decimal.Decimal = budget_part(mut w, "fees in percent of the amount", x.amount, x.fee_percent, round)?
+    let fees: decimal.Decimal = accounts_put(mut w, "fees", [share, x.fee])?
+    let net: decimal.Decimal = accounts_put(mut w, "net money", [price, minus(fees)])?
+    if !net.is_positive() { fail Trouble.Input("interest and fees take all of the paper; look at the rate, the days and the fees again") }
+    let growth: decimal.Decimal = div(x.amount, net)?
+    let year: decimal.Decimal = exp(mul(ln(growth)?, div(int(x.year_days.to_i64()), int(x.days.to_i64()))?)?)?
+    if x.days == x.year_days { year = growth }
+    let with_interest: decimal.Decimal = kept(mul(sub(year, decimal.Decimal.ONE)?, int(100))?)
+    put(mut w, "cost with interest on interest", "((${plain(x.amount)} / ${plain(net)})^(${x.year_days} / ${x.days}) - 1) x 100", with_interest, "${never_0(with_interest, 6)}%")
+    let _ = bill_year_cost(mut w, "cost a year", sub(x.amount, net)?, net, x.days, x.year_days)?
+    w
+}
+
+/// What does a letter of credit or a bank guarantee cost me?
+pub fn credit_letter_cost(x: BankPromise, round: Rounded) -> Worked fails { Trouble } {
+    budget_money_above_0(x.amount, "the amount")?
+    bill_days_check(x.days, 36500)?
+    budget_year_days(x.year_days)?
+    if x.period_days == 0 || x.period_days > 366 { fail Trouble.Input("period_days must be from 1 to 366") }
+    for p in [(x.percent, 100i64, "the commission"), (x.tax_percent, 100i64, "the tax"), (x.margin_percent, 100i64, "the margin"), (x.own_percent, 1000i64, "own_percent"), (x.deposit_percent, 1000i64, "deposit_percent")] { budget_percent(p.0, p.1, p.2)? }
+    accounts_not_below_0(x.least, "the lowest commission")?
+    accounts_not_below_0(x.fee, "the other fees")?
+    let w: Worked = start("Cost of a promise of a bank for ${plain(x.amount)}")
+    let periods: u32 = (x.days + x.period_days - 1) / x.period_days
+    let charged: u32 = periods * x.period_days
+    put(mut w, "charged days", if x.period_days == 1 { "${x.days}" } else { "$periods x ${x.period_days}" }, int(charged.to_i64()), "$charged")
+    if charged != x.days { remark(mut w, "${x.days} days, and each period that has begun counts") }
+    let commission: decimal.Decimal = bill_interest(mut w, "commission by the rate", x.amount, x.percent, charged, x.year_days, round)?
+    let paid: decimal.Decimal = commission.max(x.least).normalize()
+    put(mut w, "commission", "the larger one of ${plain(commission)} and ${plain(x.least)}", paid, plain(paid))
+    let taxed: decimal.Decimal = accounts_put(mut w, "commission and fees", [paid, x.fee])?
+    let tax: decimal.Decimal = budget_part(mut w, "tax", taxed, x.tax_percent, round)?
+    let margin: decimal.Decimal = budget_part(mut w, "margin", x.amount, x.margin_percent, round)?
+    let rate: decimal.Decimal = sub(x.own_percent, x.deposit_percent)?
+    let lost: decimal.Decimal = stock_put(mut w, "lost interest", "${plain(margin)} x (${plain(x.own_percent)} - ${plain(x.deposit_percent)}) / 100 x ${x.days} / ${x.year_days}", div(mul(budget_of(margin, rate)?, int(x.days.to_i64()))?, int(x.year_days.to_i64()))?, round)?
+    let cost: decimal.Decimal = sum_of([taxed, tax, lost])?
+    let _ = bill_year_cost(mut w, "cost in percent a year", cost, x.amount, x.days, x.year_days)?
+    let _ = accounts_put(mut w, "cost", [taxed, tax, lost])?
+    w
+}
+
+/// What does a supplier gain, when a bank pays early at the good rate of the customer?
+///
+/// Also called reverse factoring. The customer owes the bank then; whether that is still a debt for goods or a loan is a
+/// question of IAS 7 and IFRS 7, and is not answered here.
+pub fn supply_chain_finance(x: EarlySupplier, round: Rounded) -> Worked fails { Trouble } {
+    budget_money_above_0(x.amount, "the bills")?
+    bill_days_check(x.days, 3650)?
+    if x.early_day >= x.days { fail Trouble.Input("early_day must be before days, or nobody is paid early") }
+    for p in [(x.percent, 1000i64, "the rate of the programme"), (x.supplier_percent, 1000i64, "supplier_percent"), (x.fee_percent, 100i64, "the fee"), (x.buyer_percent, 1000i64, "customer_percent")] { budget_percent(p.0, p.1, p.2)? }
+    budget_year_days(x.year_days)?
+    let w: Worked = start("Early payment for bills of ${plain(x.amount)}")
+    let time: u32 = x.days - x.early_day
+    let waiting: decimal.Decimal = bill_interest(mut w, "cost of waiting", x.amount, x.supplier_percent, time, x.year_days, round)?
+    remark(mut w, "what a loan of the supplier costs for the ${count_of(time.to_u64(), "day")} from day ${x.early_day} to day ${x.days}")
+    let discount: decimal.Decimal = bill_interest(mut w, "discount", x.amount, x.percent, time, x.year_days, round)?
+    let fee: decimal.Decimal = budget_part(mut w, "programme fee", x.amount, x.fee_percent, round)?
+    let cost: decimal.Decimal = accounts_put(mut w, "cost of the programme", [discount, fee])?
+    let _ = accounts_put(mut w, "money for the supplier", [x.amount, minus(cost)])?
+    if x.days_before is .Some(before) {
+        if before > 3650 { fail Trouble.Input("days_before must not be above 3650") }
+        let more: decimal.Decimal = int(x.days.to_i64() - before.to_i64())
+        let _ = stock_put(mut w, "gain of the customer", "${plain(x.amount)} x ${plain(x.buyer_percent)} / 100 x (${x.days} - $before) / ${x.year_days}", div(mul(budget_of(x.amount, x.buyer_percent)?, more)?, int(x.year_days.to_i64()))?, round)?
+        remark(mut w, "from paying on day ${x.days} and not on day $before")
+    }
+    let gain: decimal.Decimal = accounts_put(mut w, "gain of the supplier", [waiting, minus(cost)])?
+    if gain.is_negative() { remark(mut w, "a loan of the supplier's own would be cheaper") }
+    w
+}
