@@ -7,7 +7,7 @@
 //   const t = proof("statistics");                  // reads the seed and --spoil from the command line
 //   for (let i = 0; i < 200; i++) {
 //     const list = t.list(2, 30, () => t.decimal(-1000, 1000, 2));
-//     t.check("median", { amounts: list.join(" ") }, { value: medianOf(list.map(Q)) });
+//     t.check("median", { amounts: list.join(" ") }, { value: medianOf(list.map((x) => Q(x))) });
 //   }
 //   t.refuses("median", { amounts: "" }, /amounts/);
 //   t.end();
@@ -159,7 +159,7 @@ export function proof(title) {
       if (!reply.ok) { t.fault(name, inputs, `refused: ${reply.error}`); return null; }
       replies += 1;
       const spoil = SPOIL && right.value !== undefined && reply.value !== null && replies % 50 < 1;
-      if (spoil) { spoiled += 1; reply.value = Q(clean(reply.value)).mul("1.0001").add("0.01").text(12); }
+      if (spoil) { spoiled += 1; reply.value = Q(clean(reply.value)).mul("1.0001").add("0.013").text(12); }
       const why = t.judge(reply, right);
       if (spoil) { if (why) caught += 1; else t.fault(name, inputs, "this reply was changed on purpose, and nobody saw it"); return null; }
       if (why) { t.fault(name, inputs, why); return null; }

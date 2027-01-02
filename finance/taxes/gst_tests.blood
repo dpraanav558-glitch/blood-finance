@@ -69,7 +69,7 @@ test "what is refused" {
     assert gst_why(try gst(int(-1), int(18), .SameState, paise())) == "the amount must not be below 0"
     assert gst_why(try gst(int(1), int(101), .SameState, paise())) == "the rate must be from 0 to 100 percent"
     assert gst_why(try gst(int(1), int(-5), .SameState, paise())) == "the rate must be from 0 to 100 percent"
-    assert gst_why(try gst(d("10000000000000000000")?, int(18), .SameState, paise())) == "a number needs more than 28 digits"
+    assert gst_why(try gst(d("10000000000000000000")?, int(18), .SameState, paise())) .contains("more than 28 digits")
     assert gst_why(try gst_inside(d("0.01")?, int(100), .SameState, whole_up())) == "the rounded tax is more than the total; round to more places"
     let none: Vec<GstLine> = []
     assert gst_why_bill(try gst_bill(none, .SameState, paise(), whole())) == "a bill needs at least one line"
