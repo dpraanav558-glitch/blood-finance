@@ -52,6 +52,9 @@ test "what underwriters must take" {
     let free: Statement = underwriting(100_000, all, 70_000, true, int(10), int(2), paise())?
     assert same(free.worked.value, int(28_500))
     assert underwriting(100_000, all, 100_000, false, int(0), int(0), paise())?.worked.value.is_zero()
+    // Each commission is rounded, and the line adds them: 7082.44 would be the commission on all of them at once.
+    let fees: Statement = underwriting(737, [taker("A", 300, 0, 0), taker("B", 437, 0, 0)], 0, false, d("217.91")?, d("4.41")?, paise())?
+    assert fees.worked.text(.Plain).contains("2882.95 + 4199.5") && posted_line(fees.worked, "commission of all")?.to_str() == "7082.45"
     assert (try underwriting(99_999, all, 70_000, false, int(0), int(0), paise())) is .Err(_)
 }
 

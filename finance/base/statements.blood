@@ -49,7 +49,7 @@ priv fn cell_text(c: Cell, style: Style) -> str {
     }
 }
 
-/// The table as text: words to the left, numbers to the right.
+/// The table as text: a column stands to the left when more than half of its filled cells are words, and otherwise to the right.
 pub fn Table.text(t: Table, style: Style) -> str {
     let all: Vec<Vec<str>> = []
     for row in t.rows {
@@ -61,13 +61,15 @@ pub fn Table.text(t: Table, style: Style) -> str {
     let left: Vec<bool> = []
     for c in 0..t.columns.len() {
         let widest: u64 = width_of(t.columns[c])
-        let words: bool = false
+        let words: u64 = 0
+        let filled: u64 = 0
         for r in 0..all.len() {
             widest = std.num.max(widest, width_of(all[r][c]))
-            if t.rows[r][c] is .Words(_) { words = true }
+            if !(t.rows[r][c] is .Empty) { filled += 1 }
+            if t.rows[r][c] is .Words(_) { words += 1 }
         }
         widths.push(widest)
-        left.push(words)
+        left.push(words * 2 > filled)
     }
     let out: str = "${t.name}\n\n"
     table_line(mut out, t.columns, widths, left)
